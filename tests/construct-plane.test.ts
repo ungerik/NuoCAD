@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult, type PlaneView } from "../src/ops/cadops.js";
 import { applyDir, applyPoint, rotationMat, translationMat, mulMat, type Mat34 } from "../src/geom/placement.js";
 import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
@@ -12,15 +12,15 @@ type P2 = [number, number];
 type P3 = readonly [number, number, number];
 const S = Math.SQRT1_2;
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const planeOf = (ops: PilotCadOps, id: string): PlaneView => ops.getState().planes!.find((p) => p.id === id)!;
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const offset = (ops: PilotCadOps, params: Record<string, unknown>) => run(ops, "construct.plane.offset", params);
-const atAngle = (ops: PilotCadOps, params: Record<string, unknown>) => run(ops, "construct.plane.at_angle", params);
-const amend = (ops: PilotCadOps, step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "amend")));
-const sketchOf = (ops: PilotCadOps, id: string) => ops.sketches().find((s) => s.stepId === id)!;
-const status = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.status;
-const refusal = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => {
+const fresh = () => new DesignOps(kernel, solver);
+const planeOf = (ops: DesignOps, id: string): PlaneView => ops.getState().planes!.find((p) => p.id === id)!;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const offset = (ops: DesignOps, params: Record<string, unknown>) => run(ops, "construct.plane.offset", params);
+const atAngle = (ops: DesignOps, params: Record<string, unknown>) => run(ops, "construct.plane.at_angle", params);
+const amend = (ops: DesignOps, step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "amend")));
+const sketchOf = (ops: DesignOps, id: string) => ops.sketches().find((s) => s.stepId === id)!;
+const status = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.status;
+const refusal = (ops: DesignOps, id: string, params: Record<string, unknown>) => {
   const before = ops.getState().revision;
   const r = ops.execute(id, params, meta(ops, "refused"));
   if (r.ok) throw new Error(`expected a refusal of ${JSON.stringify(params)}`);
@@ -34,7 +34,7 @@ const parallel = (a: P3, b: P3) => {
 };
 
 /** The box's extrude, its rectangle's sketch, and the role of the side that faces +x. */
-function solid(ops: PilotCadOps, p1: P2, distance: number, name = "Box") {
+function solid(ops: DesignOps, p1: P2, distance: number, name = "Box") {
   const { sketch, extrude, rect } = box(ops, { p1, distance, name });
   const topo = ops.getState().steps.find((s) => s.stepId === extrude.feature)!.topology!;
   const right = topo.faces.find((f) => f.normal[0] > 0.9)!.role;
@@ -42,14 +42,14 @@ function solid(ops: PilotCadOps, p1: P2, distance: number, name = "Box") {
 }
 
 /** A finished sketch on `plane` with a rectangle, extruded 10 into a new body; the sketch's step id. */
-function pad(ops: PilotCadOps, plane: string, p0: P2 = [-5, -5], p1: P2 = [5, 5], name = "Pad") {
+function pad(ops: DesignOps, plane: string, p0: P2 = [-5, -5], p1: P2 = [5, 5], name = "Pad") {
   const sketch = run(ops, "sketch.create", { plane }).feature;
   run(ops, "sketch.rectangle.two_point", { p0, p1 });
   run(ops, "sketch.finish", {});
   const body = run(ops, "solid.extrude", { sketch, distance: 10, name }).feature;
   return { sketch, body };
 }
-const boxOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+const boxOf = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
 
 describe("construct.plane.offset", () => {
   it("puts a plane at a distance from an origin plane and from another plane", () => {
@@ -312,7 +312,7 @@ describe("construct.plane.at_angle", () => {
 describe("a construction plane measured from a moved body", () => {
   /** A 40 × 30 × 20 block with a hole through it, `between` run on it, then a plane on each kind of reference to it, named
    *  by the steps that made the block and the hole: the planes' ids. */
-  function planesOn(ops: PilotCadOps, between: () => void) {
+  function planesOn(ops: DesignOps, between: () => void) {
     const s = solid(ops, [40, 30], 20);
     const hole = run(ops, "solid.hole", { position: [10, 10, 20], direction: [0, 0, -1], diameter: 6, targets: ["Box"] }).feature;
     const bored = ops.getState().steps.find((x) => x.stepId === hole)!.topology!;
@@ -333,9 +333,9 @@ describe("a construction plane measured from a moved body", () => {
     };
     return { ...s, ids };
   }
-  const frames = (ops: PilotCadOps, ids: Record<string, string>) => Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, planeOf(ops, id).frame]));
+  const frames = (ops: DesignOps, ids: Record<string, string>) => Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, planeOf(ops, id).frame]));
   /** Each plane is the one of `still` carried by `m`. */
-  function expectCarried(ops: PilotCadOps, ids: Record<string, string>, still: ReturnType<typeof frames>, m: Mat34) {
+  function expectCarried(ops: DesignOps, ids: Record<string, string>, still: ReturnType<typeof frames>, m: Mat34) {
     for (const [k, now] of Object.entries(frames(ops, ids))) {
       const at = applyPoint(m, still[k]!.origin);
       expect({ k, normal: now.normal.map((v) => Math.round(v * 1e6) + 0) }).toEqual({ k, normal: applyDir(m, still[k]!.normal).map((v) => Math.round(v * 1e6) + 0) });
@@ -362,7 +362,7 @@ describe("a construction plane measured from a moved body", () => {
     expectCarried(ops, ids, still(), turned(10));
     const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    expectCarried(PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry)), ids, still(), turned(10));
+    expectCarried(DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry)), ids, still(), turned(10));
     must(ops.retract(move, meta(ops, "no move")));
     expectCarried(ops, ids, still(), translationMat([0, 0, 0]));
     expect(ops.getState().conflicts).toEqual([]);
@@ -495,10 +495,8 @@ describe("a construction plane whose source is gone", () => {
     }
   });
 
-  // An Offset Plane answered with a face started at the world origin laid onto the face, one made on that face at its centre;
-  // Paste New copied the first as the second, so a sketch on the copy was shifted.
-  it.each(["now", "before the centre was recorded"])("starts at the centre of the face it is answered with, and its copy where it does (answered %s)", (when) => {
-    let ops = fresh();
+  it("starts at the centre of the face it is answered with, and its copy where it does", () => {
+    const ops = fresh();
     const part = run(ops, "component.create", { name: "Part" }).feature;
     const box = run(ops, "solid.box", { corner: [100, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
     const lost = offset(ops, { base: "XY", offset: 3 }).feature;
@@ -507,14 +505,8 @@ describe("a construction plane whose source is gone", () => {
     pad(ops, shelf);
     must(ops.retract(lost, meta(ops, "drop the plane")));
     must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: box, role: "+z" } }, meta(ops, "the box's top")));
-    const now = when === "now";
-    if (!now) {
-      // The entry as a version before this one wrote it.
-      const entries = ops.entries().map(({ entry: e }) => (e.kind === "resolution" ? (({ decided: _, ...rest }) => rest)(e) : e));
-      ops = PilotCadOps.fromEntries(kernel, solver, entries);
-    }
     expectClose(planeOf(ops, made).frame.origin, [110, 5, 7]);
-    expectClose(planeOf(ops, shelf).frame.origin, now ? [110, 5, 7] : [0, 0, 7]);
+    expectClose(planeOf(ops, shelf).frame.origin, [110, 5, 7]);
     expect(planeOf(reopened(ops), shelf).frame).toEqual(planeOf(ops, shelf).frame);
     const boxes = () => ops.getState().bodies.map((b) => [...b.measures.bbox.min, ...b.measures.bbox.max]);
     const before = boxes();
@@ -635,7 +627,7 @@ describe("construction planes in a design with components", () => {
 });
 
 /** A component at `x` along X with a plane 1 above its XY plane (and a 10 × 10 × 5 block when asked); the active component. */
-function shelf(ops: PilotCadOps, name: string, x: number, block = false) {
+function shelf(ops: DesignOps, name: string, x: number, block = false) {
   const component = run(ops, "component.create", { name, parent: "root", transform: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0] }).feature;
   const plane = offset(ops, { base: "XY", offset: 1, name: `${name} plane` }).feature;
   if (!block) return { component, plane };
@@ -663,7 +655,7 @@ describe("a sketch rebound to another component", () => {
     // The log reads back to the same design.
     const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    const reopened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+    const reopened = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
     expect(sketchOf(reopened, sketch).frame).toEqual(sketchOf(ops, sketch).frame);
   });
 
@@ -785,30 +777,21 @@ describe("a plane turned about a sketch line that turns (upstream #38500)", () =
     const params = { ...(base === null ? {} : { base }), axis: { sketch, curve: "l1" }, angle: "30 deg" };
     return { ops, params, line, plane: atAngle(ops, params).feature };
   };
-  const turn = (ops: PilotCadOps, line: string, a: number) => amend(ops, line, { points: along(a) });
-  const normal = (ops: PilotCadOps, plane: string) => planeOf(ops, plane).frame.normal;
-  const opened = (ops: PilotCadOps, along = true) => {
-    const entries = ops.entries().map(({ entry: e }) => {
-      if (along || e.kind !== "op" || e.decided?.["along_line"] === undefined) return e;
-      const { decided: _, ...old } = e;
-      return old;
-    });
-    return PilotCadOps.fromEntries(kernel, solver, entries);
-  };
-
+  const turn = (ops: DesignOps, line: string, a: number) => amend(ops, line, { points: along(a) });
+  const normal = (ops: DesignOps, plane: string) => planeOf(ops, plane).frame.normal;
   for (const base of ["XY", null])
     for (const made of [134, 314])
       it(`keeps its tilt from ${base ?? "the line alone"}, made at ${made} degrees`, () => {
         const { ops, params, line, plane } = slanted(base, made);
         const first = normal(ops, plane);
-        const follows = (o: PilotCadOps) => {
+        const follows = (o: DesignOps) => {
           for (const a of [136, 200, 316, 40, made]) {
             turn(o, line, a);
             expectClose(normal(o, plane), aboutZ(first, a - made), 1e-9);
           }
         };
         follows(ops);
-        follows(opened(ops));
+        follows(reopened(ops));
         // An edit past the angle keeps the side, whether it names the line again or not.
         turn(ops, line, made + 60);
         amend(ops, plane, params);
@@ -819,24 +802,6 @@ describe("a plane turned about a sketch line that turns (upstream #38500)", () =
         follows(ops);
       });
 
-  it("opens on the side it was saved, and keeps that side once it is edited", () => {
-    const { ops, params, line, plane } = slanted("XY", 134);
-    const first = normal(ops, plane);
-    const old = opened(ops, false);
-    expectClose(normal(old, plane), first, 1e-9);
-    // The tilt from Z mirrored: turned the other way about the line.
-    const other = (a: number) => {
-      const n = aboutZ(first, a - 134);
-      return [-n[0], -n[1], n[2]];
-    };
-    turn(old, line, 136);
-    expectClose(normal(old, plane), other(136), 1e-9);
-    amend(old, plane, params);
-    for (const a of [136, 134, 40]) {
-      turn(old, line, a);
-      expectClose(normal(old, plane), other(a), 1e-9);
-    }
-  });
 });
 
 describe("a plane with its normal reversed (upstream #32606)", () => {

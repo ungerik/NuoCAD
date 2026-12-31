@@ -1,5 +1,4 @@
-//! A flat sketch laid round a cylindrical wall: where its curves lie in the wall's angle and height. Translated from `wrapMap`,
-//! `curvePieces` and `wallLoop` of src/kernel/replicad.ts, which are NuoCAD's own.
+//! A flat sketch laid round a cylindrical wall: where its curves lie in the wall's angle and height.
 
 use crate::js::hypot;
 use crate::profile::{bezier_at, elevate};

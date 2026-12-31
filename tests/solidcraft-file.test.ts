@@ -1,11 +1,11 @@
-// Reading a solidcraft design file (src/solidcraft/file.ts): told from NuoCAD's own files by its contents, its blobs
+// Reading a solidcraft design file (src/solidcraftImport/file.ts): told from NuoCAD's own files by its contents, its blobs
 // checked against their names, and hostile or damaged files refused with a reason.
 
 import fs from "node:fs";
 import path from "node:path";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { isSolidcraftFile, meshOfBlob, plyOf, readSolidcraftFile } from "../src/solidcraft/file.js";
+import { isSolidcraftFile, meshOfBlob, plyOf, readSolidcraftFile } from "../src/solidcraftImport/file.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");

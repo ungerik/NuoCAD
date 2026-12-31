@@ -1,5 +1,4 @@
-//! Where a plane cuts a body, and how a body looks from a side. Translated from src/kernel/replicad.ts: `section`,
-//! `sectionRegions`, `silhouette` and what they call.
+//! Where a plane cuts a body, and how a body looks from a side.
 
 use crate::curves::curve_of;
 use crate::fault::{Explain, Fault, Result, refused};

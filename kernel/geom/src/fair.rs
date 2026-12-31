@@ -1,6 +1,18 @@
 //! Fairing a B-spline control net: its interior control points moved to the least-bending shape while the boundary rows
-//! stay exactly where the design put them (src/kernel/fair.ts, ported from solidcraft's crates/kernel-solidcore/src/fair.rs
-//! at b01cd9515700fedc2f2bc2051b472dc93859d65e; the method is described there).
+//! stay exactly where the design put them. Ported from solidcraft's crates/kernel-solidcore/src/fair.rs at
+//! b01cd9515700fedc2f2bc2051b472dc93859d65e.
+//!
+//! The fairness energy is the thin-plate energy of the geometry the net describes, in its own parameters:
+//! `E = ∫∫ ‖S_uu‖² + 2‖S_uv‖² + ‖S_vv‖² du dv` (a curve, a net one row deep: `∫‖C″‖² dt`). It is quadratic in the
+//! control points, `E(P) = Pᵀ·G·P`, with `G` the tensor product of one-direction Gram matrices of the basis functions'
+//! derivatives, each integrated span by span with Gauss–Legendre. Upstream takes four points (exact up to degree 3);
+//! here a span takes max(4, degree + 1), exact at any degree.
+//!
+//! One step is the exact minimiser over the interior (the Newton step `G_ff·d = −(G·P)_f`, `G_ff` factorised once by
+//! banded Cholesky), a fraction `strength` of it applied. Two guarantees are built in: the held control points are
+//! bit-identical to the input, and no control point leaves the ball of radius `tolerance` about where it started, so by
+//! the convex-hull property the faired surface is within `tolerance` of the input at the same parameters. A step that
+//! does not lower the energy is halved, and the run stops when even a hair of one will not.
 
 use crate::js::number;
 use crate::vec3::{dist, dot, sub};
@@ -527,9 +539,9 @@ mod tests {
         ControlNet { degree: [degree, 0], knots: [knots.to_vec(), vec![0.0, 1.0]], count: [points.len(), 1], points }
     }
 
-    /// The numbers of src/kernel/fair.ts, with which today's adapter fairs (scripts/kernel/fair-vectors.ts writes them).
+    /// Numbers of the TypeScript that this file was translated from, which NuoCAD no longer has.
     #[test]
-    fn fairs_as_todays_adapter_does() {
+    fn fairs_the_recorded_nets() {
         let cases: Value = serde_json::from_str(include_str!("../vectors/fair.json")).unwrap();
         for case in cases.as_array().unwrap() {
             let (name, net, o, want) = (&case["name"], &case["net"], &case["options"], &case["fair"]);
@@ -572,6 +584,14 @@ mod tests {
     }
 
     #[test]
+    fn a_fair_curve_stays_where_it_is() {
+        let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.0, 4.0, 4.0];
+        let line: Vec<Vec3> = (0..7).map(|i| (knots[i + 1] + knots[i + 2] + knots[i + 3]) / 3.0).map(|t| [1.0 + 5.0 * t, 2.0 - t, 3.0 + 0.5 * t]).collect();
+        let got = fair_net(&curve(3, &knots, line), &options(1.0, 20, false, 10.0)).unwrap();
+        assert!(got.report.energy_after <= got.report.energy_before && got.report.movement < 1e-9);
+    }
+
+    #[test]
     fn hostile_inputs_are_refused() {
         let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 3.0, 3.0];
         let ctrl: Vec<Vec3> = (0..6).map(|i| [f64::from(i), f64::from(i % 2), 0.0]).collect();
@@ -597,6 +617,9 @@ mod tests {
         refused(curve(17, &[[0.0; 18], [1.0; 18]].concat(), vec![[0.0; 3]; 18]), ok, "degree 17");
         refused(curve(3, &[0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0], ctrl), ok, "singular");
         refused(curve(2, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![[0.0; 3], [5.0, 2.0, 0.0], [10.0, 0.0, 1.0]]), ok, "at least two interior");
+        // A net of 129 × 129 points of degree 1.
+        let wide: Vec<f64> = [0.0].into_iter().chain((0..129).map(|i| f64::from(i) / 128.0)).chain([1.0]).collect();
+        refused(ControlNet { degree: [1, 1], knots: [wide.clone(), wide], count: [129, 129], points: vec![[0.0; 3]; 129 * 129] }, ok, "too many");
     }
 
     #[test]

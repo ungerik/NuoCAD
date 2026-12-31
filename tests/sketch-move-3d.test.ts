@@ -1,26 +1,26 @@
 // sketch.move's world form (`spatial`), step W2 of docs/plans/2026-12-18-3d-sketches.md, as upstream's
 // sketch_spatial_move.rs at solidcraft b01cd951: planar curves and points taken off the sketch plane become 3D curves,
-// a motion that keeps the plane stays a planar move. Called through PilotCadOps as an agent would. Oracle values are
+// a motion that keeps the plane stays a planar move. Called through DesignOps as an agent would. Oracle values are
 // upstream's tests' (sketch_modify_tests.rs, sketch_3d_frame_tests.rs, schema/sketch_modify_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { loadedParamsError, PilotCadOps, type OpResult, type WireView } from "../src/ops/cadops.js";
+import { DesignOps, loadedParamsError, type OpResult, type WireView } from "../src/ops/cadops.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { inPlane } from "../src/sketch/spatialMove.js";
 import { spatialMotion } from "../src/sketch/wireGeom.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function flat(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function flat(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const wire = (ops: PilotCadOps, id: string): WireView => view(ops).wires!.find((w) => w.id === id)!;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const wire = (ops: DesignOps, id: string): WireView => view(ops).wires!.find((w) => w.id === id)!;
 const newCurves = (r: OpResult) => r.created!.curves;
-const move = (ops: PilotCadOps, params: Record<string, unknown>) => run(ops, "sketch.move", params);
+const move = (ops: DesignOps, params: Record<string, unknown>) => run(ops, "sketch.move", params);
 
 describe("the world motion", () => {
   it("turns about X, then Y, then Z through the centre, then shifts (sketch_3d_frame_tests.rs:116-149)", () => {
@@ -198,7 +198,7 @@ describe("sketch.move spatial", () => {
     expect(e.radius).toBeCloseTo(4, 9);
     expectClose(e.origin, [53, 4, 15], 1e-7);
     // A cold replay of the log places the copies as they were made.
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
     expect(cold.sketches().at(-1)!.wires).toEqual(v.wires);
     expect(cold.sketches().at(-1)!.options?.three_d).toBe(true);
   });
@@ -277,12 +277,12 @@ describe("sketch.move spatial", () => {
 });
 
 describe("sketch.move z in a 3D sketch", () => {
-  function open3d(): PilotCadOps {
+  function open3d(): DesignOps {
     const ops = flat();
     run(ops, "sketch.options", { sketch_3d: true });
     return ops;
   }
-  const only = (ops: PilotCadOps) => view(ops).wires ?? [];
+  const only = (ops: DesignOps) => view(ops).wires ?? [];
 
   // Value: protects=upstream sketch_3d_frame_tests.rs:1625-1702 (a line, lone points and a picked spline point leave the
   // plane by z: the line as a fresh 3D line, a point as a 3D point, a spline bent at its picked point); fails_when=the
@@ -383,7 +383,7 @@ describe("sketch.move z in a 3D sketch", () => {
     expectClose(arcInfo.start, [10, 0, 8], 1e-9);
     expectClose(arcInfo.end, [-10, 0, 8], 1e-9);
     expect(arcInfo.sweep_deg).toBeCloseTo(180, 9);
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
     expect(cold.sketches().at(-1)!.wires).toEqual(view(ops).wires);
 
     // 2) Planar move of a 3D wire with `z` omitted; no-op `z: 0` refused.
@@ -408,7 +408,7 @@ describe("sketch.move z in a 3D sketch", () => {
     // 4) In-plane spatial copy of a 3D wire when `sketch_3d` was off matches cold replay (`three_d: true`).
     move(ops2, { entities: [w3], copy: true, spatial: { translate: [2, 0, 0] } });
     expect(view(ops2).options?.three_d).toBe(true);
-    const cold2 = PilotCadOps.fromEntries(kernel, solver, ops2.entries().map((x) => x.entry));
+    const cold2 = DesignOps.fromEntries(kernel, solver, ops2.entries().map((x) => x.entry));
     expect(cold2.sketches().at(-1)!.options?.three_d).toBe(true);
 
     // 5) Loaded log validation rejects bad `z` and `spatial` on open (loadedParamsError), and accepts valid ones.

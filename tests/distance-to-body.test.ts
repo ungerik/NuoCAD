@@ -1,10 +1,10 @@
 // inspect.distance_to_body (upstream crates/engine/src/cmd/inspect.rs at 0b976da3bc2406ccde5b057f049805e1a13a8ab6), called
-// through PilotCadOps as an agent calls it. The cases of upstream's inspect_tests.rs with their exact values, then what
+// through DesignOps as an agent calls it. The cases of upstream's inspect_tests.rs with their exact values, then what
 // the kernel makes hard: points right next to the skin, corners that lean in, cavities and bodies in several pieces,
 // against the solids' formulas.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { inspectDistanceToBody, type DistanceToBodyResult } from "../src/ops/commands/inspect.distance_to_body.js";
 import { validate } from "../src/ops/schema.js";
 import type { Vec3 } from "../src/kernel/types.js";
@@ -12,24 +12,24 @@ import { stlBinary } from "../src/ops/stl.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const ID = "inspect.distance_to_body";
-const fresh = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const distances = (ops: PilotCadOps, body: string, points: readonly (readonly number[])[]): DistanceToBodyResult => {
+const fresh = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const distances = (ops: DesignOps, body: string, points: readonly (readonly number[])[]): DistanceToBodyResult => {
   const r = must(ops.read(ID, { body, points })) as DistanceToBodyResult;
   expect(validate(ID, inspectDistanceToBody.result!, r)).toBeNull();
   expect(r.results).toHaveLength(points.length);
   return r;
 };
-const signed = (ops: PilotCadOps, body: string, points: readonly (readonly number[])[]) => distances(ops, body, points).results.map((r) => r.distance_mm);
+const signed = (ops: DesignOps, body: string, points: readonly (readonly number[])[]) => distances(ops, body, points).results.map((r) => r.distance_mm);
 
 /** The surface of the face a result names, on the body as it stands. */
-function surfaceOf(ops: PilotCadOps, body: string, face: { step: string; role: string } | null) {
+function surfaceOf(ops: DesignOps, body: string, face: { step: string; role: string } | null) {
   const b = ops.displayBodies().find((x) => x.name === body)!;
   return kernel.faceSurfaces(b.body)[b.topology!.faces.findIndex((f) => f.role === face?.role)];
 }
 
 /** Upstream's block: a 20 mm cube with an 8 mm bore through its middle. */
-function boredBlock(): PilotCadOps {
+function boredBlock(): DesignOps {
   const ops = fresh();
   run(ops, "solid.box", { length: 20, width: 20, height: 20, name: "Block" });
   run(ops, "solid.cylinder", { radius: 4, height: 20, base: [10, 10, 0], operation: "cut", targets: ["Block"] });

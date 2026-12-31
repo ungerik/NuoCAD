@@ -56,7 +56,6 @@ export default defineConfig({
         viewer: "src/lib/viewer.ts",
         worker: "src/lib/worker.ts",
         kernel: "src/lib/kernel.ts",
-        replicad: "src/lib/replicad.ts",
         mcp: "src/lib/mcp.ts",
         "mcp/server": "src/lib/mcp-server.ts",
         // package.json's bin, not an export: no declarations (tsconfig.lib.json leaves it out).

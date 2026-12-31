@@ -7,34 +7,34 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { MAX_ID_CHARS } from "../src/log/document.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
 import { uniqueBodyName } from "../src/ops/bodyMotion.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { stlBinary } from "../src/ops/stl.js";
 import type { Vec3 } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const roleOf = (ops: PilotCadOps, step: string, normal: Vec3) => stepOf(ops, step).topology!.faces.find((f) => f.normal.every((v, i) => Math.abs(v - normal[i]!) < 1e-6))!.role;
-const statuses = (ops: PilotCadOps) => [...new Set(ops.getState().steps.map((s) => s.status))];
+const fresh = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const roleOf = (ops: DesignOps, step: string, normal: Vec3) => stepOf(ops, step).topology!.faces.find((f) => f.normal.every((v, i) => Math.abs(v - normal[i]!) < 1e-6))!.role;
+const statuses = (ops: DesignOps) => [...new Set(ops.getState().steps.map((s) => s.status))];
 
-function expectBox(ops: PilotCadOps, name: string, min: Vec3, max: Vec3): void {
+function expectBox(ops: DesignOps, name: string, min: Vec3, max: Vec3): void {
   const m = ops.getState().bodies.find((b) => b.name === name)!.measures;
   expectClose(m.bbox.min, min, 1e-6);
   expectClose(m.bbox.max, max, 1e-6);
 }
 
 /** The design built again from its log as a file holds it, which must be the design as it stands. */
-function expectReopens(ops: PilotCadOps): void {
+function expectReopens(ops: DesignOps): void {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
-  const cold = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets: ops.assets });
+  const cold = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets: ops.assets });
   expect(cold.getState().steps.map((s) => [s.stepId, s.status])).toEqual(ops.getState().steps.map((s) => [s.stepId, s.status]));
   expect(cold.getState().bodies).toEqual(ops.getState().bodies);
 }
 
 /** A 4 mm square boss, 5 mm high, joined to `body` on a face it names. */
-function boss(ops: PilotCadOps, face: { step: string; role: string }, body: string): string {
+function boss(ops: DesignOps, face: { step: string; role: string }, body: string): string {
   must(ops.sketch.create({ plane: { face } }, meta(ops, "on the face")));
   must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [9, 9] }, meta(ops, "a boss")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -42,7 +42,7 @@ function boss(ops: PilotCadOps, face: { step: string; role: string }, body: stri
 }
 
 /** Two surface bodies 20 mm wide and 10 mm high in the XZ plane, SheetA at x 0 and SheetB at x 100. */
-function sheets(ops: PilotCadOps): void {
+function sheets(ops: DesignOps): void {
   for (const [name, x] of [["SheetA", 0], ["SheetB", 100]] as const) {
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a line")));
     must(ops.sketch.line({ points: [[x, 0], [x + 20, 0]] }, meta(ops, "a line")));
@@ -52,7 +52,7 @@ function sheets(ops: PilotCadOps): void {
 }
 
 /** Closed mesh cubes imported at the given x, each in the component its import makes; moved into the root component. */
-function meshCubes(ops: PilotCadOps, ...cubes: readonly (readonly [name: string, x: number, size: number])[]): void {
+function meshCubes(ops: DesignOps, ...cubes: readonly (readonly [name: string, x: number, size: number])[]): void {
   for (const [name, x, size] of cubes) {
     const corner = (i: number) => [(i & 1 ? size : 0) + x, i & 2 ? size : 0, i & 4 ? size : 0];
     const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
@@ -177,9 +177,9 @@ describe("a move whose bodies are edited", () => {
 describe("a moved or mirrored body beside its components", () => {
   const placed = (x: number) => [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0];
   /** A component placed at x, active from here on; its id. */
-  const part = (ops: PilotCadOps, name: string, x = 0) => must(ops.component.create({ name, transform: placed(x) as never }, meta(ops, name))).component!;
-  const root = (ops: PilotCadOps) => run(ops, "component.activate", { component: "root" });
-  const shift = (ops: PilotCadOps, component: string) => run(ops, "occurrence.move", { occurrence: component, translate: [50, 0, 0], move_grounded: true });
+  const part = (ops: DesignOps, name: string, x = 0) => must(ops.component.create({ name, transform: placed(x) as never }, meta(ops, name))).component!;
+  const root = (ops: DesignOps) => run(ops, "component.activate", { component: "root" });
+  const shift = (ops: DesignOps, component: string) => run(ops, "occurrence.move", { occurrence: component, translate: [50, 0, 0], move_grounded: true });
 
   it("an image, a copy and a body added on an edit stay where they were made when the component read moves", () => {
     const mirrored = fresh();
@@ -264,7 +264,7 @@ describe("a moved or mirrored body beside its components", () => {
 
 describe("what a moved body carries", () => {
   /** The looks on `name`'s faces: each face's middle and its look. */
-  const painted = (ops: PilotCadOps, name: string) => {
+  const painted = (ops: DesignOps, name: string) => {
     const d = ops.displayBodies().find((b) => b.name === name)!;
     return d.looks!.faces.map(([i, look]) => [d.topology!.faces.find((f) => f.index === i)!.center.map((v) => Math.round(v * 10) / 10), look.name]);
   };

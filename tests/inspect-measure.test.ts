@@ -2,12 +2,12 @@
 // measure_and_document_inspect_count_and_page test): twelve 4 mm cubes, counted, paged and refused as upstream does.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, kernel, must, refused, solver } from "./support.js";
 
 /** Upstream's twelve Part0..Part11, 4 mm cubes on a 10 mm grid of four columns (corner [(i % 4) * 10, (i / 4) * 10, 0]). */
-function twelveParts(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function twelveParts(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   for (let i = 0; i < 12; i++) {
     const x = (i % 4) * 10;
     const y = Math.floor(i / 4) * 10;
@@ -91,6 +91,6 @@ describe("inspect.measure count_only and paging", () => {
       expect(e.what, JSON.stringify(extra)).toContain("Part11");
     }
     // An empty design: the one body named is refused as well, the count not read.
-    expect(refused(new PilotCadOps(kernel, solver).inspect.measure({ body: "A", count_only: true }), "BadParams").context["pointer"]).toBe("/body");
+    expect(refused(new DesignOps(kernel, solver).inspect.measure({ body: "A", count_only: true }), "BadParams").context["pointer"]).toBe("/body");
   });
 });

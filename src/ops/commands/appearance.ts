@@ -16,7 +16,7 @@ import { badParams, fail, ok, type Result } from "../errors.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { bodyMaterial } from "../materials.js";
 import { nameOfMaker } from "../requirements.js";
-import { array, flag, nullable, number, object, oneOf, optional, string, tuple, union } from "../schema.js";
+import { array, flag, nullable, number, object, oneOf, optional, string, tuple } from "../schema.js";
 
 const lookReply = object({ name: string("the library appearance's name, or the look's label (`Custom` for a plain colour)"), color: string('"#rrggbb"'), opacity: number("0 (clear) to 1 (opaque)") });
 const spot = object({ body: string(), point: tuple([number(), number(), number()]) });

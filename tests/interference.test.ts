@@ -1,9 +1,9 @@
 // inspect.interference (upstream crates/engine/src/cmd/interference.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223),
-// called through PilotCadOps.read as an agent calls it. The oracle values are exact for boxes: an overlap is the volume
+// called through DesignOps.read as an agent calls it. The oracle values are exact for boxes: an overlap is the volume
 // of the shared box.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { KernelFailure } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -11,7 +11,7 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 /** A: 40 × 30 × 20 from the origin. C overlaps A by 5 × 30 × 20 (x 35..50). B touches C's far side (x 50..60). Far is
  *  well away. */
 function design() {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const a = box(ops, { name: "A" }).extrude;
   const c = box(ops, { p0: [35, 0], p1: [50, 30], name: "C" }).extrude;
   box(ops, { p0: [50, 0], p1: [60, 30], name: "B" });
@@ -19,7 +19,7 @@ function design() {
   return { ops, a, c };
 }
 
-const interference = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.interference", params)) as InterferenceResult;
+const interference = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.interference", params)) as InterferenceResult;
 
 describe("inspect.interference", () => {
   // Value: protects=upstream's interference list: the overlapping pair with its volume, box and centre, marked unintended,
@@ -47,7 +47,7 @@ describe("inspect.interference", () => {
 
   // Upstream a_call_with_no_pair_says_nothing_was_checked (#34511), for both commands.
   it("says nothing was checked when no pair is left to check", () => {
-    const one = new PilotCadOps(kernel, solver);
+    const one = new DesignOps(kernel, solver);
     box(one, { name: "A" });
     expect(interference(one)).toMatchObject({ count: 0, note: expect.stringContaining("nothing was checked for interference and `count: 0` does not mean the bodies are clear") });
     expect(must(one.read("inspect.clearance", {}))).toMatchObject({ overlaps: [], near: [], note: expect.stringContaining("fewer than two solid bodies are in play") });
@@ -149,7 +149,7 @@ describe("inspect.interference, after review", () => {
         return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
       },
     });
-    const fresh = PilotCadOps.fromEntries(failing, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(failing, solver, ops.entries().map((e) => e.entry));
     expect(fresh.getState().steps.find((s) => s.command === "solid.combine")!.status).not.toBe("ok");
     const r = interference(fresh, { bodies: ["A", "C"] });
     expect(r.count).toBe(1);

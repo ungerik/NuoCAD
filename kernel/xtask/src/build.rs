@@ -33,9 +33,8 @@ fn options() -> Vec<String> {
     all
 }
 
-/// The flags of the OCCT inside `replicad-opencascadejs` 1.2.1 (opencascade.js, build-configs/configurations.json,
-/// "single-threaded"), so that the old and the new adapter are compared on the same code. `-gline-tables-only` is added:
-/// it changes no instruction and is what the symbols file is made of.
+/// The flags OCCT is compiled with: those of opencascade.js (build-configs/configurations.json, "single-threaded"), and
+/// `-gline-tables-only`, which changes no instruction and is what the symbols file is made of.
 const FLAGS: &[&str] =
     &["-msimd128", "-fwasm-exceptions", "-DIGNORE_NO_ATOMICS=1", "-DOCCT_NO_PLUGINS", "-DOCCT_NO_DUMP", "-UOCC_CONVERT_SIGNALS", "-gline-tables-only"];
 

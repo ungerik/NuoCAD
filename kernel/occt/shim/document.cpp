@@ -1,6 +1,4 @@
 // STEP files with names, colours and assemblies. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipe is that of NuoCAD's adapter (src/kernel/replicad.ts: writeXcaf).
 #include "copies.hxx"
 #include "guard.hxx"
 #include "kept.hxx"

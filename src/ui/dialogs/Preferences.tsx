@@ -14,6 +14,7 @@ import { useMcpTutorial } from "../mcpTutorial";
 import { ComputePage } from "./ComputePage";
 import { ThemeGallery } from "./ThemeGallery";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
+import { useModalBackdrop } from "./modal";
 
 const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const rgb = (h: string): Rgb | null => {
@@ -195,21 +196,8 @@ export function PreferencesWindow() {
   const p = usePrefs((s) => s.prefs);
   useThemeRegistry();
   const search = useRef<HTMLInputElement>(null);
-  const backdrop = useRef<HTMLDivElement>(null);
+  const backdrop = useModalBackdrop(w.open);
   const pending = applyPending(w);
-  // Modal: the rest of the app is inert while the window is open, so Tab and Shift+Tab stay in it and nothing behind it
-  // can be focused or pressed; the focus goes back where it was when the window closes.
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!w.open || !own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
-    return () => {
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, [w.open]);
   useEffect(() => {
     if (!w.open) return;
     // The keyboard goes into the window (the gear that opened it keeps no focus behind it).

@@ -1,10 +1,10 @@
 // Ellipses in the sketcher, ported from solidcraft's crates/engine/src/cmd/sketch_create.rs (ellipse) and
-// crates/sketch/src/model.rs (CurveKind::Ellipse, exact_segs), called through PilotCadOps as an agent would. Expected
+// crates/sketch/src/model.rs (CurveKind::Ellipse, exact_segs), called through DesignOps as an agent would. Expected
 // values are analytic (π·a·b, the ellipse's implicit equation, a tangent line's touch) or upstream tests' own:
 // ellipse_splines_conic (sketch_modify_tests.rs), drawing_commands_return_the_ids_they_create (sketch_ids_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
@@ -12,18 +12,18 @@ import { addEllipse, addLine, addPoint, emptySketch, type SketchEllipse } from "
 import { findProfiles, loopPolyline } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const ellipse = (ops: PilotCadOps, id = "e1") => view(ops).curves.find((c) => c.id === id) as SketchEllipse;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const ellipse = (ops: DesignOps, id = "e1") => view(ops).curves.find((c) => c.id === id) as SketchEllipse;
 const dof = (r: { evaluation: { sketch?: unknown } }) => (r.evaluation.sketch as { dof: number }).dof;
 /** How far `q` is off the ellipse's implicit equation (0 on the curve). */
-function offEllipse(ops: PilotCadOps, q: readonly [number, number], id = "e1"): number {
+function offEllipse(ops: DesignOps, q: readonly [number, number], id = "e1"): number {
   const e = ellipse(ops, id), c = pos(ops, e.center), mj = pos(ops, e.major);
   const a = Math.hypot(mj[0] - c[0], mj[1] - c[1]), ux = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a] as const;
   const x = (q[0] - c[0]) * ux[0] + (q[1] - c[1]) * ux[1], y = -(q[0] - c[0]) * ux[1] + (q[1] - c[1]) * ux[0];

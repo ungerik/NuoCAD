@@ -1,7 +1,7 @@
 // sketch.export_dxf (upstream crates/engine/src/cmd/sketch_import.rs export_dxf at 578451de; dxfops.ts): a sketch as
 // DXF text. NuoCAD's core writes no files, so it returns the text and is a read (`path` is refused; a host's `file` tool
 // takes it, src/ops/exportPath.ts). Defined here for its
-// schemas and effects; PilotCadOps answers it with the checks it had before the registry (ownChecks: null is absent,
+// schemas and effects; DesignOps answers it with the checks it had before the registry (ownChecks: null is absent,
 // `units` is read in any case, and the export gate answers before the sketch is looked up).
 
 import { DXF_UNITS } from "../../sketch/dxf.js";

@@ -1,6 +1,5 @@
-//! Join, cut and intersect. Translated from src/kernel/replicad.ts: `boolean`, `runBoolean`, `mergedBoolean`,
-//! `withSeams` and the checks of what OCCT answered (`saidByVolume`, `wrongPlainBoolean`, `misplaced`, `underFaces`); how
-//! each limit was measured is written there.
+//! Join, cut and intersect, and the checks of what OCCT answered. How its limits were measured: kernel/README.md,
+//! "Where the limits come from".
 
 use crate::body::Body;
 use crate::fault::{Explain, Fault, Result, not_built, refused};
@@ -232,7 +231,7 @@ fn run_with(kind: BooleanKind, args: &[Operand], tools: &[Operand], merge: bool,
     let body = Body::of(whole.unwrap_or(answer));
     if helical {
         let [x, y] = [args, tools].map(|side| side.iter().map(|x| x.body).collect::<Vec<_>>());
-        // The volume is not enough: kernel/geom/src/doubts.rs.
+        // The volume is not enough: kernel/geom/src/boolean_check.rs.
         let kept = trace::stage("compare", || Ok::<_, Fault>(allowed(kind, &x, &y, &body)? && !lost_material(kind, &x, &y, &body)?))?;
         if !trace::check(format!("the {name} lost nothing at the helical faces"), kept) {
             return Err(not_built("boolean", LOST_AT_HELIX, with_helix()));

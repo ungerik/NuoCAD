@@ -822,12 +822,8 @@ export function references(expr: string): string[] {
   return out;
 }
 
-/** The expression with every reference to `oldName` renamed to `newName`, the text otherwise kept. */
-export function renameReference(expr: string, oldName: string, newName: string): string {
-  return renameReferences(expr, (name) => (name === oldName ? newName : null));
-}
-
-/** The expression with every reference renamed at once to what `lookup` gives for it (null: kept). */
+/** The expression with every reference renamed at once to what `lookup` gives for it (null: kept), the text otherwise
+ *  kept. */
 export function renameReferences(expr: string, lookup: (name: string) => string | null): string {
   let spans: Span[];
   try {
@@ -869,25 +865,6 @@ function joinsNumber(newName: string, oldName: string, rest: string): boolean {
   };
   const [exponent, stopsMixed] = starts(newName);
   return exponent || (stopsMixed && !starts(oldName)[1]);
-}
-
-/** Is the expression just a number, with or without a unit, like `20`, `20 mm` or `-1.5 in`? A definition is not. */
-export function isLiteral(s: string): boolean {
-  if (definition(s) !== null) return false;
-  const all = tryLex(s);
-  if (all === null) return false;
-  const toks = isOp(all[0], "-+") ? all.slice(1) : all;
-  const [a, b] = toks;
-  if (toks.length === 1) return a?.t === "num";
-  return toks.length === 2 && a?.t === "num" && b?.t === "id" && unitValue(b.id) !== null;
-}
-
-/** Is the expression a bare number without a unit, like `20`, `-1.5`, `2,5` or `2 1/8`? A leading `=` only marks a
- *  formula, so `=20` is the same bare number. */
-export function isBareNumber(s: string): boolean {
-  if (!isLiteral(s)) return false;
-  const toks = tryLex(s) ?? [];
-  return (toks.length === 1 && toks[0]?.t === "num") || (toks.length === 2 && isOp(toks[0], "-+") && toks[1]?.t === "num");
 }
 
 // ---- The parser -----------------------------------------------------------------------------------------------------
@@ -1557,13 +1534,6 @@ export function evaluateParams(
     }
   }
   return { values: done, errors };
-}
-
-/** Dependency edges between parameters: each parameter with each parameter it reads. */
-export function paramEdges(defs: readonly ParamDef[]): [user: string, used: string][] {
-  const out: [string, string][] = [];
-  for (const p of defs) for (const r of references(p.expression)) out.push([p.name, r]);
-  return out;
 }
 
 /** The parameters whose definitions depend on each other in a loop. The loops are the groups of parameters that reach

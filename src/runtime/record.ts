@@ -77,9 +77,6 @@ export interface RecordedInput {
   readonly intent: string;
 }
 
-/** Whether a calls file holds input steps, which replay only in the app. */
-export const hasInput = (file: CallsFile): boolean => file.calls.some((c) => "input" in c);
-
 /** Where `got` departs from `want` (every key of `want`, recursively; lists item by item and of one length), or null. */
 export function departure(want: unknown, got: unknown, at = "", tolerance = 0): string | null {
   if (Array.isArray(want)) {

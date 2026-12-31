@@ -1,6 +1,6 @@
-//! Rounds on a solid's edges. Translated from src/kernel/replicad.ts: `filletedShape`, `roundedEdges` and what they call; how
-//! each limit was measured is written there. OCCT calls a round done that lost a hole or a boss it runs over, or that runs
-//! through one: the checks are in `flaw`, and the way around, a round without the hole and the hole cut again, in `around`.
+//! Rounds on a solid's edges. OCCT calls a round done that lost a hole or a boss it runs over, or that runs through
+//! one: the checks are in `flaw`, and the way around, a round without the hole and the hole cut again, in `around`. How
+//! its limits were measured: kernel/README.md, "Where the limits come from".
 
 mod around;
 pub mod features;

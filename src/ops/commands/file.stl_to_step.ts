@@ -18,7 +18,7 @@ import { KernelFailure } from "../../kernel/types.js";
 import { meshAssetFormat } from "../assets.js";
 import { badParams, fail, kernelFailed, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { DEFAULT_CONVERT_TOLERANCE, MESH_READING, meshWarning } from "../../mesh/import.js";
+import { DEFAULT_CONVERT_TOLERANCE, meshWarning } from "../../mesh/import.js";
 import { array, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { importedName, uniqueBodyNames, withStepHeader } from "../step.js";
 import { INSERT_MESH_UNITS } from "./file.insert_mesh.js";
@@ -68,7 +68,7 @@ export const fileStlToStep = defineCommand({
   },
   read: (p, doc) => {
     const tolerance = p.tolerance ?? DEFAULT_CONVERT_TOLERANCE;
-    const file = doc.replayer.meshFile(p.input, { gap: 0, units: p.units }, MESH_READING);
+    const file = doc.replayer.meshFile(p.input, { gap: 0, units: p.units });
     if ("error" in file) return fail(badParams(ID, "/input", `an STL file the reader takes (${file.error})`, p.input));
     if (!file.meshes.length) return fail(badParams(ID, "/input", "an STL with a mesh in it: the STL contains no mesh bodies", p.input));
     const open = file.meshes.find((m) => m.kind !== "body");

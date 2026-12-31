@@ -5,15 +5,14 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 builds its solids and solves its sketches with it. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations that are
-  built, each compared with the adapter before it, `src/kernel/replicad.ts`, which stays selectable until step KM4 (removing
-  replicad): the gate's
-  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), and since step KM2 (moving the operations) those for solids and
-  for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
+  ([docs/kernel-api.md](../docs/kernel-api.md)). `METHODS` in `src/kernel/requests.ts` lists the operations. How each
+  was carried over from the TypeScript kernel before it: the first ones
+  ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), those for solids and for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
   ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts
   ([docs/kernel-km2-sweeps.md](../docs/kernel-km2-sweeps.md)), those for STEP files, meshes and sections
   ([docs/kernel-km2-exchange-sections.md](../docs/kernel-km2-exchange-sections.md)), and those for surfaces
-  ([docs/kernel-km2-surfaces.md](../docs/kernel-km2-surfaces.md)): all of them.
+  ([docs/kernel-km2-surfaces.md](../docs/kernel-km2-surfaces.md)). Where their measured limits are explained:
+  ["Where the limits come from"](#where-the-limits-come-from) below.
 - **Sketches,** the plan's steps KS1 (sketches in the API) and KS3 (the switch from PlaneGCS): a sketch is solved by a
   request, which upstream solidcraft's Rust sketch solver answers. The app, the package `nuocad` and the desktop app run it.
 
@@ -45,8 +44,8 @@ first build needs the network once to fetch the container base and OpenCascade:
 scripts/kernel/container.sh cargo run -p xtask -- occt                 # once, 4.5 to 6.5 min on a fast machine (20 to 26 in CI)
 scripts/kernel/dev.sh                                                  # the release module, into kernel/build/module, and the build for tests
 bunx vitest run --config scripts/kernel/vitest.config.ts               # its own checks
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # against replicad's adapter, on the gate's frozen set
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test, bodies handed over
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # another build against the one that ships, on the frozen set
+bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test
 scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
 scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
 bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
@@ -56,11 +55,11 @@ scripts/kernel/newest.sh                                               # the sam
 ```
 
 `scripts/test.sh --kernel` runs that lane and the sketch solver's (below). Without `--checked` only the release build, with
-the build for tests beside it, is built and checked. The release lane runs the frozen comparison set three times: as it is, with unrelated memory allocated before each
-call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through `tests/kernel-gate/module-through-bytes.ts` to check that no
-operation changes the bodies it is given (`module-through-bytes.ts` wraps every method in `MODULE_METHODS` and bodies
-carried over from replicad's adapter, so adding `--every-test` checks all built operations across the suite; direct cases sit
-in `tests/kernel-module/inputs.check.ts`). The three checked builds (assertions, address sanitizer and undefined behaviour
+the build for tests beside it, is built and checked. The release lane runs the frozen comparison set twice: with unrelated
+memory allocated before each call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through
+`tests/kernel-gate/module-through-bytes.ts` to check that no operation changes the bodies it is given
+(`module-through-bytes.ts` wraps every method in `METHODS`, so adding `--every-test` checks all operations across the
+suite; direct cases sit in `tests/kernel-module/inputs.check.ts`). The three checked builds (assertions, address sanitizer and undefined behaviour
 sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run that unchanged-inputs
 comparison on the frozen set. `bun scripts/kernel/symbols.ts <module folder>` reads a crash stack from standard input and turns its
@@ -69,6 +68,19 @@ WebAssembly function numbers into names and source lines using the symbols file 
 Build outputs live in the Docker volume `nuocad-kernel-build`. Compiled OCCT libraries are shared by all checkouts, while
 each checkout has its own folder `checkout-<hash>` (about 600 MB) that stays in the volume when the checkout is deleted
 (`docker volume rm nuocad-kernel-build` removes the whole volume).
+
+## Where the limits come from
+
+The operations were translated from the TypeScript kernel `src/kernel/replicad.ts`, which NuoCAD had up to version 0.21.0,
+and give the answers it gave. Many of its limits (how near counts as the same point, how much volume a cut may lose, when
+OCCT's answer is thrown away and another way tried) were measured, each on the parts that went wrong before. What each was
+measured on is written beside it there, in functions of mostly the same names:
+
+```
+git show 839f46ad3:src/kernel/replicad.ts
+```
+
+Read that before you change a limit in `ops`, and write what you measure beside the limit here.
 
 ## Getting the sketch solver's file
 
@@ -79,8 +91,8 @@ change of one of them the tests and builds stop and say to run the script again.
 release `sketch-solver-<name>`, and builds it where there is none.
 
 **Publishing** such a release spares those who only work on the rest of NuoCAD the build. It is by hand, from a commit on
-`main`, and with the owner's word: `NUOCAD_SKETCH_PUBLISH=<name> scripts/kernel/sketch-file.sh --publish`. `--pack` makes
-the same files and uploads nothing. CI needs no release: one job builds the file for the others
+`main`, after every merge that changes the file and without asking first (*(Owner, 2026-12-31.)*):
+`NUOCAD_SKETCH_PUBLISH=<name> scripts/kernel/sketch-file.sh --publish`. `--pack` makes the same files and uploads nothing. CI needs no release: one job builds the file for the others
 (`.github/workflows/sketch-solver.yml`) and keeps it under its name.
 
 ## Building the sketch solver
@@ -156,7 +168,7 @@ NuoCAD's own code here is under the MIT licence ([LICENSE-MIT](LICENSE-MIT)) or 
 the same two licences as NuoCAD's. What follows other projects is listed in [ATTRIBUTION.md](../ATTRIBUTION.md); their notices are in [NOTICE](NOTICE).
 
 A module built from this contains OCCT (LGPL 2.1 with Open CASCADE's exception), and its folder has the list of all that is
-in it, `LICENCES.txt`. None is published yet: giving one to others has conditions, which
+in it, `LICENCES.txt`. Giving one to others has conditions, which
 [docs/kernel-api.md](../docs/kernel-api.md#publishing-a-module) lists with the scripts that meet them.
 
 A file built from `wasm-sketch` contains upstream solidcraft's sketch solver (MIT or Apache-2.0). Only with the feature

@@ -332,11 +332,3 @@ export function pickedFarSideAlong(m: SketchModel, c: string, other: string, at:
   const along = dir && cc && oc && c !== other && round(cc) && round(oc) ? farSideAlong(centerOf(m, cc), centerOf(m, oc), at, dir) : null;
   return along ?? pickedFarSide(m, c, other, at);
 }
-
-/** Upstream picked_far_edge_from_point: whether a click at `at` on circle or arc `c` picks its far edge for a dimension
- *  from point `p` that measures along `axis` (3680647ea1). False for any other curve. */
-export function pickedFarEdgeFromPoint(m: SketchModel, c: string, p: string, at: Vec2, axis: LinearAxis | undefined): boolean {
-  const cc = m.curves.find((x) => x.id === c), q = m.points.find((x) => x.id === p);
-  if (!cc || !round(cc) || !q) return false;
-  return farEdgeFromPoint(centerOf(m, cc), radius(m, cc), q.pos, at, axisDir(axis));
-}

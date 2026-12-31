@@ -3,7 +3,7 @@
 // whose dimensions are further than 10 mm from what is drawn, as the kernel's solver may, until it is told where to start.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { curveById, dist, lineEnds, type SketchModel } from "../src/sketch/model.js";
 import { SolverCrashed, SolverRestarting, type SketchSolver, type SolveOptions } from "../src/sketch/solver.js";
 import { kernel, meta, must, solver } from "./support.js";
@@ -32,7 +32,7 @@ const asked10 = (asked: Asked): SketchSolver => ({
 
 /** A line drawn 20 long, dimensioned at 20. */
 function dimensioned(asked: Asked) {
-  const ops = new PilotCadOps(kernel, asked10(asked));
+  const ops = new DesignOps(kernel, asked10(asked));
   const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
   must(ops.sketch.line({ points: [[5, 5], [25, 5]], infer: false, connect: false }, meta(ops, "a line")));
   const length = must(ops.sketch.dimension({ entities: ["l1"], type: "length", value: 20 }, meta(ops, "its length"))).feature!;
@@ -41,7 +41,7 @@ function dimensioned(asked: Asked) {
 }
 /** The lengths of the states that were given. */
 const given = (asked: Asked) => [...new Set(asked.filter((x) => x !== null))].sort((a, b) => a - b);
-const now = (ops: PilotCadOps) => lengthOf(ops.sketches().at(-1)! as unknown as SketchModel);
+const now = (ops: DesignOps) => lengthOf(ops.sketches().at(-1)! as unknown as SketchModel);
 
 describe("the last solved state of a sketch", () => {
   it("is the one before the change, however far that is from the drawing", () => {
@@ -62,7 +62,7 @@ describe("the last solved state of a sketch", () => {
     for (let i = 0; i < 40; i++) must(ops.undo(meta(ops, "back")));
     const points = ops.sketches().at(-1)!.points;
     asked.length = 0;
-    const again = PilotCadOps.fromEntries(kernel, asked10(asked), ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, asked10(asked), ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points).toEqual(points);
     expect(given(asked)).toEqual([28, 36]);
     must(ops.undo(meta(ops, "back")));
@@ -94,7 +94,7 @@ describe("the last solved state of a sketch", () => {
     } };
     const drawn = dimensioned(asked);
     must(drawn.ops.amend(drawn.length, { value: 28 }, meta(drawn.ops, "longer")));
-    const open = () => PilotCadOps.fromEntries(kernel, flaky, drawn.ops.entries().map((e) => e.entry));
+    const open = () => DesignOps.fromEntries(kernel, flaky, drawn.ops.entries().map((e) => e.entry));
     fails = new SolverRestarting("starting again");
     const ops = open();
     expect(ops.amend(drawn.length, { value: 36 }, meta(ops, "longer")).ok).toBe(false);
@@ -120,7 +120,7 @@ describe("the last solved state of a sketch", () => {
 
   it("has a projection where the sketch it is from was edited to since", () => {
     const states: SketchModel[] = [], asked: Asked = [], works = asked10(asked);
-    const ops = new PilotCadOps(kernel, { ...works, solve: (m, { solved, ...options } = {}) =>
+    const ops = new DesignOps(kernel, { ...works, solve: (m, { solved, ...options } = {}) =>
       works.solve(m, { ...options, ...(solved ? { solved: () => { const from = solved(); if (from) states.push(from); return from; } } : {}) }) });
     const from = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
     const circle = must(ops.sketch.circleCenter({ center: [0, 40], radius: 3 }, meta(ops, "a circle"))).created!.curves[0]!;
@@ -142,7 +142,7 @@ describe("the last solved state of a sketch", () => {
   });
 
   it("is the one before the sketch a projection is from was edited, not one further back", () => {
-    const asked: Asked = [], ops = new PilotCadOps(kernel, asked10(asked));
+    const asked: Asked = [], ops = new DesignOps(kernel, asked10(asked));
     const from = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature!;
     const circle = must(ops.sketch.circleCenter({ center: [0, 40], radius: 3 }, meta(ops, "a circle"))).created!.curves[0]!;
     must(ops.sketch.finish({}, meta(ops, "done")));

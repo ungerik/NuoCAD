@@ -10,7 +10,6 @@
 //   - Supports branch listing/creation, commit history, loading any historical commit (`loadAt`), and git push/pull.
 
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,13 +38,12 @@ import {
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import { sha256Bytes } from "../util/sha256.js";
-import { loadDirectory, planDirectorySave, saveDirectory } from "./localFs.js";
+import { loadDirectory, planDirectorySave, saveDirectory, writeFileAtomic } from "./localFs.js";
 import { defaultRepoTemplate } from "./templates.js";
 import {
   StorageError,
   type CommitSummary,
   type LoadedProject,
-  type ProjectEncoding,
   type ProjectLocator,
   type ProjectSummary,
   type SavedState,
@@ -71,17 +69,6 @@ function isInsideDir(root: string, candidate: string): boolean {
 
 function hasGitMetaSegment(p: string, sep: string): boolean {
   return p.split(sep).some((s) => s.toLowerCase() === ".git");
-}
-
-function writeFileAtomicGit(target: string, bytes: Uint8Array): void {
-  const tmp = path.join(path.dirname(target), `.${path.basename(target).slice(0, 48)}.${randomUUID()}.tmp`);
-  try {
-    fs.writeFileSync(tmp, bytes, { flag: "wx" });
-    fs.renameSync(tmp, target);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
 }
 
 function assertRepoRelPath(repoReal: string, rel: string): string {
@@ -536,7 +523,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       await this.refuseIgnored(p.repoPath, [p.subpath], beside);
       refuseReplacing();
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      writeFileAtomicGit(target, bytes);
+      writeFileAtomic(target, bytes);
       stagePaths.push(p.subpath);
       digests = entryDigests(projectToEntries(whole));
     } else {
@@ -574,7 +561,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
     for (const [rel, bytes] of beside) {
       const abs = assertRepoRelPath(repoReal, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      writeFileAtomicGit(abs, bytes);
+      writeFileAtomic(abs, bytes);
       stagePaths.push(rel);
     }
 

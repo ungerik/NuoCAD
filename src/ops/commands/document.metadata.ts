@@ -5,16 +5,7 @@
 
 import { DESIGN_KEYS, properties } from "../metadata.js";
 import { defineCommand } from "../registry.js";
-import { nullable, object, string, type Schema } from "../schema.js";
-
-/** A JSON object of any keys (the metadata as saved): the schema builder's object() names its keys. */
-const anyObject = (description: string): Schema<Record<string, unknown>> => ({
-  kind: "object",
-  optional: false,
-  description,
-  check: (v, at) => (v !== null && typeof v === "object" && !Array.isArray(v) ? null : { pointer: at, expected: "an object", got: v }),
-  json: () => ({ type: "object", "x-kind": "object", description }),
-});
+import { anyObject, nullable, object, string } from "../schema.js";
 
 export const documentMetadata = defineCommand({
   id: "document.metadata",

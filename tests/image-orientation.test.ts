@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { decodeImage } from "../src/image/decode.js";
 import { exifOrientation, imageHeader, shownSize, turnUpright } from "../src/image/orientation.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { canvasHeight } from "../src/ops/canvas.js";
 import { loadTraceImage } from "../src/ops/canvasTrace.js";
 import { agentCall } from "./agent-call.js";
@@ -211,7 +211,7 @@ describe("an image's EXIF orientation (upstream image-orientation tests)", () =>
   });
 });
 
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<PilotCadOps["execute"]>;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<DesignOps["execute"]>;
 
 /** Upstream's drawing() (canvas_sketch.rs) stored 200 × 100 as a PNG with an eXIf of orientation 6: it shows 100 × 200. */
 function turnedDrawing(): Uint8Array {
@@ -229,7 +229,7 @@ describe("canvases of a turned picture (upstream #19112)", () => {
   it("a_turned_picture_is_traced_as_its_canvas_shows_it", () => {
     const bytes = turnedDrawing();
     expect(imageHeader(bytes)).toEqual({ format: "png", stored: [200, 100], orientation: 6 });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const path = must(ops.addAsset(bytes)).asset;
     const placed = must(run(ops, "canvas.insert", { path, plane: "XY", width: 50, name: "Photo" }));
     // The reply's pixels are as it shows; the canvas is twice as high as wide.
@@ -249,12 +249,12 @@ describe("canvases of a turned picture (upstream #19112)", () => {
     const entries = ops.entries().map((x) => x.entry);
     const insert = entries.find((e) => e.kind === "op" && e.command === "canvas.insert");
     expect(insert && insert.kind === "op" && insert.decided).toEqual({ format: "png", pixels: [200, 100], orientation: 6 });
-    const again = PilotCadOps.fromEntries(kernel, solver, entries);
+    const again = DesignOps.fromEntries(kernel, solver, entries);
     expect(again.getState().canvases[0]!.height).toBe(100);
   });
 
   it("a canvas without an orientation shows its picture as stored, as a design saved before does", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const path = must(ops.addAsset(picture())).asset;
     must(run(ops, "canvas.insert", { path, plane: "XY", width: 50 }));
     const entries = ops.entries().map((x) => x.entry);

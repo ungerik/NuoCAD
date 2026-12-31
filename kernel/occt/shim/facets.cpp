@@ -1,6 +1,4 @@
 // Flat faces, and faces that have triangles alone. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts: facetedSolid, meshShape, triangulatedMesh).
 #include "guard.hxx"
 
 #include <BRepBuilderAPI_MakeFace.hxx>

@@ -1,5 +1,4 @@
-//! Meshes: a closed one made a solid of flat faces, and the triangles of a STEP file's body. Translated from
-//! src/kernel/replicad.ts: `meshToSolid`, `facetedSolid`, `meshShape` and `triangulatedMesh`.
+//! Meshes: a closed one made a solid of flat faces, and the triangles of a STEP file's body.
 
 use crate::boolean::merged;
 use crate::fault::{Explain, Fault, Result, not_built, refused};

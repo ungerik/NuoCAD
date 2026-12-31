@@ -1,6 +1,6 @@
 {
   "name": "nuocad",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "description": "NuoCAD: a browser CAD app (a port of solidcraft's UI and command vocabulary) and its CAD runtime, as an app and as a package an embedding app installs (docs/library.md). The repository also holds the tooling of the solidcraft port (ledger, catalogue, doc checks). Installed as a tarball (docs/library.md), not from a registry.",
   "license": "BUSL-1.1 AND (MIT OR Apache-2.0)",
@@ -42,10 +42,6 @@
     "./kernel": {
       "types": "./dist/types/lib/kernel.d.ts",
       "import": "./dist/lib/kernel.js"
-    },
-    "./replicad": {
-      "types": "./dist/types/lib/replicad.d.ts",
-      "import": "./dist/lib/replicad.js"
     },
     "./kernel.wasm": "./dist/lib/nuocad-kernel.wasm",
     "./sketch-solver.wasm": "./dist/lib/sketch-solver.wasm",
@@ -99,8 +95,6 @@
     "@react-three/fiber": "^9.8.1",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
-    "replicad": "^1.2.2",
-    "replicad-opencascadejs": "^1.2.1",
     "three": "~0.188.0"
   },
   "peerDependenciesMeta": {
@@ -114,12 +108,6 @@
       "optional": true
     },
     "react-dom": {
-      "optional": true
-    },
-    "replicad": {
-      "optional": true
-    },
-    "replicad-opencascadejs": {
       "optional": true
     },
     "three": {
@@ -144,8 +132,6 @@
     "happy-dom": "21.0.4",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
-    "replicad": "^1.2.2",
-    "replicad-opencascadejs": "^1.2.1",
     "tailwindcss": "^4.3.5",
     "three": "~0.188.0",
     "tsx": "4.23.16",

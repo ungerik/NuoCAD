@@ -10,7 +10,7 @@ import { traceRegionColor, useTracePreview } from "../canvasTracePreview";
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { toScreen } from "./view";
-import type { Frame, Vec2, Vec3 } from "../../kernel/types";
+import type { Vec2 } from "../../kernel/types";
 import { toWorld } from "../../geom/frame";
 
 export function TraceRegionOverlay() {

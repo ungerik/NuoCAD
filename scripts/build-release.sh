@@ -34,9 +34,6 @@ printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a ful
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 
-# The library versions the source archives are for: a release never ships other builds beside their links.
-"$HERE/lgpl-sources.sh" installed
-
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-release.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 

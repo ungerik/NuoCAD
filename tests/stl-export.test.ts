@@ -1,21 +1,20 @@
 // file.save_mesh (step M4 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream crates/engine/src/cmd/file.rs
 // save_mesh and crates/io/src/lib.rs stl_binary, stl_ascii and MeshQuality at 0d753a903ace19a2d8c0ddee6f98d845df70b223),
-// called through PilotCadOps as an agent calls it: the bodies as an STL file from the print tessellation, returned as
+// called through DesignOps as an agent calls it: the bodies as an STL file from the print tessellation, returned as
 // data for the app to save. The files are read back here by a reader of the STL layout itself (84-byte header and count,
 // 50 bytes a facet; `solid … endsolid` text), and of a 3MF package (upstream crates/io/src/threemf.rs write_3mf), so a
 // writer bug cannot hide behind a reader that shares its code.
 
 import { unzipSync } from "fflate";
-import { drawRectangle, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
 import { KernelFailure, type Body, type GeometryKernel } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { chordFor, type SavedMesh } from "../src/ops/commands/file.save_mesh.js";
 import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, toBase64 } from "../src/ops/stl.js";
 import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
 import { cleanNote, cleanText } from "../src/ops/unicode.js";
 import { svgElements } from "../src/sketch/svg.js";
-import { box, kernel, kernelReads, meta, must, onReplicad, refused, solver } from "./support.js";
+import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
 
@@ -88,7 +87,7 @@ const binaryOf = (r: SavedMesh) => {
 };
 
 /** A cylinder of radius 12 and height 40 on XY, centred at (20, 20), named Pin. */
-function pin(ops: PilotCadOps) {
+function pin(ops: DesignOps) {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the pin's sketch")));
   must(ops.sketch.circleCenter({ center: [20, 20], radius: 12 }, meta(ops, "its section")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -102,7 +101,7 @@ describe("file.save_mesh", () => {
   // entry; why_new=M4, no export of bodies existed; seam=Replayer.printMesh (the kernel's print tessellation);
   // no_claim=how a slicer reads it.
   it("writes a box as a 12-facet binary STL with its unit in the header, and lands nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops); // 40 × 30 × 20, "Box"
     const before = ops.getState().revision;
     const r = must(ops.file.saveMesh());
@@ -134,7 +133,7 @@ describe("file.save_mesh", () => {
   // bit) and reads back; fails_when=the ASCII writer rounds differently, drops facets or writes malformed blocks;
   // why_new=the dialog's ASCII choice; seam=none; no_claim=readers that need a space-free name (the name is one word).
   it("writes ASCII that reads back to the binary file's facets", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     pin(ops);
     const bin = readBinary(binaryOf(must(ops.file.saveMesh({ name: "my pin" }))));
     const r = must(ops.file.saveMesh({ ascii: true, name: "my pin" }));
@@ -153,7 +152,7 @@ describe("file.save_mesh", () => {
   // past the tolerance; why_new=the dialog's tolerance field; seam=the kernel's print tessellation (OCCT's linear
   // deflection, with its fixed 0.3 rad angular deflection); no_claim=OCCT's exact counts (bounds only).
   it("meshes finer for a finer chord or quality, within the chord of the exact surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     pin(ops);
     const exact = Math.PI * 144 * 40;
     const area = 2 * Math.PI * 144 + 2 * Math.PI * 12 * 40;
@@ -194,7 +193,7 @@ describe("file.save_mesh", () => {
   // the coordinates are scaled to it and the header names it; fails_when=units is ignored or scales the wrong way;
   // why_new=NuoCAD's `units`, which upstream lacks; seam=none; no_claim=none beyond protects.
   it("scales the coordinates to the unit asked for and names it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p1: [25.4, 50.8], distance: 12.7 });
     const inch = readBinary(binaryOf(must(ops.file.saveMesh({ units: "in" }))));
     expect(inch.header.trimEnd()).toBe("NuoCAD STL Box units=in");
@@ -208,7 +207,7 @@ describe("file.save_mesh", () => {
   // dropped or doubled, or an unknown name is ignored; why_new=the dialog's Selected and Visible bodies; seam=none;
   // no_claim=components (not ported).
   it("saves the bodies named, and refuses a name that is no body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops);
     pin(ops);
     const both = must(ops.file.saveMesh({ bodies: ["Pin", "Box", "Pin"] }));
@@ -226,7 +225,7 @@ describe("file.save_mesh", () => {
   // fails_when=a bad value is clamped or ignored instead of refused; why_new=M4; seam=the registry's schema check;
   // no_claim=upstream's exact wording (NuoCAD's BadParams form).
   it("refuses out-of-range and unported parameters with a reason", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(refused(ops.file.saveMesh(), "Disabled").what).toContain("no body");
     box(ops);
     const bad = (params: Record<string, unknown>, pointer: string) => expect(refused(ops.file.saveMesh(params as never), "BadParams").context).toMatchObject({ pointer });
@@ -256,7 +255,7 @@ describe("file.save_mesh", () => {
   // skipped behind one, naming them, and allowed again once repaired; fails_when=the gate is dropped or misses a
   // skipped dependent; why_new=M4 joins the gated exports; seam=dxfops.ts exportGateError; no_claim=assertions.
   it("is refused while a step does not build, naming the steps", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     const corners = must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
@@ -274,11 +273,9 @@ describe("file.save_mesh", () => {
   // Value: protects=a body whose mesh is not closed is refused with upstream's reason, and a surface body (open edges)
   // with the print tessellation's reason naming it, never written as a solid; fails_when=the kernel's refusal escapes as
   // a throw, the export writes the open mesh, or the mesh refusal loses upstream's wording; why_new=
-  // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print tessellation is handed an
-  // open replicad face (a surface body, refused before meshing since S1), and one whose print mesh fails the closed
-  // check (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
-  it("refuses a body whose mesh is not closed, with upstream's reason", onReplicad(() => {
-    const face = { __brand: "Body", shape: (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face() } as unknown as Body;
+  // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print mesh fails the closed check
+  // (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
+  it("refuses a body whose mesh is not closed, with upstream's reason", () => {
     const withPrint = (tessellate: GeometryKernel["tessellate"]): GeometryKernel => ({
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
@@ -287,10 +284,7 @@ describe("file.save_mesh", () => {
       topology: (b) => kernel.topology(b),
       tessellate,
     });
-    const surface = new PilotCadOps(withPrint(((b: Body, p: "display" | "print", t?: number) => kernel.tessellate(p === "print" ? face : b, p, t)) as GeometryKernel["tessellate"]), solver);
-    box(surface);
-    expect(refused(surface.file.saveMesh(), "KernelFailed").what).toMatch(/^file\.save_mesh: Box: the body is a surface body \(4 open edges\).*Thicken/);
-    const open = new PilotCadOps(withPrint(((b: Body, p: "display" | "print", t?: number) => {
+    const open = new DesignOps(withPrint(((b: Body, p: "display" | "print", t?: number) => {
       if (p === "print") throw new KernelFailure("tessellate", "the print mesh is not closed: 4 open edges, 0 edges run twice the same way", "print");
       return kernel.tessellate(b, p, t);
     }) as GeometryKernel["tessellate"]), solver);
@@ -298,12 +292,12 @@ describe("file.save_mesh", () => {
     const r = refused(open.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
     expect(refused(open.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
-  }));
+  });
 
-  // Value: protects=the same of a sheet that a command made, whichever adapter runs; fails_when=its open mesh is written, or
-  // the refusal does not name the body; why_new=the test above hands today's adapter a face made by hand, and goes with it.
+  // Value: protects=the same of a sheet that a command made; fails_when=its open mesh is written, or the refusal does not name
+  // the body; why_new=the test above has a kernel that says so of a closed body.
   it("refuses a design whose body is a sheet", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch")));
     const { curves } = must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))).created!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -327,7 +321,7 @@ describe("file.save_mesh", () => {
       topology: (b) => kernel.topology(b),
       tessellate: ((b: Body, p: "display" | "print", t?: number) => (p === "print" ? print(b, t) : kernel.tessellate(b, p, t))) as GeometryKernel["tessellate"],
     };
-    const ops = new PilotCadOps(stand, solver);
+    const ops = new DesignOps(stand, solver);
     box(ops);
     for (const params of [{}, { ascii: true }]) {
       const r = refused(ops.file.saveMesh(params), "KernelFailed");
@@ -355,7 +349,7 @@ describe("file.save_mesh", () => {
   // missing, vertices are not shared, the winding flips, the unit or its scale is wrong, or the zip carries a clock time;
   // why_new=3MF export (owner, 2026-12-16); seam=Replayer.printMesh; no_claim=a slicer opening it.
   it("writes the bodies as a 3MF, one object each, in the unit asked for", () => {
-    const ops = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+    const ops = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
     box(ops); // 40 × 30 × 20, "Box"
     pin(ops);
     const r = must(ops.file.saveMesh({ format: "3mf" }));
@@ -396,7 +390,7 @@ describe("file.save_mesh: the design properties in a 3MF", () => {
   // still becomes the Title, a tool's key leaks into the file, or a property removed later is still written;
   // why_new=design properties (owner, 2026-12-17); seam=document.metadata.set; no_claim=what a slicer shows.
   it("writes Title, Designer, Description and LicenseTerms from the design properties, and nothing else of them", () => {
-    const ops = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+    const ops = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
     box(ops);
     must(ops.document.metadataSet({ values: { project: "Bracket <A>", author: "Jane & Co", description: "two\nlines", license: "CC-BY-4.0", organization: "ACME", part_number: "PN-1", "com.acme.shop": { id: 7 } } }, meta(ops, "the design's properties")));
     const xmlOf = (r: SavedMesh) => new TextDecoder().decode(unzipSync(binaryOf(r))["3D/3dmodel.model"]!);
@@ -424,7 +418,7 @@ describe("file.save_mesh: dates and part numbers in a 3MF", () => {
   // no_claim=what a slicer shows.
   it("dates the file by the log, in UTC, following undo and redo", () => {
     let clock = Date.UTC(2026, 0, 31, 23, 30); // 2026-02-01 00:30 in Berlin: still the 31st in UTC
-    const ops = new PilotCadOps(kernel, solver, { now: () => clock });
+    const ops = new DesignOps(kernel, solver, { now: () => clock });
     box(ops);
     clock = Date.UTC(2026, 11, 19, 12);
     must(ops.document.metadataSet({ values: { project: "Dated" } }, meta(ops, "one step later")));
@@ -448,7 +442,7 @@ describe("file.save_mesh: dates and part numbers in a 3MF", () => {
   // design has one; why_new=components (C1) and part properties (L5) give each body a part number; seam=file.save_mesh
   // over ReplayState.components; no_claim=an ERP reading it.
   it("writes each object's part number: its component's, else the design's", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops); // "Box" in the design
     const bracket = must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket"))).component!;
     pin(ops); // "Pin" in Bracket

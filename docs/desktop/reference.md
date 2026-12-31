@@ -18,7 +18,7 @@ The release workflow (`.github/workflows/release.yml`) builds one installer per 
 - **Electron version:** pinned exactly in `package.json` `devDependencies.electron` (`45.8.2`)
 - **File association:** `.nuocad` (`application/x-nuocad`, role `Editor`)
 - **Design links** use `nuocad://open#…` in the packaged app, with the same [sources and options](../design-links.md) as the web address.
-- **ASAR packaging:** `asar: true` with `asarUnpack: ["app/assets/*.wasm"]` so the WebAssembly files of the kernels and the sketch solver stay unpacked beside `app.asar`
+- **ASAR packaging:** `asar: true` with `asarUnpack: ["app/assets/*.wasm"]` so the WebAssembly files of the kernel module and the sketch solver stay unpacked beside `app.asar`
 - **Maximum opened file size:** `MAX_OPEN_BYTES = 536870912` (512 MiB, `src/electron/api.ts`), matching `src/project/container.ts` `MAX_TOTAL_BYTES`
 
 ## Scripts and CLI Flags
@@ -70,7 +70,6 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 | Variable | Scope | Default | Effect |
 |---|---|---|---|
 | `NUOCAD_DEV_URL` | Unpackaged app only | unset | Dev server URL loaded instead of `app://nuocad/index.html` (`bun run electron:dev`). Ignored when `app.isPackaged` is `true`. |
-| `NUOCAD_KERNEL` | Every build | unset | `replicad` runs designs on the kernel NuoCAD had up to 0.18, to compare a result, until step KM4 of the kernel plan (removing replicad). |
 | `XDG_CONFIG_HOME` | Main process | `~/.config` | Base directory for shared state (`$XDG_CONFIG_HOME/nuocad/bridge.json`, `bridge-mcp-token`, `bridge-current.port`). |
 | `NUOCAD_SMOKE_AGENT_PORT` | `--smoke` only | unset | Turns on Agent access on the given loopback port, reloads the window, prints `smoke: agent ready`, and keeps running until terminated. |
 | `APPIMAGE` | Linux AppImage | set by AppImage runtime | Used by `relaunchOptions` (`src/electron/appFiles.ts`) so relaunching after quit starts the AppImage file rather than its temporary mount path. |

@@ -6,18 +6,21 @@
 
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { LIBRARY, unnamedColour } from "../src/ops/appearance.js";
-import { colourName, readStepText, stepPaint, withColourNames } from "../src/ops/step.js";
+import { colourName, readStepText, stepPaints, type StepText, withColourNames } from "../src/ops/step.js";
 import { THREEMF_MODEL } from "../src/ops/threemf.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
+/** What the file paints its one shape `entity` with, of `faceCount` faces. */
+const stepPaint = (t: StepText, entity: number | null, faceCount: number) => stepPaints(t, [{ entity, faceCount }])[0]!;
+
 type Shown = { name: string; appearance: { name: string; color: string; opacity: number } | null; faces: { face: number; appearance: { name: string; color: string; opacity: number } }[] };
-const shown = (ops: PilotCadOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
+const shown = (ops: DesignOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
 
 /** A design of one box, `Part` (40 × 30 × 10), its body red ABS and its top a half see-through custom blue. */
-function paintedBox(): { ops: PilotCadOps; step: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function paintedBox(): { ops: DesignOps; step: string } {
+  const ops = new DesignOps(kernel, solver);
   const { extrude } = box(ops, { name: "Part", distance: 10 });
   must(ops.appearance.assign({ bodies: ["Part"], appearance: "ABS - Red" }, meta(ops, "red")));
   must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
@@ -25,8 +28,8 @@ function paintedBox(): { ops: PilotCadOps; step: string } {
 }
 
 /** `text` brought into a fresh design with file.insert_step. */
-function imported(text: string): { ops: PilotCadOps; feature: string; body: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function imported(text: string): { ops: DesignOps; feature: string; body: string } {
+  const ops = new DesignOps(kernel, solver);
   const a = must(ops.addAsset(new TextEncoder().encode(text)));
   const r = must(ops.execute("file.insert_step", { path: a.asset, name: "Fixture" }, meta(ops, "bring it in")));
   return { ops, feature: r.generated!["body-1"]!, body: r.created_bodies![0]! };
@@ -36,7 +39,7 @@ describe("STEP colours (AP3)", () => {
   // Value: protects=the colours go out as the look's own sRGB values (OCCT takes linear colours and writes sRGB, so a look
   // given as is came out lighter), named with the look's name, the see-through face with its transparency; fails_when=
   // the colour is passed to OCCT unconverted (0x20 written as 0.389), the name is left empty, or the face colour lands on
-  // the body; why_new=AP3; seam=ReplicadKernel.writeStep and withColourNames; no_claim=another reader's display of it.
+  // the body; why_new=AP3; seam=GeometryKernel.writeStep and withColourNames; no_claim=another reader's display of it.
   it("writes each look's own colour, its name and its opacity", () => {
     const { ops } = paintedBox();
     const text = must(ops.file.exportStep({})).data;
@@ -51,7 +54,7 @@ describe("STEP colours (AP3)", () => {
 
   // Value: protects=a file exported with looks comes back in them: the body in its named colour, the top face in its
   // own, the other faces in the body's, by the import's own face numbering; fails_when=faces are matched in another order
-  // than the shell's, the transparency is dropped, or the name is lost; why_new=AP3; seam=stepPaint over readStepText,
+  // than the shell's, the transparency is dropped, or the name is lost; why_new=AP3; seam=stepPaints over readStepText,
   // file.import_body's paint, Replayer.resolveLooks; no_claim=files whose reader heals faces (their face colours are left
   // out).
   it("reads the colours of a file it wrote back onto the body and its face", () => {
@@ -142,7 +145,7 @@ describe("STEP colours (AP3)", () => {
   // a pure white face comes back named 'white'; why_new=the 2026-12-20 ship review; seam=withColourNames;
   // no_claim=another reader's handling of pre-defined colours.
   it("names pure colours as it names the others", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Part", distance: 10 });
     must(ops.appearance.assign({ bodies: ["Part"], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
     must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#ffffff" }, meta(ops, "white")));
@@ -165,7 +168,7 @@ describe("reading a file's colours", () => {
   // Value: protects=upstream's colour reading, case by case from its colour_names test: COLOUR_RGB's name kept (trimmed,
   // escapes read, control characters dropped, a blank one none), a pre-defined colour called by its name, a see-through
   // style's opacity, a face's over-riding colour by its place in the shell, the first style of an item winning;
-  // fails_when=any of these reads otherwise; why_new=AP3; seam=readStepText's styling and stepPaint; no_claim=complex
+  // fails_when=any of these reads otherwise; why_new=AP3; seam=readStepText's styling and stepPaints; no_claim=complex
   // instances, which no exporter writes colours as.
   it("reads colours, names, opacity and faces as upstream does", () => {
     expect(paint(style(70, "#101", "COLOUR_RGB('Steel - Satin',1.,0.5,0.)"))).toEqual({ body: { color: "#ff8000", opacity: 1, name: "Steel - Satin" }, faces: [] });
@@ -207,7 +210,7 @@ describe("reading a file's colours", () => {
   // Value: protects=faces found by their place in a solid with a void (outer shell first, then the void's), through an
   // ORIENTED_FACE, in a surface model's shells, and a file whose oriented shell leads back to itself read without
   // recursing forever; fails_when=a void's faces are skipped or come first, an ORIENTED_FACE is taken for the face, or a
-  // cycle overflows the stack and fails the import; why_new=the 2026-12-20 ship review; seam=stepFaces through stepPaint;
+  // cycle overflows the stack and fails the import; why_new=the 2026-12-20 ship review; seam=stepFaces through stepPaints;
   // no_claim=OCCT's own order for such files (the round trip above checks it for a plain solid).
   it("finds faces through voids, oriented faces and surface models", () => {
     const blue = "COLOUR_RGB('Accent',0.,0.,1.)";
@@ -243,14 +246,14 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // own; fails_when=the names are keyed by colour alone (all three came back `Glass`); why_new=the 2026-12-20 Codex
   // review, finding 8; seam=withColourNames; no_claim=none.
   it("keeps the names of looks that share a colour", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
     box(ops, { p0: [80, 0], p1: [90, 10], name: "C" });
     must(ops.appearance.assign({ bodies: ["A"], color: "#2040bf", name: "Glass", opacity: 0.25 }, meta(ops, "glass")));
     must(ops.appearance.assign({ bodies: ["B"], color: "#2040bf", name: "Plate" }, meta(ops, "plate")));
     must(ops.appearance.assign({ bodies: ["C"], color: "#2040bf", name: "Other" }, meta(ops, "other")));
-    const back = new PilotCadOps(kernel, solver);
+    const back = new DesignOps(kernel, solver);
     const a = must(back.addAsset(new TextEncoder().encode(must(ops.file.exportStep({})).data)));
     const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring them in")));
     expect(r.created_bodies!.map((b) => [b, shown(back, b).appearance])).toEqual([
@@ -265,7 +268,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // `COLOUR_RGB('',…)` and its quote ends the string early, a malformed file; why_new=the 2026-12-20 adversarial review,
   // finding 1; seam=withColourNames; no_claim=OCCT reading such a name back.
   it("leaves a colour's text inside a body's name alone", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const odd = "x COLOUR_RGB('',1.,0.,0.) y";
     box(ops, { name: odd });
     must(ops.appearance.assign({ bodies: [odd], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
@@ -307,7 +310,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
 
   // Value: protects=a hostile file's styles nested hundreds of thousands deep read as no colour, never a stack overflow
   // that fails an import of geometry that came in before colours were read; fails_when=stepParams recurses without a
-  // bound (RangeError out of stepPaint); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
+  // bound (RangeError out of stepPaints); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
   // PARAMS_DEPTH, stepPaints' catch; no_claim=none.
   it("reads a style nested past any depth as no colour", () => {
     const deep = "(".repeat(200_000) + ")".repeat(200_000);
@@ -323,7 +326,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
   // with all the model's faces and every face colour is dropped; why_new=the 2026-12-20 Codex review, finding 9;
   // seam=stepPaints; no_claim=a model whose shells the reader merges or reorders.
   it("paints each shell of a surface model brought in as a body of its own", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
     must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
     must(src.sketch.finish({}, meta(src, "done")));
@@ -341,7 +344,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
     const merged = data.replace(one[0], `#${one[1]} = SHELL_BASED_SURFACE_MODEL('S',(${one[2]},${two[2]}))`).replace(new RegExp(`,#${two[1]}(?![0-9])`, "u"), "");
     const read = kernel.readStep(new TextEncoder().encode(merged), "z");
     expect(read.shapes.map((x) => x.entity)).toEqual([Number(one[1]), Number(one[1])]);
-    const back = new PilotCadOps(kernel, solver);
+    const back = new DesignOps(kernel, solver);
     const a = must(back.addAsset(new TextEncoder().encode(merged)));
     const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring it in")));
     expect(r.created_bodies!.map((b) => shown(back, b).faces.map((f) => f.appearance.name))).toEqual([["Red"], ["Blue"]]);
@@ -351,8 +354,8 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
 describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
   /** A design of a Base (the design's own, its top a see-through custom blue) and a component Bracket whose Block, in
    *  red ABS, is placed twice: at (0, 0, 2) and at (100, 0, 2). */
-  function placedTwice(): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver);
+  function placedTwice(): DesignOps {
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Base", distance: 2 });
     must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
     must(ops.component.create({ name: "Bracket", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "the bracket part")));
@@ -362,13 +365,13 @@ describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
     must(ops.occurrence.copy({ component: "Bracket", transform: [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "a second bracket")));
     return ops;
   }
-  const exported = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as { data: string; structure: string };
+  const exported = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as { data: string; structure: string };
 
   // Value: protects=the looks reach every shape of the file A1 writes: the assembly (the part's colour once, on the
   // product placed twice), structure: products and listed bodies flat (each placement its own solid, each in the
   // colour); and an import of the assembly brings the looks back onto the part and the face; fails_when=the assembly
   // writer drops the colour tool, a placement's solid goes out uncoloured, or the colour names are written for the flat
-  // names only; why_new=the merge of AP3 with A1's XCAF writer; seam=ReplicadKernel writeXcaf's part, file.export_step,
+  // names only; why_new=the merge of AP3 with A1's XCAF writer; seam=GeometryKernel.writeStep, file.export_step,
   // withColourNames; no_claim=another reader's display of it.
   it("writes the looks into an assembly, a product per body and a flat file of every placement", () => {
     const ops = placedTwice();

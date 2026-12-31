@@ -1,4 +1,4 @@
-//! Writing STEP files. Translated from src/kernel/replicad.ts: `writeStep`, `writeStepAssembly` and `writeXcaf`.
+//! Writing STEP files.
 
 use crate::fault::{Explain, Result, not_built, refused};
 use crate::mesh_solid::{mesh_of, mesh_shape};
@@ -74,7 +74,7 @@ impl Writer<'_> {
                     let body = self.session.body(self.operation, id)?;
                     if self.places.find(&self.bodies, &body.shape).is_some() {
                         // Two bodies may be one shape (a file imported twice): the second is a copy, or it could have no name
-                        // of its own. Moved by nothing, as today's adapter copies it: that makes 0 of a coordinate of -0.
+                        // of its own. Moved by nothing, which makes 0 of a coordinate of -0.
                         body.shape.translated([0.0; 3])?
                     } else {
                         self.places.add(&body.shape, self.bodies.len());

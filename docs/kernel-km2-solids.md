@@ -1,5 +1,8 @@
 # Step KM2, family a: solids and reads
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 A report on the first of the six families of step KM2 (moving the operations) of
 [the kernel plan](plans/2026-12-27-occt-kernel-module.md): the 33 operations that make plain solids and read a body are now
 in NuoCAD's own kernel module (`kernel/`: OpenCascade, short OCCT, behind a C++ shim and a Rust kernel). The app still runs on
@@ -79,7 +82,7 @@ yet":
 
 - **A body with the walls of a helical or twisted sweep** is taken now: its volume and area, the booleans' tolerance for such
   walls, the refusal of two bars that turn against each other, and the check for material that a boolean lost or added
-  (`kernel/ops/src/screws.rs`, `lost.rs`; `kernel/geom/src/doubts.rs` is the whole of `src/kernel/booleanCheck.ts`, and
+  (`kernel/ops/src/screws.rs`, `lost.rs`; `kernel/geom/src/boolean_check.rs` is the whole of `src/kernel/booleanCheck.ts`, and
   `windings.rs` beside it says how walls turn). The two in `kernel/geom` have tests in Rust.
 - **A taper on two sides whose ends lie on one side of the start** is no gap. Today's adapter refuses it in the same words, and
   so does the module, now as an ordinary refusal that the comparison looks at. The same holds for a taper of a profile with
@@ -99,7 +102,7 @@ yet":
 | `tessellation` | an open face, two boxes joined at an edge, a speck and a boss far out, made by hand | `tests/kernel-module/beside.check.ts` asks for them through the interface, the open face as a sheet of `patchRegions` |
 | `stl-export` | the same open face | a new test beside it, whose sheet a command makes |
 | `primitives` | a handle of OCCT is freed | `apart.check.ts` counts them, for every operation |
-| `sweep-twist` | where a boolean's result is in doubt | the same inputs in Rust, in `kernel/geom/src/doubts.rs` |
+| `sweep-twist` | where a boolean's result is in doubt | the same inputs in Rust, in `kernel/geom/src/boolean_check.rs` |
 
 **The build for tests** is a second link of the same objects with two functions more, `kernel/build/module-tests`
 ([docs/kernel-api.md](kernel-api.md#the-build-for-tests)). It is never published, and the module that would ship has neither.

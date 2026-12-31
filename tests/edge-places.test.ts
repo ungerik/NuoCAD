@@ -1,17 +1,17 @@
 // A fillet's or chamfer's edge cut in more pieces by an edit (upstream naming_history_tests.rs, #37729 at ca999a7d): the
 // blend stays on the piece that was picked, and where that can't be told the edge is asked for again; it never goes to
 // another piece. Plates, slots and volumes are upstream's; NuoCAD has no roll back, so one sketch holds the slots.
-// Called through PilotCadOps as an agent calls it.
+// Called through DesignOps as an agent calls it.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { edgeKey, edgeMeant, edgePlace, movedPlaces, type EdgeMate } from "../src/ops/edgePlaces.js";
 import { rotationMat } from "../src/geom/placement.js";
 import type { Entry } from "../src/log/document.js";
 import type { Vec3 } from "../src/kernel/types.js";
 import { kernel, meta, must, reopened, solver } from "./support.js";
 
-type Ops = PilotCadOps;
+type Ops = DesignOps;
 const run = (ops: Ops, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
 const step = (ops: Ops, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 const total = (ops: Ops) => ops.getState().bodies.reduce((v, b) => v + (b.measures.volume_mm3 ?? NaN), 0);
@@ -20,7 +20,7 @@ const BLENDS = [["solid.chamfer", { distance: 2 }, 2], ["solid.fillet", { radius
 const SHARP = 12_000 - 360;
 
 /** A plate 40 x 30 x 10 with a slot 3 mm deep and 4 wide across it, `at` mm from its end (the parameter `at`). */
-function plate(ops: Ops = new PilotCadOps(kernel, solver), at = 18) {
+function plate(ops: Ops = new DesignOps(kernel, solver), at = 18) {
   run(ops, "solid.box", { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" });
   run(ops, "parameters.add", { name: "at", expression: `${at} mm` });
   const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;
@@ -53,7 +53,7 @@ function expectVolume(ops: Ops, blend: string, volume: number) {
 const decidedOf = (ops: Ops, id: string) => ops.entries().map((x) => x.entry).filter((x): x is Extract<Entry, { kind: "op" | "amend" }> => (x.kind === "op" || x.kind === "amend") && x.stepId === id).at(-1)!.decided;
 /** The design as a log without the places of its blends' edges has it. */
 const unmarked = (ops: Ops) =>
-  PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry: x }) => {
+  DesignOps.fromEntries(kernel, solver, ops.entries().map(({ entry: x }) => {
     if (x.kind !== "op" || !x.decided) return x;
     const { edge_places: _places, ...decided } = x.decided;
     void _places;
@@ -102,7 +102,7 @@ describe.each(BLENDS)("%s of an edge an edit cuts in pieces", (command, size, pe
   });
 
   it("follows an edge that was whole to the piece at its middle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { cut } = plate(ops, 1);
     const b = blend(ops, cut, [22.5, 30, 10]);
     slots(ops, 10);
@@ -471,7 +471,7 @@ describe("an amend that names a blend's edges", () => {
   });
 
   it("reads the recorded list sent back as recorded, though one of its names is another pick's now", () => {
-    const { ops, cut } = plate(new PilotCadOps(kernel, solver), 18);
+    const { ops, cut } = plate(new DesignOps(kernel, solver), 18);
     slots(ops, 10);
     const picks = [pick(ops, cut, [15, 30, 10]), pick(ops, cut, [31, 30, 10])], b = run(ops, "solid.fillet", { edges: picks, radius: 1 }).feature!;
     slots(ops, 4);
@@ -522,7 +522,7 @@ describe("the record of a picked edge", () => {
   });
 
   it("goes with an index pick, and with the fillet into a pasted copy", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Part" }).component as string;
     const { cut } = plate(ops);
     const b = run(ops, "solid.fillet", { edges: [{ step: cut, index: edgeAt(ops, cut, [31, 30, 10]).index }], radius: 2 }).feature!;
@@ -537,7 +537,7 @@ describe("the record of a picked edge", () => {
   });
 
   it("tells two edges that end at the same faces by how they lie", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "parameters.add", { name: "r", expression: "10 mm" });
     run(ops, "solid.cylinder", { base: [0, 0, 0], diameter: "2 * r", height: 20, name: "Rod" });
     const sketch = run(ops, "sketch.create", { plane: { origin: [0, 0, 15], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }).feature;

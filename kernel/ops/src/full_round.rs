@@ -1,5 +1,4 @@
-//! The end between two parallel sides made one half round. Translated from src/kernel/replicad.ts: `fullRoundSection` and
-//! `fullRoundShape`.
+//! The end between two parallel sides made one half round.
 
 use crate::body::Body;
 use crate::boolean::{Operand, run};

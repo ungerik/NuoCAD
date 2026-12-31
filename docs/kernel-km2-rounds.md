@@ -1,5 +1,8 @@
 # Rounds and walls in the kernel module
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 The report of one of the six families of step KM2 (the operations move from TypeScript to the module) of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md): `fillet`, `fullRound`, `chamfer`, `shell`, `draftFaces`,
 `offsetFaces` and `thicken`. The fillet was built for the gate, step KM0 ([kernel-gate-km0.md](kernel-gate-km0.md)); the

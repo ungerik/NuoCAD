@@ -5,10 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { evaluateParams, rustFixed, valueOfKind, type ParamDef, type Value } from "../src/ops/expr.js";
 import {
-  evaluateWords, evaluateWordsWith, exported, isBuilt, isTextUnit, isWordsExpression, MAX_TEXT_LEN, renameWordsReference, showNumber,
+  evaluateWords, evaluateWordsWith, exported, isBuilt, isTextUnit, MAX_TEXT_LEN, renameWordsReferences, showNumber,
   SHOW_NAMED, unquote, wordsReferences, type NumberLookup, type Show, type TextLookup, type Words,
 } from "../src/ops/words.js";
 
+const renameWordsReference = (s: string, from: string, to: string) => renameWordsReferences(s, (n) => (n === from ? to : null));
 const text = (w: Words): string => {
   if (!w.ok) throw new Error(w.error);
   return w.text;
@@ -73,7 +74,6 @@ describe("words expressions", () => {
     expect(error("x".repeat(MAX_TEXT_LEN + 1))).toBe("text expression too long");
     const long = evaluateWordsWith("a + a", () => ({ ok: true, text: "x".repeat(3000) }));
     expect(long).toEqual({ ok: false, error: "the text is too long" });
-    expect(isWordsExpression("Label + '-L'") && !isWordsExpression("STRIP-4")).toBe(true);
   });
 
   it("show a mass parameter in kilograms", () => {

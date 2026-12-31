@@ -1,27 +1,27 @@
 // The canvas tracer, plan scans P5 (docs/plans/2026-12-13-plan-scans.md): canvas.to_sketch, ported from solidcraft
 // crates/engine/src/cmd/canvas_sketch.rs at 54dafd856a4ca349dfce7ece7446447405a3a761. The first eleven cases are
-// upstream's tests (names cited), called through PilotCadOps as an agent would, with upstream's pictures, values and
+// upstream's tests (names cited), called through DesignOps as an agent would, with upstream's pictures, values and
 // tolerances (3 % on the whole picture's areas, 5 % on a picked region's). Then NuoCAD's own: the step's record (a replay
 // and a reload never trace again), undo, amend and retract, an anchored canvas, the tracer's limits and its numbers
 // against upstream's run (an oracle built from upstream's code with the image crate 0.25.10; values below).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { loadTraceImage, sharedTolerance, tracePicture, traceRefusal } from "../src/ops/canvasTrace.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { agentCall } from "./agent-call.js";
 import { encodePng, paint, picture, shapes } from "./image-fixtures.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function fresh(): PilotCadOps {
-  return new PilotCadOps(kernel, solver);
+function fresh(): DesignOps {
+  return new DesignOps(kernel, solver);
 }
 
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<PilotCadOps["execute"]>;
-const trace = (ops: PilotCadOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.to_sketch", params));
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<DesignOps["execute"]>;
+const trace = (ops: DesignOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.to_sketch", params));
 
 /** A design with `bytes` as canvas "Pic": XY, 100 mm wide, centred at [10, 5] (half a millimetre a pixel). */
-function placed(bytes: Uint8Array = shapes()): PilotCadOps {
+function placed(bytes: Uint8Array = shapes()): DesignOps {
   const ops = fresh();
   const path = must(ops.addAsset(bytes)).asset;
   must(run(ops, "canvas.insert", { path, plane: "XY", width: 100, center: [10, 5], name: "Pic" }));
@@ -32,7 +32,7 @@ function placed(bytes: Uint8Array = shapes()): PilotCadOps {
 const at = (x: number, y: number): [number, number] => [10 + x * 0.5 - 50, 5 + 25 - y * 0.5];
 
 /** The areas of the profiles of the sketch a trace made, smallest first (upstream areas()). */
-function areas(ops: PilotCadOps, r: OpResult): number[] {
+function areas(ops: DesignOps, r: OpResult): number[] {
   const inspected = must(ops.read("sketch.inspect", { sketch: r.sketch })) as { profiles: { area_mm2: number }[] };
   return inspected.profiles.map((p) => p.area_mm2).sort((a, b) => a - b);
 }
@@ -211,7 +211,7 @@ describe("canvas.to_sketch's regions, resolution and keep_small_contours (upstre
     const entries = ops.entries().map((x) => x.entry);
     const step = entries.filter((e) => e.kind === "op" && e.command === "canvas.to_sketch").at(-1);
     expect(step && step.kind === "op" && step.params["regions"]).toEqual([{ at: at(75, 50), tolerance: 20 }, { at: at(150, 50), tolerance: 20 }]);
-    const again = PilotCadOps.fromEntries(kernel, solver, entries);
+    const again = DesignOps.fromEntries(kernel, solver, entries);
     expect(areas(again, legacy)).toEqual(oldAreas);
     expect(areas(again, independent)).toEqual(areas(ops, independent));
   });
@@ -299,7 +299,7 @@ describe("canvas.to_sketch in NuoCAD's log", () => {
     // The record is the sketch decision only: the tracer's curves are not kept beside it.
     expect(step && step.kind === "op" && Object.keys(step.decided ?? {})).toEqual(["sketch"]);
     // No assets: the replay never reads the picture.
-    const again = PilotCadOps.fromEntries(kernel, solver, entries);
+    const again = DesignOps.fromEntries(kernel, solver, entries);
     expect(again.sketches()).toEqual(ops.sketches());
     expect(areas(again, r)).toEqual(areas(ops, r));
   });
@@ -407,7 +407,7 @@ describe("the tracer against upstream's run (oracle: canvas_sketch.rs with the i
 describe("canvas.to_sketch of a picture with transparency", () => {
   type Rgba = readonly [number, number, number, number];
   const CLEAR: Rgba = [0, 0, 0, 0], WHITE: Rgba = [255, 255, 255, 255], BLACK: Rgba = [0, 0, 0, 255];
-  const painted = (size: number, colour: (x: number, y: number) => Rgba): PilotCadOps => {
+  const painted = (size: number, colour: (x: number, y: number) => Rgba): DesignOps => {
     const ops = fresh();
     const path = must(ops.addAsset(encodePng(size, size, paint(size, size, colour)))).asset;
     must(run(ops, "canvas.insert", { path, plane: "XY", width: 100 }));
@@ -415,7 +415,7 @@ describe("canvas.to_sketch of a picture with transparency", () => {
   };
   const between = (v: number, lo: number, hi: number) => v >= lo && v < hi;
   const square = (x: number, y: number, half: number) => between(x, 100 - half, 100 + half) && between(y, 100 - half, 100 + half);
-  const oneOf = (ops: PilotCadOps, r: OpResult, want: number) => {
+  const oneOf = (ops: DesignOps, r: OpResult, want: number) => {
     const a = areas(ops, r);
     expect(a.length === 1 && within(a[0]!, want, 0.03), `${a} vs ${want}`).toBe(true);
   };

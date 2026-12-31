@@ -3,7 +3,7 @@
 // surface_extend.rs). The values are upstream's oracles: analytic areas of planar and cylindrical sheets.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { EntityRef } from "../src/log/document.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
@@ -12,12 +12,12 @@ type P3 = [number, number, number];
 type Vec3 = [number, number, number];
 type P2 = [number, number];
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const area = (ops: PilotCadOps, name: string) => measures(ops, name).area_mm2;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const area = (ops: DesignOps, name: string) => measures(ops, name).area_mm2;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 
 /** The edge of step `step` whose middle lies nearest `p`, as a reference. */
-function edgeAt(ops: PilotCadOps, step: string, p: P3): EntityRef {
+function edgeAt(ops: DesignOps, step: string, p: P3): EntityRef {
   const edges = topology(ops, step).edges;
   const d = (e: (typeof edges)[number]) => Math.hypot(e.midpoint[0] - p[0], e.midpoint[1] - p[1], e.midpoint[2] - p[2]);
   const best = [...edges].sort((a, b) => d(a) - d(b))[0]!;
@@ -25,7 +25,7 @@ function edgeAt(ops: PilotCadOps, step: string, p: P3): EntityRef {
 }
 
 /** A rectangle on XY patched into a planar sheet. */
-function sheet(ops: PilotCadOps, name: string, p0: P2, p1: P2): string {
+function sheet(ops: DesignOps, name: string, p0: P2, p1: P2): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, `${name}'s sketch`)));
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a rectangle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -33,7 +33,7 @@ function sheet(ops: PilotCadOps, name: string, p0: P2, p1: P2): string {
 }
 
 /** A polyline on XY swept 10 mm each way along z into an open wall. */
-function wall(ops: PilotCadOps, name: string, points: P2[]): string {
+function wall(ops: DesignOps, name: string, points: P2[]): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, `${name}'s sketch`)));
   const line = must(ops.sketch.line({ points }, meta(ops, "the wall's line")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -41,7 +41,7 @@ function wall(ops: PilotCadOps, name: string, points: P2[]): string {
 }
 
 /** An arc of radius 10 about the z axis from (10, 0) through `through` to `end`, swept 20 mm up. */
-function arcSheet(ops: PilotCadOps, name: string, end: P2, through: P2): string {
+function arcSheet(ops: DesignOps, name: string, end: P2, through: P2): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, `${name}'s sketch`)));
   const arc = must(ops.sketch.arcThreePoint({ start: [10, 0], end, through }, meta(ops, "an arc")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -49,7 +49,7 @@ function arcSheet(ops: PilotCadOps, name: string, end: P2, through: P2): string 
 }
 
 /** A box on XY from `p0` to `p1`, 10 mm thick about z = 0. */
-function box(ops: PilotCadOps, name: string, p0: P2, p1: P2): string {
+function box(ops: DesignOps, name: string, p0: P2, p1: P2): string {
   must(ops.sketch.create({ plane: "XY", name: `${name} sketch` }, meta(ops, `${name}'s sketch`)));
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a rectangle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -57,8 +57,8 @@ function box(ops: PilotCadOps, name: string, p0: P2, p1: P2): string {
 }
 
 /** The floor x −10…10, y 0…10 and the bent wall (0, 0) (0, 10) (5, 15) across it, z −10…10. */
-function floorAndWall(): { ops: PilotCadOps; floor: string; wall: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function floorAndWall(): { ops: DesignOps; floor: string; wall: string } {
+  const ops = new DesignOps(kernel, solver);
   const floor = sheet(ops, "Floor", [-10, 0], [10, 10]);
   return { ops, floor, wall: wall(ops, "Wall", [[0, 0], [0, 10], [5, 15]]) };
 }
@@ -95,7 +95,7 @@ describe("surface.trim", () => {
   // where the shorter one ends, so the sewn body has more open edges than the two pieces had.
   it("stitches a wall narrower or wider than the floor, and refuses one beside it", () => {
     const across = (y0: number, y1: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       sheet(ops, "Floor", [-10, 0], [10, 10]);
       wall(ops, "Wall", [[0, y0], [0, y1]]);
       return ops;
@@ -119,7 +119,7 @@ describe("surface.trim", () => {
   // trim:side:l1 and the extension of B's cut edge grows A; why_new=review fix (pass 3 found it beside the unstitch
   // blocker); seam=qualifiedTopology on the mutual trim's pieces.
   it("names two like walls trimmed by each other apart, so an edit of the second's edge changes the second", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     wall(ops, "A", [[-15, 0], [15, 0]]);
     wall(ops, "B", [[0, -15], [0, 15]]);
     const cut = must(ops.surface.trim({ body: "A", with: "B", keep: [10, 0, 0], keep_with: [0, 10, 0] }, meta(ops, "each other")));
@@ -138,7 +138,7 @@ describe("surface.trim", () => {
   // regions; fails_when=the slanted cut is measured wrong or a region beside the kept ones survives; why_new=T2;
   // seam=trimCutter (plane, curves).
   it("trims by a plane and by sketch curves, keeping several regions", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     arcSheet(ops, "Half", [-10, 0], [0, 10]);
     // The half cylinder (radius 10, 0…20) cut by the plane through (0, 0, 15) with normal (0, ½, 1): z = 15 − y/2.
     must(ops.surface.trim({ body: "Half", plane: { origin: [0, 0, 15], normal: [0, 0.5, 1] }, keep: [0, 10, 1] }, meta(ops, "below the slant")));
@@ -170,7 +170,7 @@ describe("surface.trim", () => {
 });
 
 /** The can of radius 10 and height 20 from z = 0 a full Surface Revolve makes: a surface that closes on itself. */
-function can(ops: PilotCadOps, name: string): void {
+function can(ops: DesignOps, name: string): void {
   must(ops.sketch.create({ plane: "XZ", name: `${name} sketch` }, meta(ops, "half the can")));
   const half = must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, -20], [0, -20]] }, meta(ops, "bottom, wall and top")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -188,7 +188,7 @@ describe("surface.trim by a body that closes", () => {
       [[10, 10, 21], 1200],
       [[[10, 10, 0]], 400],
     ] as [Vec3 | Vec3[], number][]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       sheet(ops, "Sheet", [-10, -10], [30, 30]);
       box(ops, "Cube", [0, 0], [20, 20]);
       must(ops.surface.trim({ body: "Sheet", tool: { body: "Cube" }, keep } as never, meta(ops, "trimmed by the cube")));
@@ -198,26 +198,24 @@ describe("surface.trim by a body that closes", () => {
     }
   });
 
-  it("keeps every piece on the point's side, where a trim saved before keeps the one the point is on", () => {
-    const ops = new PilotCadOps(kernel, solver);
+  it("keeps every piece on the point's side, and with a list only the pieces its points are on", () => {
+    const ops = new DesignOps(kernel, solver);
     // The block's middle 10 of the sheet's 30 lie inside it, with a piece left on either side.
     sheet(ops, "Sheet", [0, 0], [30, 10]);
     box(ops, "Block", [10, -5], [20, 15]);
     const trim = must(ops.surface.trim({ body: "Sheet", tool: { body: "Block" }, keep: [5, 5, 0] }, meta(ops, "outside the block")));
     expectClose(area(ops, "Sheet"), 200, 1e-9);
-    const old = reopened(ops, { edit: (text) => text.replace(/,"keeps_side":true/g, "") });
-    expectClose(area(old, "Sheet"), 100, 1e-9);
-    // Edited, it takes the meaning a new trim has; a list keeps the pieces its points are on in both.
-    must(old.amend(trim.feature, { keep: [25, 5, 0] }, meta(old, "the other end")));
-    expectClose(area(old, "Sheet"), 200, 1e-9);
-    must(old.amend(trim.feature, { keep: [[25, 5, 0]] }, meta(old, "the other piece alone")));
-    expectClose(area(old, "Sheet"), 100, 1e-9);
+    must(ops.amend(trim.feature, { keep: [25, 5, 0] }, meta(ops, "the other end")));
+    expectClose(area(ops, "Sheet"), 200, 1e-9);
+    must(ops.amend(trim.feature, { keep: [[25, 5, 0]] }, meta(ops, "the other piece alone")));
+    expectClose(area(ops, "Sheet"), 100, 1e-9);
+    expectClose(area(reopened(ops), "Sheet"), 100, 1e-9);
   });
 
   it("takes a surface that closes on itself for a solid, as the tool and as what is cut", () => {
     // Upstream trim_by_a_closed_surface_keeps_its_inside_or_outside.
     for (const [keep, want] of [[[0, 0, 0], 100 * Math.PI], [[15, 15, 0], 1600 - 100 * Math.PI]] as [Vec3, number][]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       can(ops, "Can");
       sheet(ops, "Sheet", [-20, -20], [20, 20]);
       // The can stands on the sheet: moved down, the sheet crosses its wall.
@@ -227,7 +225,7 @@ describe("surface.trim by a body that closes", () => {
     }
     // Upstream trim_by_a_solid_cuts_a_closed_revolved_surface: the block's inside holds the can below z = 5.
     for (const [keep, want] of [[[0, 0, 0], 100 + 2 * 10 * 5], [[0, 0, 20], 100 + 2 * 10 * 15]] as [Vec3, number][]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       can(ops, "Can");
       box(ops, "Block", [-15, -15], [15, 15]);
       must(ops.surface.trim({ body: "Can", tool: { body: "Block" }, keep }, meta(ops, "trimmed by the block")));
@@ -237,7 +235,7 @@ describe("surface.trim by a body that closes", () => {
 
   it("refuses what it cannot tell", () => {
     // Upstream trim_by_a_solid_refuses_what_it_cannot_tell.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sheet(ops, "Sheet", [-10, -10], [30, 30]);
     sheet(ops, "Within", [5, 5], [15, 15]);
     box(ops, "Cube", [0, 0], [20, 20]);
@@ -251,8 +249,8 @@ describe("surface.trim by a body that closes", () => {
 
 describe("surface.untrim", () => {
   /** A 40 × 20 plate 2 thick with three holes of radius 2 at x = 10, 20, 30. */
-  function plate(): { ops: PilotCadOps; plate: string } {
-    const ops = new PilotCadOps(kernel, solver);
+  function plate(): { ops: DesignOps; plate: string } {
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Plate sketch" }, meta(ops, "the plate's sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "the outline")));
     for (const x of [10, 20, 30]) must(ops.sketch.circleCenter({ center: [x, 10], radius: 2 }, meta(ops, "a hole")));
@@ -275,7 +273,7 @@ describe("surface.untrim", () => {
   // Value: protects=outer: a trimmed face back to its whole surface, in place; fails_when=the cut half cylinder stays cut
   // or a new body appears; why_new=T2 (upstream untrim outer); seam=untrim in place.
   it("restores the outer boundary of a trimmed face in place", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     arcSheet(ops, "Half", [-10, 0], [0, 10]);
     const t = must(ops.surface.trim({ body: "Half", plane: { origin: [0, 0, 15], normal: [0, 0.5, 1] }, keep: [0, 10, 1] }, meta(ops, "below the slant")));
     must(ops.surface.untrim({ face: { step: t.feature, role: "side:a1" }, outer: true, in_place: true }, meta(ops, "whole again")));
@@ -289,7 +287,7 @@ describe("surface.extend: the final review's cases", () => {
   // result's loose face (the sheet that sewed to nothing) is dropped and the body loses a sheet, 200 → 150 mm²
   // reported ok; why_new=review fix; seam=sheetOf.
   it("keeps the other sheet of a two-sheet body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Two" }, meta(ops, "two squares")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "one")));
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [30, 10] }, meta(ops, "two")));
@@ -306,7 +304,7 @@ describe("surface.extend: the final review's cases", () => {
   // why_new=review fix; seam=taylorStrip (a closed edge's whole box).
   it("goes all the way round a closed rim in modes tangent and curvature", () => {
     for (const mode of ["tangent", "curvature"] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY", name: "C" }, meta(ops, "a circle")));
       const c = must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "r 10")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -322,7 +320,7 @@ describe("surface.extend: the final review's cases", () => {
   // the edge (95 for 84); why_new=review fix; seam=uvSide (the whole side, or a closed edge).
   it("grows an edge along part of a side as a trimmed edge", () => {
     for (const [at, want] of [[[0, 2.5, 0], 84], [[10, 5, 0], 95]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY", name: "T" }, meta(ops, "a trapezoid")));
       must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, 10], [0, 5], [0, 0]] }, meta(ops, "its sides")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -336,8 +334,8 @@ describe("surface.extend: the final review's cases", () => {
 
 describe("surface.extend", () => {
   /** The 10 × 10 square on XY and its edge x = 10. */
-  function square(): { ops: PilotCadOps; edge: EntityRef } {
-    const ops = new PilotCadOps(kernel, solver);
+  function square(): { ops: DesignOps; edge: EntityRef } {
+    const ops = new DesignOps(kernel, solver);
     const sq = sheet(ops, "Sq", [0, 0], [10, 10]);
     return { ops, edge: edgeAt(ops, sq, [10, 5, 0]) };
   }
@@ -379,7 +377,7 @@ describe("surface.extend", () => {
       must(ops.undo(meta(ops, "back")));
     }
     // Off the quarter cylinder's straight side at (0, 10): out to y = 15, or in to y = 5, inside the sheet's own reach.
-    const round = new PilotCadOps(kernel, solver);
+    const round = new DesignOps(kernel, solver);
     const c = arcSheet(round, "Quarter", [0, 10], [q, q]);
     const tops = ([90, -90] as const).map((angle) => {
       must(round.surface.extend({ edges: [edgeAt(round, c, [0, 10, 10])], distance: 5, mode: "law", angle }, meta(round, `${angle} degrees`)));
@@ -424,7 +422,7 @@ describe("surface.extend", () => {
   // Value: protects=extensions of a cylindrical sheet along and across its axis, natural ones exact; fails_when=a
   // natural extension leaves the cylinder or a tangent one curves; why_new=T2; seam=grownFace, taylorStrip.
   it("extends a quarter cylinder along its axis and round its arc", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const c = arcSheet(ops, "Quarter", [0, 10], [q, q]);
     const top = edgeAt(ops, c, [q, q, 20]);
     const side = edgeAt(ops, c, [0, 10, 10]);
@@ -462,7 +460,7 @@ describe("surface.extend", () => {
 // Upstream crates/kernel-solidcore/src/surface_extend.rs runs_back_through_nothing (#34728, #35483, #35135).
 describe("surface.extend back through the body", () => {
   /** Upstream's hook, the cubic (0, 0) (15, 0) (4, 12) (4, 6), after a line from (−10, 0) where `led`, extruded 20 up. */
-  function hook(ops: PilotCadOps, led: boolean): ReturnType<typeof edgeAt> {
+  function hook(ops: DesignOps, led: boolean): ReturnType<typeof edgeAt> {
     must(ops.sketch.create({ plane: "XY", name: "Hook sketch" }, meta(ops, "a hook")));
     const lead = led ? must(ops.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(ops, "led in"))).created!.curves! : [];
     const curve = must(ops.sketch.splineControlPoint({ points: [[0, 0], [15, 0], [4, 12], [4, 6]] }, meta(ops, "the hook"))).created!.curves!;
@@ -476,7 +474,7 @@ describe("surface.extend back through the body", () => {
     // down x = 4 and meets the hook near its start, 5.66 below the edge.
     for (const led of [false, true])
       for (const mode of ["tangent", "curvature", "natural"] as const) {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         const edge = hook(ops, led);
         for (const distance of [10, 20]) expect(refused(ops.surface.extend({ edges: [edge], distance, mode }, meta(ops, "too far")), "BadParams").what).toMatch(back);
         const made = must(ops.surface.extend({ edges: [edge], distance: 3, mode }, meta(ops, "short of it")));
@@ -488,7 +486,7 @@ describe("surface.extend back through the body", () => {
   });
 
   it("keeps such an extension in a design saved before, and says so", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const edge = hook(ops, true);
     const step = must(ops.surface.extend({ edges: [edge], distance: 3, mode: "tangent" }, meta(ops, "short of it"))).feature;
     const old = reopened(ops, { edit: (text) => text.replace('"distance":3', '"distance":10') });
@@ -504,7 +502,7 @@ describe("surface.extend back through the body", () => {
     // Upstream a_tangent_extension_of_the_issues_two_face_sheet_builds_flat_at_every_distance: the flat run-off of a
     // quarter cylinder never comes back to it, however far it goes.
     for (const distance of [15, 26, 40]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY", name: "Q" }, meta(ops, "a quarter and a flat")));
       const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], sweep: 90 }, meta(ops, "the quarter")));
       const flat = must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "the flat")));
@@ -518,7 +516,7 @@ describe("surface.extend back through the body", () => {
 
   it("warns of an extension through another face of the body", () => {
     // A strip folded back over its own floor: its last side, 5 above the floor, runs through it.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const t = wall(ops, "Fold", [[0, 0], [10, 0], [10, 10], [5, 10], [5, 5]]);
     const edge = edgeAt(ops, t, [5, 5, 0]);
     expect(must(ops.surface.extend({ edges: [edge], distance: 4 }, meta(ops, "short of the floor"))).warnings ?? []).toEqual([]);

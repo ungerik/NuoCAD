@@ -1,5 +1,4 @@
-//! The names a surface body's parts keep. Translated from `tracesOf`, `facePoints`, `madeRole`, and
-//! `carriedTopology` of src/kernel/replicad.ts.
+//! The names a surface body's parts keep.
 
 use super::Source;
 use crate::fault::Result;

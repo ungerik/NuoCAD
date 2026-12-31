@@ -6,14 +6,14 @@
 
 // The runtime: the document, kernel and solver behind one request/response protocol.
 export { CadRuntime } from "../runtime/runtime.js";
-export { loadCadRuntime, type LoadOptions, type WasmLocations } from "../runtime/load.js";
+export { loadCadRuntime, type WasmLocations } from "../runtime/load.js";
 export { RuntimeClient, type Transport } from "../runtime/client.js";
 
 // Extensions registered in this process (in a host's worker: before serving the runtime). nuocad/sdk defines them.
 export { registerExtension, registeredExtensions } from "../ops/commands/index.js";
 
 // The operations under the runtime, called directly (as tests and agents do).
-export { COMMAND_IDS, loadableCommands, loadedParamsError, PilotCadOps, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+export { COMMAND_IDS, DesignOps, loadableCommands, loadedParamsError, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 export { initKernel, type KernelSource } from "../kernel/load-module.js";
 export { initSketchSolver } from "../sketch/load-solver.js";
 

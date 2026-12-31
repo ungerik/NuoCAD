@@ -1,4 +1,4 @@
-// What each kind of solidcraft feature becomes (src/solidcraft/features.ts, context.ts, picks.ts), against the bodies
+// What each kind of solidcraft feature becomes (src/solidcraftImport/features.ts, context.ts, picks.ts), against the bodies
 // solidcraft itself makes: the expected numbers are those its command-line program measures at 0b976da3. workshop.sc is a
 // file it wrote (tests/fixtures/solidcraft/README.md); the other designs are documents written here in its format.
 
@@ -7,7 +7,7 @@ import path from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { builtDesign } from "../src/ops/cadops.js";
-import { MAX_TOLD } from "../src/solidcraft/report.js";
+import { MAX_TOLD } from "../src/solidcraftImport/report.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import { kernel } from "./support.js";
 import { box, converted, documentOf, extrude, outlines, square, XY, type Json } from "./solidcraft-support.js";

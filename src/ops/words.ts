@@ -245,11 +245,6 @@ function numberCall(s: string, cs: Chars, from: number): [Term, number] {
   return [term, i + 1];
 }
 
-/** Whether `s` is a words expression at all: quoted texts, names and `number(…)` joined with `+`. */
-export function isWordsExpression(s: string): boolean {
-  return tryTerms(s) !== null;
-}
-
 /** Whether a text parameter's input is a words expression built from parameters rather than a text as typed: it reads a
  *  parameter, and it quotes a text or shows a number with `number()` (`'STRIP-' + k`, `'STRIP-' + number(k, 0)`,
  *  `Label + '-L'`, `number(k)`). A bare name (`Label`), one quoted text and anything that is not a words expression
@@ -319,12 +314,8 @@ export function wordsReferences(s: string): string[] {
   return out;
 }
 
-/** The words expression with every reference to `oldName` renamed to `newName` (quoted texts kept). */
-export function renameWordsReference(s: string, oldName: string, newName: string): string {
-  return renameWordsReferences(s, (name) => (name === oldName ? newName : null));
-}
-
-/** The words expression with every reference renamed at once to what `lookup` gives for it (null: kept). */
+/** The words expression with every reference renamed at once to what `lookup` gives for it (null: kept); quoted texts are
+ *  kept. */
 export function renameWordsReferences(s: string, lookup: (name: string) => string | null): string {
   const ts = tryTerms(s);
   if (ts === null) return s;

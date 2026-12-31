@@ -8,6 +8,7 @@ import { openLinkText } from "../openLink";
 import type { LinkMode, LinkOptions } from "../../project/link";
 import { useStore } from "../store";
 import type { Demo } from "../demos";
+import { useModalBackdrop } from "./modal";
 
 export function CopyLinkWindow() {
   const { open, demo, options, asked } = useCopyLink();
@@ -15,27 +16,15 @@ export function CopyLinkWindow() {
 }
 
 function Window({ title, children }: { title: string; children: ReactNode }) {
-  const backdrop = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
+  const backdrop = useModalBackdrop(true, (own) => {
     own.querySelector<HTMLElement>("[data-first]")?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") e.preventDefault(), closeCopyLink();
-      e.stopPropagation();
-    };
     // Esc before anything else.
-    const esc = (e: KeyboardEvent) => void (e.key === "Escape" && key(e));
-    addEventListener("keydown", esc, true);
-    return () => {
-      removeEventListener("keydown", esc, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") e.preventDefault(), e.stopPropagation(), closeCopyLink();
     };
-  }, []);
+    addEventListener("keydown", esc, true);
+    return () => removeEventListener("keydown", esc, true);
+  });
   // The other keys go to the window's fields first and stop at the window, so the app's own keys do not run behind it.
   // Stopped by React, not by a listener on the element: that would keep them from React's own, and so from the fields.
   return (

@@ -1,6 +1,4 @@
-//! Surface bodies grown past their open edges. Translated from `extend`, `edgeUV`, `uvSide`, `extendFace`, `partsBeyond`,
-//! `paramStep`, `grownFace`, `mergedFaces`, `keptPieceWith`, `maxDistanceFrom`, `facingWith`, `quadFace`, `stepForLength`,
-//! `taylorStrip`, `lawStrip` and `planarGrown` of src/kernel/replicad.ts.
+//! Surface bodies grown past their open edges.
 
 use super::cut::{Tool, cutter_of, extended_face, pick_tolerance, split_by};
 use super::edges::closed_loop;

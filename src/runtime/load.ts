@@ -3,7 +3,6 @@
 // src/sketch/solver-file.ts).
 
 import { initKernel } from "../kernel/load-module.js";
-import type { GeometryKernel } from "../kernel/types.js";
 import { registerBundledExtensions } from "../extensions/index.js";
 import type { OpsOptions } from "../ops/cadops.js";
 import { initSketchSolver } from "../sketch/load-solver.js";
@@ -19,24 +18,18 @@ export interface WasmLocations {
   readonly sketch?: string | URL;
 }
 
-export interface LoadOptions extends OpsOptions {
-  /** Another kernel than NuoCAD's module, whose file then is not loaded: the earlier one, `initReplicadKernel()` of
-   *  `nuocad/replicad`, until it goes. */
-  readonly kernel?: GeometryKernel | Promise<GeometryKernel>;
-}
-
 /** The kernel and the sketch solver, both loading: what a CadRuntime is made of. */
-export function loadParts({ kernel, sketch }: WasmLocations = {}, other?: LoadOptions["kernel"]): RuntimeParts {
+export function loadParts({ kernel, sketch }: WasmLocations = {}): RuntimeParts {
   registerBundledExtensions();
   return {
-    kernel: other ? Promise.resolve(other) : initKernel(kernel === undefined ? {} : { wasm: kernel }),
+    kernel: initKernel(kernel === undefined ? {} : { wasm: kernel }),
     solver: initSketchSolver(sketch === undefined ? {} : { wasm: sketch }),
   };
 }
 
 /** A CadRuntime with an empty document. Each file loads once per process (or worker); a second call shares them. */
-export async function loadCadRuntime(wasm: WasmLocations = {}, { kernel: other, ...options }: LoadOptions = {}): Promise<CadRuntime> {
-  const parts = loadParts(wasm, other);
+export async function loadCadRuntime(wasm: WasmLocations = {}, options: OpsOptions = {}): Promise<CadRuntime> {
+  const parts = loadParts(wasm);
   const [kernel, solver] = await Promise.all([parts.kernel, parts.solver]);
   return new CadRuntime(kernel, solver, options);
 }

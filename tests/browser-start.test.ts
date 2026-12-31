@@ -83,13 +83,6 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(html).toContain("Loading NuoCAD…");
   });
 
-  it("runs on the kernel before NuoCAD's own where the address asks for it", async () => {
-    expect(await settled("?kernel=replicad")).toBe("runs");
-    expect(asked.some((u) => /\/replicad_single-[\w-]+\.wasm$/.test(u)), asked.join(" ")).toBe(true);
-    expect(asked.filter((u) => KERNEL.test(u))).toEqual([]);
-    expect(page!.errors).toEqual([]);
-  }, 120_000);
-
   it("runs, and asks for the kernel once", async () => {
     expect(await settled()).toBe("runs");
     expect(asked.filter((u) => KERNEL.test(u))).toHaveLength(1);
@@ -109,7 +102,7 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(page.errors).toEqual([]);
   }, 150_000);
 
-  // The worker loads the converter (src/solidcraft/) only when a solidcraft file is opened: only a build shows that its
+  // The worker loads the converter (src/solidcraftImport/) only when a solidcraft file is opened: only a build shows that its
   // file is there and that the worker can load it.
   it("opens a solidcraft design with File > Open, and shows what was left out", async () => {
     expect(await settled()).toBe("runs");

@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { askRequest } from "../src/mcp/user.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -117,13 +117,12 @@ describe("the plugin's manifests", () => {
   // the tarball's bytes match (npm ci checks the sha512 when it installs).
   it("pins the runtime the launcher installs", () => {
     const runtime = json("plugins/nuocad/package.json") as { version: string; license: string; private: boolean; dependencies: Record<string, string> };
-    const installed = (name: string): string => (json(`node_modules/${name}/package.json`) as { version: string }).version;
     const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${runtime.version}/nuocad-${runtime.version}.tgz`;
     expect(runtime).toMatchObject({ license: PLUGIN_LICENSE, private: true });
-    // Named too while the plugin runs a release that asks for them: its solver of sketches (0.16 and before) and its
-    // kernel (0.18.3 and before), at the versions this checkout has.
+    // Named too while the plugin runs a release that asks for them: its solver of sketches (0.16 and before) and the
+    // kernel of others it ran on (0.18.3 and before), at the versions those releases were tested with.
     const { "@salusoft89/planegcs": _, replicad, "replicad-opencascadejs": occt, ...dependencies } = runtime.dependencies;
-    if (/^0\.((\d|1[0-7])\.|18\.[0-3]$)/.test(runtime.version)) expect([replicad, occt]).toEqual([installed("replicad"), installed("replicad-opencascadejs")]);
+    if (/^0\.((\d|1[0-7])\.|18\.[0-3]$)/.test(runtime.version)) expect([replicad, occt]).toEqual(["1.2.2", "1.2.1"]);
     else expect([replicad, occt]).toEqual([undefined, undefined]);
     expect(dependencies).toEqual({
       "@modelcontextprotocol/sdk": pkg.devDependencies["@modelcontextprotocol/sdk"],

@@ -55,7 +55,7 @@ import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { serializeLog } from "../src/log/file.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
@@ -97,8 +97,8 @@ describe("sketch snapping", () => {
 // Ported from ui-egui drag_snap.rs's tests: the same sketches and cursor positions, at 0.1 mm per pixel.
 describe("sketch drag snapping", () => {
   /** An open sketch drawn through the ops, as the app shows it. */
-  function drawn(draw: (ops: PilotCadOps) => void): SketchView {
-    const ops = new PilotCadOps(kernel, solver);
+  function drawn(draw: (ops: DesignOps) => void): SketchView {
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     draw(ops);
     return ops.sketches().at(-1)!;
@@ -268,16 +268,13 @@ describe("sketch drag snapping", () => {
 describe("vite.config.ts", () => {
   /** The kernel module's name in the texts below. */
   const MODULE = "0123456789abcdef";
-  // Value: protects=vite.config.ts settings the app depends on: the root at src/ui, the CAD runtime as a module worker
-  // (OCCT is an ES module), and OCCT's WASM package kept out of dependency pre-bundling, which would
-  // move it away from the .wasm URL the worker passes; fails_when=one of them is dropped (the worker fails to load,
-  // or the WASM 404s at startup); why_new=the app build is new; seam=none; no_claim=that the bundle runs (the app-build
-  // stage of scripts/test.sh builds it).
-  it("keeps the worker and WASM settings the runtime needs", () => {
-    const c = viteConfig as { root?: string; worker?: { format?: string }; optimizeDeps?: { exclude?: string[] }; build?: { outDir?: string } };
+  // Value: protects=vite.config.ts settings the app depends on: the root at src/ui and the CAD runtime as a module worker
+  // (the kernel is an ES module); fails_when=one of them is dropped (the worker fails to load); why_new=the app build is
+  // new; seam=none; no_claim=that the bundle runs (the app-build stage of scripts/test.sh builds it).
+  it("keeps the worker settings the runtime needs", () => {
+    const c = viteConfig as { root?: string; worker?: { format?: string }; build?: { outDir?: string } };
     expect(c.root).toBe("src/ui");
     expect(c.worker?.format).toBe("es");
-    expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs"]));
     // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
     // emptyOutDir would otherwise delete.
     expect(c.build?.outDir).toBe("../../dist/app");
@@ -287,13 +284,13 @@ describe("vite.config.ts", () => {
   // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
   // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
   it("links one source archive per line of sources.txt at the release its hash names, and the kernel module's at its own", () => {
-    const text = "replicad 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
+    const text = "ffmpeg 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     const base = "https://github.com/ungerik/NuoCAD/releases";
     const lines = lgplSources(text, MODULE).split("\n");
     expect(lines.filter((l) => l.includes(base))).toEqual([
       `${base}/tag/${tag}`,
-      `  ${base}/download/${tag}/replicad.tar.gz`,
+      `  ${base}/download/${tag}/ffmpeg.tar.gz`,
       `  ${base}/download/${tag}/occt.tar.gz`,
       `${base}/tag/kernel-${MODULE}`,
       `  ${base}/download/kernel-${MODULE}/nuocad-kernel-${MODULE}-source.tar.gz`,
@@ -301,7 +298,7 @@ describe("vite.config.ts", () => {
     // The real list: every archive it pins gets its link.
     const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
     const names = [...lgplSources(real, MODULE).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
-    expect(names).toEqual(["replicad", "opencascade-js", "occt"]);
+    expect(names).toEqual(["occt"]);
   });
 
   // Value: protects=nuocad.com's licences.txt adds the LGPL 2.1 section 6(c) written offer after the links, with its
@@ -310,7 +307,7 @@ describe("vite.config.ts", () => {
   // for; why_new=the offer is new (Erik, 2026-12-20); seam=none; no_claim=that the plugin passes the flag (the
   // release fixture in scripts/tests/run.sh and test.sh's app build check that).
   it("adds the written offer of source after the links only when asked", () => {
-    const text = "replicad 66aa https://example.invalid/p\n";
+    const text = "occt 66aa https://example.invalid/p\n";
     const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
     expect(lgplSources(text, MODULE)).not.toContain("Written offer");
     const withOffer = lgplSources(text, MODULE, { offer: true });
@@ -319,7 +316,7 @@ describe("vite.config.ts", () => {
     const offer = sourceOffer(tag, MODULE).replace(/\s+/g, " ");
     expect(offer).toMatch(/^Written offer of source \(LGPL 2\.1, section 6\(c\)\) /);
     for (const term of ["any person who received NuoCAD from nuocad.com", "complete corresponding machine-readable source code",
-      "including any changes made to them for NuoCAD", "no more than the cost of performing this distribution",
+      "including any changes made to it for NuoCAD", "no more than the cost of performing this distribution",
       "at least three years", "contact@unger.software", "in NuoCAD's kernel module", `name the source releases kernel-${MODULE} and ${tag}.`]) expect(offer).toContain(term);
   });
 });
@@ -894,7 +891,7 @@ describe("another client of the runtime", () => {
 
   /** The log of a design with a box A of `length`: two of them are at one revision, each with a body A. */
   const design = (length: number) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
     if (!r.ok) throw new Error(r.error.what);
     return serializeLog(ops.entries(), new Date(0).toISOString());
@@ -4043,7 +4040,7 @@ describe("the CREATE tools ported from 122f1135", () => {
     expect(ellipseOutline([0, 0], [10, 0], [12, 3])).toBeNull();
     expect(previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [12, 3])).toEqual([]);
     // Snapping: the ellipse offers On, the spline's curve nothing (its points snap as points).
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     must(ops.sketch.splineFitPoint({ points: [[20, 0], [30, 10], [40, 0]], connect: false }, meta(ops, "a spline")));
@@ -4532,35 +4529,6 @@ describe("the Extrude dialog sends the default as the default", () => {
   });
 });
 
-describe("Edit Extrude of an older extrude that recorded no default", () => {
-  // Value: protects=Edit Extrude shows what replay builds: an extrude that names no profiles and recorded nothing (a log
-  // from before defaults recorded) builds every profile, so the dialog selects every profile, the hole too; fails_when=
-  // the dialog runs the "nested" rule for every step naming no profiles and contradicts the body; why_new=/code-review
-  // found the dialog and the body disagreeing; seam=the snapshot's step without its `nested` flag stands in for an
-  // older log; no_claim=reading an older log file.
-  it("selects every profile, as replay builds it", async () => {
-    await connected();
-    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
-    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
-    await finishSketch();
-    const made = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "the default");
-    const snap = useStore.getState().snapshot!;
-    expect(snap.steps.find((x) => x.stepId === made.feature)!.nested).toBe(true);
-    const older = snap.steps.map((x) => {
-      if (x.stepId !== made.feature) return x;
-      const { nested: _, ...rest } = x;
-      return rest;
-    });
-    useStore.setState({ snapshot: { ...snap, steps: older } });
-    await editFeature(made.feature);
-    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => p.pick));
-    expect(e.profiles).toHaveLength(2);
-    useStore.getState().openDialog(null);
-  });
-});
-
 describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
   // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections": Edit Extrude of an extrude made
   // with profiles: "all" sends "all" back while its selection is left alone (edits of the Distance, Direction and Reverse
@@ -4654,32 +4622,6 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
     expect(extrudeCall(d)).toEqual({ op: "amend", stepId: "e1", params: { distance: 12, extent: null, direction: null, profiles: "all" } });
     const { all: _all, ...explicit } = d;
     expect(extrudeCall(explicit)).toMatch(/^select a profile/);
-  });
-});
-
-describe("an amend that sends an older default extrude back as the default", () => {
-  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections" (its 2026-11-16 note): an extrude that
-  // names no profiles but recorded {curves} regions (a log written before defaults recorded the "nested" rule) decides
-  // afresh when an amend sends profiles: null, as Edit Extrude does for a default, so it records the rule and follows Edit
-  // Sketch; an amend that leaves profiles out keeps the regions it recorded; fails_when=the amend reads null as unchanged
-  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=PilotCadOps.fromEntries with
-  // the extrude's record rewritten as an older log wrote it; no_claim=reading an older log file.
-  it("records the default rule for profiles: null and keeps the old regions otherwise", () => {
-    const fresh = new PilotCadOps(kernel, solver);
-    const sk = must(fresh.sketch.create({ plane: "XY" }, meta(fresh, "a sketch"))).feature;
-    must(fresh.execute("sketch.rectangle.two_point", { sketch: sk, p0: [0, 0], p1: [40, 30] }, meta(fresh, "a plate")));
-    must(fresh.sketch.finish({ sketch: sk }, meta(fresh, "done")));
-    const made = must(fresh.solid.extrude({ sketch: sk, distance: 10 }, meta(fresh, "the default"))).feature;
-    const older = fresh.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === made ? { ...x, decided: { profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] } } : x));
-    const nested = (ops: PilotCadOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
-    const kept = PilotCadOps.fromEntries(kernel, solver, older);
-    expect(nested(kept)).toBeUndefined();
-    must(kept.amend(made, { distance: 12 }, meta(kept, "thicker")));
-    expect(nested(kept)).toBeUndefined(); // profiles left out: the recorded regions stay
-    const asDefault = PilotCadOps.fromEntries(kernel, solver, older);
-    must(asDefault.amend(made, { distance: 12, extent: null, direction: null, profiles: null }, meta(asDefault, "thicker, from Edit Extrude")));
-    expect(nested(asDefault)).toBe(true);
-    expect(asDefault.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(40 * 30 * 12, 6);
   });
 });
 
@@ -6134,7 +6076,7 @@ describe("the sketch pattern dialogs", () => {
   // centre flag, or patternGlyphs puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
   // no_claim=direction lines picked in the dialog.
   it("opens a rectangular pattern with its Flip and Center, and OK unchanged moves nothing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
     must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 10, alignment: "left", count2: 3, spacing2: 8, alignment2: "center", reversed2: true }, meta(ops, "a grid")));

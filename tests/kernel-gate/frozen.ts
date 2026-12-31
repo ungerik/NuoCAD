@@ -13,8 +13,6 @@ export interface FrozenSet {
   readonly slice: readonly Method[];
   /** What the measuring's branch added so that each method has a test and a session: test files and session names. */
   readonly added: readonly string[];
-  /** Tests that call only the slice's methods and are not in the set, with the reason. */
-  readonly left_out: readonly { readonly file: string; readonly name: string; readonly reason: string }[];
   /** By test file, each test's title with the methods it calls. */
   readonly tests: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** By name, the methods all checks of the recorded session call. */

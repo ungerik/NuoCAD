@@ -35,7 +35,7 @@ and everything an agent touches derived from it.
 
 ## What the probes found
 
-Run 2026-11-21 against `PilotCadOps` at `f1277c0` (`execute`, `getState`, `sketches`). Each row
+Run 2026-11-21 against `DesignOps` (then `PilotCadOps`) at `f1277c0` (`execute`, `getState`, `sketches`). Each row
 becomes a test in Stage 1 or a later stage.
 
 | # | What was done | What came back | What the agent was not told |
@@ -90,7 +90,7 @@ the field, NuoCAD takes its name (porting guide §4, rules 4 and 5).
 | Faces and edges with geometry | `model.faces`, `model.edges` (area, centroid, normal, cylinder; length, ends) | Roles, centres and normals in `getState()` | 3 |
 | Pick by predicate ("faces whose normal is +z") | No (`select.sharp_edges`, `faces: "cylinders"` only) | `{all: <step>}` on fillet | 5 |
 | Postconditions on a call | `expect` on `execute` and `batch`: volume, body count, bounding box; checked after the call landed | No | 2 |
-| Dry run | On three commands | `PilotCadOps.preview()`, UI only | 2 |
+| Dry run | On three commands | `DesignOps.preview()`, UI only | 2 |
 | Describe a command with schemas | `engine.describe`, `engine.commands` | `listCommands()`, no schemas | 4 |
 | Infer constraints from coordinates | `sketch.auto_constrain`: returns ids, no dry run | Not ported | 5 |
 | Agent-chosen ids | `ids` on `sketch.line` | No | 5 |
@@ -150,7 +150,7 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly read?: (params: P, doc: ReadContext) => Result<R>;
   /** Stage 1 only, for the reads that keep the checks they had before the registry (inspect.measure,
    *  sketch.export_dxf, and #23's sketch.inspect and sketch.solve): the pipeline skips schema
-   *  validation and reference resolution, and the `PilotCadOps` handler of that name answers with
+   *  validation and reference resolution, and the `DesignOps` handler of that name answers with
    *  the checks it always had. Stage 2 removes it. */
   readonly ownChecks?: "measureRead" | "exportDxfRead" | "inspectRead" | "solveRead";
   /** A mutation. Stage 2 specifies these four; they replace rows 4 to 8 of the table above. */
@@ -437,7 +437,7 @@ imports it.
 
 Changes:
 
-- `PilotCadOps.read(id: string, params: unknown): Result<unknown>`: looks the id up in the
+- `DesignOps.read(id: string, params: unknown): Result<unknown>`: looks the id up in the
   registry. An id that is in neither the registry nor `COMMAND_IDS` is `UnknownCommand` with the
   nearest id; an id in `COMMAND_IDS` whose definition is missing or has no `read` function (every
   mutating command, in stage 1) is `BadParams` at `/id`, expected "a read-only command". Then it
@@ -447,12 +447,12 @@ Changes:
   from what the builders give: an unknown body is `BadParams` at `/body` listing the bodies; an
   unknown sketch is `BadParams` at `/sketch`; `sketch.export_dxf` treats a `null` param as absent,
   reads `units` in any case and answers `Disabled` from its gate before it looks the sketch up. So
-  these two definitions set `ownChecks` to the name of their handler in `PilotCadOps`
+  these two definitions set `ownChecks` to the name of their handler in `DesignOps`
   (`measureRead`, `exportDxfRead`): `read` skips `validate` and reference resolution for
-  them, and their code stays in `PilotCadOps` (`paramsError`, `exportDxfOptions`,
+  them, and their code stays in `DesignOps` (`paramsError`, `exportDxfOptions`,
   `exportGateError`, `sketchByKey` and the body lookup are private to `cadops.ts`, and a command
   file importing it would be a cycle). Their definition files hold the id, summary, schemas,
-  effects and variants and no `read` function; `PilotCadOps` supplies `read` for the two ids as a
+  effects and variants and no `read` function; `DesignOps` supplies `read` for the two ids as a
   closure over the code it has. Their schemas describe the same params for the overlay, and
   `sketch.export_dxf`'s leaves `path` out (it is in `rejected`). Stage 2 removes `ownChecks` when
   it unifies refusals, as a recorded contract break.
@@ -477,7 +477,7 @@ Changes:
   hand-written schemas of `inspect.measure` and `sketch.export_dxf` are replaced by the generated
   ones.
 
-Reference resolution for `sketchRef()`: what `PilotCadOps.sketchByKey` resolves today (the step id
+Reference resolution for `sketchRef()`: what `DesignOps.sketchByKey` resolves today (the step id
 of a `sketch.create` on the path, or a sketch's name, case matched exactly, as `sketch.edit` and
 `sketch.export_dxf` do); absent means the open sketch. No match, or absent with no sketch open, is
 `UnresolvedReference` (`unresolvedReference(ref, step, candidates, "sketches")`): `ref` and `step`
@@ -667,7 +667,7 @@ How:
   `undo`, `redo` and `sketch.cancel`. No command computes its own report.
 - A sketch row with nothing to report besides its `id` and `change: "changed"` is left out (a
   `sketch.finish` changes the sketch's hash and nothing listed here).
-- It is not computed for a preview (`PilotCadOps.preview`) nor for the trial of a sketch edit: only
+- It is not computed for a preview (`DesignOps.preview`) nor for the trial of a sketch edit: only
   for the entry that lands. A retry with the same `operationId` returns the stored result, with the
   same `changed`.
 - A body is `changed` when the name holds another `Body` object after than before. Volumes and
@@ -827,7 +827,7 @@ Process:
 | Unit | `tests/schema.test.ts`: `validate` per builder, pointers, unknown keys; `toJsonSchema` against ajv (criteria 3, 6) | +14 |
 | Unit | `tests/registry.test.ts`: lookup, `read` refusals, import without WASM, overlay freshness (1, 4, 5) | +6 |
 | Unit | `tests/planegcs.test.ts`: `freedoms()` on a point on a slanted line, a fixed point, a free circle | +3 |
-| Integration | `tests/sketch-inspect.test.ts`: criteria 8 to 16 through `PilotCadOps` | +10 |
+| Integration | `tests/sketch-inspect.test.ts`: criteria 8 to 16 through `DesignOps` | +10 |
 | Integration | `tests/changed.test.ts`: criteria 17 to 26 | +11 |
 | Integration | `tests/cadops-edges.test.ts`: criteria 28 to 30 | +3, 2 changed |
 | Integration | `tests/pilot.test.ts:202` | 1 changed |
@@ -931,7 +931,7 @@ generated entries are restored by `git revert` with the rest.
 3. **`operationId` at the MCP boundary.** The contract asks for a fresh UUID per call, and a
    language model has no random source. Recommended: optional at the MCP boundary, minted by the
    adapter and returned; `expected_revision` stays required, and a call repeated after a lost reply
-   is then refused as stale with the changelog that shows it landed. `PilotCadOps` keeps requiring
+   is then refused as stale with the changelog that shows it landed. `DesignOps` keeps requiring
    it.
 4. **Whether the UI shows notices.** Stage 1 only returns them. Recommended: not in stage 1; decide
    with the sketcher UI package, since "the regions changed" is as useful to a person as to an

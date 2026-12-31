@@ -413,19 +413,16 @@ describe("glTF and 3MF reader paths", () => {
     expect([...f.meshes[0]!.positions]).toEqual([0, 0, 0, 5, 0, 0, 0, 1, 0]);
   });
 
-  // The second way a glTF's nodes are read; a design saved before keeps the first, so what it holds does not move.
-  it("poses a mesh by its bones and shapes, repeats an instanced one and leaves a hidden one out, for new imports only", () => {
+  it("poses a mesh by its bones and shapes, repeats an instanced one and leaves a hidden one out", () => {
     const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const posed = gltfOf(
       { nodes: [{ children: [1, 2] }, { mesh: 0, skin: 0, translation: [100, 0, 0] }, { translation: [0, 0, 7] }], skins: [{ joints: [2], inverseBindMatrices: 3 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }] },
       [corner, { a: new Uint8Array(12), type: "VEC4" }, { a: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), type: "VEC4" }, { a: new Float32Array(moved), type: "MAT4" }],
     );
     expect(reach(readMeshFile(posed, "gltf", "x").meshes[0]!)).toEqual([1, 1, 7]);
-    expect(reach(readMeshFile(posed, "gltf", "x", 1).meshes[0]!)).toEqual([101, 1, 0]);
 
     const shaped = gltfOf({ nodes: [{ mesh: 0 }], meshes: [{ weights: [0.5], primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }] }] }, [corner, { a: new Float32Array([0, 0, 4, 0, 0, 4, 0, 0, 4]), type: "VEC3" }]);
     expect(reach(readMeshFile(shaped, "gltf", "x").meshes[0]!)).toEqual([1, 1, 2]);
-    expect(reach(readMeshFile(shaped, "gltf", "x", 1).meshes[0]!)).toEqual([1, 1, 0]);
 
     const many = gltfOf(
       { nodes: [{ children: [1, 2] }, { name: "Bolt", mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } } }, { mesh: 0, extensions: { KHR_node_visibility: { visible: false } } }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] },
@@ -434,7 +431,6 @@ describe("glTF and 3MF reader paths", () => {
     const now = readMeshFile(many, "gltf", "x");
     expect(now.meshes.map((m) => [m.name, reach(m)[0]])).toEqual([["Bolt 1", 1], ["Bolt 2", 11], ["Bolt 3", 21]]);
     expect(now.warnings).toEqual(["1 node(s) the file hides were left out, with what is under them"]);
-    expect(readMeshFile(many, "gltf", "x", 1).meshes).toHaveLength(2);
   });
 
   it("reads a material's values, the way its image is turned, and vertex colours", () => {
@@ -770,8 +766,6 @@ describe("what a mesh file's reader leaves out", () => {
     expect([quad.warnings, quad.meshes[0]!.positions.length / 3, quad.meshes[0]!.triangles.length / 3, Array.from(quad.meshes[0]!.positions.subarray(3, 6))]).toEqual([[], 4, 2, [1, 0, 0]]);
     expect(obj(`o C:\\parts\\\n${three}f 1 2 3\n`)).toMatchObject({ warnings: [], meshes: [{ name: "C:\\parts\\" }] });
     for (const text of [`${three}f 1 2 3 \\`, `${three.trimEnd()} # note \\\nf 1 2 3\n`, `${three}f 1 2 \\\n3 # done\n`]) expect(obj(text).meshes[0]!.triangles.length / 3, text).toBe(1);
-    // The first way of reading, a design made before, reads the two halves as two lines.
-    expect(readMeshFile(enc(`${three}f 1 2 3\nf 1 2 \\\n3\n`), "obj", "x", 1)).toMatchObject({ warnings: ["1 vertex or face line(s) could not be read and were left out"] });
     for (const text of ["v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", `${three}f 1 2 4\n`, `${three}f 0 1 2\n`, "v 0 0 0\nv 1 0 0\nf 1 2\n"]) expect(() => obj(text), text).toThrow(/^OBJ has no usable faces: \d+ vertex or face line\(s\) could not be read/u);
     for (const text of ["", "v 0 0 0\nl 1 1\n", "v nan 0 0\n"]) expect(() => obj(text), text).toThrow(/^OBJ has no faces$/u);
   });
@@ -803,9 +797,8 @@ describe("what a mesh file's reader leaves out", () => {
     const [vertex, face] = ["element vertex 4\nproperty float x\nproperty float y\nproperty float z\n", "element face 1\nproperty list uchar uint vertex_index\n"];
     for (const [elements, rows] of [[vertex + face, "4 0 0\n1 1 0\n0 4 0\n0 0 0\n4 0 1 2 3\n"], [face + vertex, "4 0 1 2 3\n4 0 0\n1 1 0\n0 4 0\n0 0 0\n"]]) {
       const bytes = enc(`ply\nformat ascii 1.0\n${elements}end_header\n${rows}`);
-      const corners = (reading?: 1) => { const t = readMeshFile(bytes, "ply", "Dart", reading).meshes[0]!.triangles; return [0, 3].map((k) => Array.from(t.subarray(k, k + 3)).sort()).sort(); };
-      expect(corners()).toEqual([[0, 1, 3], [1, 2, 3]]);
-      expect(corners(1)).toEqual([[0, 1, 2], [0, 2, 3]]);
+      const t = readMeshFile(bytes, "ply", "Dart").meshes[0]!.triangles;
+      expect([0, 3].map((k) => Array.from(t.subarray(k, k + 3)).sort()).sort()).toEqual([[0, 1, 3], [1, 2, 3]]);
     }
     // A comb of `teeth` teeth: its base 1 high, and half as much again in the teeth.
     const comb = (teeth: number): P[] => [[2 * teeth, 0, 1], [2 * teeth, 3, 1], ...Array.from({ length: teeth }, (_, i) => teeth - 1 - i).flatMap((k): P[] => [[2 * k + 1, 1, 1], [2 * k, 3, 1]]), [0, 0, 1]];

@@ -5,11 +5,11 @@
 import { describe, expect, it } from "vitest";
 import type { SketchKernel } from "../src/kernel/client/sketch.js";
 import type { Vec2 } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { inTheWay } from "../src/ops/sketchops.js";
 import { constraintError, misses, missedBy } from "../src/sketch/constraint-error.js";
 import { KernelSolver } from "../src/sketch/kernel-solver.js";
-import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addConstraint, addEllipse, addLine, addPoint, addSpline, emptySketch, pointById, type SketchModel } from "../src/sketch/model.js";
 import type { SketchSolver, SolveOptions, SolveReport } from "../src/sketch/solver.js";
 import { kernel, meta, must, solver } from "./support.js";
 
@@ -121,7 +121,7 @@ function but(fails: (m: SketchModel, o: SolveOptions) => Partial<SolveReport> | 
 
 /** A design with an open sketch of two lines, solved by `using`. */
 function lines(using: SketchSolver) {
-  const ops = new PilotCadOps(kernel, using);
+  const ops = new DesignOps(kernel, using);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   const line = (points: readonly Vec2[]) => ops.execute("sketch.line", { points, infer: false, connect: false }, meta(ops, "a line"));
   must(line([[0, 0], [30, 0]])), must(line([[0, 10], [30, 14]]));

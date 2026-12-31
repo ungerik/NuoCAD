@@ -1,59 +1,46 @@
 // sketch.dimension's inputs as upstream reads them (crates/engine/src/cmd/sketch.rs dimension_result at 578451de, lines
 // 3686-3692: `orientation` with type auto or distance, the aliases distance_x and distance_y, and type offset) and what it
-// refuses, called through PilotCadOps as an agent would. Expected values are upstream's tests where it has them (cited).
+// refuses, called through DesignOps as an agent would. Expected values are upstream's tests where it has them (cited).
 
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { evaluateField } from "../src/ops/exprFields.js";
 import { describeCommand } from "../src/runtime/commands.js";
 import { canonical } from "../src/util/json.js";
 import { box, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const at = (ops: PilotCadOps, id: string): readonly [number, number] => view(ops).points.find((p) => p.id === id)!.pos;
-const last = (ops: PilotCadOps) => view(ops).constraints.at(-1)!;
-/** `ops` as a design saved before 2026-12-24 opens: its decisions lack `mark`, which was not recorded then. */
-function savedBefore(ops: PilotCadOps, mark: "flipAnew" | "signedAngle" | "sideAt"): PilotCadOps {
-  return reopened(ops, {
-    edit: (text) => {
-      expect(text).toContain(`"${mark}":`);
-      return text.replaceAll(new RegExp(`"${mark}":\\w+,|,"${mark}":\\w+`, "g"), "");
-    },
-  });
-}
-/** `ops` as a design opens whose dimensions were saved with `words` as they were typed. */
-function savedWith(ops: PilotCadOps, words: { readonly type?: string; readonly orientation?: string }): PilotCadOps {
-  return reopened(ops, { entries: ops.entries().map((e) => (e.entry.kind === "op" && e.entry.command === "sketch.dimension" ? { ...e, entry: { ...e.entry, params: { ...e.entry.params, ...words } } } : e)) });
-}
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const at = (ops: DesignOps, id: string): readonly [number, number] => view(ops).points.find((p) => p.id === id)!.pos;
+const last = (ops: DesignOps) => view(ops).constraints.at(-1)!;
 /** `ops` as a design opens whose last amend starts its free side at the size, as amends recorded it that PlaneGCS would
  *  have left on the wrong side (SketchDecision.placed); the solver there is now needs it for none of these. */
-function savedPlaced(ops: PilotCadOps): PilotCadOps {
-  const entries = structuredClone(ops.entries()) as ReturnType<PilotCadOps["entries"]>;
+function savedPlaced(ops: DesignOps): DesignOps {
+  const entries = structuredClone(ops.entries()) as ReturnType<DesignOps["entries"]>;
   (entries.at(-1)!.entry as unknown as { decided: { sketch: { placed?: true } } }).decided.sketch.placed = true;
   return reopened(ops, { entries });
 }
 /** A new line's middle as a dimension names it, the line held or free. */
-function middle(ops: PilotCadOps, points: [number, number][], held: boolean): string {
+function middle(ops: DesignOps, points: [number, number][], held: boolean): string {
   const line = must(ops.sketch.line({ points, infer: false }, meta(ops, "a line"))).created!.curves[0]!;
   if (held) must(ops.sketch.constraintFix({ entities: [line] }, meta(ops, "held")));
   return `mid:${line}`;
 }
 /** A line's end point's position. */
-function end(ops: PilotCadOps, line: string, role: "start" | "end"): readonly [number, number] {
+function end(ops: DesignOps, line: string, role: "start" | "end"): readonly [number, number] {
   const c = view(ops).curves.find((x) => x.id === line);
   if (c?.type !== "line") throw new Error(`${line} is no line`);
   return at(ops, c[role]);
 }
 
 /** The id of the point `ref` names: a point, or a line's end (`l1.end`). */
-function resolved(ops: PilotCadOps, ref: string): string {
+function resolved(ops: DesignOps, ref: string): string {
   const [line, role] = ref.split(".") as [string, "start" | "end"];
   const c = view(ops).curves.find((x) => x.id === line);
   return c?.type === "line" ? c[role] : ref;
@@ -62,7 +49,7 @@ function resolved(ops: PilotCadOps, ref: string): string {
 describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)", () => {
   /** Upstream offset_lines (sketch_constraints_tests.rs): a fixed base line, a short slider beside its end, the slider
    *  horizontal (vertical) and 5 long, 10 from the base across it. */
-  const offsetLines = (vertical: boolean): PilotCadOps => {
+  const offsetLines = (vertical: boolean): DesignOps => {
     const ops = open();
     must(ops.sketch.line({ points: vertical ? [[0, 0], [0, 40]] : [[0, 0], [40, 0]], infer: false }, meta(ops, "the base")));
     must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold the base")));
@@ -155,7 +142,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // typed_line_angle_survives_quadrants_move_reopen_and_one_undo), through parameter changes, amends and opening again;
   // a design saved before opens as it was, until a new value is typed.
   it("keeps the sign of an angle's expression", () => {
-    const slope = (ops: PilotCadOps, line = "l1") => {
+    const slope = (ops: DesignOps, line = "l1") => {
       const [a, b] = [end(ops, line, "start"), end(ops, line, "end")];
       return (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
     };
@@ -180,7 +167,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     must(ops.amend(d, { value: "heading * 2" }, meta(ops, "an expression again")));
     expect(slope(reopened(ops))).toBeCloseTo(-60, 6);
     // A distance in between, or before it was ever an angle, is no reason to lose the sign.
-    const run = (x: PilotCadOps) => end(x, "l1", "end")[0] - end(x, "l1", "start")[0];
+    const run = (x: DesignOps) => end(x, "l1", "end")[0] - end(x, "l1", "start")[0];
     must(ops.execute("parameters.add", { name: "n", expression: "-20", unit: "" }, meta(ops, "a plain number")));
     for (const value of ["n", "-20", -20]) {
       must(ops.amend(d, { type: "horizontal", value }, meta(ops, "along x")));
@@ -189,28 +176,6 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(slope(ops), String(value)).toBeCloseTo(-20, 6);
       expect(slope(reopened(ops)), String(value)).toBeCloseTo(-20, 6);
     }
-
-    // Saved before 2026-12-24: the decision does not say that the sign counts.
-    const before = () => {
-      const { ops } = slanted("-45 deg");
-      const old = savedBefore(ops, "signedAngle");
-      expect(slope(old)).toBeCloseTo(45, 6);
-      const step = old.foldedSteps().find((s) => s.command === "sketch.dimension")!.stepId;
-      return { old, amend: (change: Record<string, unknown>) => must(old.amend(step, change, meta(old, "amended"))) };
-    };
-    const same = before();
-    for (const change of [{ text_at: [4, 5] }, { driven: true }, { driven: false }]) {
-      same.amend(change);
-      // As a reference it holds nothing, and the line lies as it was drawn.
-      expect(slope(same.old), JSON.stringify(change)).toBeCloseTo("driven" in change && change.driven ? (Math.atan2(15, 20) * 180) / Math.PI : 45, 6);
-    }
-    same.amend({ value: "-30 deg" });
-    expect(slope(same.old)).toBeCloseTo(-30, 6);
-    // The angle of another line is a new one, whose expression says what it is.
-    const other = before();
-    other.amend({ entities: ["l2"] });
-    expect(slope(other.old, "l2")).toBeCloseTo(-45, 6);
-    expect(slope(reopened(other.old), "l2")).toBeCloseTo(-45, 6);
 
     // A reference measures, whatever sign its expression comes to.
     const between = open();
@@ -487,22 +452,21 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // A rebind that answers a gone edge with another one leaves the dimension on its side, and so does every amend after
   // it, whether it leaves the entities alone or names the edge the rebind chose.
   it("keeps its side of the edge a rebind answered it with", () => {
-    for (const [y, older] of [[25, false], [5, false], [25, true]] as const) {
-      const back = (ops: PilotCadOps, step: string) => ({ edge: { step, role: "side:l3|top" } });
+    for (const y of [25, 5]) {
+      const back = (step: string) => ({ edge: { step, role: "side:l3|top" } });
       const amended = (change: (q: string, now: unknown) => Record<string, unknown>) => {
-        let ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         const plate = box(ops).extrude.feature, small = box(ops, { p1: [10, 10], distance: 5, name: "Small" }).extrude.feature;
         const third = box(ops, { p1: [10, 12], distance: 5, name: "Third" }).extrude.feature;
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
         const q = must(ops.sketch.point({ point: [20, y], connect: false }, meta(ops, "a point"))).created!.points[0]!;
-        const d = must(ops.sketch.dimension({ entities: [q, back(ops, plate)], value: -5 } as never, meta(ops, "turned over"))).feature!;
+        const d = must(ops.sketch.dimension({ entities: [q, back(plate)], value: -5 } as never, meta(ops, "turned over"))).feature!;
         must(ops.sketch.finish({}, meta(ops, "done")));
-        if (older) ops = savedBefore(ops, "flipAnew");
         must(ops.retract(plate, meta(ops, "no plate")));
-        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(ops, small).edge }, meta(ops, "the small box's edge")));
+        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(small).edge }, meta(ops, "the small box's edge")));
         // Turned over from where it was drawn: 25 lies above the small box's edge at 10, 5 below it.
         expect(at(ops, q)[1]).toBeCloseTo(y === 25 ? 5 : 15, 6);
-        must(ops.amend(d, { value: 4, ...change(q, back(ops, small)) } as never, meta(ops, "a little less")));
+        must(ops.amend(d, { value: 4, ...change(q, back(small)) } as never, meta(ops, "a little less")));
         expect(at(reopened(ops), q)).toEqual(at(ops, q));
         const y4 = at(ops, q)[1];
         // Decided with the small box's edge now, which the entities may still name as the plate's.
@@ -510,15 +474,15 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         expect(at(ops, q)[1] - 10).toBeCloseTo((y4 - 10) * 0.75, 6);
         // Gone as well, and answered once more: the step's record names the small box's edge, its entities maybe the plate's.
         must(ops.retract(small, meta(ops, "no small box")));
-        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(ops, third).edge }, meta(ops, "the third box's edge")));
+        must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: back(third).edge }, meta(ops, "the third box's edge")));
         const y3 = at(ops, q)[1];
         expect(Math.abs(y3 - 12)).toBeCloseTo(3, 6);
-        must(ops.amend(d, { value: 3, entities: [q, back(ops, third)] } as never, meta(ops, "as it is, by the edge it has now")));
+        must(ops.amend(d, { value: 3, entities: [q, back(third)] } as never, meta(ops, "as it is, by the edge it has now")));
         expect(at(ops, q)[1]).toBeCloseTo(y3, 6);
         return y4;
       };
       for (const change of [() => ({}), () => ({ driven: false }), (q: string, now: unknown) => ({ entities: [q, now] }), (q: string, now: unknown) => ({ entities: [now, q] })]) {
-        expect(amended(change), `${y} ${older} ${String(change)}`).toBeCloseTo(y === 25 ? 6 : 14, 6);
+        expect(amended(change), `${y} ${String(change)}`).toBeCloseTo(y === 25 ? 6 : 14, 6);
       }
     }
   });
@@ -548,25 +512,6 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(parted(["l2"], change), JSON.stringify(change)).toBeCloseTo(-12, 6);
     }
     expect(parted(["l2"], { text_at: [31, 91] })).toBeCloseTo(parted(["l2"], {}), 6);
-    // In a design saved before, whose record says where the middle stands: it is measured from the end `l2.start` names
-    // now, on the side it was on.
-    const ops = open();
-    must(ops.sketch.line({ points: [[5, 5], [25, 17]], infer: false }, meta(ops, "a line")));
-    const second = must(ops.sketch.line({ points: [[25, 17], [70, 40]], infer: false }, meta(ops, "one from its end"))).feature!;
-    must(ops.sketch.line({ points: [[30, 60], [55, 72]], infer: false }, meta(ops, "a third")));
-    const d = must(ops.sketch.dimension({ entities: ["l2.start", "mid:l3"], type: "horizontal", value: -10 }, meta(ops, "turned over"))).feature!;
-    const old = savedBefore(ops, "flipAnew");
-    const middle = () => (end(old, "l3", "start")[0] + end(old, "l3", "end")[0]) / 2;
-    must(old.amend(second, { points: [[30, 25], [70, 40]] }, meta(old, "parted")));
-    expect(middle() - end(old, "l1", "end")[0]).toBeCloseTo(10, 6);
-    const stood = view(old).points;
-    for (const change of [{ text_at: [31, 91] }, { if_redundant: "driven" }]) {
-      must(old.amend(d, change as never, meta(old, "nothing it measures")));
-      expect(view(old).points).toEqual(stood);
-    }
-    must(old.amend(d, { type: "vertical" }, meta(old, "decided anew")));
-    must(old.amend(d, { type: "horizontal" }, meta(old, "and back")));
-    expect(middle() - end(old, "l2", "start")[0]).toBeCloseTo(10, 6);
   });
 
   // A line's middle a dimension made goes on from where its line is: a line moved to the other side of the reference is
@@ -595,27 +540,23 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(view(reopened(scaled)).points).toEqual(view(scaled).points);
   });
 
-  // Every negative value turns a line's middle over from where it stands, also the second and third in a row, in a
-  // design saved before too.
+  // Every negative value turns a line's middle over from where it stands, also the second and third in a row.
   it("turns a line's middle over with every negative value", () => {
     for (const entities of [["origin", "mid:l1"], ["mid:l1", "origin"], ["mid:l1", "l1.end"]]) {
       const ops = open();
       must(ops.sketch.line({ points: [[5, 5], [25, 17]], infer: false }, meta(ops, "a line")));
       const d = must(ops.sketch.dimension({ entities, type: "horizontal", value: -7 }, meta(ops, "turned over"))).feature!;
-      const old = savedBefore(ops, "flipAnew");
-      const reach = (x: PilotCadOps) => (entities.includes("origin") ? (end(x, "l1", "start")[0] + end(x, "l1", "end")[0]) / 2 : end(x, "l1", "end")[0] - end(x, "l1", "start")[0]);
+      const reach = (x: DesignOps) => (entities.includes("origin") ? (end(x, "l1", "start")[0] + end(x, "l1", "end")[0]) / 2 : end(x, "l1", "end")[0] - end(x, "l1", "start")[0]);
       expect(reach(ops), String(entities)).toBeLessThan(0);
-      for (const design of [ops, old]) {
-        for (const [value, more] of [[-9], [-11], [8], [-6], [-9, { text_at: [1, 2] }], [7, { text_at: [3, 4] }], [-5, { entities: [...entities].reverse() }], [-10]] as const) {
-          const was = Math.sign(reach(design));
-          must(design.amend(d, { value, ...more } as never, meta(design, String(value))));
-          expect(Math.sign(reach(design)), `${entities} ${value}`).toBe(was * Math.sign(value));
-          expect(view(reopened(design)).points).toEqual(view(design).points);
-        }
-        const stood = view(design).points;
-        must(design.amend(d, { text_at: [5, 6] }, meta(design, "only its text")));
-        for (const q of stood) at(design, q.id).forEach((v, i) => expect(v).toBeCloseTo(q.pos[i]!, 6));
+      for (const [value, more] of [[-9], [-11], [8], [-6], [-9, { text_at: [1, 2] }], [7, { text_at: [3, 4] }], [-5, { entities: [...entities].reverse() }], [-10]] as const) {
+        const was = Math.sign(reach(ops));
+        must(ops.amend(d, { value, ...more } as never, meta(ops, String(value))));
+        expect(Math.sign(reach(ops)), `${entities} ${value}`).toBe(was * Math.sign(value));
+        expect(view(reopened(ops)).points).toEqual(view(ops).points);
       }
+      const stood = view(ops).points;
+      must(ops.amend(d, { text_at: [5, 6] }, meta(ops, "only its text")));
+      for (const q of stood) at(ops, q.id).forEach((v, i) => expect(v).toBeCloseTo(q.pos[i]!, 6));
     }
   });
 
@@ -681,7 +622,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     must(ops.sketch.constraintFix({ entities: ["l1"] }, meta(ops, "held")));
     const mid = middle(ops, [[10, 30], [30, 30]], false);
     const d = must(ops.sketch.dimension({ entities: [mid, "l1"], value: -20 }, meta(ops, "turned over"))).feature!;
-    const height = (x: PilotCadOps) => (end(x, "l2", "start")[1] + end(x, "l2", "end")[1]) / 2;
+    const height = (x: DesignOps) => (end(x, "l2", "start")[1] + end(x, "l2", "end")[1]) / 2;
     expect(height(ops)).toBeCloseTo(-20, 9);
     expect(view(reopened(ops)).points).toEqual(view(ops).points);
     // The amend keeps the ids too, though later steps have taken the next ones.
@@ -693,101 +634,82 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(height(ops)).toBeCloseTo(-15, 9);
     expect(ids()).toEqual(made);
     expect(view(reopened(ops)).points).toEqual(view(ops).points);
-    // One saved before 2026-12-24 opened on the side it was drawn on, and stays there as its value changes.
-    const old = savedBefore(ops, "flipAnew");
-    expect(height(old)).toBeCloseTo(15, 9);
-    must(old.amend(d, { value: 18 }, meta(old, "a little more")));
-    expect(height(old)).toBeCloseTo(18, 9);
-    expect(height(reopened(old))).toBeCloseTo(18, 9);
-    // So it does when another key changes with the value or alone, as with the value alone.
-    for (const [change, value] of [[{ text_at: [30, 40] }, 18], [{ value: 12, text_at: [31, 41] }, 12], [{ value: 14, entities: ["l1", mid] }, 14]] as const) {
-      const alone = reopened(old);
-      must(alone.amend(d, { value }, meta(alone, "its value")));
-      must(old.amend(d, change as never, meta(old, "amended")));
-      expect(height(old), JSON.stringify(change)).toBeCloseTo(value, 9);
-      expect(view(old).points).toEqual(view(alone).points);
-      expect(view(reopened(old)).points).toEqual(view(old).points);
-    }
-    // As a reference it holds nothing: the line lies as it was drawn.
-    must(old.amend(d, { driven: true }, meta(old, "a reference")));
-    expect(height(old)).toBeCloseTo(30, 9);
   });
 
-  // In a design saved before, an amend decides anew what it changes: a drawing that is to scale scales, another line's
+  // An amend decides anew what it changes: a drawing that is to scale scales, another line's
   // middle or another direction is measured, a value taken away leaves the line as it was drawn, and a point drawn in
   // that middle takes the made one's place; an amend that changes none of it moves nothing but by its value.
-  it("decides an older dimension anew when more than its value or text changes", () => {
-    const amended = (change: Record<string, unknown>, dimension: Record<string, unknown> = { value: -7.5 }, before?: (ops: PilotCadOps, line: string, held: string) => void, older = true) => {
+  it("decides a dimension anew when more than its value or text changes", () => {
+    const amended = (change: Record<string, unknown>, dimension: Record<string, unknown> = { value: -7.5 }, before?: (ops: DesignOps, line: string, held: string) => void) => {
       const ops = open();
       const line = must(ops.sketch.line({ points: [[5, 5], [25, 17]], infer: false }, meta(ops, "a line"))).feature!;
       must(ops.sketch.line({ points: [[25, 17], [5, 45]], infer: false }, meta(ops, "one from its end")));
       must(ops.sketch.point({ point: [15, 31] }, meta(ops, "a point")));
       const held = must(ops.sketch.constraintMidpoint({ point: "p1", line: "l2" }, meta(ops, "in the second one's middle"))).feature!;
       const d = must(ops.sketch.dimension({ entities: ["origin", "mid:l1"], type: "horizontal", ...dimension } as never, meta(ops, "to its middle"))).feature!;
-      const old = older ? savedBefore(ops, "flipAnew") : ops;
-      before?.(old, line, held);
-      must(old.amend(d, change, meta(old, "amended")));
-      expect(view(reopened(old)).points).toEqual(view(old).points);
-      const middle = (l: string) => (end(old, l, "start")[0] + end(old, l, "end")[0]) / 2;
-      const [low, high] = [end(old, "l1", "start")[1], end(old, "l1", "end")[1]];
-      return { l1: middle("l1"), l2: middle("l2"), height: (low + high) / 2, rise: high - low, on: view(old).constraints.flatMap(({ kind }) => (kind.kind === "midpoint" ? [kind.curve] : [])) };
+      before?.(ops, line, held);
+      must(ops.amend(d, change, meta(ops, "amended")));
+      expect(view(reopened(ops)).points).toEqual(view(ops).points);
+      const middle = (l: string) => (end(ops, l, "start")[0] + end(ops, l, "end")[0]) / 2;
+      const [low, high] = [end(ops, "l1", "start")[1], end(ops, "l1", "end")[1]];
+      return { l1: middle("l1"), l2: middle("l2"), height: (low + high) / 2, rise: high - low, on: view(ops).constraints.flatMap(({ kind }) => (kind.kind === "midpoint" ? [kind.curve] : [])) };
     };
-    // The drawing scales by twice; one that had scaled stays at that scale, as with the value alone.
-    expect(amended({ scale_sketch: true, value: 30 })).toMatchObject({ l1: expect.closeTo(30, 6), rise: expect.closeTo(24, 6) });
-    for (const value of [30, -30]) for (const older of [true, false]) {
+    // The drawing scales by twice, on the side the middle stands on; one that had scaled stays at that scale, as with the
+    // value alone.
+    expect(amended({ scale_sketch: true, value: 30 })).toMatchObject({ l1: expect.closeTo(-30, 6), rise: expect.closeTo(24, 6) });
+    for (const value of [30, -30]) {
       const scaled = { value, scale_sketch: true };
-      expect(amended({ value: 60, text_at: [1, 2] }, scaled, undefined, older)).toEqual(amended({ value: 60 }, scaled, undefined, older));
+      expect(amended({ value: 60, text_at: [1, 2] }, scaled)).toEqual(amended({ value: 60 }, scaled));
       // So does one whose value was edited since, to the other side of the origin.
-      const edited = (ops: PilotCadOps) => must(ops.amend(ops.foldedSteps().at(-1)!.stepId, { value: -40 }, meta(ops, "turned over")));
-      const turned = amended({ value: 40 }, scaled, edited, older);
+      const edited = (ops: DesignOps) => must(ops.amend(ops.foldedSteps().at(-1)!.stepId, { value: -40 }, meta(ops, "turned over")));
+      const turned = amended({ value: 40 }, scaled, edited);
       expect(Math.abs(turned.l1)).toBeCloseTo(40, 6);
       for (const [change, side] of [[{ text_at: [1, 2] }, 1], [{ value: 40, text_at: [1, 2] }, 1], [{ value: -40, text_at: [1, 2] }, -1]] as const) {
-        expect(amended(change, scaled, edited, older).l1, JSON.stringify([value, older, change])).toBeCloseTo(side * turned.l1, 6);
+        expect(amended(change, scaled, edited).l1, JSON.stringify([value, change])).toBeCloseTo(side * turned.l1, 6);
       }
     }
     expect(amended({ entities: ["origin", "mid:l2"], value: -15 })).toMatchObject({ l2: expect.closeTo(-15, 6), on: ["l2"] });
     // Along y it lands where a new dimension puts it.
-    const { l1, height } = amended({ text_at: [1, 2] }, { type: "vertical", value: -11 }, undefined, false);
+    const { l1, height } = amended({ text_at: [1, 2] }, { type: "vertical", value: -11 });
     expect(amended({ type: "vertical", value: -11 })).toMatchObject({ l1: expect.closeTo(l1, 6), height: expect.closeTo(height, 6) });
     expect(height).toBeCloseTo(-11, 6);
     // Without a value nothing moves the line from where it was drawn, or an earlier step has put it since.
     for (const more of [{}, { text_at: [1, 2] }]) expect(amended({ value: null, ...more })).toMatchObject({ l1: expect.closeTo(15, 9), rise: 12 });
     expect(amended({ text_at: [1, 2] }, {}, (ops, line) => must(ops.amend(line, { points: [[-95, 5], [25, 17]] }, meta(ops, "much longer"))))).toMatchObject({ l1: expect.closeTo(-35, 9), rise: 12 });
-    // A point the user holds there since: it is measured on the side the line stands on, which is the right one in the
-    // design saved before and the left one in one saved since. Naming it leaves the step's own middle out, a text does not.
-    for (const [more, on] of [[{ entities: ["origin", "p1"] }, ["l1"]], [{ text_at: [1, 2] }, ["l1", "l1"]]] as const) for (const older of [true, false]) {
-      const held = (change: Record<string, unknown>) => amended({ ...change, ...more }, { value: -7.5 }, (ops, _line, step) => must(ops.amend(step, { line: "l1" }, meta(ops, "in the first one's middle"))), older);
+    // A point the user holds there since: it is measured on the side the line stands on, the left one. Naming it leaves
+    // the step's own middle out, a text does not.
+    for (const [more, on] of [[{ entities: ["origin", "p1"] }, ["l1"]], [{ text_at: [1, 2] }, ["l1", "l1"]]] as const) {
+      const held = (change: Record<string, unknown>) => amended({ ...change, ...more }, { value: -7.5 }, (ops, _line, step) => must(ops.amend(step, { line: "l1" }, meta(ops, "in the first one's middle"))));
       for (const value of [undefined, 9, -9]) {
-        const x = (value ?? 7.5) * (older ? 1 : -1);
-        expect(held(value === undefined ? {} : { value }), JSON.stringify([more, value, older])).toMatchObject({ l1: expect.closeTo(x, 6), on });
+        const x = -(value ?? 7.5);
+        expect(held(value === undefined ? {} : { value }), JSON.stringify([more, value])).toMatchObject({ l1: expect.closeTo(x, 6), on });
       }
     }
   });
 
-  // A turned over dimension from a body's edge, in a design saved before, can name the line that edge was projected to
+  // A turned over dimension from a body's edge can name the line that edge was projected to
   // instead, and the edge again.
-  it("measures an older dimension from an edge or from its projection", () => {
-    const ops = new PilotCadOps(kernel, solver), plate = box(ops).extrude.feature!, edge = { edge: { step: plate, role: "side:l3|top" } };
+  it("measures a dimension from an edge or from its projection", () => {
+    const ops = new DesignOps(kernel, solver), plate = box(ops).extrude.feature!, edge = { edge: { step: plate, role: "side:l3|top" } };
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a second sketch")));
     const line = must(ops.sketch.project({ refs: [edge] } as never, meta(ops, "the edge"))).created!.curves[0]!;
     const p = must(ops.sketch.point({ point: [20, 45] }, meta(ops, "a point"))).created!.points[0]!;
     const d = must(ops.sketch.dimension({ entities: [p, edge], value: -5 } as never, meta(ops, "turned over"))).feature!;
     expect(at(ops, p)[1]).toBeCloseTo(25, 6);
-    const old = savedBefore(ops, "flipAnew");
     for (const [change, y] of [[{ entities: [p, line] }, 25], [{ entities: [p, edge], value: 8 }, 22], [{ entities: [line, p], text_at: [1, 2] }, 22], [{ value: -4 }, 34]] as const) {
-      must(old.amend(d, change as never, meta(old, "amended")));
-      expect(at(old, p)[1], JSON.stringify(change)).toBeCloseTo(y, 6);
-      expect(view(reopened(old)).points).toEqual(view(old).points);
+      must(ops.amend(d, change as never, meta(ops, "amended")));
+      expect(at(ops, p)[1], JSON.stringify(change)).toBeCloseTo(y, 6);
+      expect(view(reopened(ops)).points).toEqual(view(ops).points);
     }
   });
 
   // An amend that measures from something else puts the point on the side of it where it stands now with a positive
   // value, and across with a negative one, whatever the step measured before: another line, another direction, the edge
-  // itself where the step names a projection a rebind has moved to that edge, and also for a design saved before.
+  // itself where the step names a projection a rebind has moved to that edge.
   it("measures from something else on the side the point stands on", () => {
     const wrong: string[] = [];
     const across = ["l1", "l2", "l1.start", "l1.end", "l2.start", "l2.end", "x", "y", "origin"];
-    for (const older of [false, true]) for (const first of [-9, 9]) for (const from of across) for (const type of ["horizontal", "vertical"]) {
+    for (const first of [-9, 9]) for (const from of across) for (const type of ["horizontal", "vertical"]) {
       const design = () => {
         const ops = open();
         must(ops.sketch.line({ points: [[-20, 3], [-6, 41]], infer: false }, meta(ops, "a line")));
@@ -795,9 +717,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         for (const line of ["l1", "l2"]) must(ops.sketch.constraintFix({ entities: [line] }, meta(ops, "held")));
         const p = must(ops.sketch.point({ point: [12, 14] }, meta(ops, "a point"))).created!.points[0]!;
         const d = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: first }, meta(ops, "from the origin"))).feature!;
-        return { ops: older && first < 0 ? savedBefore(ops, "flipAnew") : ops, p, d };
+        return { ops, p, d };
       };
-      const measured = (ops: PilotCadOps, p: string): number => {
+      const measured = (ops: DesignOps, p: string): number => {
         const [x, y] = at(ops, p), axis = from === "x" ? "y" : from === "y" ? "x" : null;
         if (axis !== null || from === "origin") return axis === "y" || (axis === null && type === "vertical") ? y : x;
         if (from.includes(".")) return type === "vertical" ? y - at(ops, resolved(ops, from))[1] : x - at(ops, resolved(ops, from))[0];
@@ -809,7 +731,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         const was = Math.sign(measured(ops, p));
         must(ops.amend(d, { entities: [from, p], type, value } as never, meta(ops, "from something else")));
         const now = measured(ops, p);
-        if (Math.abs(now - was * value) > 1e-6) wrong.push(`${from} ${type} ${value}, ${first} before${older ? ", saved before" : ""}: ${was} → ${now}`);
+        if (Math.abs(now - was * value) > 1e-6) wrong.push(`${from} ${type} ${value}, ${first} before: ${was} → ${now}`);
         if (canonical(view(reopened(ops)).points) !== canonical(view(ops).points)) wrong.push(`${from} ${type} ${value} opens otherwise`);
       }
     }
@@ -843,7 +765,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 
     // The step names a line an earlier Project made of an edge that is gone, and a rebind has moved to another box's.
     for (const now of ["line", "edge"]) for (const [value, y] of [[4, 6], [-4, 14]] as const) {
-      const ops = new PilotCadOps(kernel, solver), top = (step: string) => ({ edge: { step, role: "side:l3|top" } });
+      const ops = new DesignOps(kernel, solver), top = (step: string) => ({ edge: { step, role: "side:l3|top" } });
       const plate = box(ops).extrude.feature!, small = box(ops, { p1: [10, 10], distance: 5, name: "Small" }).extrude.feature!;
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       const line = must(ops.sketch.project({ refs: [top(plate)] } as never, meta(ops, "the plate's edge"))).created!.curves[0]!;
@@ -884,7 +806,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // An amend of a dimension whose point or line a later step has joined to another, cut or turned round goes through,
   // and a positive value keeps the side it stands on now.
   it("keeps the side it stands on after later steps", () => {
-    type Later = (ops: PilotCadOps, points: readonly string[]) => void;
+    type Later = (ops: DesignOps, points: readonly string[]) => void;
     const amended = (to: string, value: number, later: Later, change: (p: readonly string[]) => Record<string, unknown>) => {
       const ops = open(), points = [[-3, -40], [28, 33]].map((point) => must(ops.sketch.point({ point: point as [number, number], connect: false }, meta(ops, "a point"))).created!.points[0]!);
       must(ops.sketch.constraintFix({ entities: [points[0]!] }, meta(ops, "held")));
@@ -990,7 +912,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 
     // From the edge below it to the one above, whose projected line gets the first one's id.
     for (const [value, y] of [[5, 25], [-5, 35]] as const) {
-      const ops = new PilotCadOps(kernel, solver), plate = box(ops).extrude.feature!, edge = (side: string) => ({ edge: { step: plate, role: `side:${side}|top` } });
+      const ops = new DesignOps(kernel, solver), plate = box(ops).extrude.feature!, edge = (side: string) => ({ edge: { step: plate, role: `side:${side}|top` } });
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a second sketch")));
       const p = must(ops.sketch.point({ point: [20, 25] }, meta(ops, "a point"))).created!.points[0]!;
       const d = must(ops.sketch.dimension({ entities: [p, edge("l1")], value: 20 } as never, meta(ops, "above it"))).feature!;
@@ -1019,7 +941,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // An amend measures from another point on the side the point stands on also when a later step made the dimension a
   // reference or deleted it, and right at the smallest distance that has a side.
   it("keeps its side when a later step makes it a reference or deletes it", () => {
-    const amended = (value: number, later?: (ops: PilotCadOps, dimension: string) => void) => {
+    const amended = (value: number, later?: (ops: DesignOps, dimension: string) => void) => {
       const ops = open();
       must(ops.sketch.point({ point: [0, 0], connect: false }, meta(ops, "a point")));
       must(ops.sketch.point({ point: [20, 12], connect: false }, meta(ops, "a free one")));
@@ -1156,7 +1078,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(view(reopened(moved)).points).toEqual(view(moved).points);
     }
     // So are a corner of a body and the middles of two lines, which read a text's place by a rule of their own.
-    const base = new PilotCadOps(kernel, solver), plate = box(base).extrude.feature!;
+    const base = new DesignOps(kernel, solver), plate = box(base).extrude.feature!;
     must(base.sketch.create({ plane: "XY" }, meta(base, "a second sketch")));
     const corner = { vertex: { step: plate, role: "side:l2|side:l3|top" } }, p = must(base.sketch.point({ point: [60, 42], connect: false }, meta(base, "a point"))).created!.points[0]!;
     const c = must(base.sketch.dimension({ entities: [corner, p], value: -20, text_at: [50, 60] } as never, meta(base, "turned over"))).feature!;
@@ -1322,7 +1244,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
         expect(at(saved, "p2")[0], said).toBeCloseTo(value, 6);
       }
     }
-    // Taken there by an amend that measures something else, or by one that wrote no size yet.
+    // Taken there by an amend that measures something else.
     const anew = open();
     for (const points of [[[-25, 5], [-20, -30]], [[-20, -30], [25, -20]]] as [number, number][][]) must(anew.sketch.line({ points, infer: false, connect: false }, meta(anew, "a line")));
     const n = must(anew.sketch.dimension({ entities: ["origin", "l2.end"], type: "distance", value: 20 }, meta(anew, "from the origin"))).feature!;
@@ -1335,9 +1257,8 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       must(before.sketch.constraintFix({ entities: ["p2"] }, meta(before, "held")));
       const d = must(before.sketch.dimension({ entities: ["origin", "p1"], type: "horizontal", value: -20 }, meta(before, "to the left"))).feature!;
       must(before.amend(d, { value: 0 }, meta(before, "to zero")));
-      const old = savedBefore(before, "sideAt");
-      must(old.amend(d, change as never, meta(old, "and on")));
-      expect(at(old, "p1")[0], JSON.stringify(change)).toBeCloseTo(x, 6);
+      must(before.amend(d, change as never, meta(before, "and on")));
+      expect(at(before, "p1")[0], JSON.stringify(change)).toBeCloseTo(x, 6);
     }
     // By its formula too.
     const { ops, d } = design("-s");
@@ -1510,10 +1431,9 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       const ops = open();
       must(ops.sketch.slotCenterToCenter({ p0: [25.5, -3.4], p1: [0.6, -9.9], width: 4.4 }, meta(ops, "a slot")));
       const d = must(ops.sketch.dimension({ entities: ["mid:l2", "p2"], type: "distance", value: -10.3 }, meta(ops, "along its side"))).feature!;
-      const old = savedBefore(ops, "flipAnew");
-      must(old.amend(d, { value: -20.6, ...change }, meta(old, "turned over")));
-      expect(view(reopened(old)).points).toEqual(view(old).points);
-      return view(old).points;
+      must(ops.amend(d, { value: -20.6, ...change }, meta(ops, "turned over")));
+      expect(view(reopened(ops)).points).toEqual(view(ops).points);
+      return view(ops).points;
     };
     expect(amended({ text_at: [1, 2] })).toEqual(amended({}));
     // With type auto too, where only the points as they stand say the way it measures.
@@ -1544,7 +1464,7 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   // A distance to a corner or an axis that is projected into the sketch goes on driving at zero once a value edit has
   // turned it over, as one between drawn points does.
   it("drives a distance to a projected point at zero", () => {
-    const base = new PilotCadOps(kernel, solver), plate = box(base).extrude.feature!;
+    const base = new DesignOps(kernel, solver), plate = box(base).extrude.feature!;
     must(base.sketch.create({ plane: "XY" }, meta(base, "a second sketch")));
     for (const [from, target] of [[{ vertex: { step: plate, role: "side:l2|side:l3|top" } }, [40, 30]], [{ axis: "Z" }, [0, 0]]] as const) {
       for (const redundant of [{}, { if_redundant: "driven" }]) for (const first of [20, -20]) {
@@ -1624,65 +1544,6 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(zero([[5, 5]], [45, 5], { type: "distance", if_redundant: "driven" })).toEqual([a, b]);
   });
 
-  // A design saved before 2026-12-24 with a turned over straight distance at zero opens as it stood: as the reference
-  // it asked to be, so what is built on the point keeps its size, or failed; it goes on so when it is amended, an amend
-  // that would make it fail is refused, and one of the step that fails mends it by the rules since.
-  it("opens a straight distance at zero as it was saved", () => {
-    const saved = (redundant: Record<string, unknown>, wide = 10) => {
-      const ops = open();
-      must(ops.execute("parameters.add", { name: "w", expression: "10 mm" }, meta(ops, "a width")));
-      const a = must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point"))).created!.points[0]!;
-      const b = must(ops.sketch.point({ point: [45, 5] }, meta(ops, "one beside it"))).created!.points[0]!;
-      const d = must(ops.sketch.dimension({ entities: [a, b], type: "distance", value: -20, ...redundant } as never, meta(ops, "turned over"))).feature!;
-      must(ops.amend(d, { value: "w" }, meta(ops, "as wide as w")));
-      expect(at(ops, b)[0]).toBeCloseTo(-5, 6);
-      const old = reopened(savedBefore(ops, "flipAnew"), { edit: (text) => text.replaceAll('"10 mm"', `"${wide} mm"`) });
-      const width = (mm: number) => must(old.execute("parameters.change", { name: "w", expression: `${mm} mm` }, meta(old, `${mm} wide`)));
-      const amend = (params: Record<string, unknown>) => old.amend(d, params, meta(old, "amended"));
-      return { old, width, amend, apart: (x = old) => at(x, b)[0] - at(x, a)[0], status: () => old.getState().steps.find((s) => s.stepId === d)!.status };
-    };
-    const reference = saved({ if_redundant: "driven" });
-    expect(reference.apart()).toBeCloseTo(-10, 6);
-    reference.width(0);
-    expect(reference.apart()).toBeCloseTo(40, 6);
-    must(reference.amend({ text_at: [20, 9] }));
-    expect(reference.apart()).toBeCloseTo(40, 6);
-    expect(reference.apart(reopened(reference.old))).toBeCloseTo(40, 6);
-    reference.width(7);
-    expect(reference.apart()).toBeCloseTo(-7, 6);
-    must(reference.amend({ value: 0 }));
-    expect(reference.apart()).toBeCloseTo(40, 6);
-    expect(reference.apart(reopened(reference.old))).toBeCloseTo(40, 6);
-    // Turned over and back again it is on the side it was drawn on in between, where nothing else tells its age.
-    reference.width(7);
-    for (const [value, x] of [["-w", 7], ["-w", -7]] as const) {
-      must(reference.amend({ value }));
-      expect(reference.apart()).toBeCloseTo(x, 6);
-    }
-    reference.width(0);
-    expect(reference.apart()).toBeCloseTo(40, 6);
-    expect(reference.apart(reopened(reference.old))).toBeCloseTo(40, 6);
-    // One that did not ask to be a reference had failed: an amend or a width that would make it fail is refused, and one
-    // saved at zero opens failed.
-    const holds = saved({});
-    for (const change of [{ value: 0 }, { value: 0, text_at: [20, 9] }]) refused(holds.amend(change), "BadParams");
-    refused(holds.old.execute("parameters.change", { name: "w", expression: "0 mm" }, meta(holds.old, "0 mm wide")), "BadParams");
-    expect(holds.apart()).toBeCloseTo(-10, 6);
-    const failed = saved({}, 0);
-    expect(failed.status()).toBe("failed");
-    must(failed.amend({ text_at: [20, 9] }));
-    expect(failed.status()).toBe("ok");
-    expect(failed.apart()).toBeCloseTo(0, 6);
-    failed.width(6);
-    expect(Math.abs(failed.apart())).toBeCloseTo(6, 6);
-    // Measured anew, it is by the rules since.
-    const anew = saved({});
-    must(anew.amend({ type: "horizontal", value: 6 }));
-    must(anew.amend({ type: "distance", value: -4 }));
-    must(anew.amend({ value: 0 }));
-    expect(anew.apart()).toBeCloseTo(0, 6);
-  });
-
   // A schema that rules out a negative value by `type` alone refuses calls that land: two points measure their distance
   // whatever the type says of a length.
   it("lets a type that is ignored go with a negative distance, as its description does", () => {
@@ -1697,51 +1558,6 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(ops.sketches().at(-1)!.points.at(-1)!.pos[0]).toBeCloseTo(-15, 9);
     must(ops.sketch.line({ points: [[0, 40], [30, 40]], infer: false }, meta(ops, "a line")));
     expect(refused(ops.sketch.dimension({ entities: ["l1"], type: "length", value: -15 }, meta(ops, "negative")), "BadParams").what).toContain("never negative");
-  });
-
-  // A design saved while the log kept `type` as it was typed opens with the geometry it had, and an amend reads the
-  // word in any case.
-  it("opens a design saved with the type in another case as it was, and amends it", () => {
-    const saved = (ops: PilotCadOps, type: string) => savedWith(ops, { type });
-    const round = open();
-    must(round.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(round, "a circle")));
-    must(round.sketch.dimension({ entities: ["c1"], type: "diameter", value: "20 mm" }, meta(round, "its diameter")));
-    const circle = saved(round, "Angle");
-    expect(circle.getState().steps.at(-1)).toMatchObject({ command: "sketch.dimension", status: "ok" });
-    expect(view(circle).curves.find((c) => c.id === "c1")).toMatchObject({ r: 10 });
-
-    // An angle's expression is read by the word the step holds, so the amend sends the type with it.
-    const lines = open();
-    must(lines.sketch.line({ points: [[0, 0], [20, 0]], infer: false }, meta(lines, "a line")));
-    must(lines.sketch.line({ points: [[0, 0], [20, 15]], infer: false }, meta(lines, "a slanted one")));
-    const turn = must(lines.sketch.dimension({ entities: ["l1", "l2"], type: "angle", value: 45 }, meta(lines, "their angle"))).feature!;
-    const angle = saved(lines, "Angle");
-    must(angle.amend(turn, { type: "Angle", value: "30 deg" }, meta(angle, "less")));
-    expect((last(angle).kind as { value: number }).value).toBeCloseTo(Math.PI / 6, 9);
-
-    const pair = open();
-    must(pair.sketch.point({ point: [0, 0] }, meta(pair, "a point")));
-    must(pair.sketch.point({ point: [20, 12] }, meta(pair, "another")));
-    const [a, b] = pair.sketches().at(-1)!.points.slice(-2).map((p) => p.id) as [string, string];
-    const d = must(pair.sketch.dimension({ entities: [a, b], text_at: [10, 30], value: -20 }, meta(pair, "along x, turned over"))).feature!;
-    const again = saved(pair, "Auto");
-    expect(again.foldedSteps().at(-1)!.params).toMatchObject({ type: "Auto" });
-    must(again.amend(d, { value: 15, text_at: [40, 6] }, meta(again, "along y")));
-    expect(again.sketches().at(-1)!.points.at(-1)!.pos[1]).toBeCloseTo(15, 9);
-  });
-
-  // A design saved with a word sketch.dimension now refuses opens with the dimension it had, and its value can still be
-  // amended, while an amend that sends such a word is refused as a call is.
-  it("opens a design saved with a word it did not know, and amends it", () => {
-    const ops = open();
-    must(ops.sketch.line({ points: [[0, 0], [30, 40]], infer: false }, meta(ops, "a slanted line")));
-    const dim = must(ops.sketch.dimension({ entities: ["l1"], value: 50 }, meta(ops, "its length"))).feature!;
-    const again = savedWith(ops, { type: "chord", orientation: "diagonal" });
-    expect(again.foldedSteps().at(-1)!.params).toMatchObject({ type: "chord", orientation: "diagonal" });
-    expect(last(again).kind).toMatchObject({ kind: "length", value: 50 });
-    must(again.amend(dim, { value: 60 }, meta(again, "longer")));
-    expect(last(again).kind).toMatchObject({ kind: "length", value: 60 });
-    expect(refused(again.amend(dim, { type: "chrod" }, meta(again, "a word it does not know")), "BadParams").what).toContain("/type must be one of auto, distance");
   });
 
   // Value: protects=upstream's `arclength` spelling (any case) dimensions an arc's length, and a slot's two caps measure
@@ -1774,6 +1590,15 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
 });
 
 describe("what sketch.dimension refuses, named as it is", () => {
+  it("refuses a type it does not know, live and in an edit of one that landed", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [40, 0]], infer: false }, meta(ops, "a line")));
+    const live = refused(ops.sketch.dimension({ entities: ["l1"], type: "chrod" } as never, meta(ops, "misspelt")), "BadParams");
+    const landed = must(ops.sketch.dimension({ entities: ["l1"], value: 50 }, meta(ops, "its length"))).feature!;
+    const edit = refused(ops.amend(landed, { type: "chrod" }, meta(ops, "misspelt")), "BadParams");
+    for (const e of [live, edit]) expect(e.what).toMatch(/type must be one of .*chrod/s);
+  });
+
   /** A line, a circle, an ellipse without axes, a fit point spline and a lone point. */
   const mixed = () => {
     const ops = open();
@@ -1836,7 +1661,7 @@ describe("what sketch.dimension refuses, named as it is", () => {
 // a_radius_of_nothing_is_refused_on_an_arc_a_hair_long (#35313): the solver met such a length by closing the arc's sweep,
 // so both its ends sat on one point while the sketch said solved.
 describe("an arc dimensioned to nothing", () => {
-  const arc = (end: [number, number]): PilotCadOps => {
+  const arc = (end: [number, number]): DesignOps => {
     const ops = open();
     must(ops.sketch.arcCenterPoint({ center: [50, 30], start: [54, 30], end }, meta(ops, "an arc")));
     return ops;

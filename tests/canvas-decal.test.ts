@@ -1,11 +1,11 @@
 // canvas.decal, an image on a body's flat face, and canvas.insert's face picked by a point (`plane: {face: [x, y, z]}`),
 // ported from solidcraft crates/engine/src/cmd/sketch_canvas.rs (add_decal, place) and sketch_face.rs (the face picked by
 // a point) at 0d753a903ace19a2d8c0ddee6f98d845df70b223. The cases are upstream's tests (names cited) called through
-// PilotCadOps as an agent would, with upstream's points and sizes; and NuoCAD's own: the step a decal lands as, and the
+// DesignOps as an agent would, with upstream's points and sizes; and NuoCAD's own: the step a decal lands as, and the
 // face it records by its step and role.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { CanvasView } from "../src/ops/canvas.js";
 import type { Vec3 } from "../src/kernel/types.js";
 import { agentCall } from "./agent-call.js";
@@ -20,17 +20,17 @@ function png(w: number, h: number, salt = 0): Uint8Array {
 }
 
 const near = (a: readonly number[], b: readonly number[], tol = 1e-6) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!) < tol;
-const fresh = () => new PilotCadOps(kernel, solver);
-const asset = (ops: PilotCadOps, w: number, h: number, salt = 0) => must(ops.addAsset(png(w, h, salt))).asset;
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<PilotCadOps["execute"]>;
-const decal = (ops: PilotCadOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.decal", params));
-const canvases = (ops: PilotCadOps): CanvasView[] => ops.getState().canvases as CanvasView[];
-const canvas = (ops: PilotCadOps, id: string): CanvasView => canvases(ops).find((c) => c.id === id)!;
+const fresh = () => new DesignOps(kernel, solver);
+const asset = (ops: DesignOps, w: number, h: number, salt = 0) => must(ops.addAsset(png(w, h, salt))).asset;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<DesignOps["execute"]>;
+const decal = (ops: DesignOps, params: Record<string, unknown>): OpResult => must(run(ops, "canvas.decal", params));
+const canvases = (ops: DesignOps): CanvasView[] => ops.getState().canvases as CanvasView[];
+const canvas = (ops: DesignOps, id: string): CanvasView => canvases(ops).find((c) => c.id === id)!;
 const middle = (c: CanvasView): Vec3 => c.corners.reduce<Vec3>((m, k) => [m[0] + k[0] / 4, m[1] + k[1] / 4, m[2] + k[2] / 4], [0, 0, 0]);
-const logged = (ops: PilotCadOps, stepId: string) => ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === stepId);
+const logged = (ops: DesignOps, stepId: string) => ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === stepId);
 
 /** A rod: a circle of radius 10 extruded 10 up (upstream's solid.cylinder of radius 10, height 10). */
-function rod(ops: PilotCadOps): OpResult {
+function rod(ops: DesignOps): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 } as never, meta(ops, "a circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -73,7 +73,7 @@ describe("canvas.decal (upstream add_decal)", () => {
     decal(ops, { path: asset(ops, 40, 20), face: [20, 15, 10], name: "Decal", width: 20 });
     must(run(ops, "canvas.insert", { path: asset(ops, 40, 20, 1), plane: { face: [20, 15, 10] }, name: "Face", width: 20 }));
     must(run(ops, "canvas.insert", { path: asset(ops, 40, 20, 2), plane: { face: [20, 15, 10] }, offset: 2, name: "Offset", width: 20 }));
-    const zs = (o: PilotCadOps) => Object.fromEntries(canvases(o).map((c) => [c.name, c.corners.map((k) => k[2])]));
+    const zs = (o: DesignOps) => Object.fromEntries(canvases(o).map((c) => [c.name, c.corners.map((k) => k[2])]));
     expect(zs(ops)).toEqual({ Decal: [10, 10, 10, 10], Face: [10, 10, 10, 10], Offset: [12, 12, 12, 12] });
     must(ops.amend(made.feature, { distance: 14 }, meta(ops, "taller")));
     expect(zs(ops)).toEqual({ Decal: [14, 14, 14, 14], Face: [14, 14, 14, 14], Offset: [16, 16, 16, 16] });
@@ -81,7 +81,7 @@ describe("canvas.decal (upstream add_decal)", () => {
     must(ops.undo(meta(ops, "back")));
     expect(zs(ops)["Decal"]).toEqual([10, 10, 10, 10]);
     must(ops.redo(meta(ops, "again")));
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
     expect(canvases(again)).toEqual(canvases(ops));
   });
 

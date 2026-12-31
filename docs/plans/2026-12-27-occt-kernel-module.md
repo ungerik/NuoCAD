@@ -31,8 +31,9 @@ is published. **State on 2026-12-29:** step KM2 (the operations) is built, all s
 ([`../kernel-km2-sweeps.md`](../kernel-km2-sweeps.md)), surfaces
 ([`../kernel-km2-surfaces.md`](../kernel-km2-surfaces.md)), and exchange (STEP files and solids from meshes) with sections
 and outlines ([`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)). Step KM3 (the switch) is built too:
-the app, the tests and the package run on the module, and replicad can still be chosen until step KM4 (removing replicad)
-([`../kernel-km3-switch.md`](../kernel-km3-switch.md)).
+the app, the tests and the package run on the module ([`../kernel-km3-switch.md`](../kernel-km3-switch.md)).
+**State on 2026-12-31:** step KM4 (removing replicad) is built ("KM4 as built", below). Next are step KM5 (following OCCT's
+releases) and step KM7 (the app on the new API).
 
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
@@ -595,10 +596,10 @@ trap leaves alone, and the log says how each body is made. So nothing has to be 
 
 - **The kernel starts again.** `ModuleKernel.restart()` opens a session on a new instance (`src/kernel/restarts.ts`).
   The compiled file is kept, so nothing is fetched or compiled again: it takes about 3 ms.
-- **The design is built anew from its log** (`PilotCadOps.rebuild`), with a replayer that has built nothing, as when a
+- **The design is built anew from its log** (`DesignOps.rebuild`), with a replayer that has built nothing, as when a
   file is opened. That costs what opening it costs: 40 cylinders 0.35 s with drawing them, a large design seconds. A
   record of each body (KM6 below) would save that time and hold every body twice, for a thing that happens seldom.
-- **A change whose build crashed never lands** (`PilotCadOps.mutate`). The code above the kernel answers some failures
+- **A change whose build crashed never lands** (`DesignOps.mutate`). The code above the kernel answers some failures
   with another way or an empty result, so whatever came out of a call the kernel crashed in is thrown away.
 - **The request is run once more** (`CadRuntime.request`), as what ran before it can have been at fault. When it crashes
   again it is refused (`KernelFailed`), and the design is what it was. A preview, asked for again with every move of the
@@ -619,7 +620,7 @@ trap leaves alone, and the log says how each body is made. So nothing has to be 
   further change, and opening or starting another design, tries once more. Until it works, changes are refused with
   "the design could not be built again after OpenCascade crashed", a retry of a change that landed still gets its
   answer, and the log can be read and saved.
-- **Converting a solidcraft file** (`src/solidcraft/convert.ts`): a feature that crashes the kernel is tried once more
+- **Converting a solidcraft file** (`src/solidcraftImport/convert.ts`): a feature that crashes the kernel is tried once more
   on a fresh instance, and left out if it crashes again. If the conversion loses the kernel for good, the report names
   every feature, placement, look, material, property and canvas that is not in the result.
 - **Not covered:** an operation that hangs, and the end of the whole worker. For the latter the unsaved copy is offered at
@@ -1172,7 +1173,7 @@ took) turns them into hours.
 | **KM1 The API** (built 2026-12-28) | `kernel/api` complete, as types, the debug record among them. Who holds a body and when it is released, and how exact and mesh bodies sit side by side. What JSON cannot carry, each with its answer. The changes to today's interface, each decided, and those today's adapter can express landed on `main` over it. The generated TypeScript and schemas, and the type test against `src/kernel/types.ts`. `docs/kernel-api.md`. The harness for all methods, with paired bodies, and every test file sorted into one of three kinds with what it becomes ("KM2 in more detail"). The build and fetch scripts, which give each module one identity and write its symbols file, the checked builds and the source archive. What the repository's licence files say about `kernel/`, before the first module is published. The second build at OCCT's newest release, as a report | KM0 go | L |
 | **KM2 The operations,** in six families (built 2026-12-29) | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
 | **KM3 The switch** (built 2026-12-29, [report](../kernel-km3-switch.md)) | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
-| **KM4 Remove replicad** | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
+| **KM4 Remove replicad** (built 2026-12-31, "KM4 as built") | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
 | **KM5 Following OCCT** | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
 | **KM6 Crash recovery,** built in a lighter way on 2026-12-30 ("Crashes and recovery", "As built") | The heavier design, not built. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
 | **KM7 The app on the new API** | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, debug records and reproduction files reach commands, the UI and MCP tools; crash notices too where KM6 is built. The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
@@ -1206,7 +1207,8 @@ it. Where the step came out differently from its row, or decided something:
   (`kernel/sketch-curves`), so the file holds no solidcore: 1.6 MB, 0.34 MB with Brotli, instead of 1.62 MB with it.
 - **Getting the file.** `scripts/kernel/sketch-file.sh` names it by a hash of its sources, fetches it from the release of
   that name and builds it where there is none. The regular lane needs no published file for that: in CI one job builds it
-  for the others (`.github/workflows/sketch-solver.yml`). Publishing is by hand, from `main`, with the owner's word.
+  for the others (`.github/workflows/sketch-solver.yml`). Publishing is by hand, from `main`, after every merge that
+  changes it.
 - **Every solved sketch is held against its constraints** and refused, by name, where it misses one
   (`src/sketch/constraint-error.ts`): by more than 0.000001 mm, ten times that for Smooth (the owner's decision). In a sketch
   wider than a metre the measure grows with its extent, since the positions themselves are coarser there. That also
@@ -1448,6 +1450,20 @@ How a family moves:
 - **`main` keeps moving.** A method added to `GeometryKernel` while KM2 runs is added in Rust in the same pull
   request once its family has moved, and joins the family's list otherwise. Once a family has moved, new geometry
   for it that fills a gap of OCCT is written in Rust, in `kernel/geom`.
+
+### KM4 as built (2026-12-31)
+
+- **What went:** the adapter `src/kernel/replicad.ts` with the setting that chose it (`?kernel=replicad`, `NUOCAD_KERNEL`,
+  the package's entry `nuocad/replicad`), the packages `replicad` and `replicad-opencascadejs` with their source archives, and
+  the TypeScript copies of geometry that only the adapter used (`booleanCheck.ts`, `chamferSides.ts`, `heightFill.ts`,
+  `helix.ts`, `matchSide.ts`, and all of `fair.ts` but what a fairing may be asked for). `twist.ts`, `mitre.ts`, `spacePath.ts`,
+  `sectionCurves.ts` and `taperclose.ts` stay, because commands ask them before the kernel is called, and shared vectors hold them to their Rust.
+- **`types.ts`** takes its types from the generated ones. Five are still written by hand, because the app adds something to
+  them ([`../kernel-api.md`](../kernel-api.md), "The generated files").
+- **Tests:** what checked the adapter's inside went or asks the module now. The harness of the gate compares two builds of
+  the module.
+- **With it,** at the owner's word that no backwards compatibility is needed while NuoCAD is an alpha: the rules by which the
+  kernel and the replay built a step of an older version as that version did ([`../cad-api.md`](../cad-api.md)).
 
 ### KR0 in more detail: how a Rust kernel is measured
 

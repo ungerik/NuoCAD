@@ -1,13 +1,13 @@
 // Milestone 1's oracle gate (porting guide §10 and §16): the eight sketch-focused cases of solidcraft's tests/oracle,
 // copied as data under tests/oracle/<case>/ (ATTRIBUTION.md; `source` fields kept), translated by upstream's recipe rules
-// (tests/oracle/translate.ts), sent through PilotCadOps.execute as an agent would, and compared with expected.json as
+// (tests/oracle/translate.ts), sent through DesignOps.execute as an agent would, and compared with expected.json as
 // upstream's oracle runner compares them. A case that waits for another unit is skipped, naming that unit.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { compareTotals, missingCommands, RecipeUnsupported, runScript, StepFailed, toScript, totals, type Totals } from "./oracle/translate.js";
 import { kernel, solver } from "./support.js";
 
@@ -32,8 +32,8 @@ const CASES: readonly { name: string; waits?: string }[] = [
 const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "22-split-body", "54-mirror-body-fillets", "57-hole-pattern-sketch-points", "85-plate-width-100", "86-plate-first-bore-12"];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
-function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
-  const ops = new PilotCadOps(kernel, solver);
+function build(name: string): { got: Totals; ops: DesignOps; sketches: ReturnType<typeof runScript> } {
+  const ops = new DesignOps(kernel, solver);
   const script = toScript(read(name, "recipe.json"));
   expect(missingCommands(ops, script)).toEqual([]);
   const results = runScript(ops, script);
@@ -58,7 +58,7 @@ describe("the sketch-focused oracle cases, built from their recipes", () => {
   // Value: protects=sketch.dimension's `orientation` and type `offset` reach NuoCAD as upstream's translator sends them
   // (sketch.rs:3686-3692 reads them; no DIALECT rewrite since 2026-11-22), and the cases that send them build and measure
   // to upstream's totals; fails_when=a rewrite comes back, or NuoCAD measures them another way; why_new=the gate passed
-  // on a rewrite until NuoCAD took the two inputs; seam=PilotCadOps.execute and sketchops dimensionType; no_claim=the
+  // on a rewrite until NuoCAD took the two inputs; seam=DesignOps.execute and sketchops dimensionType; no_claim=the
   // other DIALECT rows.
   it("sketch.dimension takes upstream's orientation and offset as the recipes send them", () => {
     const sent = new Set<string>();
@@ -80,7 +80,7 @@ describe("the boolean oracle cases, built from their recipes", () => {
   // Value: protects=solid.combine join and a cut extrude reach upstream's analytic totals through the recipes upstream's
   // translator writes (recipe.rs combine and extrude with operation): one body, its volume, area, centre of mass, box and
   // face count; fails_when=a boolean keeps a tool body, cuts the wrong body, or the kernel's fuse leaves split faces
-  // (SimplifyResult not run: the face count moves); why_new=the sketch cases build new bodies only; seam=PilotCadOps.execute,
+  // (SimplifyResult not run: the face count moves); why_new=the sketch cases build new bodies only; seam=DesignOps.execute,
   // replay's combine and applyTool, GeometryKernel.boolean; no_claim=14/15/61 (revolve), 43 (a cut that splits a body:
   // NuoCAD keeps the pieces as one body), 32 (fillet picks by point).
   for (const name of BOOLEAN_CASES) {
@@ -122,11 +122,11 @@ describe("the workshop plate's parameter edits (step P1's acceptance)", () => {
   // Value: protects=the acceptance of step P1 (docs/plans/2026-11-18-extensions-mesh-assemblies.md decisions, workshop
   // plate cases 85 and 86): the plate built at its starting values, then ONE parameters.change, measures as the case
   // built at its end values does; fails_when=a step freezes the number it landed with, the change misses a dimension, the
-  // extrude or a hole, or a hole loses its place; why_new=upstream's oracle builds only the end state; seam=PilotCadOps
+  // extrude or a hole, or a hole loses its place; why_new=upstream's oracle builds only the end state; seam=DesignOps
   // and the recipe translator; no_claim=deleting a bore (the workshop plan's case 87, not ported).
   for (const [name, param, from, to] of [["85-plate-width-100", "width", "80 mm", "100 mm"], ["86-plate-first-bore-12", "bore1_d", "10 mm", "12 mm"]] as const) {
     it(`${name}: ${param} ${from} → ${to} as one edit`, () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const script = toScript(read(name, "recipe.json")).map((s) => (s.command === "parameters.change" && s.params["name"] === param ? { ...s, params: { ...s.params, expression: from } } : s));
       runScript(ops, script);
       const before = ops.getState().revision;
@@ -245,12 +245,12 @@ describe("the recipe translator", () => {
   // `distance2` from side2, `taper` from taper_deg), with no rewrite: two sides of 2 and 3 mm build the plain 5 mm prism
   // moved down 3, and a 3° taper outward grows the 5 mm prism; fails_when=adapt drops or rewrites the input (the case
   // would measure a different part), or the second side goes the wrong way; why_new=these inputs were refused before the
-  // extent package; seam=PilotCadOps.execute and extent.ts extrudeSpan; no_claim=the tapered volume's value (oracle 05
+  // extent package; seam=DesignOps.execute and extent.ts extrudeSpan; no_claim=the tapered volume's value (oracle 05
   // checks one against upstream's analytic total).
   it("sends a second side and a taper as upstream's script does, and NuoCAD builds them", () => {
     const recipe = read("25-sketch-triangle", "recipe.json") as { features: Record<string, unknown>[] };
     const run = (change: Record<string, unknown>) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       runScript(ops, toScript({ ...recipe, features: [recipe.features[0], { ...recipe.features[1], ...change }] }));
       return ops.getState().bodies[0]!.measures;
     };
@@ -269,7 +269,7 @@ describe("the recipe translator", () => {
   // fails_when=runScript maps a point command's ids from its curves (the constraint is refused as unresolved or lands
   // on another point); why_new=no case draws a point or an `arc`; seam=none; no_claim=other point snaps (mid:, on:).
   it("names a recipe's point by the point NuoCAD mints, and sends the arc entity as NuoCAD takes it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const results = runScript(ops, toScript({
       features: [{
         op: "sketch", plane: { ref: "XY", x_dir: [1, 0, 0], y_dir: [0, 1, 0] },
@@ -293,7 +293,7 @@ describe("the recipe translator", () => {
   // past a refusal (the totals would be of a different part); why_new=the passing cases never refuse; seam=none;
   // no_claim=none beyond protects.
   it("stops at the first step NuoCAD refuses, naming it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const plane = { ref: "XY", origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] };
     const script = toScript({ features: [{ op: "sketch", plane, entities: [{ type: "line", start: { at: [0, 0] }, end: { at: [10, 0] }, id: "l1" }], constraints: [{ type: "tangent", refs: ["l1", "nope"] }] }] });
     const e = (() => { try { runScript(ops, script); } catch (x) { return x; } return null; })();

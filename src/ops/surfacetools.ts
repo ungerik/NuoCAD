@@ -30,30 +30,6 @@ export const MAX_EXTENSION_MM = 1_000_000;
 /** The modes an extension takes (upstream ExtendMode). */
 export const EXTEND_MODES: readonly ExtendMode[] = ["natural", "tangent", "curvature", "law"];
 
-/** What a patch on a loop of edges records: that it fills the loop as one opening, `loop_fill` (upstream #32372, #37997:
- *  a loop of fewer than three corners filled as a ring, a crown one smooth rise of the loop's shape). A step without it
- *  keeps its shape; a rim of one edge, which came out wrong, is filled the new way in every step. */
-export function patchDecision(params: Record<string, unknown>): { loop_fill: true } | undefined {
-  return Array.isArray(params["edges"]) ? { loop_fill: true } : undefined;
-}
-
-/** What a match records beside its bodies: that the side running along the target's edges moves and the face's holes and
- *  side cuts stay, `keeps_cuts` (upstream #35139, #34649). A step without it moves the side of least mean distance and
- *  loses them, as when it was recorded. */
-export const MATCH_KEEPS_CUTS = { keeps_cuts: true } as const;
-
-/** What a match records too: that the body's other faces stay unless the step's `keep_other_faces` is false,
- *  `keeps_faces` (upstream #36298). A step without it gives the rebuilt face alone, as when it was recorded, also once it
- *  is edited, until an edit gives `keep_other_faces: true`: what was made on that face later still fits. */
-export const MATCH_KEEPS_FACES = { keeps_faces: true } as const;
-
-/** What a trim by a whole body records beside its bodies: that one point to keep means a side of a tool that closes, its
- *  inside or its outside, `keeps_side` (upstream #36279). A step without it keeps the piece its point lies on. */
-export function trimDecision(params: Record<string, unknown>): { keeps_side?: true } {
-  const tool = trimTool(params["tool"]);
-  return tool && "body" in tool ? { keeps_side: true } : {};
-}
-
 /** Upstream MAX_FILL_POINTS: the points a patch passes through. */
 export const MAX_PATCH_POINTS = 64;
 /** Upstream crown_param's range. */

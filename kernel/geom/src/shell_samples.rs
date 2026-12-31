@@ -1,8 +1,8 @@
-//! What a shell's cavity must be, worked out from the body (src/kernel/shellSamples.ts): whether there is room for one at
-//! all (`has_room`), and the material a shell should have hollowed out and did not (`solid_behind_walls`): points a wall's
-//! thickness behind the walls, many enough that a room OCCT left solid holds some. Worked out on triangles, in plain
-//! arithmetic: asking OCCT for as many distances takes seconds. What it answers are suspects, which the caller confirms on
-//! the shapes themselves.
+//! What a shell's cavity must be, worked out from the body: whether there is room for one at all (`has_room`), and the
+//! material a shell should have hollowed out and did not (`solid_behind_walls`): points a wall's thickness behind the
+//! walls, many enough that a room OCCT left solid holds some. Worked out on triangles, in plain arithmetic: asking OCCT
+//! for as many distances takes seconds. What it answers are suspects, which the caller confirms on the shapes
+//! themselves.
 
 use crate::js::hypot;
 use crate::vec3::{along, cross, dot, length, sub};
@@ -274,8 +274,8 @@ pub fn has_room<E>(body: &[FaceTriangles], walls: &[usize], t: f64, step: f64, o
     Ok(false)
 }
 
-/// The cells still to look at, the one that reaches deepest first. Of two alike the one the TypeScript takes, whose heap
-/// this is: which cells are measured hangs on it.
+/// The cells still to look at, the one that reaches deepest first. Of two alike the one a
+/// binary heap of this kind has on top: which cells are measured hangs on it.
 #[derive(Default)]
 struct Heap(Vec<Cell>);
 

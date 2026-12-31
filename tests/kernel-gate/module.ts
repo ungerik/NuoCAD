@@ -1,13 +1,13 @@
-// NuoCAD's own kernel module as the second adapter (adapter.ts), from kernel/build/module, where scripts/kernel/dev.sh and
-// scripts/kernel/lane-occt.sh leave the one they build, or from the folder NUOCAD_KERNEL_MODULE names.
+// A build of the kernel module as the second adapter (adapter.ts): the one in the folder NUOCAD_KERNEL_MODULE names, or in
+// kernel/build/module the one that ships, once more on an instance of its own.
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ModuleSource, StartModule } from "../../src/kernel/client/instance.js";
-import { initModuleKernel, MODULE_METHODS, type ModuleKernel } from "../../src/kernel/module.js";
+import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
 import type { SecondAdapter } from "./adapter.js";
-import { carryingOf } from "./carried.js";
+import { METHODS } from "./methods.js";
 
 export const MODULE_FOLDER = path.resolve(import.meta.dirname, "../..", process.env.NUOCAD_KERNEL_MODULE ?? "kernel/build/module");
 
@@ -39,5 +39,5 @@ export function disturbance(kernel: ModuleKernel): () => void {
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}`, methods: MODULE_METHODS, kernel, disturb: disturbance(kernel), carrying: carryingOf(kernel), emptyCall: () => kernel.instance.emptyCall() };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}`, methods: METHODS, kernel, disturb: disturbance(kernel), emptyCall: () => kernel.instance.emptyCall() };
 }

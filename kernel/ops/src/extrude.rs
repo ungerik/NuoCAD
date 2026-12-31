@@ -1,5 +1,4 @@
-//! Profiles made solid. Translated from `extrude`, `taperCloses`, `extruded`, `extrudeTopology` and `drafted` of
-//! src/kernel/replicad.ts.
+//! Profiles made solid.
 
 use crate::boolean::merged_fuse;
 use crate::fault::{Explain, Fault, Result, not_built, refused};

@@ -2,12 +2,12 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, FaceInfo, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
 import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
-import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { bodySteps, loadableCommands, loadedParamsError, DesignOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, designNotBuilt, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
@@ -73,7 +73,7 @@ function sameFiles(a: Readonly<Record<string, Uint8Array>>, b: Readonly<Record<s
 }
 
 export class CadRuntime {
-  private _ops: PilotCadOps;
+  private _ops: DesignOps;
   private readonly meshes = new WeakMap<Body, BodyMesh>();
   private readonly placedMeshes = new WeakMap<Body, Map<string, { id: string; mesh: DisplayTessellation }>>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
@@ -96,10 +96,10 @@ export class CadRuntime {
   private readonly opPrefix: string;
   /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
    *  whose memo serves every prefix, the prefix shown, and which file it plays (null: the open document's own log). */
-  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps; at: { readonly history: History; readonly upTo: number }; file: number | null; readonly nth: number } | null = null;
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: DesignOps; at: { readonly history: History; readonly upTo: number }; file: number | null; readonly nth: number } | null = null;
   /** The design last converted (design.convert), its log and its assets: opening that log with those takes the design as it
    *  was built. */
-  private converted: { readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly ops: PilotCadOps } | null = null;
+  private converted: { readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly ops: DesignOps } | null = null;
   /** Counts the files watched in replays. */
   private watched = 0;
   /** Counts the replays, so that one can be told from another. */
@@ -120,7 +120,7 @@ export class CadRuntime {
     private readonly solver: SketchSolver,
     private readonly options: OpsOptions = {},
   ) {
-    this._ops = new PilotCadOps(kernel, solver, options);
+    this._ops = new DesignOps(kernel, solver, options);
     this.opPrefix = (options.random ?? Math.random)().toString(36).slice(2, 8);
     // An extension registered in this process (after the runtime started) is told to every client, so a server's tool
     // descriptions refresh. Held weakly: the registry outlives runtimes a host drops, and must not keep them alive.
@@ -139,14 +139,14 @@ export class CadRuntime {
   }
 
   /** The open document (Open and New Design replace it). */
-  get ops(): PilotCadOps {
+  get ops(): DesignOps {
     return this._ops;
   }
 
   /** What snapshots, state, measures and reads answer `session` for: the prefix its own replay shows, else the open
    *  document. Another client (an agent's server beside the replaying UI) keeps seeing the open document, which the
    *  replay locks against changes but does not replace. */
-  private viewFor(session: RuntimeSession): PilotCadOps {
+  private viewFor(session: RuntimeSession): DesignOps {
     return this.replay?.session === session ? this.replay.shown : this._ops;
   }
 
@@ -259,7 +259,7 @@ export class CadRuntime {
     for (let tried = 1; ; tried++) {
       const crash = this.crash!;
       if (!(await this.recover())) return res;
-      // A change lands only when nothing crashed as it was made (PilotCadOps.mutate), and a file is opened with whatever it
+      // A change lands only when nothing crashed as it was made (DesignOps.mutate), and a file is opened with whatever it
       // builds: the crash came as the design was drawn. So did that of a change which was refused for another reason.
       const now = this.changeKey, landed = now.document !== before.document || now.revision !== before.revision;
       const refused = res.kind === "mutated" && !res.ok && res.error.code !== "KernelFailed";
@@ -359,7 +359,7 @@ export class CadRuntime {
       try {
         this.rebuild();
       } catch {
-        // Still the bodies of before (PilotCadOps.outdated): tried again, up to the limit.
+        // Still the bodies of before (DesignOps.outdated): tried again, up to the limit.
       }
       // Each step that crashes it is laid to that step, and left out when it did so twice.
       if (!this.sound) nothingToBlame();
@@ -408,7 +408,7 @@ export class CadRuntime {
         if (this.sound) this.hopeless = null;
       }
     } catch (e) {
-      // A change is still answered: one that landed before is told so, and any other is refused (PilotCadOps.mutate). So
+      // A change is still answered: one that landed before is told so, and any other is refused (DesignOps.mutate). So
       // is what opens another design, and a replay ends.
       if (!CHANGES.has(req?.kind) && !REPLACES.has(req?.kind) && req?.kind !== "replay.end") return this.defect(req, session, e);
     }
@@ -454,7 +454,7 @@ export class CadRuntime {
   }
 
   /** Puts another document in place of the open one, for `session`. */
-  private replaceWith(ops: PilotCadOps, session: RuntimeSession): void {
+  private replaceWith(ops: DesignOps, session: RuntimeSession): void {
     this._ops = ops;
     this.documents++;
     this.built.clear();
@@ -468,10 +468,10 @@ export class CadRuntime {
   private async convertDesign(req: Extract<Request, { kind: "design.convert" }>, session: RuntimeSession): Promise<Response> {
     const over = { document: this.documents, revision: this._ops.revision };
     try {
-      const [{ readSolidcraftFile }, { convertSolidcraft }] = await Promise.all([import("../solidcraft/file.js"), import("../solidcraft/convert.js")]);
+      const [{ readSolidcraftFile }, { convertSolidcraft }] = await Promise.all([import("../solidcraftImport/file.js"), import("../solidcraftImport/convert.js")]);
       const read = readSolidcraftFile(req.bytes);
       if (!read.ok) return { kind: "design.converted", ok: false, error: fileRefused("E_SOLIDCRAFT", read.what) };
-      const ops = new PilotCadOps(this.kernel, this.solver, this.options);
+      const ops = new DesignOps(this.kernel, this.solver, this.options);
       const report = await convertSolidcraft(read.file, ops, this.kernel, (done, features) => session.push?.({ kind: "design.converting", done, features }));
       const log = serializeLog(ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString());
       const assets = Object.fromEntries(ops.assets.pick(ops.assetNames()));
@@ -607,11 +607,11 @@ export class CadRuntime {
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
         const { assets, warnings } = loadAssets(req.assets, parsed.log.entries.map((r) => r.entry), parsed.log.warnings);
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
-        this.replaceWith(PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets }), session);
+        this.replaceWith(DesignOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets }), session);
         return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings };
       }
       case "new":
-        this.replaceWith(new PilotCadOps(this.kernel, this.solver, this.options), session);
+        this.replaceWith(new DesignOps(this.kernel, this.solver, this.options), session);
         return { kind: "snapshot", snapshot: this.snapshot(session) };
       case "replay.begin": {
         let entries = this._ops.entries();
@@ -699,7 +699,7 @@ export class CadRuntime {
   }
 
   /** Snapshot.built of `shown`. */
-  private builtOf(shown: PilotCadOps, folded: Snapshot["steps"]): Built {
+  private builtOf(shown: DesignOps, folded: Snapshot["steps"]): Built {
     const steps = bodySteps(shown);
     const sources = new Map(folded.map((s) => [s.stepId, importSource(s)]));
     // A replay may show another file's steps: those are not this document's.

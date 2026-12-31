@@ -1,5 +1,4 @@
-//! Strips of straight lines off a chain of edges. Translated from `ruledSurface`, `rulingAt`, `rulingCircle` and `lineMeet`
-//! of src/kernel/replicad.ts.
+//! Strips of straight lines off a chain of edges.
 
 use super::edges::{circle_of, edge_chain, point_word};
 use super::join::{Named, closed_shells_solid, shell_of};

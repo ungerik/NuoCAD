@@ -1,8 +1,7 @@
-// Lightweight visual display primitives: Badge, Kbd, Separator, Skeleton, Spinner (T3 Code / coss style).
+// Lightweight visual display primitives: Badge, Kbd, Separator (T3 Code / coss style).
 
 import { Separator as BaseSeparator } from "@base-ui/react/separator";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Loader2 } from "lucide-react";
 import type * as React from "react";
 import { cn } from "../../lib/cn.js";
 
@@ -59,12 +58,4 @@ export function Separator({
       {...props}
     />
   );
-}
-
-export function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="skeleton" className={cn("animate-skeleton rounded-md bg-muted", className)} {...props} />;
-}
-
-export function Spinner({ className, ...props }: React.ComponentProps<typeof Loader2>) {
-  return <Loader2 data-slot="spinner" className={cn("size-3.5 animate-spin text-muted-foreground", className)} {...props} />;
 }

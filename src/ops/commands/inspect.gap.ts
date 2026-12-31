@@ -7,7 +7,7 @@ import { measureGap } from "../clearance.js";
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
 import { worldState } from "../worldBodies.js";
 import { defineCommand } from "../registry.js";
-import { array, bodyRef, nullable, number, object, oneOf, optional, point3, string, text, tuple, union, type Infer } from "../schema.js";
+import { array, nullable, number, object, oneOf, optional, point3, string, text, tuple, union, type Infer } from "../schema.js";
 
 const faceRef = object({ step: text(200, "the step whose topology names the face (get_state lists them)"), role: text(200, "the face's role in that step's topology") });
 const faces = (which: string) => optional(nullable(array(faceRef, { min: 1, max: 1000 }, `only these faces of ${which} take part (default: the whole body)`)));

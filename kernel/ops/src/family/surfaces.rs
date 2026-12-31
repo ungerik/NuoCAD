@@ -140,10 +140,10 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
                 value: Box::new(move |ids| Response::Extended(Extended { body: ids[0], topology, meets })),
             }
         }
-        Request::PatchEdges(PatchEdges { sources, edges, points, crown, as_saved }) => {
+        Request::PatchEdges(PatchEdges { sources, edges, points, crown }) => {
             let bodies = sources.iter().map(|p| session.body(op, p.body)).collect::<Result<Vec<_>>>()?;
             let sources: Vec<Source> = bodies.iter().zip(&sources).map(|(b, p)| Source { shape: &b.shape, topology: &p.topology }).collect();
-            let by = fill::PatchBy { points: &points, crown, as_saved: as_saved == Some(true) };
+            let by = fill::PatchBy { points: &points, crown };
             built(fill::patch_edges(&sources, &edges, by)?)
         }
         Request::Ruled(Ruled { source, edges, options }) => {
@@ -154,10 +154,10 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
             let (a, b) = (session.body(op, from.source.body)?, session.body(op, to.source.body)?);
             built(blend::blend(blend_end(&from, &a), blend_end(&to, &b), [0.0; 2], "blend")?)
         }
-        Request::MatchSurface(MatchSurface { source, face, target, edges, order, as_saved }) => {
+        Request::MatchSurface(MatchSurface { source, face, target, edges, order }) => {
             let (own, other) = (session.body("match", source.body)?, session.body("match", target.body)?);
             let (from, to) = (Source { shape: &own.shape, topology: &source.topology }, Source { shape: &other.shape, topology: &target.topology });
-            built(matched::match_surface(from, face as usize, to, &edges, order, as_saved == Some(true))?)
+            built(matched::match_surface(from, face as usize, to, &edges, order)?)
         }
         Request::BoundaryLoop(BoundaryLoop { frame, sides, crown }) => drawn(boundary::boundary_loop(&frame, &sides, crown)?),
         Request::BoundaryNetwork(BoundaryNetwork { u, v }) => {

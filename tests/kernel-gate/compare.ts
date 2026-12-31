@@ -215,9 +215,9 @@ export class Comparison {
       if (x * y < 0 && Math.min(Math.abs(x), Math.abs(y)) > bulge) this.say(`${what} faces the other way: it encloses ${x.toPrecision(6)} mm³ with the middle of its box, the second adapter's ${y.toPrecision(6)}`);
       if (!display) return;
       const lit = [astray(display.a, f), astray(display.b, g)] as const, isFlat = Math.hypot(p[0]!, p[1]!, p[2]!) > (1 - 1e-6) * p[3]!;
-      if (lit[1].long > lit[0].long) this.say(`${what}: ${lit[1].long} of its ${g.count} corners have a normal that is not of length 1, today's ${lit[0].long}`);
+      if (lit[1].long > lit[0].long) this.say(`${what}: ${lit[1].long} of its ${g.count} corners have a normal that is not of length 1, the first adapter's ${lit[0].long}`);
       // Round a tight bend a facet may lean past the normal of one of its corners, on a flat face none can.
-      if (lit[1].away > lit[0].away + (isFlat ? 0 : Math.max(2, 0.01 * g.count))) this.say(`${what}: ${lit[1].away} of its ${g.count} corners have a normal that points away from the side the triangle faces, today's ${lit[0].away}`);
+      if (lit[1].away > lit[0].away + (isFlat ? 0 : Math.max(2, 0.01 * g.count))) this.say(`${what}: ${lit[1].away} of its ${g.count} corners have a normal that points away from the side the triangle faces, the first adapter's ${lit[0].away}`);
     });
     if (display && this.exact("edges meshed", display.a.edges.length, display.b.edges.length)) display.a.edges.forEach((e, i) => {
       const f = display.b.edges[i]!, what = `meshed edge ${i}`, xs = (k: number) => vertex(display.a.lines, k), ys = (k: number) => vertex(display.b.lines, k);
@@ -407,21 +407,16 @@ export function sameEnd<A, B>(c: Comparison, a: Outcome<A>, b: Outcome<B>): b is
 }
 
 /** Compares one body made by both adapters, read by each from its own: what it measures, its faces, edges and corners
- *  with their places, and the surface of each face. A role the operation gave holds the geometry its index names here.
- *  Returns how many of the three the second adapter does not have for this body yet, as `lacks` tells from its refusal:
- *  those are not compared. */
-export function compareBodies(c: Comparison, first: Reader, a: Body, second: Reader, b: Body, lacks?: (thrown: unknown) => boolean): number {
-  let unread = 0;
+ *  with their places, and the surface of each face. A role the operation gave holds the geometry its index names here. */
+export function compareBodies(c: Comparison, first: Reader, a: Body, second: Reader, b: Body): void {
   const read = <T>(what: string, f: (k: Reader, body: Body) => T, compare: (x: T, y: T) => void) => {
     const had = c.lines.length, x = outcomeOf(() => f(first, a)), y = outcomeOf(() => f(second, b));
-    if ("thrown" in y && lacks?.(y.thrown)) return void unread++;
     if (sameEnd(c, x, y)) compare((x as { value: T }).value, y.value);
     if (c.lines.length > had) c.lines.splice(had, 0, `the body's ${what}:`);
   };
   read("measures", (k, body) => k.measure(body), (x, y) => c.measures(x, y));
   read("faces, edges and corners", (k, body) => k.topology(body), (x, y) => c.topology(x, y));
   read("surfaces", (k, body) => k.faceSurfaces(body), (x, y) => c.surfaces(x, y));
-  return unread;
 }
 
 export type Reader = Pick<GeometryKernel, "measure" | "topology" | "faceSurfaces">;

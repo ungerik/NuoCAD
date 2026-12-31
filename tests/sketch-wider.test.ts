@@ -1,20 +1,20 @@
 // Wider inputs to the ported sketch commands (TODOS.md "Wider inputs to ported sketch commands"), each pinned to the
 // upstream test it ports (crates/engine/src/cmd/sketch_constraints_tests.rs at 578451de unless named), called through
-// PilotCadOps as an agent would.
+// DesignOps as an agent would.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
 
-function pos(ops: PilotCadOps, id: string): readonly [number, number] {
+function pos(ops: DesignOps, id: string): readonly [number, number] {
   const v = view(ops);
   const c = v.curves.find((x) => id.startsWith(`${x.id}.`));
   const role = c ? id.slice(c.id.length + 1) : null;
@@ -26,7 +26,7 @@ function pos(ops: PilotCadOps, id: string): readonly [number, number] {
 
 const near = (a: readonly [number, number], b: readonly [number, number], tol = 1e-6) => Math.hypot(a[0] - b[0], a[1] - b[1]) < tol;
 
-function onCurve(ops: PilotCadOps, point: string, curve: string): boolean {
+function onCurve(ops: DesignOps, point: string, curve: string): boolean {
   return view(ops).constraints.some((k) => k.kind.kind === "point_on_curve" && k.kind.point === point && k.kind.curve === curve);
 }
 
@@ -102,7 +102,7 @@ describe("a point at the crossing of two curves, \"x:<a>+<b>:x,y\" (#15387)", ()
     expect(Math.hypot(st[0], st[1])).toBeCloseTo(radius("c1"), 5);
     expect(Math.hypot(st[0] - c2[0], st[1] - c2[1])).toBeCloseTo(radius("c2"), 5);
     expect(onCurve(ops, p, "c1") && onCurve(ops, p, "c2")).toBe(true);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     const again = fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos;
     expect(near(again, st, 1e-6)).toBe(true);
   });
@@ -133,7 +133,7 @@ describe("a point at the crossing of two curves, \"x:<a>+<b>:x,y\" (#15387)", ()
 });
 
 describe("sketch.constraint.polygon", () => {
-  const lengths = (ops: PilotCadOps, ids: readonly string[]) =>
+  const lengths = (ops: DesignOps, ids: readonly string[]) =>
     ids.map((id) => {
       const l = view(ops).curves.find((c) => c.id === id) as { start: string; end: string };
       const a = pos(ops, l.start), b = pos(ops, l.end);
@@ -220,7 +220,7 @@ describe("sketch.constraint.polygon", () => {
     const ls = lengths(ops, q.created!.curves);
     for (const x of ls) expect(x).toBeCloseTo(ls[0]!, 6);
     expect(ls[0]!).toBeGreaterThan(15);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points).toEqual(view(ops).points);
   });
 });
@@ -283,7 +283,7 @@ describe("Tangent from a line's or arc's end point (#12092, #13356)", () => {
     must(ops.sketch.circleCenter({ center: [20, 18], radius: 5 }, meta(ops, "a circle")));
     return ops;
   };
-  const circleOf = (ops: PilotCadOps) => JSON.stringify([pos(ops, "c1.center"), (view(ops).curves.find((c) => c.id === "c1") as { r: number }).r]);
+  const circleOf = (ops: DesignOps) => JSON.stringify([pos(ops, "c1.center"), (view(ops).curves.find((c) => c.id === "c1") as { r: number }).r]);
 
   // Value: protects=the end goes onto the circle and the line turns tangent there about its far end, in one step, the
   // circle unmoved, in either pick order; fails_when=the circle moves or resizes, the far end moves, or only one of the
@@ -409,7 +409,7 @@ describe("Tangent from a line's or arc's end point (#12092, #13356)", () => {
 });
 
 describe("Coincident with a line's middle, {midpoint: line} (#10311)", () => {
-  const lineMid = (ops: PilotCadOps, id: string): [number, number] => {
+  const lineMid = (ops: DesignOps, id: string): [number, number] => {
     const l = view(ops).curves.find((c) => c.id === id) as { start: string; end: string };
     const a = pos(ops, l.start), b = pos(ops, l.end);
     return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -459,7 +459,7 @@ describe("Coincident with a line's middle, {midpoint: line} (#10311)", () => {
 
 describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)", () => {
   /** A circle of radius `r` at `centre`, its diameter dimensioned, its centre fixed when `fixed`; its id. */
-  const circle = (ops: PilotCadOps, centre: [number, number], r: number, fixed: boolean): string => {
+  const circle = (ops: DesignOps, centre: [number, number], r: number, fixed: boolean): string => {
     const id = must(ops.sketch.circleCenter({ center: centre, radius: r }, meta(ops, "a circle"))).created!.curves[0]!;
     if (fixed) must(ops.sketch.constraintFix({ entity: `${id}.center` }, meta(ops, "hold its centre")));
     must(ops.sketch.dimension({ entities: [id], type: "diameter", value: 2 * r }, meta(ops, "size it")));
@@ -479,7 +479,7 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
     must(ops.sketch.constraintHorizontalVertical({ points: ["c1.center", "c2.center"], mode: "horizontal" }, meta(ops, "level")));
     return ops;
   };
-  const value = (r: { created?: { constraints: readonly string[]; dimensions: readonly string[] } }, ops: PilotCadOps) => {
+  const value = (r: { created?: { constraints: readonly string[]; dimensions: readonly string[] } }, ops: DesignOps) => {
     const c = view(ops).constraints.find((k) => k.id === (r.created!.dimensions.at(-1) ?? r.created!.constraints.at(-1)))!;
     return { kind: c.kind.kind, value: (c.kind as { value: number }).value };
   };
@@ -588,7 +588,7 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
   // release_extent drops ArcLength, so the kept piece stays where the cut put it; fails_when=the dimension stays on the
   // shorter piece and the solve stretches it back to the old length, moving and resizing the arc while the step reports ok
   // (the /ship pass-4 Red Team finding); why_new=arc_length is new on this branch and no test cut a dimensioned arc;
-  // seam=none (sketch.trim and sketch.break through PilotCadOps); no_claim=which piece keeps the id.
+  // seam=none (sketch.trim and sketch.break through DesignOps); no_claim=which piece keeps the id.
   it("drops an arc's length dimension when Trim or Break cuts the arc", () => {
     for (const cut of ["trim", "break"] as const) {
       const ops = open();
@@ -612,7 +612,7 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
   // Value: protects=a slot's two caps dimension centre to centre, the slot's length (upstream #7464), and a new value
   // stretches the slot, while two arcs that are no slot measure between their edges; fails_when=slotCaps stops finding
   // the two tangent sides through NuoCAD's coincident ties, so the caps read as a 20 mm edge gap; why_new=the slot rule
-  // of edgeDimension runs in no other test; seam=none (sketch.dimension through PilotCadOps); no_claim=an overall slot.
+  // of edgeDimension runs in no other test; seam=none (sketch.dimension through DesignOps); no_claim=an overall slot.
   it("measures a slot's caps centre to centre (#7464)", () => {
     const ops = open();
     must(ops.sketch.slotCenterToCenter({ p0: [0, 20], p1: [30, 20], width: 10 }, meta(ops, "a slot")));
@@ -667,7 +667,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   // Value: protects=a negative horizontal, vertical or plain distance puts the free point on the other side of its
   // reference at the magnitude, the dimension storing the magnitude; a length or radius stays refused; fails_when=the
   // point stays on its side, the stored value is negative, or a length takes a negative value; why_new=#17503 is new;
-  // seam=flipForNegative in the dimension edit; no_claim=the sketch axes as reference (not ported yet).
+  // seam=placeFreeSide in the dimension edit; no_claim=the sketch axes as reference (not ported yet).
   it("flips the free point (negative_distance_dimension_flips_to_the_opposite_side)", () => {
     const cases = [
       { type: "horizontal" as const, at: [15, 0] as [number, number], value: -10, want: [-10, 0] as [number, number], kind: "distance_x" },
@@ -712,7 +712,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
     must(ops.amend(made.feature, { point: [20, 3] }, meta(ops, "draw the point elsewhere")));
     expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-10, 6);
     // -10 typed again turns it over, back to the drawn side: the dimension holds the magnitude, as upstream's parameter
     // does ("10 mm" after the flip), so a negative value always flips from where the point is.
@@ -724,14 +724,14 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-4, 6);
     must(ops.amend(r.feature, { value: 6 }, meta(ops, "positive: stays flipped")));
     expect(pos(ops, p)[0]).toBeCloseTo(-6, 6);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-6, 6);
   });
 
   // Value: protects=the side a value edit left survives a later amend of another key, which decides the step afresh from
   // its params; fails_when=the params keep the typed sign while the decision keeps the side (a flipped step amended to 6
   // holds +6), so an amend of text_at alone puts the point back on the other side (the /ship pass-2 Red Team finding);
-  // why_new=the test above amends only the value; seam=PilotCadOps.amend's recorded params; no_claim=an amend of the
+  // why_new=the test above amends only the value; seam=DesignOps.amend's recorded params; no_claim=an amend of the
   // entities (a new measurement, decided from the drawing).
   it("keeps the side a value edit left when a later amend changes another key", () => {
     const ops = open();
@@ -743,14 +743,14 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     must(ops.amend(r.feature, { value: -10 }, meta(ops, "back to the drawn side")));
     must(ops.amend(r.feature, { text_at: [4, 6] }, meta(ops, "move the text again")));
     expect(pos(ops, p)[0]).toBeCloseTo(10, 6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(10, 6);
   });
 
   // Value: protects=a value amend reads its sign from the side the point is on now whether or not another key changes
   // with it, so an agent sending the value with the text place gets the same side; fails_when=an amend of value and
   // text_at together is decided afresh with the typed sign read against the geometry before the step, landing on the
-  // mirror side (the /ship pass-4 adversarial finding); why_new=the tests above send the value alone; seam=PilotCadOps.amend's
+  // mirror side (the /ship pass-4 adversarial finding); why_new=the tests above send the value alone; seam=DesignOps.amend's
   // recorded params; no_claim=an amend of the entities (a new measurement, decided from the drawing).
   it("puts a negative value amend on the same side with or without a text move", () => {
     const x = (withText: boolean, value: number) => {
@@ -759,7 +759,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
       const r = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -10 }, meta(ops, "flipped: x = -10")));
       must(ops.amend(r.feature, { value, ...(withText ? { text_at: [3, 9] } : {}) }, meta(ops, "a new value")));
       const live = pos(ops, p)[0];
-      const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
       return [live, fresh.sketches().at(-1)!.points.find((q) => q.id === p)!.pos[0]];
     };
     for (const v of [-15, 15]) {
@@ -775,7 +775,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   // the other way) decides its side from the drawing, as the first placement does, not from the old reading's flip;
   // fails_when=the old horizontal flip is carried onto the new vertical reading, so a positive value lands below the
   // origin and a negative one above (the /ship fix-check finding on the sign fix); why_new=the test above keeps one
-  // reading; seam=PilotCadOps.amend's recorded params; no_claim=which side an auto reading picks for a text exactly on
+  // reading; seam=DesignOps.amend's recorded params; no_claim=which side an auto reading picks for a text exactly on
   // the diagonal.
   it("reads a new direction's side from the drawing when the amend changes the reading", () => {
     const y = (amend: Record<string, unknown>) => {
@@ -785,7 +785,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
       expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
       must(ops.amend(r.feature, amend, meta(ops, "read vertically now")));
       const live = pos(ops, p)[1];
-      const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
       expect(fresh.sketches().at(-1)!.points.find((q) => q.id === p)!.pos[1]).toBeCloseTo(live, 6);
       return live;
     };
@@ -801,12 +801,12 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [50, 20] }, meta(ops, "a 50 by 20 rectangle from the origin")));
     must(ops.sketch.dimension({ entities: ["origin", "l1.end"], type: "horizontal", value: -10, scale_sketch: true }, meta(ops, "first: -10")));
-    const w = (o: PilotCadOps) => Math.abs(pos(o, "l1.end")[0] - pos(o, "l1.start")[0]);
-    const h = (o: PilotCadOps) => Math.abs(pos(o, "l2.end")[1] - pos(o, "l2.start")[1]);
+    const w = (o: DesignOps) => Math.abs(pos(o, "l1.end")[0] - pos(o, "l1.start")[0]);
+    const h = (o: DesignOps) => Math.abs(pos(o, "l2.end")[1] - pos(o, "l2.start")[1]);
     expect(pos(ops, "l1.end")[0]).toBeCloseTo(-10, 6);
     expect(w(ops)).toBeCloseTo(10, 6);
     expect(h(ops)).toBeCloseTo(4, 6); // scaled by 10/50 like a +10 would, not left at 20
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points).toEqual(view(ops).points);
   });
 
@@ -822,17 +822,17 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     const c = view(ops).constraints.find((x) => x.id === r.created!.dimensions[0])!;
     expect(c.driven).toBe(true);
     expect(pos(ops, p)).toEqual([15, 0]);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos).toEqual([15, 0]);
     expect(refused(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -15 }, meta(ops, "-15, driving")), "BadParams").what).toContain("neither side can move");
   });
 
   // Value: protects=when the second entity is held, a negative distance moves the first across it instead (plain and
   // vertical), a held point moves the line across it, and with both sides held the edit is refused and changes nothing;
-  // fails_when=flipForNegative only ever moves `b` (the held point is moved or the edit is refused), the line stays on
+  // fails_when=placeFreeSide only ever moves `b` (the held point is moved or the edit is refused), the line stays on
   // the point's side, or the both-held case lands; why_new=the tests above always flip a free second point from the
-  // origin, so the `a`, line-shift and both-held branches of flipForNegative run in no test; seam=none (sketch.dimension
-  // through PilotCadOps); no_claim=which side the solve would pick without the flip.
+  // origin, so the `a`, line-shift and both-held branches of placeFreeSide run in no test; seam=none (sketch.dimension
+  // through DesignOps); no_claim=which side the solve would pick without the flip.
   it("moves the side that is free: the first point, or the line, and refuses when both are held", () => {
     for (const c of [
       { type: "distance" as const, p: [15, 0] as [number, number], q: [5, 0] as [number, number], value: -10, want: [-5, 0] as [number, number] },
@@ -864,9 +864,9 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   });
 
   // Value: protects=a point tied to a held one by a coincident constraint counts as held when a negative distance picks
-  // the side to move (NuoCAD ties drawn ends to the origin where upstream shares the point); fails_when=flipForNegative
+  // the side to move (NuoCAD ties drawn ends to the origin where upstream shares the point); fails_when=placeFreeSide
   // moves the tied end, the solve pulls it back and the line it measures to rotates instead of moving across (the /ship
-  // adversarial finding); why_new=the tests above hold points with Fix only; seam=flipForNegative's movable check.
+  // adversarial finding); why_new=the tests above hold points with Fix only; seam=placeFreeSide's movable check.
   it("treats a point tied to the origin as held, and moves the free side", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[5, -10], [5, 10]], infer: false, connect: false }, meta(ops, "a vertical line")));
@@ -899,13 +899,13 @@ describe("first-dimension scaling moves dimension texts too", () => {
     // The drawing's box is (10..30, 10..20): its middle (20, 15) stays; the text at (26, 14) goes to (32, 13).
     const angle = view(ops).constraints.find((c) => c.kind.kind === "angle")!;
     expect(near(angle.textAt!, [32, 13], 1e-9)).toBe(true);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(near(fresh.sketches().at(-1)!.constraints.find((c) => c.kind.kind === "angle")!.textAt!, [32, 13], 1e-9)).toBe(true);
   });
 });
 
 describe("clockwise arcs keep <id>.start where the drawing started", () => {
-  const rolePos = (ops: PilotCadOps, ref: string) => pos(ops, ref);
+  const rolePos = (ops: DesignOps, ref: string) => pos(ops, ref);
 
   // Value: protects=a clockwise three-point arc's `a1.start` names the point the user started at, and `a1.end` the
   // end, also when a later step names them (a dimension); fails_when=`a1.start` resolves to the point minted under that

@@ -1,52 +1,6 @@
 // Triangle-mesh work that needs no kernel: welding a mesh made face by face into one mesh, and finding the edges that
-// keep a mesh from being closed. The print tessellation (src/kernel/replicad.ts) is built with them; the mesh bodies of
-// step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md check their kind by the same rule.
-
-import type { Tessellation } from "./types.js";
-
-/** The gap within which two points of a tessellation made at `tolerance` are one point: a thousandth of the
- *  tolerance, widened to 4 float32 steps at the largest coordinate so rounding (a face's node moved by its own
- *  location) never keeps apart what a kernel meshed once for both faces of an edge. The gap grows with the distance
- *  from the origin; the print tessellation refuses a body whose gap passes its tolerance rather than weld away
- *  features smaller than the gap. */
-export function weldGap(positions: ArrayLike<number>, tolerance: number): number {
-  let largest = 0;
-  for (let i = 0; i < positions.length; i++) largest = Math.max(largest, Math.abs(positions[i]!));
-  return Math.max(tolerance * 1e-3, largest * 2 ** -21);
-}
-
-/** One vertex per cluster of points closer than `gap` on every axis, and the triangles indexed onto them. A triangle
- *  that collapses (two corners at one point) is dropped, and the face ranges (start and count in `indices`) shrink to
- *  match. */
-export function weldWithin(
-  positions: ArrayLike<number>,
-  indices: ArrayLike<number>,
-  faces: Tessellation["faces"],
-  gap: number,
-): { positions: Float32Array; indices: Uint32Array; faces: Tessellation["faces"] } {
-  const { points, vertexOf } = weldPoints(positions, gap);
-  const out = new Uint32Array(indices.length);
-  let kept = 0;
-  // keptBefore[t]: the slots of `out` filled by the triangles before triangle t, to move the face ranges.
-  const keptBefore = new Uint32Array(Math.floor(indices.length / 3) + 1);
-  for (let t = 0; t * 3 < indices.length; t++) {
-    const a = vertexOf[indices[3 * t]!]!, b = vertexOf[indices[3 * t + 1]!]!, c = vertexOf[indices[3 * t + 2]!]!;
-    if (a !== b && b !== c && c !== a) {
-      out[kept++] = a;
-      out[kept++] = b;
-      out[kept++] = c;
-    }
-    keptBefore[t + 1] = kept;
-  }
-  return {
-    positions: Float32Array.from(points),
-    indices: out.slice(0, kept),
-    faces: faces.map((f) => {
-      const start = keptBefore[f.start / 3]!;
-      return { ...f, start, count: keptBefore[(f.start + f.count) / 3]! - start };
-    }),
-  };
-}
+// keep a mesh from being closed. The mesh bodies of step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md check
+// their kind by the same rule as the kernel module's print tessellation.
 
 /** One point per cluster of points closer than `gap` on every axis (the first point of a cluster stands for it), and
  *  for each input point the index of its cluster. `gap` 0 joins only points with equal coordinates (0 and -0 equal).

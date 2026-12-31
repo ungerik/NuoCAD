@@ -67,7 +67,9 @@ export const PRIMITIVE_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]
 export const PRIMITIVES: ReadonlySet<string> = new Set(Object.keys(PRIMITIVE_KEYS));
 export const isPrimitive = (command: string): command is PrimitiveCommand => PRIMITIVES.has(command);
 
-const LEFT_OUT: Readonly<Record<string, string>> = {
+/** Upstream's keys no command takes yet that makes a body or applies it to others (a basic solid, a pipe, a sweep), and
+ *  what to do instead. */
+export const TOOL_REFUSED_KEYS: Readonly<Record<string, string>> = {
   keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
   new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
   component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
@@ -79,10 +81,10 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
 
 /** Upstream's keys the basic solids do not take, and what to do instead. */
 export const PRIMITIVE_REFUSED_KEYS: Readonly<Record<PrimitiveCommand, Readonly<Record<string, string>>>> = {
-  "solid.box": { ...LEFT_OUT, turn: "absent: a box lies along X, Y and Z; turn it with solid.move" },
-  "solid.cylinder": { ...LEFT_OUT, references: "absent: a cylinder placed on a face, an edge or a corner it follows is not ported yet; give base and axis" },
-  "solid.sphere": LEFT_OUT,
-  "solid.torus": { ...LEFT_OUT, axis: "absent: a torus runs about Z; turn it with solid.move" },
+  "solid.box": { ...TOOL_REFUSED_KEYS, turn: "absent: a box lies along X, Y and Z; turn it with solid.move" },
+  "solid.cylinder": { ...TOOL_REFUSED_KEYS, references: "absent: a cylinder placed on a face, an edge or a corner it follows is not ported yet; give base and axis" },
+  "solid.sphere": TOOL_REFUSED_KEYS,
+  "solid.torus": { ...TOOL_REFUSED_KEYS, axis: "absent: a torus runs about Z; turn it with solid.move" },
 };
 
 /** Pairs of fields that say one thing two ways: a call that gives both must mean one solid, and the step keeps the first

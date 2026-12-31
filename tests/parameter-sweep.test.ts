@@ -1,33 +1,33 @@
 // inspect.parameter_variants and inspect.parameter_sweep (upstream crates/engine/src/cmd/parameter_sweep.rs at
-// 0b976da3bc2406ccde5b057f049805e1a13a8ab6), called through PilotCadOps as an agent calls them. The cases of upstream's
+// 0b976da3bc2406ccde5b057f049805e1a13a8ab6), called through DesignOps as an agent calls them. The cases of upstream's
 // parameter_sweep_tests.rs with their values (its joints are not ported: the hole that runs off the plate stands for
 // them), then what NuoCAD adds: requirements, steps an extension or an import builds, and the memo left alone.
 
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { inspectParameterSweep, inspectParameterVariants, type ParameterSweepResult, type ParameterVariantsResult } from "../src/ops/commands/inspect.parameter_sweep.js";
 import { validate } from "../src/ops/schema.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const VARIANTS = "inspect.parameter_variants", SWEEP = "inspect.parameter_sweep";
-const fresh = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const variants = (ops: PilotCadOps, list: unknown[]): ParameterVariantsResult => {
+const fresh = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const variants = (ops: DesignOps, list: unknown[]): ParameterVariantsResult => {
   const r = must(ops.read(VARIANTS, { variants: list })) as ParameterVariantsResult;
   expect(validate(VARIANTS, inspectParameterVariants.result!, r)).toBeNull();
   return r;
 };
-const sweep = (ops: PilotCadOps, params: Record<string, unknown>): ParameterSweepResult => {
+const sweep = (ops: DesignOps, params: Record<string, unknown>): ParameterSweepResult => {
   const r = must(ops.read(SWEEP, params)) as ParameterSweepResult;
   expect(validate(SWEEP, inspectParameterSweep.result!, r)).toBeNull();
   return r;
 };
 /** All of the design a change could show in. */
-const whole = (ops: PilotCadOps) => JSON.stringify([ops.entries(), ops.getState(), must(ops.read("parameters.list", {})), must(ops.read("inspect.measure", {}))]);
+const whole = (ops: DesignOps) => JSON.stringify([ops.entries(), ops.getState(), must(ops.read("parameters.list", {})), must(ops.read("inspect.measure", {}))]);
 
 /** Upstream's design: a box span × depth × 5, with a change of the depth undone. */
-function spanned(): PilotCadOps {
+function spanned(): DesignOps {
   const ops = fresh();
   run(ops, "parameters.add", { name: "span", expression: "40 mm" });
   run(ops, "parameters.add", { name: "depth", expression: "10 mm" });
@@ -38,7 +38,7 @@ function spanned(): PilotCadOps {
 }
 
 /** Upstream's plate: 40 × 30 × 5 with a 6 mm hole through it at x = hx. */
-function drilled(): PilotCadOps {
+function drilled(): DesignOps {
   const ops = fresh();
   run(ops, "parameters.add", { name: "hx", expression: "20 mm" });
   run(ops, "solid.box", { length: 40, width: 30, height: 5, corner: [0, 0, 0], name: "Plate" });

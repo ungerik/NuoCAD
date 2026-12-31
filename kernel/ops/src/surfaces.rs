@@ -1,4 +1,4 @@
-//! The surface under each face. Translated from `surfaceOf` and what it calls in src/kernel/replicad.ts.
+//! The surface under each face.
 
 use crate::fault::{Explain, Result};
 use crate::parts::{edges_of, faces_of};

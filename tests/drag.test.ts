@@ -1,10 +1,10 @@
-// sketch.drag (src/sketch/drag.ts through PilotCadOps, as an agent calls it): a point moves to the cursor, a line slides,
+// sketch.drag (src/sketch/drag.ts through DesignOps, as an agent calls it): a point moves to the cursor, a line slides,
 // a circle or arc grabbed on its edge takes the cursor's radius, a selection moves as one, and the constraints decide what
 // can follow. Expected values are analytic (the geometry a constraint leaves reachable), as upstream's drag tests assert
 // them (crates/engine/src/cmd/sketch_modify_tests.rs, sketch_drag.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { dragEntity } from "../src/sketch/drag.js";
 import { addCircle, addConstraint, addLineAt, addPoint, arcAnglesAt, emptySketch } from "../src/sketch/model.js";
 import type { Solve } from "../src/sketch/solver.js";
@@ -12,23 +12,23 @@ import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-function sketch(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function sketch(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-function view(ops: PilotCadOps) {
+function view(ops: DesignOps) {
   return ops.sketches().at(-1)!;
 }
 
-function pos(ops: PilotCadOps, id: string): readonly [number, number] {
+function pos(ops: DesignOps, id: string): readonly [number, number] {
   const p = view(ops).points.find((x) => x.id === id);
   if (!p) throw new Error(`no point ${id}`);
   return p.pos;
 }
 
-function radius(ops: PilotCadOps, id: string): number {
+function radius(ops: DesignOps, id: string): number {
   const v = view(ops);
   const c = v.curves.find((x) => x.id === id)!;
   if (c.type === "circle") return c.r;
@@ -37,7 +37,7 @@ function radius(ops: PilotCadOps, id: string): number {
   return Math.hypot(s[0] - o[0], s[1] - o[1]);
 }
 
-function length(ops: PilotCadOps, id: string): number {
+function length(ops: DesignOps, id: string): number {
   const c = view(ops).curves.find((x) => x.id === id)!;
   if (c.type !== "line") throw new Error(`${id} is not a line`);
   const a = pos(ops, c.start), b = pos(ops, c.end);
@@ -504,14 +504,14 @@ describe("sketch.drag", () => {
 // point).
 describe("sketch.drag with the constraint of a snap", () => {
   /** Two free lines: l1 along y = 0 from x 20 to 30, l2 up and to the right of it. */
-  function twoLines(): PilotCadOps {
+  function twoLines(): DesignOps {
     const ops = sketch();
     must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "l1")));
     must(ops.sketch.line({ points: [[40, 5], [50, 15]] }, meta(ops, "l2")));
     return ops;
   }
 
-  function kinds(ops: PilotCadOps): string[] {
+  function kinds(ops: DesignOps): string[] {
     return view(ops).constraints.map((c) => c.kind.kind);
   }
 
@@ -683,7 +683,7 @@ describe("sketch.drag with the constraint of a snap", () => {
     const solves = (snap: boolean): number => {
       let n = 0;
       const counting = { ...solver, solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (n++, solver.solve(m, o)) };
-      const ops = new PilotCadOps(kernel, counting);
+      const ops = new DesignOps(kernel, counting);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "l1")));
       must(ops.sketch.line({ points: [[40, 5], [50, 15]] }, meta(ops, "l2")));
@@ -906,29 +906,24 @@ describe("sketch.drag of a circle or arc whose radius is held", () => {
     expectClose(pos(ops, "a1.end"), [55, 43], 1e-9);
   });
 
-  it("replays from the log as it landed, and a drag saved before this as it landed then", () => {
+  it("replays from the log as it landed", () => {
     const ops = dimensioned();
     must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
     expectClose(pos(reopened(ops), "c1.center"), [67, 20], 1e-9);
-    // Without the mark the drag asks for a radius the dimension does not give, so the circle stays.
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    expectClose(pos(older, "c1.center"), [60, 0], 1e-9);
-    expectClose(radius(older, "c1"), 3, 1e-9);
   });
 
-  it("moves an older drag whole once it is amended", () => {
+  it("moves whole when it is amended", () => {
     const ops = sketch();
     must(ops.sketch.circleCenter({ center: [60, 0], radius: 3 }, meta(ops, "a circle")));
     must(ops.sketch.dimension({ entities: ["c1"], value: 6 }, meta(ops, "6 across")));
     const drag = must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    must(older.amend(drag.feature!, { to: [73, 0] }, meta(older, "further")));
-    expectClose(pos(older, "c1.center"), [70, 0], 1e-9);
-    expectClose(pos(reopened(older), "c1.center"), [70, 0], 1e-9);
+    must(ops.amend(drag.feature!, { to: [73, 0] }, meta(ops, "further")));
+    expectClose(pos(ops, "c1.center"), [70, 0], 1e-9);
+    expectClose(pos(reopened(ops), "c1.center"), [70, 0], 1e-9);
   });
 
-  it("is copied by Paste New as it landed, an older drag as well", () => {
-    const ops = new PilotCadOps(kernel, solver);
+  it("is copied by Paste New as it landed", () => {
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.execute("component.create", { name: "Part", activate: true }, meta(ops, "a part"))).feature;
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.circleCenter({ center: [60, 0], radius: 3 }, meta(ops, "a circle")));
@@ -936,11 +931,8 @@ describe("sketch.drag of a circle or arc whose radius is held", () => {
     must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 1 }, meta(ops, "a disc")));
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    for (const [design, x] of [[ops, 67], [older, 60]] as const) {
-      must(design.execute("component.paste_new", { component: part }, meta(design, "a copy")));
-      expect(must(design.inspect.measure({})).bodies.map((b) => Math.round(b.measures.center_of_mass![0] * 1e6) / 1e6)).toEqual([x, x]);
-    }
+    must(ops.execute("component.paste_new", { component: part }, meta(ops, "a copy")));
+    expect(must(ops.inspect.measure({})).bodies.map((b) => Math.round(b.measures.center_of_mass![0] * 1e6) / 1e6)).toEqual([67, 67]);
   });
 
   it("keeps the ids of its snap's constraints when it is amended", () => {

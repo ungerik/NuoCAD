@@ -1,4 +1,4 @@
-// Calls of today's adapter as the requests and answers they are to NuoCAD's kernel module, bodies as ids: what the checks
+// Calls of a GeometryKernel as the requests and answers they are to NuoCAD's kernel module, bodies as ids: what the checks
 // of the module's interface compare its types and schemas with.
 
 import { isMeshBody, meshBody } from "../../src/kernel/meshbody.js";

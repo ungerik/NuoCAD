@@ -80,22 +80,3 @@ export function InputGroupInput({ className, numeric, type = "text", ...props }:
     />
   );
 }
-
-export function InputGroupAddon({
-  className,
-  align = "inline-end",
-  ...props
-}: React.ComponentProps<"span"> & { readonly align?: "inline-start" | "inline-end" }) {
-  return (
-    <span
-      data-slot="input-group-addon"
-      data-align={align}
-      className={cn(
-        "inline-flex h-full shrink-0 items-center px-2 text-2xs text-muted-foreground select-none",
-        align === "inline-start" ? "border-r border-border" : "border-l border-border",
-        className,
-      )}
-      {...props}
-    />
-  );
-}

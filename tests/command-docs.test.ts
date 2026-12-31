@@ -4,7 +4,7 @@
 
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { MAX_FILLET_REFS, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, MAX_FILLET_REFS } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
@@ -84,18 +84,18 @@ describe("every command's description", () => {
 });
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-const newOps = () => new PilotCadOps(kernel, solver);
+const newOps = () => new DesignOps(kernel, solver);
 
 /** Calls of one command on a design: each of `takes` fits the schema describe_command shows and lands, each of
  *  `refuses` does not fit it and is refused. Every call gets the design afresh. */
 interface Case {
   readonly id: string;
-  readonly design: () => { ops: PilotCadOps; takes: Json[]; refuses: Json[] };
+  readonly design: () => { ops: DesignOps; takes: Json[]; refuses: Json[] };
 }
 
 function check({ id, design }: Case): string[] {
   const fits = ajv.compile(described(id).params as object);
-  const send = (ops: PilotCadOps, params: Json): Result<unknown> => ops.execute(id, params as Record<string, unknown>, meta(ops, `try ${id}`));
+  const send = (ops: DesignOps, params: Json): Result<unknown> => ops.execute(id, params as Record<string, unknown>, meta(ops, `try ${id}`));
   const first = design();
   const problems: string[] = [];
   first.takes.forEach((_, i) => {
@@ -166,7 +166,7 @@ function pictured() {
 }
 
 /** An STL file of a closed cube, among the design's assets. */
-function meshFile(ops: PilotCadOps): string {
+function meshFile(ops: DesignOps): string {
   const at = (i: number) => [i & 1 ? 10 : 0, i & 2 ? 10 : 0, i & 4 ? 10 : 0];
   const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] as const;
   const positions = quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d].flatMap(at));
@@ -174,7 +174,7 @@ function meshFile(ops: PilotCadOps): string {
 }
 
 /** That cube as a mesh body in the active component. */
-function scanned(): PilotCadOps {
+function scanned(): DesignOps {
   const ops = newOps();
   const scan = must(ops.execute("file.insert_mesh", { path: meshFile(ops), name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
   must(ops.execute("component.activate", { component: scan.component! }, meta(ops, "work in the scan")));

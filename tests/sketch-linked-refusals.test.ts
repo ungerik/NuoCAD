@@ -1,22 +1,49 @@
-// Constraints on projected (linked) geometry, as upstream answers them at 578451de, called through PilotCadOps as an
+// Constraints on projected (linked) geometry, as upstream answers them at 578451de, called through DesignOps as an
 // agent would: Fix leaves linked points and curves alone (crates/engine/src/cmd/sketch.rs c_fix skips them, "projected
 // geometry is always fixed"), and an edit refused for over-constraining names only constraints the sketch had before it
 // (sketch.rs settle), not the ones it added itself.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A box whose top face is `w` × `h`, and a sketch on XY with that face's outline projected into it: its four lines. */
-function projectedOutline(w: number, h: number): { ops: PilotCadOps; lines: string[] } {
-  const ops = new PilotCadOps(kernel, solver);
+function projectedOutline(w: number, h: number): { ops: DesignOps; lines: string[] } {
+  const ops = new DesignOps(kernel, solver);
   const { extrude } = box(ops, { p1: [w, h] });
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch under the box")));
   const r = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face's outline")));
   return { ops, lines: [...r.created!.curves] };
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+
+describe("a Fix on projected geometry that is linked again after it", () => {
+  // The Fix lands while the point is free, and a later step deletes its constraint by name. An edit of an earlier step then
+  // links the point, which a Fix leaves alone as it lands (below): this one keeps the constraint the later step names.
+  it.each(["the Break Link before it is taken away", "the projection is made linked"])("keeps the constraint a later step deletes: %s", (how) => {
+    for (const later of ["delete", "take off"]) {
+      const ops = new DesignOps(kernel, solver);
+      const { extrude } = box(ops, { p1: [40, 30] });
+      const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch under the box"))).feature!;
+      const breaks = how.startsWith("the Break Link");
+      const refs = [{ face: { step: extrude.feature, role: "top" } }];
+      const projected = must(ops.sketch.project({ refs, ...(breaks ? {} : { projection_link: false }) }, meta(ops, "the top face's outline")));
+      const line = view(ops).curves.find((c) => projected.created!.curves.includes(c.id))!;
+      if (line.type !== "line") throw new Error("no line");
+      const broken = breaks ? must(ops.sketch.breakLink({ entities: [line.id] }, meta(ops, "on its own"))).feature! : null;
+      must(ops.sketch.constraintFix({ entity: line.start }, meta(ops, "fix its corner")));
+      const fix = view(ops).constraints.at(-1)!;
+      expect(fix.kind.kind).toBe("fix");
+      must(later === "delete" ? ops.execute("sketch.delete", { entities: [fix.id] }, meta(ops, "not fixed")) : ops.sketch.constraintFix({ entity: line.start, fixed: false }, meta(ops, "not fixed")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ sketch, distance: 5, name: "Plate" }, meta(ops, "a plate of it")));
+      must(broken === null ? ops.amend(projected.feature!, { projection_link: true }, meta(ops, "linked")) : ops.retract(broken, meta(ops, "linked again")));
+      expect(ops.getState().steps.filter((s) => s.stepId !== broken && s.status !== "ok"), later).toEqual([]);
+      expect(ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3, later).toBeCloseTo(40 * 30 * 5, 6);
+    }
+  });
+});
 
 describe("constraints on projected geometry", () => {
   // Value: protects=Fix on a projected line or its end changes nothing (upstream c_fix skips linked points and curves),
@@ -37,29 +64,6 @@ describe("constraints on projected geometry", () => {
     must(ops.sketch.constraintFix({ entities: [line.id, pt] }, meta(ops, "both")));
     expect(view(ops).constraints.filter((k) => k.kind.kind === "fix").map((k) => (k.kind as { point: string }).point)).toEqual([pt]);
     expect(view(ops).report).toMatchObject({ status: "ok", redundant: [] });
-  });
-
-  // Value: protects=a log recorded before Fix skipped linked points (2026-11-21, #27 to this change) replays its Fix on a
-  // projected corner as recorded, and an amend with fixed: false takes it off; fails_when=replay drops the recorded Fix
-  // (a later step naming its id fails) or the unfix cannot reach a linked point; why_new=the red team of 2026-11-22's
-  // /ship; seam=none (a log entry rewritten as the older code wrote it); no_claim=new Fix edits, which skip linked points.
-  it("replays a Fix an older log put on a projected point, and takes it off", () => {
-    const { ops, lines } = projectedOutline(40, 30);
-    const line = view(ops).curves.find((c) => c.id === lines[0])!;
-    if (line.type !== "line") throw new Error("no line");
-    const corner = view(ops).points.find((q) => q.id === line.start)!;
-    const pt = must(ops.sketch.point({ point: [60, 60] }, meta(ops, "a point"))).created!.points[0]!;
-    must(ops.sketch.constraintFix({ entity: pt }, meta(ops, "fix it")));
-    // The entry as the code before this change recorded a Fix on the projected corner.
-    const entries = ops.entries().map((e) => structuredClone(e.entry)) as Array<Record<string, any>>;
-    const fix = entries.at(-1)!;
-    fix["params"]["entity"] = corner.id;
-    fix["decided"]["sketch"]["constraints"][0]["kind"] = { kind: "fix", point: corner.id, at: [...corner.pos] };
-    const old = PilotCadOps.fromEntries(kernel, solver, entries as never);
-    const fixes = () => old.sketches().at(-1)!.constraints.filter((k) => k.kind.kind === "fix").map((k) => (k.kind as { point: string }).point);
-    expect(fixes()).toEqual([corner.id]);
-    must(old.amend(fix["stepId"], { entity: corner.id, fixed: false }, meta(old, "unfix the corner")));
-    expect(fixes()).toEqual([]);
   });
 
   // Value: protects=Polygon over a projected 40 × 30 outline is refused for over-constraining without naming its own

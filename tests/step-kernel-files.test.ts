@@ -1,8 +1,7 @@
 // STEP files that OCCT wrote by its own calls, not through NuoCAD's kernel, and meshes through the kernel's own writer
-// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel: it takes the place of
-// the tests of tests/step-import.test.ts and tests/mesh-step.test.ts that reach into replicad (tests/kernel-gate/test-kinds.ts).
+// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel.
 //
-// Two of the files are what those tests wrote on 2026-12-29 (tests/fixtures/step/):
+// Two of the files are what tests wrote by OCCT's own calls on 2026-12-29 (tests/fixtures/step/):
 //   two_parts_placed.step   an assembly "Rig" of two parts, Short and Tall, each placed by a translation
 //   mesh_beside_solid.step  a cube of 10 mm as a solid, and beside it the same cube as triangles alone
 // and the third is a cylinder as NuoCAD writes it, its round wall rewritten by a script:
@@ -14,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody, type MeshBody } from "../src/kernel/meshbody.js";
 import type { Body } from "../src/kernel/types.js";
 import { measureMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { kernel, meta, must, solver } from "./support.js";
 
 const fixture = (name: string) => new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, "fixtures/step", name)));
@@ -41,7 +40,7 @@ function throughAFile(...bodies: readonly Body[]) {
 
 describe("files of other systems", () => {
   it("names each solid an assembly places after its own entity", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { asset } = must(ops.addAsset(fixture("two_parts_placed.step")));
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
     expect(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]).sort()).toEqual([["Short", 320], ["Tall", 576]]);

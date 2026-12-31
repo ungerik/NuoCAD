@@ -3,24 +3,24 @@
 // crates/engine/src/cmd/patterns_tests.rs, whose parts and values these are) and a mirror in a construction plane.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 type P3 = readonly [number, number, number];
 type Params = Record<string, unknown>;
 
-const run = (ops: PilotCadOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const amend = (ops: PilotCadOps, step: string, params: Params) => must(ops.amend(step, params, meta(ops, "amend")));
-const status = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
-const recorded = (ops: PilotCadOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
-const why = (r: ReturnType<PilotCadOps["execute"]>): string => (r.ok ? "accepted" : `${r.error.what} ${JSON.stringify(r.error.context)}`);
-const volume = (ops: PilotCadOps) => ops.getState().bodies.reduce((v, b) => v + b.measures.volume_mm3!, 0);
+const run = (ops: DesignOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const amend = (ops: DesignOps, step: string, params: Params) => must(ops.amend(step, params, meta(ops, "amend")));
+const status = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!;
+const recorded = (ops: DesignOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
+const why = (r: ReturnType<DesignOps["execute"]>): string => (r.ok ? "accepted" : `${r.error.what} ${JSON.stringify(r.error.context)}`);
+const volume = (ops: DesignOps) => ops.getState().bodies.reduce((v, b) => v + b.measures.volume_mm3!, 0);
 /** The least and greatest x, y and z of all bodies. */
-const span = (ops: PilotCadOps) => [0, 1, 2].flatMap((k) => [Math.min(...ops.getState().bodies.map((b) => b.measures.bbox.min[k]!)), Math.max(...ops.getState().bodies.map((b) => b.measures.bbox.max[k]!))]);
+const span = (ops: DesignOps) => [0, 1, 2].flatMap((k) => [Math.min(...ops.getState().bodies.map((b) => b.measures.bbox.min[k]!)), Math.max(...ops.getState().bodies.map((b) => b.measures.bbox.max[k]!))]);
 
 const through = (a: P3, b: P3, name: string) => ({ a: { point: a }, b: { point: b }, name });
 /** A rectangle from 2 to 4 mm beside the y axis, 10 mm tall (upstream's `profile`). */
-function profile(ops: PilotCadOps, on: unknown = "XY"): string {
+function profile(ops: DesignOps, on: unknown = "XY"): string {
   const { feature } = run(ops, "sketch.create", { plane: on });
   run(ops, "sketch.rectangle.two_point", { p0: [2, 0], p1: [4, 10] });
   run(ops, "sketch.finish", {});
@@ -29,7 +29,7 @@ function profile(ops: PilotCadOps, on: unknown = "XY"): string {
 
 describe("a revolve about a construction axis", () => {
   it.each(["solid.revolve", "surface.revolve"])("%s follows the axis, by its name or its step", (command) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const axis = run(ops, "construct.axis.two_points", through([0, 0, 0], [0, 30, 0], "Axis1")).feature;
     const sketch = profile(ops);
     const turn = run(ops, command, { sketch, axis: "Axis1", angle: 180, ...(command === "solid.revolve" ? { operation: "new" } : {}) }).feature;
@@ -46,7 +46,7 @@ describe("a revolve about a construction axis", () => {
   });
 
   it("keeps its way round when the axis is reversed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const axis = run(ops, "construct.axis.two_points", through([0, 0, 0], [0, 30, 0], "Axis1")).feature;
     run(ops, "solid.revolve", { sketch: profile(ops), axis: "Axis1", angle: 90, operation: "new" });
     const before = span(ops);
@@ -56,7 +56,7 @@ describe("a revolve about a construction axis", () => {
   });
 
   it("reads a text that is a line of its sketch as that line, and refuses an axis out of the sketch's plane", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "construct.axis.two_points", through([0, 0, 0], [0, 0, 10], "Up"));
     const sketch = profile(ops);
     const line = ops.sketches().find((s) => s.stepId === sketch)!.curves.find((c) => c.type === "line")!.id;
@@ -77,7 +77,7 @@ describe("a revolve about a construction axis", () => {
 
 describe("a circular pattern about a construction axis", () => {
   const cubes = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { length: 2, width: 2, height: 2, corner: [40, 0, 0], name: "Cube" });
     const axis = run(ops, "construct.axis.two_points", through([30, 0, 0], [30, 0, 10], "Axis1")).feature;
     return { ops, axis };
@@ -133,7 +133,7 @@ describe("a circular pattern about a construction axis", () => {
 
 describe("a mirror in a construction plane", () => {
   const boxed = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { length: 6, width: 5, height: 5, corner: [20, 5, 0], name: "Boss" });
     const plane = run(ops, "construct.plane.offset", { base: "YZ", offset: -10, name: "MirrorPlane" }).feature;
     return { ops, plane };
@@ -172,7 +172,7 @@ describe("a mirror in a construction plane", () => {
 });
 
 it("a pasted copy turns and mirrors about its own axis and plane", () => {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const part = run(ops, "component.create", { name: "Part" }).component!;
   run(ops, "solid.box", { length: 2, width: 2, height: 2, corner: [40, 0, 0], name: "Cube" });
   const axis = run(ops, "construct.axis.two_points", through([30, 0, 0], [30, 0, 10], "Axis1")).feature;
@@ -192,7 +192,7 @@ it("a pasted copy turns and mirrors about its own axis and plane", () => {
 });
 
 it("puts the bodies where upstream's command line puts them (solidcraft-cli at 0b976da3, inspect.center_of_mass)", () => {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   run(ops, "construct.axis.two_points", through([0, 0, 0], [0, 30, 0], "Axis1"));
   run(ops, "solid.revolve", { sketch: profile(ops), axis: "Axis1", angle: 90, operation: "new", name: "R" });
   run(ops, "construct.axis.two_points", { ...through([30, 0, 0], [30, 0, 10], "Hub"), reverse: true });

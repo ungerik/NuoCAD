@@ -1,8 +1,7 @@
 // Where a plane cuts a body, and how a body looks from a side. SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts: section, sectionRegions, silhouette). Which edges make an
-// outline, in which order, and the camera they are seen with follow replicad 1.2.2 (makeProjectedEdges.ts,
-// ProjectionCamera.ts; MIT, Copyright 2023 QuaroTech Sàrl; see ATTRIBUTION.md).
+// Which edges make an outline, in which order, and the camera they are seen with follow replicad 1.2.2
+// (makeProjectedEdges.ts, ProjectionCamera.ts; MIT, Copyright 2023 QuaroTech Sàrl; see ATTRIBUTION.md).
 #include "copies.hxx"
 #include "guard.hxx"
 

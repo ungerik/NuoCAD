@@ -1,6 +1,4 @@
 // What single questions about a body need. SPDX-License-Identifier: MIT OR Apache-2.0
-//
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts: piecesOf, edgeTopologyOf, descriptorOf).
 #include "guard.hxx"
 
 #include <BRepAdaptor_Surface.hxx>

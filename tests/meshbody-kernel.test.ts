@@ -5,10 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody } from "../src/kernel/meshbody.js";
-import { KernelFailure } from "../src/kernel/types.js";
-import { planarFacets } from "../src/mesh/facets.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
-import { kernel } from "./support.js";
+import { kernelFailure, kernel } from "./support.js";
 
 function cube(s = 10, o: readonly [number, number, number] = [0, 0, 0]): TriMesh {
   const c = (i: number): number[] => [o[0] + (i & 1 ? s : 0), o[1] + (i & 2 ? s : 0), o[2] + (i & 4 ? s : 0)];
@@ -76,27 +74,15 @@ describe("a mesh body in the kernel", () => {
   // fails_when=a mesh reaches OCCT as a missing shape and fails with a TypeError; why_new=no mesh body before M2.
   it("refuses fillets, booleans, faces and distances with upstream's words", () => {
     const solid = kernel.meshToSolid(meshBody(cube(5, [20, 0, 0])), 0.05);
-    const failure = (f: () => unknown): KernelFailure => {
-      try {
-        f();
-      } catch (e) {
-        if (e instanceof KernelFailure) return e;
-        throw e;
-      }
-      throw new Error("expected a KernelFailure");
-    };
-    expect(failure(() => kernel.fillet(body, "all", 1)).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
-    expect(failure(() => kernel.boolean("join", { body: solid.body, faceRoles: [] }, [{ body, faceRoles: [] }])).detail).toMatch(/mesh bodies can only be moved/);
-    expect(failure(() => kernel.faceSurfaces(body)).operation).toBe("faceSurfaces");
-    expect(failure(() => kernel.distance(body, solid.body)).detail).toMatch(/mesh bodies/);
+    expect(kernelFailure(() => kernel.fillet(body, "all", 1)).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
+    expect(kernelFailure(() => kernel.boolean("join", { body: solid.body, faceRoles: [] }, [{ body, faceRoles: [] }])).detail).toMatch(/mesh bodies can only be moved/);
+    expect(kernelFailure(() => kernel.faceSurfaces(body)).operation).toBe("faceSurfaces");
+    expect(kernelFailure(() => kernel.distance(body, solid.body)).detail).toMatch(/mesh bodies/);
   });
 });
 
 describe("mesh.convert's faceted solid", () => {
   it("joins a cube's twelve triangles into six flat faces", () => {
-    const facets = planarFacets(cube(), 0.05);
-    expect(facets).toHaveLength(6);
-    for (const f of facets) expect(f.loops.map((l) => l.length)).toEqual([4]);
     const { body, topology } = kernel.meshToSolid(meshBody(cube()), 0.05);
     expect(isMeshBody(body)).toBe(false);
     expect(topology.faces).toHaveLength(6);
@@ -108,14 +94,11 @@ describe("mesh.convert's faceted solid", () => {
   });
 
   it("drops a straight run's extra corners and keeps an L's eight faces", () => {
-    const mesh = lPrism();
-    const facets = planarFacets(mesh, 0.05);
-    expect(facets).toHaveLength(8);
-    // The caps keep the L's six corners: the midpoints between two faces on a straight run are dropped.
-    expect(facets.filter((f) => Math.abs(f.normal[2]) > 0.99).map((f) => f.loops[0]!.length)).toEqual([6, 6]);
-    const m = kernel.measure(kernel.meshToSolid(meshBody(mesh), 0.05).body);
+    const m = kernel.measure(kernel.meshToSolid(meshBody(lPrism()), 0.05).body);
     expect(m.volume_mm3).toBeCloseTo(300 * 5, 6);
     expect(m.faces).toBe(8);
+    // The caps keep the L's six corners: the midpoints between two faces on a straight run are dropped.
+    expect(m.edges).toBe(18);
   });
 
   it("refuses a mesh surface", () => {

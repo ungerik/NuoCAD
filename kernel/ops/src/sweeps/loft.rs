@@ -1,4 +1,4 @@
-//! `loftProfiles`: a solid through sections. Translated from `loftProfiles` and `loftWallsCross` of src/kernel/replicad.ts.
+//! `loftProfiles`: a solid through sections.
 
 use super::is_solid;
 use super::pipe::{faces_by_point, on_plane};

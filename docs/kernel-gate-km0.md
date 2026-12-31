@@ -1,5 +1,8 @@
 # What the kernel gate found
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 The report of the second piece of work on step KM0, the gate of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md). The plan replaces replicad, through which NuoCAD uses the C++ kernel
 OpenCascade (OCCT) today, with a WebAssembly module built in this repository: OCCT behind a thin C++ layer (the shim) and a

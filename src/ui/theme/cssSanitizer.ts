@@ -3,6 +3,7 @@
 // Sanitizes optional custom theme CSS so imported theme files cannot fetch remote URLs or @import external sheets.
 
 import { scopeCssToRoot } from "./cssScope.js";
+import { decodeCssEscapes, isCssWhitespace, isIdentStart, isValidEscape, skipCssEscape, skipCssString, skipIdent, skipNumberOrDimension } from "./cssTokens.js";
 import { THEME_CSS_MAX_LENGTH } from "./types.js";
 
 const FETCHES_BY_STRING = /image-set\(|\bsrc\(/i;
@@ -15,106 +16,11 @@ const NAME_ESCAPE = String.raw`\\(?:[0-9a-fA-F]{1,6}(?:\r\n|${WHITESPACE})?|[^\n
 const NAME = String.raw`(?:${NAME_ESCAPE}|[-\w\u0080-\uffff])+`;
 const BLOCK_TOKENS = new RegExp(String.raw`\/\*[\s\S]*?(?:\*\/|$)|${STRING}|(${NAME})(\()?|[()[\]{};]`, "g");
 const UNQUOTED_URL = new RegExp(String.raw`(?!${WHITESPACE}*["'])(?:${NAME_ESCAPE}|[^)])*\)?`, "y");
-const NAME_ESCAPES = new RegExp(String.raw`\\(?:([0-9a-fA-F]{1,6})(?:\r\n|${WHITESPACE})?|([^]))`, "g");
 const CLOSERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
-
-const decodeCssEscapes = (text: string): string =>
-  text.replace(NAME_ESCAPES, (_, hex?: string, char?: string) =>
-    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : (char ?? ""),
-  );
 
 const isUrlFunction = (name: string): boolean => decodeCssEscapes(name).toLowerCase() === "url";
 
-function isCssNewline(ch: string | undefined): boolean {
-  return ch === "\n" || ch === "\r" || ch === "\f";
-}
-
-function isCssWhitespace(ch: string | undefined): boolean {
-  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
-}
-
-function isValidEscape(css: string, i: number): boolean {
-  return css[i] === "\\" && i + 1 < css.length && !isCssNewline(css[i + 1]);
-}
-
-function skipCssEscape(css: string, i: number): number {
-  let j = i + 1;
-  let hexCount = 0;
-  while (j < css.length && hexCount < 6 && /[0-9a-fA-F]/.test(css[j]!)) {
-    j += 1;
-    hexCount += 1;
-  }
-  if (hexCount > 0) {
-    if (css[j] === "\r" && css[j + 1] === "\n") return j + 2;
-    if (isCssWhitespace(css[j])) return j + 1;
-    return j;
-  }
-  return Math.min(i + 2, css.length);
-}
-
-function isIdentStart(css: string, i: number): boolean {
-  const ch = css[i];
-  if (ch !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(ch)) return true;
-  if (ch === "-") {
-    const next = css[i + 1];
-    return next === "-" || (next !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(next)) || isValidEscape(css, i + 1);
-  }
-  return isValidEscape(css, i);
-}
-
-function skipIdent(css: string, start: number): number {
-  let i = start;
-  while (i < css.length) {
-    if (isValidEscape(css, i)) {
-      i = skipCssEscape(css, i);
-      continue;
-    }
-    if (css[i] !== undefined && /[-\w\u0080-\uffff]/.test(css[i]!)) {
-      i += 1;
-      continue;
-    }
-    break;
-  }
-  return i;
-}
-
-function skipNumberOrDimension(css: string, start: number): number {
-  let i = start;
-  while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  if (css[i] === "." && /[0-9]/.test(css[i + 1] ?? "")) {
-    i += 1;
-    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  }
-  if ((css[i] === "e" || css[i] === "E") && /[+-]?[0-9]/.test(css.slice(i + 1, i + 3))) {
-    i += 1;
-    if (css[i] === "+" || css[i] === "-") i += 1;
-    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  }
-  if (isIdentStart(css, i)) return skipIdent(css, i);
-  return i;
-}
-
-function skipCssString(css: string, start: number): { readonly end: number; readonly closed: boolean } {
-  const quote = css[start];
-  let i = start + 1;
-  while (i < css.length) {
-    const ch = css[i];
-    if (ch === "\\") {
-      if (css[i + 1] === "\r" && css[i + 2] === "\n") {
-        i += 3;
-        continue;
-      }
-      i += 2;
-      continue;
-    }
-    if (isCssNewline(ch)) return { end: i, closed: false };
-    if (ch === quote) return { end: i + 1, closed: true };
-    i += 1;
-  }
-  return { end: css.length, closed: false };
-}
-
-function withoutStrings(code: string, stylesheet: boolean): string {
+function withoutStrings(code: string): string {
   let out = "";
   let i = 0;
   const len = code.length;
@@ -123,10 +29,8 @@ function withoutStrings(code: string, stylesheet: boolean): string {
     if (ch === "/" && code[i + 1] === "*") {
       const end = code.indexOf("*/", i + 2);
       const next = end === -1 ? len : end + 2;
-      if (!stylesheet) {
-        const token = code.slice(i, next);
-        out += token.includes("\\") ? token : " ";
-      }
+      const token = code.slice(i, next);
+      out += token.includes("\\") ? token : " ";
       i = next;
       continue;
     }
@@ -195,16 +99,11 @@ function fetchesOutsideStrings(code: string): boolean {
 }
 
 export function themeCssValueFetches(value: string): boolean {
-  const code = withoutStrings(value, false);
+  const code = withoutStrings(value);
   return code.includes("\\") || fetchesOutsideStrings(code);
 }
 
-export function themeCssLoadsRemoteFiles(css: string): boolean {
-  const code = decodeCssEscapes(withoutStrings(css, true));
-  return /@import/i.test(code) || fetchesOutsideStrings(code);
-}
-
-export function themeCssWithoutDeclarations(css: string, drop: (candidate: string) => boolean): string {
+function themeCssWithoutDeclarations(css: string, drop: (candidate: string) => boolean): string {
   let kept = "";
   const open: string[] = [];
   let start = 0;

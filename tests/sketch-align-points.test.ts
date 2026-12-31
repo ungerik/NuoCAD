@@ -1,29 +1,29 @@
 // Horizontal/Vertical on three or more points in one step (upstream #34264) and `if_redundant: "refuse"` on the constraints
-// (upstream #33530), against solidcraft's sketch_centre_align_tests.rs at 0b976da3bc24, called through PilotCadOps as an
+// (upstream #33530), against solidcraft's sketch_centre_align_tests.rs at 0b976da3bc24, called through DesignOps as an
 // agent would.
 
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const point = (ops: PilotCadOps, at: Vec2) => must(ops.sketch.point({ point: [at[0], at[1]], connect: false }, meta(ops, "a point"))).created!.points[0]!;
-const line = (ops: PilotCadOps, a: Vec2, b: Vec2) => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
-const middle = (ops: PilotCadOps, id: string): Vec2 => {
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const point = (ops: DesignOps, at: Vec2) => must(ops.sketch.point({ point: [at[0], at[1]], connect: false }, meta(ops, "a point"))).created!.points[0]!;
+const line = (ops: DesignOps, a: Vec2, b: Vec2) => must(ops.sketch.line({ points: [a, b], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+const middle = (ops: DesignOps, id: string): Vec2 => {
   const l = view(ops).curves.find((c) => c.id === id) as { start: string; end: string };
   const a = pos(ops, l.start), b = pos(ops, l.end);
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 };
 /** What a step changes in the design: the sketch, without the revision. */
-const state = (ops: PilotCadOps) => JSON.stringify([view(ops).points, view(ops).curves, view(ops).constraints]);
+const state = (ops: DesignOps) => JSON.stringify([view(ops).points, view(ops).curves, view(ops).constraints]);
 
 describe("sketch.constraint.horizontal_vertical on several points", () => {
   // Upstream multiple_points_align_on_both_axes_in_one_step_per_axis.
@@ -93,7 +93,7 @@ describe("sketch.constraint.horizontal_vertical on several points", () => {
     const ops = open();
     const lines = [line(ops, [10, 10], [30, 10]), line(ops, [40, 30], [60, 30]), line(ops, [70, 50], [90, 50])];
     const points = lines.map((midpoint) => ({ midpoint }));
-    const helpers = (o: PilotCadOps) => view(o).constraints.flatMap((c) => (c.kind.kind === "midpoint" ? [c.kind.point] : []));
+    const helpers = (o: DesignOps) => view(o).constraints.flatMap((c) => (c.kind.kind === "midpoint" ? [c.kind.point] : []));
     must(ops.sketch.constraintHorizontalVertical({ points, mode: "horizontal" }, meta(ops, "level")));
     const first = helpers(ops);
     expect(first).toHaveLength(3);

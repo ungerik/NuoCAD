@@ -4,19 +4,19 @@
 // The STEP file is made here by NuoCAD's own export, as tests/step-import.test.ts makes its files.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { EntityRef } from "../src/log/document.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 
 /** A design holding the STEP text `data` imported (`file.insert_step`), working in the import's component; the
  *  file.import_body step of its first body. */
-function imported(data: string): { ops: PilotCadOps; body: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function imported(data: string): { ops: DesignOps; body: string } {
+  const ops = new DesignOps(kernel, solver);
   const { asset } = must(ops.addAsset(new TextEncoder().encode(data)));
   const r = must(ops.execute("file.insert_step", { path: asset, name: "Imported" }, meta(ops, "bring the file in")));
   must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
@@ -25,7 +25,7 @@ function imported(data: string): { ops: PilotCadOps; body: string } {
 
 /** A STEP file of a square tube 10 × 10 × 10 without top or bottom: an open shell of four faces, named Tube. */
 function tubeStep(): string {
-  const src = new PilotCadOps(kernel, solver);
+  const src = new DesignOps(kernel, solver);
   must(src.sketch.create({ plane: "XY", name: "S" }, meta(src, "the square's sketch")));
   must(src.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(src, "a square")));
   must(src.sketch.finish({}, meta(src, "done")));
@@ -34,7 +34,7 @@ function tubeStep(): string {
 }
 
 /** The open edges of step `step` at height `z`, as references: `open:<face>`, or `<step>:open:<face>` after a stitch. */
-function rim(ops: PilotCadOps, step: string, z: number): EntityRef[] {
+function rim(ops: DesignOps, step: string, z: number): EntityRef[] {
   return topology(ops, step).edges.filter((e) => /(^|:)open:/.test(e.role) && Math.abs(e.midpoint[2] - z) < 1e-6).map((e) => ({ step, role: e.role }));
 }
 
@@ -59,7 +59,7 @@ describe("the surface tools on an imported STEP shell", () => {
     const cube = measures(ops, "Tube");
     expect(cube.closed).toBe(true);
     expectClose(cube.volume_mm3!, 1000, 1e-6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expectClose(must(fresh.inspect.measure({ body: "Tube" })).bodies[0]!.measures.volume_mm3!, 1000, 1e-6);
   });
 
@@ -79,7 +79,7 @@ describe("the surface tools on an imported STEP shell", () => {
 describe("a surface tool on an imported face", () => {
   /** A STEP file of a crowned bridge between two 40 mm lines 30 apart: one B-spline face, named Dome. */
   function domeStep(): string {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     must(src.sketch.create({ plane: "XY", name: "Walls" }, meta(src, "the walls")));
     const curves = ([[[0, 0], [40, 0]], [[0, 30], [40, 30]]] as [P2, P2][]).map(([a, b]) => must(src.sketch.line({ points: [a, b], infer: false, connect: false }, meta(src, "a side"))).created!.curves[0]!);
     must(src.sketch.finish({}, meta(src, "done")));
@@ -111,9 +111,9 @@ describe("a surface tool on an imported face", () => {
     const centre = shifted.bbox.min.map((v, i) => (v + shifted.bbox.max[i]!) / 2);
     const moved = centre.map((v, i) => v - f1.center[i]!);
     expectClose(Math.hypot(...moved), 2, 1e-6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expectClose(must(fresh.inspect.measure({ body: "Dome" })).bodies[0]!.measures.area_mm2, measures(ops, "Dome").area_mm2, 1e-9);
-    const freshTube = PilotCadOps.fromEntries(kernel, solver, tube.ops.entries().map((e) => e.entry), { assets: tube.ops.assets });
+    const freshTube = DesignOps.fromEntries(kernel, solver, tube.ops.entries().map((e) => e.entry), { assets: tube.ops.assets });
     expectClose(must(freshTube.inspect.measure({ body: "Shifted" })).bodies[0]!.measures.area_mm2, 100, 1e-6);
   });
 });

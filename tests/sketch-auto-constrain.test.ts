@@ -3,11 +3,11 @@
 // auto_constrain_construction_circle_respects_options_and_existing_constraints), called as an agent would.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
@@ -34,9 +34,9 @@ describe("sketch.auto_constrain", () => {
   // fails_when=a point or radius moves, or freedom is left; why_new=the command is new; seam=the dims pass.
   it("dimensions construction curves without moving them (auto_constrain_dimensions_construction_curves_without_moving_them)", () => {
     const shapes = [
-      ["circle", "diameter", (o: PilotCadOps) => o.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(o, "a circle"))],
-      ["line", "length", (o: PilotCadOps) => o.sketch.line({ points: [[10, 20], [30, 35]] }, meta(o, "a line"))],
-      ["arc", "radius", (o: PilotCadOps) => o.sketch.arcCenterPoint({ center: [20, 15], start: [25, 15], end: [20, 20] }, meta(o, "an arc"))],
+      ["circle", "diameter", (o: DesignOps) => o.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(o, "a circle"))],
+      ["line", "length", (o: DesignOps) => o.sketch.line({ points: [[10, 20], [30, 35]] }, meta(o, "a line"))],
+      ["arc", "radius", (o: DesignOps) => o.sketch.arcCenterPoint({ center: [20, 15], start: [25, 15], end: [20, 20] }, meta(o, "an arc"))],
     ] as const;
     for (const [what, dimension, create] of shapes) {
       const ops = open();
@@ -76,7 +76,7 @@ describe("sketch.auto_constrain", () => {
     expect(ops.sketches().at(-1)!.constraints).toEqual(constrained.constraints);
     const again = must(ops.sketch.autoConstrain({}, meta(ops, "again")));
     expect(added(again)).toEqual([]);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.constraints).toEqual(constrained.constraints);
   });
 
@@ -84,7 +84,7 @@ describe("sketch.auto_constrain", () => {
   // to it, and a line leaving an arc's end nearly along the arc becomes tangent there, the line then square to the
   // radius; fails_when=the coincident pass or the tangent-joint pass stops adding (or adds at a gap past the tolerance);
   // why_new=the other tests draw closed chains and circles, so neither pass runs in them; seam=none (sketch.auto_constrain
-  // through PilotCadOps); no_claim=ends tied by a coincident constraint (the next test).
+  // through DesignOps); no_claim=ends tied by a coincident constraint (the next test).
   it("ties points within the tolerance and makes a line tangent where it leaves an arc's end", () => {
     const ops = open();
     const s = Math.SQRT1_2 * 10;

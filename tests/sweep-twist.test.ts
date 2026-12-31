@@ -1,33 +1,32 @@
 // The twist of solid.sweep (upstream SweepParams.twist, crates/engine/src/cmd/features.rs sweep_options at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent would. Oracle values are upstream's
+// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through DesignOps as an agent would. Oracle values are upstream's
 // tests' (crates/engine/tests/unit/cmd/sweep_options_tests.rs, crates/kernel-solidcore/src/sweep_path.rs and
 // smlib_sweeps.rs), or follow from them: a twist about the path leaves the volume at area × length.
 
 import { describe, expect, it } from "vitest";
-import { booleanDoubts, type Triangles } from "../src/kernel/booleanCheck.js";
-import { twistCrosses, twistMotion } from "../src/kernel/twist.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { twistMotion } from "../src/kernel/twist.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
 import type { Body, RoledBody, SpacePiece, Topology } from "../src/kernel/types.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, body: string) => measured(ops, body).volume_mm3!;
-const state = (ops: PilotCadOps) => (ops as unknown as { state: ReplayState }).state;
-const built = (ops: PilotCadOps, body: string): Body => state(ops).bodies.get(body)!.body;
-const topology = (ops: PilotCadOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
+const fresh = () => new DesignOps(kernel, solver);
+const measured = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const volume = (ops: DesignOps, body: string) => measured(ops, body).volume_mm3!;
+const state = (ops: DesignOps) => (ops as unknown as { state: ReplayState }).state;
+const built = (ops: DesignOps, body: string): Body => state(ops).bodies.get(body)!.body;
+const topology = (ops: DesignOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
 /** The surface kinds of a body's faces: plane, cylinder, or OCCT's name of another. */
-const kinds = (ops: PilotCadOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
-const roles = (ops: PilotCadOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
+const kinds = (ops: DesignOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
+const roles = (ops: DesignOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
 const near = (actual: number, wanted: number, within = 1e-6) => expect(Math.abs(actual - wanted) / wanted).toBeLessThan(within);
 /** The XZ plane with its y up world Z. */
 const XZ_UP = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
 
 /** A refusal whose error says `what`, the design left as it was. */
-function no<T>(ops: PilotCadOps, run: () => Result<T>, what: string): void {
+function no<T>(ops: DesignOps, run: () => Result<T>, what: string): void {
   const before = ops.getState().revision, r = run();
   expect(r.ok, what).toBe(false);
   if (!r.ok) {
@@ -39,15 +38,15 @@ function no<T>(ops: PilotCadOps, run: () => Result<T>, what: string): void {
 
 type Drawn = Result<{ created?: { curves?: string[] } }>;
 /** A finished sketch `name` on `plane` of what `draw` draws; answers the ids of its curves. */
-function sketch(ops: PilotCadOps, name: string, plane: unknown, ...draw: (() => unknown)[]): string[] {
+function sketch(ops: DesignOps, name: string, plane: unknown, ...draw: (() => unknown)[]): string[] {
   must(ops.sketch.create({ plane, name } as never, meta(ops, `the sketch ${name}`)));
   const ids = draw.flatMap((d) => must(d() as Drawn).created?.curves ?? []);
   must(ops.sketch.finish({}, meta(ops, "done")));
   return ids;
 }
-const square = (ops: PilotCadOps, h: number, x = 0) => () => ops.sketch.line({ points: [[x - h, -h], [x + h, -h], [x + h, h], [x - h, h]], closed: true }, meta(ops, "a square"));
-const circle = (ops: PilotCadOps, radius: number, x = 0) => () => ops.sketch.circleCenter({ center: [x, 0], radius }, meta(ops, "a circle"));
-const line = (ops: PilotCadOps, points: [number, number][]) => () => ops.sketch.line({ points }, meta(ops, "a line"));
+const square = (ops: DesignOps, h: number, x = 0) => () => ops.sketch.line({ points: [[x - h, -h], [x + h, -h], [x + h, h], [x - h, h]], closed: true }, meta(ops, "a square"));
+const circle = (ops: DesignOps, radius: number, x = 0) => () => ops.sketch.circleCenter({ center: [x, 0], radius }, meta(ops, "a circle"));
+const line = (ops: DesignOps, points: [number, number][]) => () => ops.sketch.line({ points }, meta(ops, "a line"));
 
 /** Upstream's setup: the square Q (side 10) on XY and the path P, 40 up the Z axis; `twisted` sweeps Q along P. */
 function setup(ops = fresh()) {
@@ -58,7 +57,7 @@ function setup(ops = fresh()) {
 }
 
 /** The points of a body's outline at height z, corner after corner (its walls cut by a level plane, each a curve). */
-function outlineAt(ops: PilotCadOps, body: string, z: number): Vec3[] {
+function outlineAt(ops: DesignOps, body: string, z: number): Vec3[] {
   return kernel.section(built(ops, body), { origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] })
     .flatMap((c) => (c.kind === "line" || c.kind === "arc" ? [c.a, c.b] : c.kind === "other" ? [...c.points] : []));
 }
@@ -661,16 +660,6 @@ describe("twistMotion's paths in the kernel", () => {
     expect(() => kernel.sweepPath({ frame, outer: small, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "perpendicular", 15)).toThrow(/crosses itself/);
   });
 
-  it("does not take a profile of many small waves for a wider one", () => {
-    // 240 points in turn 5 and 6 from the middle, carried round bends hardly wider than that.
-    const points = Array.from({ length: 480 }, (_, i): [number, number] => { const a = (i * Math.PI) / 240, r = 5.5 + 0.5 * Math.cos((i * Math.PI) / 2); return [r * Math.cos(a), r * Math.sin(a)]; });
-    const wavy = { segments: points.filter((_, i) => i % 2 === 0).map((from, i) => { const mid = points[2 * i + 1]!, to = points[(2 * i + 2) % 480]!; return { kind: "bezier" as const, pieces: [[from, [2 * mid[0] - (from[0] + to[0]) / 2, 2 * mid[1] - (from[1] + to[1]) / 2], to]] as [number, number][][], from, to, curveId: `w${i}` }; }) };
-    const bend = (radius: number): SpacePiece[] => [{ kind: "arc", center: [radius, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius, start: 0, end: 90, curveId: "bend" }];
-    const crosses = (radius: number) => { const m = twistMotion(bend(radius), "perpendicular", 10, 6); return typeof m === "string" ? m : twistCrosses(m, frame, wavy); };
-    expect(crosses(6.3)).toBeNull();
-    expect(crosses(5.9)).toMatch(/crosses itself/);
-  });
-
   it("sees that a large disc turns back through itself close to where the path starts", () => {
     // The two ends meet along the rim, in the 0.09 mm between the circle and the chords of an outline of 256 points.
     const k = Math.SQRT1_2, disc = { segments: [{ kind: "circle" as const, center: [0, 1199.37] as [number, number], r: 1200, curveId: "c" }] };
@@ -762,29 +751,6 @@ describe("twistMotion's paths in the kernel", () => {
     expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", 90)).toThrow(/two stretches/);
   });
 
-  it("finds a path of six hundred pieces clear, for a round profile beside it", () => {
-    const pieces = Array.from({ length: 600 }, (_, i): SpacePiece => ({ kind: "line", from: [0, 0, i], to: [0, 0, i + 1], curveId: `u${i}` }));
-    const motion = twistMotion(pieces, "perpendicular", 90, 4);
-    if (typeof motion === "string") throw new Error(motion);
-    expect(twistCrosses(motion, frame, { segments: [{ kind: "circle", center: [3, 0], r: 1, curveId: "c" }] })).toBeNull();
-  });
-
-  it("tells close strands of a round profile apart, in a flat spiral with 0.05 mm between them", () => {
-    // Half circles, each 1.025 wider than the one before. The profile reaches 1 to its one side.
-    const pieces: SpacePiece[] = [];
-    let r = 3, cx = 3;
-    for (let i = 0; i < 6; i++) {
-      const s = i % 2 ? 0 : 180, end = cx + (i % 2 ? -r : r);
-      pieces.push({ kind: "arc", center: [cx, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: r, start: s, end: s + 180, curveId: `s${i}` });
-      r += 1.025, cx = end + (i % 2 ? r : -r);
-    }
-    const across = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] } as const, round = { segments: [{ kind: "circle" as const, center: [0.2, 0] as const, r: 0.8, curveId: "c" }] };
-    const motion = twistMotion(pieces, "perpendicular", 360, 1);
-    if (typeof motion === "string") throw new Error(motion);
-    expect(twistCrosses(motion, across, round)).toBeNull();
-    expect(twistCrosses(motion, across, { segments: [{ ...round.segments[0]!, r: 1.1 }] })).toMatch(/two stretches/);
-  });
-
   it("gives each path piece a wall where the plain sweep of a bored bar has one flat side over both", () => {
     const pieces: SpacePiece[] = [...bend(20), { kind: "line", from: [20, 0, 20], to: [40, 0, 20], curveId: "q" }];
     const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
@@ -845,53 +811,5 @@ describe("twistMotion's paths in the kernel", () => {
     near(round([]), (volume([], "perpendicular") * Math.PI) / 4, 1e-5);
     // The hole beside the middle runs a little further or shorter than the path.
     near(round([ring(1, 0.3)]), (volume([], "perpendicular") * Math.PI * (4 - 0.09)) / 16, 1e-3);
-  });
-});
-
-describe("booleanDoubts", () => {
-  const box = (x: number, w: number): Triangles => {
-    const points = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [x + (i & 1 ? w : 0), i & 2 ? 10 : 0, i & 4 ? 10 : 0]);
-    const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-    return { points, corners: quads.flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]) };
-  };
-  const none: Triangles = { points: [], corners: [] };
-  /** The worst share of the bodies in doubt; 1 where no line met them. */
-  const worst = (...of: Parameters<typeof booleanDoubts>) => Math.max(...booleanDoubts(...of).map((l) => (l.within > 0 ? l.doubts.reduce((sum, d) => sum + d.length, 0) / l.within : 1)));
-
-  it("is nothing for the right result, and the share that is missing or too much for a wrong one", () => {
-    const a = box(0, 10), b = box(6, 10);
-    expect(worst("common", [a], [b], box(6, 4), 0.1)).toBe(0);
-    expect(worst("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
-    expect(worst("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
-    // What the smaller side has in the other, here four tenths, by the lines that meet it.
-    expect(worst("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
-    expect(worst("common", [a], [b], box(6, 2), 0.1)).toBeCloseTo(0.2, 1);
-    expect(worst("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
-    expect(worst("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
-  });
-
-  it("sees a small tool in a large body that no line over them both meets", () => {
-    const cube = (at: number, w: number, d: number): Triangles => {
-      const { points, corners } = box(0, 10);
-      return { points: Array.from(points, (x, i) => (i % 3 === 2 ? (x / 10) * d : at + (x / 10) * w)), corners };
-    };
-    const plate = cube(0, 1000, 10), pin = cube(300, 2, 10);
-    expect(worst("cut", [plate], [pin], plate, 0.01)).toBeCloseTo(1, 1);
-    expect(worst("common", [plate], [pin], none, 0.01)).toBeCloseTo(1, 1);
-    expect(worst("common", [plate], [pin], pin, 0.01)).toBe(0);
-    // Over a long bar lying across the lines, too, and with nothing to go by a result is not taken for right.
-    const bar = cube(0, 1, 2000);
-    expect(worst("cut", [bar], [bar], bar, 0.01)).toBeCloseTo(1, 1);
-    expect(worst("common", [none], [none], none, 0.01)).toBe(1);
-  });
-
-  it("says where to ask: the middle of each stretch lies in what is wrong", () => {
-    const [look] = booleanDoubts("common", [box(0, 10)], [box(6, 10)], none, 0.1);
-    expect(look!.doubts.length).toBeGreaterThan(50);
-    for (const { at: [x, y, z] } of look!.doubts) expect([x > 6 && x < 10, y > 0 && y < 10, z > 0 && z < 10]).toEqual([true, true, true]);
-  });
-
-  it("leaves out a stretch too short to ask about", () => {
-    expect(worst("common", [box(0, 10)], [box(6, 10)], box(6.01, 3.99), 0.1)).toBe(0);
   });
 });

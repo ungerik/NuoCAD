@@ -1,25 +1,28 @@
-// The kernel gate's harness (tests/kernel-gate/, docs/kernel-gate-km0-measuring.md), checked with replicad's adapter as
-// both: as it is, and with one thing wrong at a time. Each fault is one the plan names or one that only one of the
+// The kernel gate's harness (tests/kernel-gate/, docs/kernel-gate-km0-measuring.md), checked with the kernel module as
+// both adapters: as it is, and with one thing wrong at a time. Each fault is one the plan names or one that only one of the
 // harness's reads can see.
 
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { KernelFailure, type Body, type BooleanResult, type DisplayTessellation, type FaceSurface, type Frame, type GeometryKernel, type Measures, type Profile, type RoledBody, type Topology, type Vec3 } from "../src/kernel/types.js";
 import { meshBody } from "../src/kernel/meshbody.js";
-import { initReplicadKernel } from "../src/kernel/replicad.js";
-import type { SecondAdapter } from "./kernel-gate/adapter.js";
+import { initKernel } from "../src/kernel/load-module.js";
+import type { ModuleKernel } from "../src/kernel/module.js";
+import type { AdapterKernel, SecondAdapter } from "./kernel-gate/adapter.js";
 import { bodiesIn, exchangeBodies } from "./kernel-gate/bodies.js";
 import { Comparison } from "./kernel-gate/compare.js";
 import { frozenSet, inFrozenSet, recordingOf, type FrozenSet } from "./kernel-gate/frozen.js";
+import { behindHandles } from "./kernel-gate/handles.js";
 import { LEFT_OUT, OWN_KERNEL } from "./kernel-gate/left-out.js";
 import { METHODS, SLICE, type Method, type SliceMethod } from "./kernel-gate/methods.js";
+import { disturbance } from "./kernel-gate/module.js";
 import { alone, newMethodTally, pair, Watch } from "./kernel-gate/pair.js";
 import { CallRecorder } from "./kernel-gate/recorder.js";
 import { gateFromEnvironment, type GateReport } from "./kernel-gate/switch.js";
-import { behindHandles, disturbance } from "./kernel-gate/today.js";
 import { verdictOf, type VitestResult } from "./kernel-gate/verdict.js";
+import { methodOf } from "./kernel-gate/wrapped.js";
 import { meta, must, solver } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -28,20 +31,20 @@ const roled = (x: { body: Body; topology: Topology }): RoledBody => ({ body: x.b
 const circle = (r: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as const, r, curveId }] });
 const RING: Profile = { outer: circle(10, "c1"), holes: [circle(4, "c2")], area: Math.PI * 84 };
 
-let kernel: GeometryKernel;
-beforeAll(async () => void (kernel = await initReplicadKernel()));
+let kernel: ModuleKernel;
+beforeAll(async () => void (kernel = await initKernel()));
 
 type Results = { [M in SliceMethod]: ReturnType<GeometryKernel[M]> };
 type Faults = { readonly [M in SliceMethod]?: (result: Results[M], ...args: Parameters<GeometryKernel[M]>) => unknown };
 
-/** Today's adapter as the second one, with the results of some methods changed. */
+/** The kernel module as the second adapter, with the results of some methods changed. */
 function wrong(faults: Faults, methods: readonly Method[] = SLICE): SecondAdapter {
-  const right = behindHandles(kernel) as Record<string, (...args: unknown[]) => unknown>;
-  const changed = Object.entries(faults).map(([m, change]) => [m, (...args: unknown[]) => (change as (...a: unknown[]) => unknown)(right[m]!(...args), ...args)]);
+  const right = behindHandles(kernel);
+  const changed = Object.entries(faults).map(([m, change]) => [m, (...args: unknown[]) => (change as (...a: unknown[]) => unknown)(methodOf(right, m as Method)!(...args), ...args)]);
   return { name: "a faulty adapter", methods, kernel: { ...right, ...Object.fromEntries(changed) } };
 }
 
-/** What the harness reports when `work` runs on today's adapter beside `second`. */
+/** What the harness reports when `work` runs on the kernel module beside `second`. */
 function found(second: SecondAdapter, work: (k: GeometryKernel) => void): string | null {
   const watch = new Watch();
   work(pair(kernel, second, watch));
@@ -58,7 +61,7 @@ const halves = (k: GeometryKernel) => k.boolean("cut", roled(box(k)), [roled(box
 
 describe("two adapters that agree", () => {
   // A body the second adapter gave says nothing of itself, so each later call only works if it was handed its own.
-  it("give no difference, and the caller today's results", () => {
+  it("give no difference, and the caller the first's results", () => {
     const watch = new Watch(), k = pair(kernel, wrong({}), watch);
     const plate = box(k), cut = halves(k), ring = k.extrude([RING], XY, { type: "distance", distance: 5, direction: "positive" });
     const moved = k.transform(cut.body!, [1, 0, 0, 30, 0, 1, 0, 0, 0, 0, 1, 0]);
@@ -89,9 +92,9 @@ describe("two adapters that agree", () => {
   });
 
   it("still agree when unrelated memory is allocated before every call", () => {
-    const watch = new Watch(), disturb = disturbance();
+    const watch = new Watch(), disturb = disturbance(kernel);
     let times = 0;
-    const k = pair(kernel, wrong({}), watch, { disturb: () => (times++, disturb()) });
+    const k = pair(kernel, wrong({}), watch, () => (times++, disturb()));
     halves(k);
     expect(watch.take()).toBeNull();
     expect(times).toBe(6);
@@ -149,7 +152,7 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(said).toContain("the failure: \"fillet: ");
   });
 
-  it("a failure where today's adapter builds, and a result where it refuses", () => {
+  it("a failure where the first adapter builds, and a result where it refuses", () => {
     const refuses = wrong({ meets: () => { throw new KernelFailure("meets", "not today", "two bodies"); } });
     expect(found(refuses, (k) => void k.meets(box(k).body, box(k).body))).toContain('returned a result, the second adapter refused with "meets: not today (two bodies)"');
     const second = wrong({});
@@ -175,11 +178,11 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(found(wrong({ boolean: (r) => ({ ...r, warning: "thin" }) }), (k) => void halves(k))).toContain("its fields");
   });
 
-  it("a body where today's adapter leaves none, and none where it leaves one", () => {
+  it("a body where the first adapter leaves none, and none where it leaves one", () => {
     const second = wrong({ boolean: (r: BooleanResult) => ({ ...r, body: null }) });
     const said = found(second, (k) => {
       const { body } = halves(k);
-      // The caller still has today's body; nothing can be compared of what is done with it.
+      // The caller still has the first adapter's body; nothing can be compared of what is done with it.
       k.measure(body!);
     });
     expect(said).toContain("whether anything is left: true, the second adapter false");
@@ -229,8 +232,8 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(found(wrong({ tessellate: (m) => ({ ...m, positions: m.positions.map(() => NaN) }) }), mesh)).toContain("its points are no numbers");
     for (const gone of [{ positions: new Float32Array() }, { positions: undefined }]) expect(found(wrong({ tessellate: (m) => ({ ...m, ...gone }) }), mesh)).not.toBeNull();
     expect(found(wrong({ tessellate: (m) => ({ ...m, indices: m.indices.map((v) => v + 100_000) }) }), mesh)).toContain("a point that is not there");
-    const right = behindHandles(kernel) as GeometryKernel, coarse = { ...right, tessellate: (b: Body, p: "display", t: number) => right.tessellate(b, p, 5 * t) };
-    expect(found({ name: "coarse", methods: SLICE, kernel: coarse as Partial<GeometryKernel> }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
+    const right = behindHandles(kernel) as GeometryKernel, coarse: AdapterKernel = { ...right, tessellate: (b, p, t = 0.01) => right.tessellate(b, p, 5 * t) };
+    expect(found({ name: "coarse", methods: SLICE, kernel: coarse }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
   });
 
   // Each keeps every face's box, area and facing, or the whole's volume: what tells is how the triangles hang together.
@@ -320,11 +323,11 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(found(wrong({ primitive: (r) => ({ ...r, body: { id: 0 } }) }), make)).toContain('a body is an object with __brand: "Body"');
   });
 
-  // As the gate runs it: a command builds on today's adapter and notices nothing.
+  // As the gate runs it: a command builds on the first adapter and notices nothing.
   it("under a command, which lands as if nothing were wrong", () => {
     const watch = new Watch();
     const k = pair(kernel, wrong({ boolean: (r) => ({ ...r, topology: renamed(r.topology, r.topology.faces[0]!.role, r.topology.faces[1]!.role) }) }), watch);
-    const ops = new PilotCadOps(k, solver);
+    const ops = new DesignOps(k, solver);
     must(ops.execute("solid.box", { length: 20, width: 20, height: 20, name: "Block" }, meta(ops, "a block")));
     expect(watch.take()).toBeNull();
     must(ops.execute("solid.cylinder", { radius: 4, height: 30, operation: "cut", targets: ["Block"] }, meta(ops, "a hole")));
@@ -352,6 +355,15 @@ describe("values within the tolerance", () => {
   });
 });
 
+describe("the memory a kernel takes", () => {
+  // A runtime puts it into every snapshot, so a refusal here would keep each test that asks for one from running.
+  it("is the first adapter's own answer, compared with nothing", () => {
+    const watch = new Watch();
+    expect(pair(kernel, wrong({}), watch).memoryBytes()).toBe(kernel.memoryBytes());
+    expect(watch.take()).toBeNull();
+  });
+});
+
 describe("a method outside the slice", () => {
   // The app reads a body's surfaces and takes any failure for "cannot be read": a call that only threw would be lost.
   it("fails loudly on both and alone, and is reported though the caller goes on", () => {
@@ -368,7 +380,7 @@ describe("a method outside the slice", () => {
 
 describe("the second adapter alone", () => {
   it("answers a command with bodies of its own", () => {
-    const watch = new Watch(), ops = new PilotCadOps(alone(wrong({}), watch), solver);
+    const watch = new Watch(), ops = new DesignOps(alone(wrong({}), watch), solver);
     must(ops.execute("solid.box", { length: 20, width: 20, height: 20, name: "Block" }, meta(ops, "a block")));
     expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(8000, 6);
     expect(watch.take()).toBeNull();
@@ -454,12 +466,12 @@ describe("the frozen set", () => {
 // A run that compared nothing must not look like one that found nothing.
 describe("the switches", () => {
   it.each([
-    [{ KERNEL: "both " }, "KERNEL is today, second, both"],
+    [{ KERNEL: "both " }, "KERNEL is second or both, or not set, not both "],
     [{ KERNEL_SET: "all" }, "KERNEL_SET is frozen or not set"],
     [{ KERNEL_SECOND: "x.ts" }, "KERNEL_SECOND without KERNEL=second or KERNEL=both compares nothing"],
-    [{ KERNEL: "today", KERNEL_DISTURB: "1", KERNEL_REPORT: "x" }, "KERNEL_DISTURB, KERNEL_REPORT without KERNEL=second or KERNEL=both"],
+    [{ KERNEL_DISTURB: "1", KERNEL_REPORT: "x" }, "KERNEL_DISTURB, KERNEL_REPORT without KERNEL=second or KERNEL=both"],
     [{ KERNEL: "both", KERNEL_DISTURB: "true" }, "KERNEL_DISTURB is 1 or not set, not true"],
-    [{ KERNEL: "both", KERNEL_RECORD: "x" }, "KERNEL_RECORD records today's adapter"],
+    [{ KERNEL: "both", KERNEL_RECORD: "x" }, "KERNEL_RECORD records the calls to one kernel"],
   ])("refuse %j", (env, why) => {
     expect(() => gateFromEnvironment(env)).toThrow(why);
   });
@@ -514,6 +526,6 @@ describe("the outcome of a run of the set", () => {
     expect(every([])).toBe(false);
     // A file's setup can call the kernel though every test of it is skipped.
     expect(verdictOf(null, { testResults: [file("tests/a.test.ts", "passed", { "a one": "skipped" })] }, [report()], [], "/repo", 0).ok).toBe(false);
-    expect(every([{ ...report(), tallies: { measure: { ...newMethodTally(), left: 2 } } }])).toBe(false);
+    expect(every([{ ...report(), tallies: { measure: newMethodTally() } }])).toBe(false);
   });
 });

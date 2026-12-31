@@ -32,8 +32,6 @@ export interface MeshDefects {
   readonly overShared: number;
 }
 
-/** Most triangles a mesh may hold (upstream's MAX_TRIANGLES, kernel-api op_values.rs). */
-export const MAX_MESH_TRIANGLES = 20_000_000;
 /** A coordinate at or past this (mm) is refused (upstream's guard on huge coordinates). */
 export const MAX_MESH_COORDINATE = 1e9;
 

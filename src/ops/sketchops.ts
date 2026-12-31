@@ -23,12 +23,12 @@ import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markReference, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./links.js";
+import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
-import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
+import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
@@ -119,9 +119,6 @@ export interface SketchEdit {
    *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
   readonly holdSecond?: Hold;
-  /** The step's record is of a straight distance turned over to zero before 2026-12-24, which counts as determined by the
-   *  others (SketchDecision.flipAnew), whether or not the solver says so. */
-  readonly determined?: true;
   /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
@@ -260,7 +257,7 @@ export interface Hold {
   readonly radii: readonly string[];
   /** What moves while the hold stays (upstream apply_in_order's mover): its points, its circles' radii and its lines,
    *  whose lengths and radii are kept in the first tries (keep_size) so it turns and slides rather than resizing.
-   *  Absent in older records, which try the hold alone. */
+   *  Absent where nothing is to keep its size: the hold is tried alone. */
   readonly mover?: { readonly points: readonly string[]; readonly radii: readonly string[]; readonly lines: readonly string[] };
 }
 
@@ -323,25 +320,14 @@ export interface SketchDecision {
   /** On a distance amended to zero, where it shows no side: the size (mm) it had, at which the step leaves its points on
    *  the side they were on. An amend to another size keeps that side. */
   readonly sideAt?: number;
-  /** On a dimension decided since 2026-12-24 that flipped or made a line's middle: each replay puts that middle on its line
-   *  before any flip, and flipped to zero a straight distance still drives, its two points in one place. A step saved before
-   *  lacks this, so its design opens as it was: the middle starts from where it was recorded, which is past its flip, and at
-   *  zero the distance is redundant (a reference with `if_redundant: "driven"`). A value edit of such a step says so with
-   *  false: once the flip is gone nothing else would. */
-  readonly flipAnew?: boolean;
-  /** The dimension is an angle whose expression keeps its sign (`-45 deg`), as a number does. A step saved before
-   *  2026-12-24 lacks this and reads the expression's magnitude, so its design opens as it was. */
-  readonly signedAngle?: true;
   /** "middle" when the rule (scaledForFirstDimension) picked the point it scaled the sketch about (the drawing's middle,
    *  or the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step
    *  replays, so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the
-   *  sketch origin: scale_about_origin asked for it, the dimension measures from the origin, or the decision was
-   *  recorded before upstream #11043 was ported, so those replay as decided. */
+   *  sketch origin: scale_about_origin asked for it, or the dimension measures from the origin. */
   readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
-   *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
-   *  the primary as incidental. */
-  readonly incidental?: readonly string[];
+   *  any other constraint on an entity that is gone fails the step. */
+  readonly incidental: readonly string[];
   /** The new points the step merged into existing points it landed on (connectPoints): a replay draws each as its own
    *  point, then merges it again when the point it joined is still there and a merge still allowed, ties it by a
    *  Coincident when not, and leaves it free when that point is gone (as a tie to it would go). */
@@ -446,7 +432,6 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
     ...(edit.flip ? { flip: true as const } : {}),
     ...(edit.placed ? { placed: true as const } : {}),
-    ...(command === "sketch.dimension" && (edit.flip || madeMiddles(made(after.points).map((q) => q.id), constraints).length) ? { flipAnew: true as const } : {}),
     ...(patterns.length ? { patterns } : {}),
     ...(offsets.length ? { offsets } : {}),
   };
@@ -537,8 +522,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   if (command === "sketch.constraint.polygon" && d.curves[0]) followCorners(m, d.curves[0].id, d.constraints);
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
-    // The step's `outline` as it is now: an amend of it alone keeps the record. A constraint's or dimension's links keep
-    // the mark they were recorded with: those recorded without one count as drawn, as they did.
+    // The step's `outline` as it is now: an amend of it alone keeps the record.
     if (command === "sketch.project") markReference(m, d.links.map((l) => l.id), p["outline"] === true);
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
@@ -556,18 +540,19 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
       followLink(m, l.id, g);
     }
   }
-  if (d.flipAnew) putMiddles(m, d.points.map((q) => q.id), d.constraints);
+  if (command === "sketch.dimension") putMiddles(m, d.points.map((q) => q.id), d.constraints);
   // A negative distance flips again from the sketch as it now stands (upstream #17503), before its dimension is placed.
   if (d.flip || d.placed) {
     const k = primaryOf(d)?.kind;
-    const put = !!k && isDimension(k) && (d.placed ? placeFreeSide(m, k, k.value, d.flip ? -1 : 1, [...m.constraints, ...d.constraints]) : flipForNegative(m, k, k.value, d.flipAnew === true));
+    const put = !!k && isDimension(k) && placeFreeSide(m, k, k.value, d.flip ? -1 : 1, d.placed ? [...m.constraints, ...d.constraints] : []);
     if (d.flip && !put) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
   }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
-  const incidental = d.incidental ? new Set(d.incidental) : null;
+  const incidental = new Set(d.incidental);
   if (command === "sketch.constraint.fix") {
     const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
-    // What the step fixed when it landed, a linked point an older log fixed included (fixTargets skips those now).
+    // What the step fixed when it landed, a point that an edit of an earlier step has linked since included: a later step
+    // may name its constraint.
     const targets = fixTargets(m, p);
     for (const q of fixTargets(m, p, true)) if (ids.has(q)) targets.add(q);
     for (const q of targets) {
@@ -580,7 +565,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     for (const k of d.constraints) {
       const r = constraintRefs(k.kind);
       // A tie or an inferred constraint goes with what it held; placing any other fails on what is gone.
-      if (k.id !== d.primary && (incidental === null || incidental.has(k.id)) && ![...r.points, ...r.curves].every(exists)) continue;
+      if (k.id !== d.primary && incidental.has(k.id) && ![...r.points, ...r.curves].every(exists)) continue;
       placeConstraint(m, k);
     }
   }
@@ -602,7 +587,6 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     ...(d.holdFirst ? { holdFirst: d.holdFirst } : {}),
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
-    ...(d.flip && d.flipAnew !== true && primary && !primary.driven && primary.kind.kind === "distance" && primary.kind.value === 0 ? { determined: true as const } : {}),
     ...(big ? { scaled: d.scaled } : {}),
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
     ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
@@ -672,7 +656,7 @@ function scalesAboutOrigin(d: SketchDecision): boolean {
  *  curves and constraints with string ids (constraints with a kind), a string primary and a string list of incidental ids. */
 export function isSketchDecision(d: unknown): d is SketchDecision {
   if (d === null || typeof d !== "object") return false;
-  const { points, curves, constraints, primary, incidental, flip, placed, sideAt, flipAnew, signedAngle } = d as Partial<Record<keyof SketchDecision, unknown>>;
+  const { points, curves, constraints, primary, incidental, flip, placed, sideAt } = d as Partial<Record<keyof SketchDecision, unknown>>;
   const items = (xs: unknown) => Array.isArray(xs) && xs.every((x) => x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string");
   return items(points) && items(curves) && items(constraints)
     && (constraints as { kind?: unknown }[]).every((c) => c.kind !== null && typeof c.kind === "object")
@@ -680,9 +664,7 @@ export function isSketchDecision(d: unknown): d is SketchDecision {
     && (flip === undefined || flip === true)
     && (placed === undefined || placed === true)
     && (sideAt === undefined || (typeof sideAt === "number" && Number.isFinite(sideAt) && sideAt > 0))
-    && (flipAnew === undefined || typeof flipAnew === "boolean")
-    && (signedAngle === undefined || signedAngle === true)
-    && (incidental === undefined || (Array.isArray(incidental) && incidental.every((x) => typeof x === "string")));
+    && Array.isArray(incidental) && incidental.every((x) => typeof x === "string");
 }
 
 /** A step's (or a trial's) recorded sketch decision, when it has that shape. */
@@ -1256,8 +1238,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         const first: Ent[] = [{ curve: ca.id }], second: Ent = { curve: cb.id };
         return { created: created(), strict: true, constraint: ids[0]!, holdFirst: holdWhile(m, first, [second]), holdSecond: holdWhile(m, [second], first) };
       }
-      // Two lines lie along one line: Collinear, the first staying (upstream 935fe72f8, #18281/#18232; before, NuoCAD
-      // joined their closest ends). A step recorded before replays the coincidence it recorded.
+      // Two lines lie along one line: Collinear, the first staying (upstream 935fe72f8, #18281/#18232).
       if (!pa && !pb && ca?.type === "line" && cb?.type === "line") {
         if (ca.id === cb.id) throw new RangeError("choose two distinct lines");
         const held = m.constraints.find((c) => c.kind.kind === "collinear" && ((c.kind.a === ca.id && c.kind.b === cb.id) || (c.kind.a === cb.id && c.kind.b === ca.id)));
@@ -1402,7 +1383,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         typed = raw;
         if (!isAngle(c.kind) && flipsWhenNegative(c.kind)) {
           if (typed < 0) {
-            if (!flipForNegative(m, c.kind, -typed)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+            if (!placeFreeSide(m, c.kind, -typed, -1, [])) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
             typed = -typed;
           }
         } else if (!isAngle(c.kind) && !(typed > 0)) {
@@ -1718,7 +1699,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}), ...(p["whole"] === true ? { whole: true } : {}) }, solve);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
@@ -2082,8 +2063,7 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>, linked = false):
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
   pts.delete(ORIGIN);
-  // Upstream c_fix skips linked points: projected geometry is always fixed. An unfix still reaches them, so a Fix an
-  // older log put on one can be taken off.
+  // Upstream c_fix skips linked points: projected geometry is always fixed. An unfix still reaches them.
   if (!linked) for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
   return pts;
 }
@@ -2726,7 +2706,7 @@ function farCircles(m: SketchModel, p: Record<string, unknown>, ents: readonly u
   const f = p["far"];
   if (f === undefined || f === null) return new Set();
   if (!Array.isArray(f) || !f.every((x) => typeof x === "string" || isModelOperand(x))) throw new RangeError(FAR_FORM);
-  // A model edge none of the entities names (one they name is by now the curve it projects to, links.ts farAsEntities).
+  // A model edge none of the entities names (one they name is by now the curve it projects to, projectedGeometry.ts farAsEntities).
   if (f.some(isModelOperand)) throw new RangeError("`far` names an object, which is not one of the `entities`");
   const stray = f.find((id) => !ents.includes(id));
   if (stray !== undefined) throw new RangeError(`\`far\` names \`${stray}\`, which is not one of the \`entities\``);
@@ -2750,8 +2730,7 @@ const DIMENSION_ORIENTATIONS = ["horizontal", "vertical", "aligned"];
 
 /** The `type` or `orientation` of a live sketch.dimension call or amend that is no word dimensionType knows (letter case
  *  ignored), or null. NuoCAD's (owner, 2026-12-23): upstream measures an unknown type as auto and ignores an unknown
- *  orientation, so `type: "raduis"` on a circle sets its diameter and says nothing. dimensionType still reads both that
- *  way, so a design saved with such a word opens as it was. */
+ *  orientation, so `type: "raduis"` on a circle sets its diameter and says nothing. */
 export function unknownDimensionWord(p: Readonly<Record<string, unknown>>): { readonly key: "type" | "orientation"; readonly words: readonly string[] } | null {
   const known = (v: unknown, words: readonly string[]) => typeof v !== "string" || words.includes(v.toLowerCase());
   if (!known(p["type"], [...DIMENSION_TYPES, "arclength", ...UNPORTED_DIMENSION_TYPES])) return { key: "type", words: DIMENSION_TYPES };
@@ -2760,8 +2739,7 @@ export function unknownDimensionWord(p: Readonly<Record<string, unknown>>): { re
 }
 
 /** A live sketch.dimension call's or amend's params with `type` and `orientation` in lower case, as the log records them:
- *  what reads a recorded step (an expression's kind, the catalogue's schema) finds one spelling. A design saved before
- *  2026-12-23 may hold another case, which reads as it did when it was made. */
+ *  what reads a recorded step (an expression's kind, the catalogue's schema) finds one spelling. */
 export function lowerDimensionWords<P>(command: string, params: P): P {
   if (command !== "sketch.dimension" || params === null || typeof params !== "object" || Array.isArray(params)) return params;
   const words = Object.entries(params).filter(([k, v]) => (k === "type" || k === "orientation") && typeof v === "string");
@@ -2770,7 +2748,7 @@ export function lowerDimensionWords<P>(command: string, params: P): P {
   return words.length ? { ...params, ...Object.fromEntries(words.map(([k, v]) => [k, word((v as string).toLowerCase())])) } : params;
 }
 
-/** Upstream dimension_result's type (sketch.rs:3686-3692), both inputs read ignoring ASCII case: `orientation` horizontal
+/** Upstream dimension_result's type (sketch.rs:3686-3692), both inputs in lower case (lowerDimensionWords): `orientation` horizontal
  *  or vertical turns type auto or distance into that axis's distance, distance_x and distance_y are horizontal and
  *  vertical, offset is a distance; another orientation is ignored and another type passes on, as upstream's (a live call
  *  with such a word is refused before: unknownDimensionWord). */
@@ -2783,12 +2761,12 @@ function dimensionType(p: Record<string, unknown>): string {
 /** What a sketch.dimension's `type` and `orientation` together ask it to measure (dimensionType, which refuses the types
  *  not ported): an amend that leaves this as it was measures the same thing. */
 export function dimensionReading(p: Readonly<Record<string, unknown>>): string {
-  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type").toLowerCase();
-  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation").toLowerCase();
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
+  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation");
   if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
   // `aligned`, as orientation or as type, is the distance between them wherever the text is (c7ffca3d2a, #26398).
   if ((ty === "distance" || ty === "auto") && o === "aligned") return "distance";
-  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty === "arclength" ? "arc_length" : ty;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty;
 }
 
 /** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */

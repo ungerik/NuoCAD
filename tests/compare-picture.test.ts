@@ -5,7 +5,7 @@
 // draw them with; the EXIF case is a PNG with an eXIf chunk, which the same orientation reader reads.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { decodeReference, MAX_REFERENCE_BYTES } from "../src/ops/comparePicture.js";
 import { inspectComparePicture, type ComparedPicture } from "../src/ops/commands/inspect.compare_picture.js";
 import type { SilhouetteResult } from "../src/ops/commands/inspect.silhouette.js";
@@ -16,14 +16,14 @@ import { box, kernel, meta, must, refused, solver } from "./support.js";
 type RGB = readonly [number, number, number];
 
 /** Upstream box_body: a rectangle [0, 0]–[x1, y1] on XY extruded `z`; from the front it is x1 wide and z tall. */
-function boxBody(name: string, x1: number, y1: number, z: number): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function boxBody(name: string, x1: number, y1: number, z: number): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops, { p0: [0, 0], p1: [x1, y1], distance: z, name });
   return ops;
 }
 
 /** A PNG painted by `f`, put into the design's assets: its asset name. */
-function asset(ops: PilotCadOps, w: number, h: number, f: (x: number, y: number) => RGB | readonly [number, number, number, number]): string {
+function asset(ops: DesignOps, w: number, h: number, f: (x: number, y: number) => RGB | readonly [number, number, number, number]): string {
   const bytes = encodePng(w, h, paint(w, h, (x, y) => {
     const c = f(x, y);
     return c.length === 4 ? c : [c[0], c[1], c[2], 255];
@@ -34,7 +34,7 @@ function asset(ops: PilotCadOps, w: number, h: number, f: (x: number, y: number)
 /** Upstream rect_picture: a white rectangle x0..x1, y0..y1 on a grey backdrop. */
 const rect = (x0: number, y0: number, x1: number, y1: number) => (x: number, y: number): RGB => (x >= x0 && x < x1 && y >= y0 && y < y1 ? [255, 255, 255] : [200, 200, 200]);
 
-const compare = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("inspect.compare_picture", params)) as ComparedPicture;
+const compare = (ops: DesignOps, params: Record<string, unknown>) => must(ops.read("inspect.compare_picture", params)) as ComparedPicture;
 const sides = (out: ComparedPicture) => [out.edges.top, out.edges.bottom, out.edges.left, out.edges.right];
 const near = (v: number | null | undefined, want: number, tol: number) => v !== null && v !== undefined && Math.abs(v - want) <= tol;
 
@@ -136,7 +136,7 @@ describe("inspect.compare_picture", () => {
   // plane's orientation, the height rows or the slide differ from upstream's; why_new=upstream
   // the_issue_bracket_pins_overlap_and_the_short_upright; seam=none; no_claim=none.
   it("pins the issue's bracket: overlap 0.865, the upright 10 mm short", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ", name: "Profile" }, meta(ops, "the profile")));
     must(ops.sketch.line({ points: [[0, 0], [40, 0], [40, 6], [6, 6], [6, 30], [0, 30]], closed: true }, meta(ops, "the L")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -233,7 +233,7 @@ describe("inspect.compare_picture", () => {
   // one side only; why_new=upstream a_through_hole_counts_the_same_on_both_sides and
   // the_compare_is_outline_only_holes_are_not_compared; seam=none; no_claim=none.
   it("compares outlines only: holes are filled on both sides", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [200, 200], distance: 10, name: "Plate" });
     must(ops.sketch.create({ plane: "XY", name: "Hole" }, meta(ops, "the hole")));
     must(ops.sketch.rectangleTwoPoint({ p0: [50, 50], p1: [150, 150] }, meta(ops, "its outline")));

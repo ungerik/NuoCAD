@@ -414,10 +414,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (`wayKept` in `src/ops/dimensionAmend.ts`), S.
   - A parameter name past 64 bytes is refused with "parameter names are at most 64 characters"
     (`src/ops/expr.ts`, upstream's words), though an ä counts as two, S.
-  - An angle dimension saved before 2026-12-24 with `type: "Angle"` refuses an amend to `60 deg` with "expected a length,
-    got an angle", without saying what helps: `{value: 60}` or `{type: "angle", value: "60 deg"}` lands. The recorded word
-    is read as it was typed (`HAND_FIELDS` in `src/ops/exprFields.ts`), so that saved designs open as they were; the amend
-    could record it in lower case beside a new value, S.
   - `parameters.group.rename` on a namespace can make its parameters' names longer than the 64 bytes a new name may have,
     as before; they go on working and take new values, S.
   - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
@@ -598,8 +594,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Trim, boundary and loft curves don't follow a split of the sketch curve they name; a split leaves the step on the
     old curve id.
   - Untested state-matrix cells: retract and rebind of a reference to a surface tool's role and to a revolve's role.
-  - A WASM trap inside `surfaceCornerShapes` and `pipeSweep` is swallowed (the caller sees a plain refusal), and
-    `surface.match` keeps building its other crownings after one.
   - Loft walls are named `face:<k>` when the first section is a point, a circle or a mismatched chain, and an arch
     gets two start caps of the same role; a sweep of open and closed curves together names the closed one's seam
     `side:c1|rim`.
@@ -607,14 +601,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     index; replay doesn't check an extend's `mode`; `surface.boundary` ignores `samples`.
   - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
     with OCCT's error, not a refusal by name.
-  - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
-    `cast(builder.Shape())` keeps the builder's own handle of its result, too, and with it the whole shape: `castOwned`
-    releases it for a fillet and a boolean; the chamfer, a move, a revolve and a sweep still keep one each.
-    replicad keeps more: each listing of a shape's `.faces` or `.edges` leaves a small handle per face or edge for good
-    (`explore` with `free` does not; a refused fillet lists them again for every try on fewer edges), and `face.uvCoordinates(p)` and `face.normalAt(p)` hold what they searched with,
-    17 MB each on a free-form surface, until the garbage collector runs, which it cannot within a command
-    (`surfaceParameters` and `faceNormalNear` do not). The fillet's checks use the clean ones; other loops over points of
-    a free-form face should move to them.
   - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
     should be checked.
   - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);
@@ -692,7 +678,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     twist therefore changes the shape: a section swept along one Bézier curve measured 1677 mm³ without and 2100 with it.
     Building the untwisted sweep with the twist's walls would settle both.
   - Two bodies twisted about one axis by the same angle, in the same or in opposite hands (a knurl): OCCT returns a wrong
-    solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
+    solid without an error, at every fuzzy value tried. It is found (`kernel/geom/src/boolean_check.rs`) and refused; one body
     about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
     half a degree. The check asks the kernel's own point search wherever
     the triangles of the result and its operands disagree, and usually takes under two seconds. A result it lets pass is
@@ -700,8 +686,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     thick, few lines meet a short stretch, and a loss of a few percent can pass. Such slivers are 2% of a strip 0.02 mm
     thick. A body thinner than about 0.006 mm is refused for that reason.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
-    for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
-    added up over the pieces of a path). In the new kernel module none hung without the refusal: of 33 cases (11 pairs of
+    for minutes in 5 of 33 such pairs (`wound_against` in `kernel/ops/src/screws.rs`; along a straight path only, by what is
+    left of the walls, added up over the pieces of a path). That was the kernel NuoCAD had up to version 0.21.0; in the kernel
+    module none hung without the refusal: of 33 cases (11 pairs of
     twists, each joined, cut and intersected) 6 were built and 27 refused, as a part of a body was lost or the result was no
     valid solid, after up to a minute, and a deadline stops them (`docs/kernel-km2-sweeps.md`, 2026-12-29). The refusal stays (owner, 2026-12-29).
   - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
@@ -713,8 +700,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
     profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
     where the path meets it.
-- **The volume of a helical wall cut along its length is off by up to 1e-4** (found 2026-12-30, the same in both the new
-  kernel and the old replicad one): on the YZ plane, sweep a disc of radius 2 mm with its centre at (2, 0) and a twist
+- **The volume of a helical wall cut along its length is off by up to 1e-4** (found 2026-12-30): on the YZ plane, sweep a disc of radius 2 mm with its centre at (2, 0) and a twist
   of 200 degrees along the fit spline through (0, 0), (20, 0.5), (35, 12), (55, 14) and (70, 0) on XY, and cut from it a
   box with corner (-50, -60, -40), length 150, width 120 and height 40.4. `inspect.measure` gives 680.125 mm³ instead of
   680.052; Split Body of the same sweep at that height gives 680.052 mm³ and is not refused. The wall is closed round
@@ -724,7 +710,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   The surface area of a body with helical walls is off by up to 3e-5 besides, since its flat and round faces are
   integrated by fixed order; adaptively they are right, as beside other rational walls, but recorded sessions move.
 - **Shell checks a shell's fixed-order volume against its triangles to 1e-4** (found by reading 2026-12-30,
-  not reproduced; `checked` in `kernel/ops/src/shell/check.rs`, `checkedShell` in `src/kernel/replicad.ts`): it could
+  not reproduced; `checked` in `kernel/ops/src/shell/check.rs`): it could
   therefore refuse a right shell of a sweep trimmed round a tight bend, where fixed-order integration is off. Half tubes
   of radius 4.5 and 4.99 mm with eight wall thicknesses were tried and are refused both before and after this change.
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
@@ -982,54 +968,53 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Each module that is published needs the owner's yes. **2026-12-29:** all six families of KM2 are moved: solids and
+  families). **2026-12-29:** all six families of KM2 are moved: solids and
   reads, with the size measured again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
   (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the
   owner, both answered), and surfaces (`docs/kernel-km2-surfaces.md`). The module still refuses a STEP body that mixes faces with
   surfaces and faces of triangles alone, which no test has.
   **KM3 (the switch) is built (2026-12-29, `docs/kernel-km3-switch.md`):** the app, the tests and the package run on the
-  module. The first module was published on 2026-12-30. Next is KM4 (removing replicad).
-  - **The joins of `demos/construction-planes` take 70 ms in the module and 49 in replicad's adapter** (the comparison of a
+  module. The first module was published on 2026-12-30.
+  **KM4 (removing replicad) is built (2026-12-31;** the plan, "KM4 as built"). Next are KM5 (the procedure for a new OCCT
+  release) and KM7 (the app's own code on the new API).
+  - **The joins of `demos/construction-planes` take 70 ms in the module and took 49 in replicad's adapter** (the comparison of a
     join's result with what went in, `docs/kernel-km3-switch.md`). Look at it with the next change to the kernel's sources.
   - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
     their order from memory addresses (`myMapCompMDGPR` in `STEPCAFControl_Writer.cxx`), so two exports of an unchanged
-    design can differ. A patch of OCCT in `kernel/occt/patches/` writes them in a fixed order. The comparison of the two
-    kernels ignores the order since step KM3 (`docs/kernel-km2-exchange-sections.md`).
+    design can differ. A patch of OCCT in `kernel/occt/patches/` writes them in a fixed order. The comparison of two
+    builds of the kernel ignores the order since step KM3 (`docs/kernel-km2-exchange-sections.md`).
   - **After step KM3 (the switch), the rings that a modelled thread cuts out of a round wall numbered from bottom to top,**
     whatever rounding does (owner, 2026-12-29). Today `bore#2` and `bore#3` go by their centres' x, then y, then z, compared
     exactly, and for an upright bore rounding decides (`docs/kernel-km2-sweeps.md`). Count an x or y that is equal to within
     a tolerance as equal; replay the recorded sessions and look at every name that moves. A saved design may once find
     another ring.
-  - **A cone's seam and its tip share a name** (`seam:side:<curve>`) in replicad's adapter, so a construction axis on the seam
+  - **A cone's seam and its tip share a name** (`seam:side:<curve>`), so a construction axis on the seam
     says "a later step changed it" (`docs/kernel-km2-solids.md`). Names stay as they are until after step KM3 (the switch).
   - **A wrap that reaches more than 180° from the line where its sketch touches the wall** can name a side wall after
-    the wrong curve, in replicad's adapter as in the module (`wrapTopology` in `src/kernel/replicad.ts`, `topology_of` in
-    `kernel/ops/src/sweeps/wrap.rs`): the angle read back from the wall lies between -180° and 180°, that of the sketch
+    the wrong curve (`topology_of` in `kernel/ops/src/sweeps/wrap.rs`): the angle read back from the wall lies between -180° and 180°, that of the sketch
     goes on past it. To see it, wrap a rectangle from 0° to 200°: both its end walls get the name of the one at 0°
-    (`side:l3` and `side:l3#2`). One from -150° to 150° is named right. Fix both after step KM3 (the switch).
+    (`side:l3` and `side:l3#2`). One from -150° to 150° is named right.
   - **A reproduction file loses the sign of a zero** because it is written with `JSON.stringify` (`docs/kernel-api.md`,
     "Reproduction files"), so a failure that hangs on `-0` may not repeat when it is run again.
   - **Offset naming of two cylinders with one centre:** when two faces about one axis with one centre (a cylinder inside
-    another) are offset together, the second is named and attributed after the first (`side#2`) in both replicad's adapter
-    and the module, because `carriedTopology` matches by centre; to change after step KM3 (the switch), when the module is
-    the only one left to change.
+    another) are offset together, the second is named and attributed after the first (`side#2`),
+    because `carried_topology` (`kernel/ops/src/sheets/topology.rs`) matches by centre.
   - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
     runs out while the vector grows, one `nk_shape` handle leaks; very unlikely, older than the rounds-and-walls change.
-  - **A helical wall cannot be thickened:** both kernels read a radius of curvature of next to nothing (1e-14 mm) off it and
-    refuse, since the check looks between the knots of its spline (`curvatureRadii` in `src/kernel/replicad.ts`,
-    `kernel/geom/src/curvature.rs`). Kept as today until after step KM3 (the switch).
-- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agree with replicad's
+  - **A helical wall cannot be thickened:** the kernel reads a radius of curvature of next to nothing (1e-14 mm) off it and
+    refuses, since the check looks between the knots of its spline (`kernel/geom/src/curvature.rs`).
+- **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agreed with replicad's
   adapter (`docs/kernel-km2-surfaces.md`, 2026-12-29). Left for after step KM3 (the switch): a history of which face came
   from which for the 14 operations on given bodies, what they refuse as not supported yet, and a smooth patch over the rim
-  of a round tube drawn as four or more arcs, which both kernels refuse for a cut that is not needed (`in_pieces` in
+  of a round tube drawn as four or more arcs, which the kernel refuses for a cut that is not needed (`in_pieces` in
   `kernel/ops/src/sheets/fill.rs`).
 
 - **What:** `docs/plans/2026-12-27-occt-kernel-module.md`, on the research in `docs/rust-kernel-research.md`. One
   WebAssembly module built in this repository (`kernel/`) from C++ OpenCascade (OCCT), a thin C++ shim, NuoCAD's
   kernel in Rust and TypeScript types generated from it; it replaces replicad and its OCCT build. The Rust API starts
-  from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter (`src/kernel/replicad.ts`) and
-  NuoCAD's own geometry move from TypeScript to Rust. **The slice of KM0 (the kernel gate) is built and measured
+  from today's `GeometryKernel`, may change it, and does not mirror OCCT; the adapter over replicad and
+  NuoCAD's own geometry moved from TypeScript to Rust. **The slice of KM0 (the kernel gate) is built and measured
   (`docs/kernel-gate-km0.md`), and the owner said go on 2026-12-28.** The two gates started on 2026-12-27
   (the owner's word, after a first "not now" the same day): KM0 and KS0 run side by side, as three
   pieces of work, and every later step waits for its gate's go, which is the owner's. How step KM0 (the kernel gate) is
@@ -1107,7 +1092,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - whether the kernel gate's second result (the slice agrees with today's adapter) needs every method of the
     slice covered by a test and a recorded session: it does, and the owner can strike it;
   - the departure from `design.md`'s premise 1, which counts a thin wrapper over replicad as success: taken as
-    accepted with the word to start; nothing is removed before step KM4.
+    accepted with the word to start; nothing was removed before step KM4 (removing replicad).
 - **The owner's to do, if wanted:** ask solidcraft's authors whether `cad-geom` and their own additions in
   solidcore's workspace may be used under MIT as well as Apache-2.0. The six files follow code they wrote, not
   NVIDIA's, and one part of it was under "MIT OR Apache-2.0" before it moved into solidcore's workspace (the
@@ -1231,13 +1216,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       8.8), (41, 3), (50, 10) and closed by a line, a 12 mm round leaves one piece at x = 41. With the 4.2 and the 3
       swapped in one change it leaves one at x = 18 under the same name, and a later step on the piece goes there
       without an error.
-    - **A refused fillet leaves OCCT handles behind** (found 2026-12-24; the leak is older, the checks' retries multiply
-      it): every attempt names all faces and edges of its body, also one that is thrown away, and replicad's own listing
-      of them frees nothing. Counted at `TopExp_Explorer.Current` on a box with a round boss: 321 handles after a
-      refused fillet of one edge, 818 after one of two edges. Name the faces only once an attempt holds, and list them
-      with handles that are freed (`explore`).
     - **The volume of a body with a wide hole through a round is off** (found 2026-12-23, older than the checks, and the same
-      when the hole is made after the round): OCCT's fixed-order integration, which `volumeProperties` uses for a body
+      when the hole is made after the round): OCCT's fixed-order integration, which `volume_of` (`kernel/ops/src/measure.rs`) uses for a body
       without a free-form face, is right to 1e-8 for a 6 mm hole through a 12 mm round, but off by 1e-3 on a 12.1 mm cube
       with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
       one right, in 30 ms. The same applies to any body of flat and round faces only whose edges are curved, which is
@@ -1385,12 +1365,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - walls into the body round three or more round blind holes that run into each other or into a side's (through holes,
     pockets with corners and one or two such holes are tried, and the first two mostly work);
   - walls into a part turned by less than a full turn, where a cone of it is so narrow that the walls on the two flat ends
-    close the hollow off (`pinchedCone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
+    close the hollow off (`pinched_cone`): OCCT's offset did not return from it in 14 minutes, and nothing can stop it. Of
     170 random turned parts, 10 were such and 4 more that would build in 2 to 3 s are refused with them;
   - a solid turned by exactly 180° about its own edge, closed: refused as "walls that run into each other", which is not
     the cause (probably the two flat halves that lie in one plane). To see it: a half cylinder of radius 20 and height 30,
     shelled closed at 0.2, 1 or 2 mm. At 179° it works;
-  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`hasScrewWall`
+  - a sweep with a twist: refused with the wrong reason, a modeled thread or coil to cut after the shell (`has_screws`
     takes the twisted walls for a screw's). To see it: a 20 mm square swept 40 mm with a twist of 90°, shelled at 1 mm;
   - a body with a closed cavity inside, such as a closed shell's result (one with an opening works);
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
@@ -1402,26 +1382,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
   - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
     and its upright ones are not (inside works, and so does rounding the upright edges too).
-- **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
+- **How a wrong result is found:** `checked` (`kernel/ops/src/shell/check.rs`) tries points all over the walls (`kernel/geom/src/shell_samples.rs`, up to 3000),
   since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
   farther apart, so a room smaller than that could be missed.
 - **OCCT can trap on an offset that has no answer.** The shell is then refused and the kernel starts again by itself
-  (2026-12-30; before, the process built nothing more until it was restarted). `shellWays` leaves out the
+  (2026-12-30; before, the process built nothing more until it was restarted). `kernel/ops/src/shell/ways.rs` leaves out the
   offsets known to trap: with no room for a cavity, without intersections where walls meet, and the cavity between three
-  or more blind holes whose walls run together (`crowdedHoles`; it trapped on one plate in eight there and built one shell
+  or more blind holes whose walls run together (`crowded_holes`; it trapped on one plate in eight there and built one shell
   in a hundred). About 1600 random plates with holes then ran without a trap. **Still open:** blind or through holes and
   round bosses packed closer than two walls trapped on 6 of 1,102 plates. *(Decided by the owner, 2026-12-24)*: a known
   limit; refusing them would turn away 87 of those plates that build. One that traps: 100 × 60 × 14.8 mm, flat holes of 6.6 mm at (65.1, 35.6) 6.3 deep and (55.4, 45.3) 8.4 deep,
   bosses of 6.6 mm, 4 mm high, at (74.8, 35.6) and (65.1, 45.3), opened at the top with 2.8 mm walls.
-- **A check that is never made:** `facesApart` measures between points when OCCT finds no nearest points between two faces
-  about one axis or centre, but `shapeDistance` answers "infinitely far" there instead of failing. A wall that came out too
-  thin round a bore could pass `checkedShell`. No such part is known. The kernel module does the same
-  (`faces_apart` in `kernel/ops/src/shell/source.rs`), so that both agree. A chamfer has the same gap: "infinitely far"
-  counts as clear where it looks whether a bevel runs into another face, and a corner's point into another part. Both the
-  shell and the chamfer are to be changed after step KM3 (the app switches to the module), when the module is the only one
-  left to change.
+- **A check that is never made:** `faces_apart` (`kernel/ops/src/shell/source.rs`) measures between points when OCCT fails to
+  find the nearest points of two faces, but between two faces about one axis or centre OCCT can answer "infinitely far"
+  instead of failing. A wall that came out too thin round a bore could pass `checked`. No such part is known. A chamfer has
+  the same gap: "infinitely far" counts as clear where it looks whether a bevel runs into another face, and a corner's point
+  into another part.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
-  existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
+  existing volume integration (`volume_of` in `kernel/ops/src/measure.rs`) is slow on offset splines. It was not changed.
   Countersunk holes take OCCT's offset longer the more there are: four of them 15 s, one half a second.
   Some refusals take long, and block every document meanwhile: turned parts of less than a full turn 7 to 32 s (as the
   profile (0, 0) (10.5, 0) (10.7, 19.7) (10.7, 38.9) (0, 38.9) turned by 270°, closed, 2 mm), and with a waist up to 95 s
@@ -1429,19 +1407,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (9.1, 0) (23.7, 10.1) (23.6, 26) (0, 26) by 300°, closed, 2 mm, 53 s. Also refused slowly: an L-bracket with an 11.4°
   draft and rounds, opened at a round with 4 mm walls outside, 171 s.
 - **Two hollows of one face may swap their names when the body is turned.** Where a wall's inner side is in two parts, they
-  are numbered by where they lie (`shellPieceOrder`), as split faces are everywhere in NuoCAD, so what stands on one can
+  are numbered by where they lie (`piece_order` in `kernel/ops/src/shell.rs`), as split faces are everywhere in NuoCAD, so what stands on one can
   move to the other without a conflict. To see it: a 60 × 30 × 20 mm box with a 10 mm slot off its middle that leaves a 3 mm
   floor, turned by 10°, shelled closed at 2 mm, and a `surface.offset` on one of the two inner floors; amend the turn to 190°:
   the offset goes from 416 to 676 mm². The rims of an opened face are numbered by the face's own edges and stay.
 - **In a construction replay the walls appear at once;** they do not grow as an extrude does.
 - **Why:** BenchCAD's 330 shelled parts are plain boxes and need none of this. The refusals matter for organic parts.
-- **Where to start:** `solidWalls` and `shellWays` in `src/kernel/replicad.ts`: a new way to build a wall joins
-  `shellWays`, and `checkedShell` judges it like the others.
+- **Where to start:** `kernel/ops/src/shell/ways.rs`: a new way to build a wall joins the others there, and `checked`
+  (`shell/check.rs`) judges it like them.
 - **Depends on:** nothing.
 
 ## DONE (2026-12-24, v0.10.0) — A linked STEP file with a cone on it cannot be updated
 
-- **What:** `faceDescriptors` (`src/kernel/replicad.ts`, `descriptorOf`) now handles cones and toruses by sampling
+- **What:** `faceDescriptors` (then in `src/kernel/replicad.ts`, now `face_descriptors` in `kernel/ops/src/faces.rs`) handles cones and toruses by sampling
   circles on the surface without calling `adaptor.Cone()` (`CHANGELOG.md` under `v0.10.0`).
 
 ## P3 — Compare Bodies: what the port left out (2026-12-22)
@@ -1519,14 +1497,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **OCCT now and then answers a cut or a join with a wrong solid:** 28 of 45,000 steps in chains of half and quarter cuts
     through a cylinder's axis, an extruded circle's as well as a `solid.cylinder`'s. Cut y > 0 up to z = 4 from a cylinder
     of radius 10 and height 6, then x > 0 and y < 0 from 2 to 6: the whole body is gone. `BRepAlgoAPI_Cut` itself answers
-    so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`wrongPlainBoolean`,
-    `src/kernel/replicad.ts`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
+    so, before the faces are merged, with any fuzzy value and option. Such a step is refused (`WRONG_SOLID`,
+    `kernel/ops/src/boolean.rs`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
     random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a
     free-form face, whose volume takes OCCT seconds, an overlap under a ten-thousandth of the bodies, about as far as
     OCCT's volumes can be off, and a solid of which only a part is wrong: its volume is one such bodies can leave. Seen
     once, and one right cut refused, in 1,900 steps of tubes with walls of 0.002 to 0.1 mm, both at 0.002 mm.
     A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
-    a ring is made anew then (`withSeams`), which could be done for a ball too.
+    a ring is made anew then (`with_seams`), which could be done for a ball too.
   - **Names numbered by position can swap when a body moves or changes size:** two faces, edges or corners of one name
     straight above one another or round one centre (a ball slotted through its middle, the poles of a revolved ball, the two
     halves of a cylinder's wall cut across, extruded or basic, the ring and the disc beside a round groove) are numbered by
@@ -1534,8 +1512,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     A step that refers to one of them (an extrude up to a pole, a modelled thread on the upper half) then goes to the
     other: a cylinder of 20 mm made 23 mm high has its thread at the other end. A requirement does not: it records how
     the one picked lay among them at the step that numbered them (`PickedFace`, `src/ops/sources.ts`), which the steps'
-    references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, so it needs a version in the
-    file or a migration (`numberDuplicateRoles`, `src/kernel/replicad.ts`).
+    references could do too. A whole `solid.sphere` is right. A tolerant order would swap the names in designs saved before, which
+    is allowed since 2026-12-31 (no backwards compatibility in the alpha): `number_duplicates` in `kernel/ops/src/names.rs`.
   - **A cut on a mirrored component's body can be lost:** the mirrored body waits for every step of the component it
     mirrors, so a step added there later puts it after the cut in the replay. A cut or a move that names it fails (one
     that lists its step with others leaves it out with a warning); one that cuts
@@ -1731,8 +1709,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Blend and Patch, which get a point, can take either edge.
   - An edge a later step cut in two at its middle: an axis or a direction is the same from either half, and a path refuses
     it, but a projection, Extend and Ruled Surface take one half without saying so.
-  - An Offset Plane whose lost base plane was answered with a flat face before 2026-12-27 keeps starting at the world origin
-    laid onto the face, so that saved designs stay as they are; undo and answer again to start it at the face's centre.
 - **A body's edge projected through a named placement can jump at Finish Sketch without the warning** (older than this
   work; found 2026-12-27 in review). Sketch S, a box and an extrude of S in component A; `component.move_features` of the box
   and the extrude to component B; move A and B apart; Edit Sketch on S, project the box's edge with `path: [B]`, Finish
@@ -1823,7 +1799,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   three say which place of a component was meant, one that stands in several: the ref is the same in each, and a command
   given no `path` takes the first. The live 3D view gives the `path` beside the ref (`Picked.path`). And they give a
   sketch's curve as `{sketch, id}`, where a projection, a sweep's path and a revolve's axis take `{sketch, curve}`
-  (`src/ops/links.ts` `parseLinkRef`), as the live 3D view gives it.
+  (`src/ops/projectedGeometry.ts` `parseLinkRef`), as the live 3D view gives it.
 - **A name that one step gave on two bodies finds the first (found 2026-12-24 in V11's review)**: a cut through two
   bodies names its walls alike on both, and so does a move of a plate together with the pin that cut its hole. A command
   takes `{step, role}` for the first body that has it (`src/ops/replay.ts` `partOf`), without a word, and turns a face's
@@ -1850,8 +1826,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   draws (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
 - **Three findings of V11's last review (2026-12-24), left open:** they need rare designs or a slow app.
   - **A corner of a lone face changes its name when its sketch plane is turned.** The kernel gives the corners of a
-    surface of one face one role and numbers them by position, x first (`top`, `top#2`, …; `vertexRoles` in
-    `src/kernel/replicad.ts`). To see it: a rectangle from (0, 0) to (40, 30) on a sketch plane with the axes of the XY
+    surface of one face one role and numbers them by position, x first (`top`, `top#2`, …; `corners_by_face` in
+    `kernel/ops/src/names.rs`). To see it: a rectangle from (0, 0) to (40, 30) on a sketch plane with the axes of the XY
     plane, extruded 25 mm, `surface.offset` of its top by 3 mm, then amend the sketch's plane to one turned by 0.01
     radians: `top#2` goes from (0, 30, 28) to (0, 0, 28). A pick and a highlight of it in the live 3D view, and the
     highlight in the app, go to the other corner; so does a `sketch.project` of it that is already in the design,
@@ -2115,7 +2091,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   size and value, are in [`docs/plans/2026-12-13-ui-port-backlog.md`](docs/plans/2026-12-13-ui-port-backlog.md), "PORT at
   ca999a7d"; those that wait for a feature NuoCAD lacks are in its "WAITS at ca999a7d". They were read, not reproduced.
   - **Reading newer solidcraft files:** upstream's design format went from 102 to 108. `SOLIDCRAFT_FORMAT` in
-    `src/solidcraft/file.ts` still names the old one, so files saved by 0.77.0 need the reader extended first.
+    `src/solidcraftImport/file.ts` still names the old one, so files saved by 0.77.0 need the reader extended first.
   - **`measurement.*`** (measurements kept in the design, new upstream) is in scope since this pin move and needs a
     Measure between items, which NuoCAD does not have.
   - **`surface.convert_to_nurbs`** is in scope with the other surface commands and not mapped yet.
@@ -2147,11 +2123,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     warning: tighten a bend under a pipe to see it. The 15 folded shapes tried all came back; the next one need not.
   - **A hollow sweep whose bore the kernel cannot cut** is refused in its general words about bodies that meet, without a
     word of the path's corners: the cut comes after the fallback that joins the stretches (1 of about 670 random ones).
-  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitresHold`), now and then
+  - **OCCT's own corner between two straight legs**, kept where nothing speaks against it (`mitres_hold`), now and then
     makes a solid of the wrong volume that it calls valid, for a section a little off square (1 of 473 random ones, before
     2026-12-25 too): a disc of radius 0.985 mm on a plane 0.2° off square, along (0, 0) to (14.7, 0) and on 10 mm at a corner
     of 100°, has 71.23 mm³ instead of 75.29 with the plane leaning away from the turn, the right volume leaning into it. The
-    section's area as seen along the path times the path's length would tell, and `mitredSolid` could take over.
+    section's area as seen along the path times the path's length would tell, and `mitred_solid` could take over.
   - **Sketch:** Fillet and Chamfer on a corner of a rounded outline's offset (#34725) and at the end of an offset line
     (#36142); saying which lines a fillet used up (#36174, #36464; both run again on replay, so they need a marker); a
     whole circle moved off the plane (#35526); the T-junction half of #35217 (#28556); `canvas.edit` `height` with
@@ -2439,7 +2415,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   depth, offsets and angle.
 - **Why:** Lettering on a knob with a flat cut, across a rounded edge, or on a domed lid.
 - **Context:** `src/ops/emboss.ts` (`planWrap`, `WallNotPorted`), `src/ops/replay.ts` (`embossOnWall`, `wrapOnWall`),
-  `GeometryKernel.wrap` and `faceSurfaces`' `holes` (`src/kernel/replicad.ts`), at `0d753a90`.
+  `GeometryKernel.wrap` and `faceSurfaces`' `holes` (`kernel/ops/src/sweeps/wrap.rs`, `surfaces.rs`), at `0d753a90`.
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — A feature dialog's build ahead: what T-4536 has that NuoCAD does not
@@ -2472,7 +2448,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   than the groove (the tool's swept envelope, or a union of tool solids along the curve, where the sweep folds over
   itself); expressions and unit strings in the tool's fields; a curve picked by clicking a chain picking the chain.
 - **Why:** V-carving and engraved lettering on curved parts, and the same bits reused across designs.
-- **Context:** 2026-12-13. The kernel seam has `sweep` and `revolve` (`src/kernel/replicad.ts`); `src/ops/engrave.ts`
+- **Context:** 2026-12-13. The kernel seam has `sweep` and `revolve` (`kernel/ops/src/sweeps/`); `src/ops/engrave.ts`
   builds the tool's section, finds where its solids of revolution go and the tightest bend.
 - **Effort:** human L / CC M. **Priority:** P3. **Depends on:** the emboss wrap above for curved faces.
 
@@ -2550,7 +2526,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   built anew from its log at its next request (the kernel plan, "Crashes and recovery", "As built"). Still open, and kept under
   "To observe" of the kernel plan's entry: an operation that hangs.
 - **Known limit:** after a crash while a converted solidcraft design's bodies are put into their components (`moveBodies` in
-  `src/solidcraft/convert.ts`), later groups of that step can be left out, and are named in the report.
+  `src/solidcraftImport/convert.ts`), later groups of that step can be left out, and are named in the report.
 
 ## P2 — Incremental replay
 
@@ -2580,7 +2556,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Lazy fillet topology, cheaper topology extraction
 
-- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)).
+- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; the extrude's names (`topology_of` in `kernel/ops/src/extrude.rs`) match every edge against every face's edges (O(faces × edges)).
 - **Why:** Each is CPU spent on every new body or solve.
 - **Pros:** Faster replays once bodies get larger than a box.
 - **Cons:** None of them matters at pilot sizes.
@@ -2637,8 +2613,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — The surface area of a body with a spline wall is off
 
-- **What:** `inspect.measure`'s `area_mm2` of a body with an extruded spline face, by up to 2 % seen. `surfaceArea` in
-  `src/kernel/replicad.ts` integrates such faces by OCCT's fixed order. Volumes are right.
+- **What:** `inspect.measure`'s `area_mm2` of a body with an extruded spline face, by up to 2 % seen. `area_of` in
+  `kernel/ops/src/measure.rs` integrates such faces by OCCT's fixed order. Volumes are right.
 - **Reproduce:** extrude by 15 the profile of a fit point spline through (5, 12), (12, 18), (20, 13), (28, 19), (35, 15)
   closed by lines to (5, 0) and (35, 0): 2395.24 mm² measured, 2393.42 by its triangles at 0.0005 mm. "spline and line"
   in `tests/fixtures/web-grids.json`: 4006.24 measured, 4013.92 upstream, 4013.85 by the triangles.
@@ -2667,7 +2643,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Fuse several profiles at once
 
-- **What:** An extrude of several profiles fuses the pieces one after another (`src/kernel/replicad.ts`), so n profiles cost n − 1 fuses that each grow. Fuse them in one boolean (or a balanced tree).
+- **What:** An extrude of several profiles fuses the pieces one after another (`kernel/ops/src/extrude.rs`), so n profiles cost n − 1 fuses that each grow. Fuse them in one boolean (or a balanced tree).
 - **Why:** A sketch with many islands extrudes slowly.
 - **Pros:** Linear-ish instead of growing fuses.
 - **Cons:** None at pilot sizes.
@@ -2738,7 +2714,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ### P2 — Edit Feature keeps whole-body and whole-sketch selections
 
-- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; found by the /ship review of the sketcher port.)
 - **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
 - **Pros:** Edit Feature round-trips every selection form the API accepts.
 - **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
@@ -2849,7 +2825,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** [The plan](docs/plans/2026-12-28-solidcraft-files.md) covers SF1 (File › Open… and `doc.open` convert a `.sc`
   file), built. Still open:
   - **A converter with each ported feature.** A port of a feature in the plan's "Left out of SF1" adds its converter to
-    `src/solidcraft/features.ts` in the same change. Offset face, sheet metal, split face, delete face and variable fillets
+    `src/solidcraftImport/features.ts` in the same change. Offset face, sheet metal, split face, delete face and variable fillets
     are missing most often in solidcraft's own files.
   - **Bodies NuoCAD cannot build.** Reading the shapes solidcraft cached (`cache/bodies.bin`) would keep them as fixed bodies
     and let the report compare volumes. Today a shape that differs is not noticed when the bodies' names and number agree.

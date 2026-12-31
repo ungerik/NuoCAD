@@ -3,20 +3,20 @@
 // (#28499, #33947, #36177, #9729), and what its command line answers for the negative, zero and turned-over distances.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { sketchRefuses } from "../src/ops/sketchTakes.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
-const call = (ops: PilotCadOps, id: string, params: Record<string, unknown>): Result<OpResult> => ops.execute(id, params, meta(ops, id));
-const run = (ops: PilotCadOps, ...calls: readonly (readonly [string, Record<string, unknown>])[]) => calls.map(([id, params]) => must(call(ops, id, params)));
-const volume = (ops: PilotCadOps, body = "Block") => ops.getState().bodies.find((b) => b.name === body)!.measures.volume_mm3!;
-const change = (ops: PilotCadOps, name: string, expression: string) => call(ops, "parameters.change", { name, expression });
-const failing = (ops: PilotCadOps) => ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.stepId);
+const call = (ops: DesignOps, id: string, params: Record<string, unknown>): Result<OpResult> => ops.execute(id, params, meta(ops, id));
+const run = (ops: DesignOps, ...calls: readonly (readonly [string, Record<string, unknown>])[]) => calls.map(([id, params]) => must(call(ops, id, params)));
+const volume = (ops: DesignOps, body = "Block") => ops.getState().bodies.find((b) => b.name === body)!.measures.volume_mm3!;
+const change = (ops: DesignOps, name: string, expression: string) => call(ops, "parameters.change", { name, expression });
+const failing = (ops: DesignOps) => ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.stepId);
 
 /** Refuses the call, says why, and leaves the log, the values and the shapes as they were. */
-function refuses(ops: PilotCadOps, id: string, params: Record<string, unknown>): string {
+function refuses(ops: DesignOps, id: string, params: Record<string, unknown>): string {
   const log = JSON.stringify(ops.entries()), volumes = ops.getState().bodies.map((b) => b.measures.volume_mm3);
   const what = refused(call(ops, id, params), "BadParams").what;
   expect(what).toContain("; the values were not changed");
@@ -26,8 +26,8 @@ function refuses(ops: PilotCadOps, id: string, params: Record<string, unknown>):
 }
 
 /** Upstream's part_with_conflicting_base_sketch: a 40 × 20 block whose length `w` two 25 mm legs cap at 50. */
-function capped(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function capped(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   run(
     ops,
     ["parameters.add", { name: "w", expression: "40 mm" }],
@@ -51,8 +51,8 @@ function capped(): PilotCadOps {
 }
 
 /** Two lines 20 mm apart, the horizontal distance between them read from `w` as `value`. */
-function apart(value = "w"): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function apart(value = "w"): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   run(
     ops,
     ["parameters.add", { name: "w", expression: "20 mm" }],
@@ -65,7 +65,7 @@ function apart(value = "w"): PilotCadOps {
   return ops;
 }
 /** How far the second line stands to the right of the first. */
-const gap = (ops: PilotCadOps) => {
+const gap = (ops: DesignOps) => {
   const s = ops.sketches().at(-1)!;
   const at = (id: string) => s.points.find((p) => p.id === (s.curves.find((c) => c.id === id) as unknown as { start: string }).start)!.pos[0];
   return at("l2") - at("l1");
@@ -95,7 +95,7 @@ describe("a parameter change its sketch cannot take", () => {
   // Upstream #33947's test and `a_value_that_over_constrains_a_sketch_names_what_it_conflicts_with`: two angles from one
   // line to two parallel lines.
   it("names the two angles and the Parallel between them, and nothing else", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(
       ops,
       ["parameters.add", { name: "A", expression: "30 deg" }],
@@ -117,7 +117,7 @@ describe("a parameter change its sketch cannot take", () => {
   // Upstream `a_dimension_change_a_fixed_line_blocks_names_the_line` (#36177). The Fix comes before the join: one placed
   // after everything it would block pins the line where the new value puts it (docs/cad-api.md, sketch.constraint.fix).
   it("names a fixed line that is in the way, and only that one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(
       ops,
       ["parameters.add", { name: "d", expression: "36 mm" }],
@@ -146,7 +146,7 @@ describe("a parameter change its sketch cannot take", () => {
 
   it("is refused for a size of zero that leaves nothing of a line or a circle, not for two lines that meet", () => {
     expect(refuses(capped(), "parameters.change", { name: "w", expression: "0 mm" })).toContain("sketch `Base`: that would shrink l1 to a point: its constraints can only be met without it");
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(
       ops,
       ["parameters.add", { name: "r", expression: "10 mm" }],
@@ -199,7 +199,7 @@ describe("a parameter change its sketch cannot take", () => {
   // a conflict is not named; why_new=every other case sets its value with sketch.dimension; seam=sketchTakes.ts dimensionOf;
   // no_claim=angles.
   it("is refused for a dimension that was made driving with a parameter", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(
       ops,
       ["parameters.add", { name: "w", expression: "20 mm" }],
@@ -240,7 +240,7 @@ describe("a parameter change its sketch cannot take", () => {
     const ops = capped();
     const r = must(change(ops, "h", "0 mm")) as OpResult & { errors: { feature: string }[] };
     expect(r.errors).toHaveLength(1);
-    const pre = new PilotCadOps(kernel, solver);
+    const pre = new DesignOps(kernel, solver);
     run(
       pre,
       ["parameters.add", { name: "w", expression: "10 mm" }],

@@ -26,10 +26,6 @@ pub struct SweepPath {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub twist: Option<Degrees>,
-    /// Built as before the corners were ported, for the steps recorded then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub as_saved: Option<bool>,
 }
 
 /// A closed region to sweep, in its frame's coordinates.

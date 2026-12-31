@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { Replayer, ReplayState } from "../src/ops/replay.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { MAX_PART_BYTES } from "../src/project/container.js";
@@ -26,20 +26,20 @@ afterEach(() => {
 });
 
 /** A design exported as a STEP file at a fixed time, so the same design gives the same bytes. */
-function stepOf(build: (ops: PilotCadOps) => void, product = "Fixture"): string {
-  const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+function stepOf(build: (ops: DesignOps) => void, product = "Fixture"): string {
+  const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
   build(src);
   return must(src.file.exportStep({ name: product })).data;
 }
 
 /** Box (40 × 30 × 20) and Peg (10 × 10 × 20). */
-const twoBoxes = (ops: PilotCadOps) => {
+const twoBoxes = (ops: DesignOps) => {
   box(ops);
   box(ops, { p0: [50, 0], p1: [60, 10], name: "Peg" });
 };
 
 /** Box with a hole through it at (x, 15), 6 mm across. */
-const holed = (x: number) => (ops: PilotCadOps) => {
+const holed = (x: number) => (ops: DesignOps) => {
   box(ops);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the hole's sketch")));
   must(ops.sketch.circleCenter({ center: [x, 15], radius: 3 } as never, meta(ops, "the hole")));
@@ -56,18 +56,18 @@ function refusedAt(r: Parameters<typeof refused>[0], pointer: string): void {
 
 /** A design with `first` imported as a link, and the asset of `second` added. */
 function linked(first: string, second: string) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const asset = must(ops.addAsset(new TextEncoder().encode(first))).asset;
   const other = must(ops.addAsset(new TextEncoder().encode(second))).asset;
   const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", link: LINK }, meta(ops, "bring the fixture in, linked")));
   return { ops, asset, other, r };
 }
 
-const bodies = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
-const topOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
+const bodies = (ops: DesignOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
+const topOf = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
 
 /** A pocket cut into the top face of the import's body `block`. */
-function pocket(ops: PilotCadOps, r: OpResult, block: string): string {
+function pocket(ops: DesignOps, r: OpResult, block: string): string {
   must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
   const sketch = must(ops.sketch.create({ plane: { face: { step: block, role: topOf(ops, block) } } } as never, meta(ops, "on the box's top")));
   must(ops.sketch.circleCenter({ center: [10, 8], radius: 2 } as never, meta(ops, "a pocket")));
@@ -81,7 +81,7 @@ describe("file.insert_step link", () => {
   // core unrecorded is refused (no host turned it into a file); component.links lists each linked import with its copy;
   // fails_when=true is taken and nothing records the file, or a linked import is missing from component.links.
   it("keeps the record a host wrote and lists it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const asset = must(ops.addAsset(new TextEncoder().encode(stepOf(twoBoxes)))).asset;
     refusedAt(ops.execute("file.insert_step", { path: asset, link: true }, meta(ops, "linked")), "/link");
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", link: { ...LINK, relative: "fixture.step" } }, meta(ops, "linked")));
@@ -192,7 +192,7 @@ describe("component.apply_link_update", () => {
   // `f1|f2#2`) follows a file that lists its faces in another order, by the place it was at: the fillet stays on the
   // same edge; fails_when=a `#2` sibling is left a conflict ("A3a as built"), or the fillet moves to the other edge.
   it("follows an edge that shares its faces with another", () => {
-    const drum = (ops: PilotCadOps) => {
+    const drum = (ops: DesignOps) => {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "the drum's sketch")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 } as never, meta(ops, "the drum")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -231,7 +231,7 @@ describe("component.apply_link_update", () => {
     const first = stepOf(twoBoxes), second = stepOf(holed(20));
     const bytes = (t: string) => new TextEncoder().encode(t).length;
     const run = (total: number) => {
-      const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total, file: MAX_PART_BYTES }) });
+      const ops = new DesignOps(kernel, solver, { assets: new AssetStore({ total, file: MAX_PART_BYTES }) });
       const asset = must(ops.addAsset(new TextEncoder().encode(first))).asset;
       const other = must(ops.addAsset(new TextEncoder().encode(second))).asset;
       const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", link: LINK }, meta(ops, "linked")));
@@ -255,7 +255,7 @@ describe("component.apply_link_update", () => {
 });
 
 describe("component.apply_link_update and body_index", () => {
-  const live = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, b.step]).sort();
+  const live = (ops: DesignOps) => ops.getState().bodies.map((b) => [b.name, b.step]).sort();
 
   // Value: protects=a body_index sent with a new file to an import that took every body takes that one body (the matched
   // body keeping its step), and once an update wrote the import's maps an amend of body_index on the same file still
@@ -284,11 +284,11 @@ describe("component.apply_link_update and body_index", () => {
 
 describe("component.apply_link_update of a clearance on imported faces", () => {
   /** A clearance from the import's Box, by its face toward Peg, to Peg: 10 mm apart, at least 4. */
-  const clearance = (ops: PilotCadOps, block: string) => {
+  const clearance = (ops: DesignOps, block: string) => {
     const side = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[0] === 1)!.role;
     return must(ops.requirement.clearance({ prose: "the box clears the peg", a: "Box", b: "Peg", min_mm: 4, a_faces: [{ step: block, role: side }] }, meta(ops, "keep them apart"))).requirement!;
   };
-  const verdict = (ops: PilotCadOps, step: string) => (must(ops.requirement.list({})) as { requirements: { step: string; status: string; nominal_mm: number | null; why: string | null }[] }).requirements.find((v) => v.step === step)!;
+  const verdict = (ops: DesignOps, step: string) => (must(ops.requirement.list({})) as { requirements: { step: string; status: string; nominal_mm: number | null; why: string | null }[] }).requirements.find((v) => v.step === step)!;
 
   // Value: protects=a requirement has no resolutions, so the update amends a clearance whose faces it matched (and
   // records the new file), and one face it could not match leaves the requirement a conflict the report names, never a
@@ -353,7 +353,7 @@ describe("component.apply_link_update of a clearance whose other face traded its
 describe("component.apply_link_update of a look on an imported face", () => {
   type Shown = { faces: { face: number; appearance: { name: string } }[] };
   /** The faces of Box with a look of their own, as the z of each face's centre. */
-  const painted = (ops: PilotCadOps, block: string) => {
+  const painted = (ops: DesignOps, block: string) => {
     const faces = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces;
     return (must(ops.appearance.list({ body: "Box" })) as { body: Shown }).body.faces.map((f) => [faces[f.face]!.center[2], f.appearance.name]);
   };
@@ -386,7 +386,7 @@ describe("component.apply_link_update of a look on an imported face", () => {
 
 describe("component.apply_link_update of an assembly", () => {
   /** A box `name` of `size` on XY. */
-  const block = (ops: PilotCadOps, name: string, size: [number, number, number]) => {
+  const block = (ops: DesignOps, name: string, size: [number, number, number]) => {
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [size[0], size[1]] }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -394,7 +394,7 @@ describe("component.apply_link_update of an assembly", () => {
   };
   /** Base (the design's own) and a part Bracket (Block) placed twice; `pin` adds a part Pin placed once, before the
    *  bracket, so the file numbers every entity after it anew. */
-  const assembly = (pin: boolean) => (ops: PilotCadOps) => {
+  const assembly = (pin: boolean) => (ops: DesignOps) => {
     block(ops, "Base", [40, 40, 2]);
     if (pin) {
       must(ops.component.create({ name: "Pin", transform: [1, 0, 0, 30, 0, 1, 0, 30, 0, 0, 1, 2] }, meta(ops, "the pin part")));
@@ -788,7 +788,7 @@ describe("the MCP server's linked files", () => {
     const boxA3 = stepOf((o) => box(o, { p0: [0, 0], p1: [20, 20], distance: 11, name: "PartA" }), "PartA");
     const boxB1 = stepOf((o) => box(o, { p0: [40, 0], p1: [50, 10], distance: 10, name: "PartB" }), "PartB");
     const boxB2 = stepOf((o) => box(o, { p0: [40, 0], p1: [80, 40], distance: 40, name: "PartB" }), "PartB"); // scaled so no face matches B1 -> conflict
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const a1 = must(ops.addAsset(new TextEncoder().encode(boxA1))).asset;
     const a3 = must(ops.addAsset(new TextEncoder().encode(boxA3))).asset;
     const b1 = must(ops.addAsset(new TextEncoder().encode(boxB1))).asset;

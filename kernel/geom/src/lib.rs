@@ -1,12 +1,12 @@
-//! Geometry that needs no kernel. Translated from NuoCAD's TypeScript, which names each function's origin. The
-//! operations keep the order of the TypeScript, so that a result has the same bits: names and sentences hang on them.
+//! Geometry that needs no kernel. Some of it is in the app's TypeScript as well, which each file names, held to this by
+//! shared vectors. The order of the arithmetic is part of the answer: names and sentences hang on its last bits.
 
 pub mod bezier;
+pub mod boolean_check;
 pub mod chain;
 pub mod crossing;
 pub mod curvature;
 pub mod curve;
-pub mod doubts;
 pub mod facets;
 pub mod fair;
 pub mod frame;

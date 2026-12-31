@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configurePrefsStorage, DEFAULT_PREFS, parseStored, prefs, resetPage, setPref, storedText, usePrefs } from "../src/ui/prefs.js";
 import { PAGES } from "../src/ui/dialogs/prefsPages.js";
 import { wheelAction } from "../src/ui/viewport/gestures.js";
-import { actOnWheelHint, Detector, feedWheelHint, hint, resetWheelHint, sampleOf, SHOW_MS, wheelHintPending, type Verdict, type WheelSample } from "../src/ui/viewport/wheelHint.js";
+import { Detector, feedWheelHint, hint, resetWheelHint, sampleOf, SHOW_MS, wheelHintPending, type Verdict, type WheelSample } from "../src/ui/viewport/wheelHint.js";
 import { WheelHintNotice } from "../src/ui/viewport/WheelHintNotice.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

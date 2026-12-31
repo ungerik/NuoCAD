@@ -713,15 +713,14 @@ function RenameField({ name, done, ariaLabel = "Canvas name" }: { name: string; 
  *  so the edit is not made inside it and Cancel Sketch keeps its way back. */
 /** The profiles an extrude or emboss step builds, as its dialog lists them, and the default rule's regions when it names
  *  none (only such a step is sent back as the default). */
-function stepProfiles(params: { readonly params: Record<string, unknown>; readonly picks?: readonly unknown[]; readonly nested?: true }): { profiles: ProfilePick[]; defaults: ProfilePick[] | undefined } {
+function stepProfiles(params: { readonly params: Record<string, unknown>; readonly picks?: readonly unknown[] }): { profiles: ProfilePick[]; defaults: ProfilePick[] | undefined } {
   const s = useStore.getState();
   const p = params.params;
   const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-  // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
-  // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
-  // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
-  // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
-  // pick, so the region lights; one that names none is kept as it is.
+  // The profiles it builds: the regions its index or point picks recorded, its {curves} and {point} picks, the default
+  // rule's regions on the sketch as it stands (loops inside are holes), or every profile of its sketch ("all"). An index
+  // is read in the current order only for a step that recorded none. A pick that names a region now is shown as that
+  // region's own pick, so the region lights; one that names none is kept as it is.
   const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
   const regions = sketch?.profiles ?? [];
   const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
@@ -738,7 +737,7 @@ function stepProfiles(params: { readonly params: Record<string, unknown>; readon
     return [];
   });
   const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
-  return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
+  return { profiles: !named && defaults ? defaults : listed, defaults };
 }
 
 /** A plane's browser row clicked while Split Body is open goes into its tool, with a modifier beside the planes there (a
@@ -918,7 +917,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.fillet" || params.command === "solid.chamfer") {
     const p = params.params;
-    const size = params.command === "solid.fillet" ? ({ kind: "fillet", radius: fieldText(p["radius"], "mm") } as const) : ({ kind: "chamfer", ...chamferFields(p, params.flatCorners) } as const);
+    const size = params.command === "solid.fillet" ? ({ kind: "fillet", radius: fieldText(p["radius"], "mm") } as const) : ({ kind: "chamfer", ...chamferFields(p) } as const);
     // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
     // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
     const meant = params.picks as readonly EdgePick["ref"][] | undefined;

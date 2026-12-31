@@ -147,7 +147,7 @@ on show, undoing it or redoing it appends nothing and leaves `revision` and `hea
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
 (`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
-`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `material`
+`DesignOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), `material`
 (what a material, `body.mass` or `component.physical_override` call answers beside that), `taken[]` (for a step that
 lists other steps in `target_features`, `tool_features` or `body_features`: each of them as `feature`, with the names of
 the `bodies` taken from it), and `warnings[]` (open
@@ -345,8 +345,7 @@ refused (`src/extensions/blender/convert.ts`). Model images decode up to 8192 ×
 images and those with a damaged header are left out with a warning (`src/image/decode.ts`,
 `src/extensions/blender/imageHeaders.ts`). Each file added as a mesh asset or read through MCP is capped at 256 MB
 (`src/ops/assets.ts`, `src/mcp/files.ts`). The
-app and the MCP server do it, and `source` on `file.insert_mesh` names the file it was. The step keeps the glTF reading
-it was made with in its `decided`, so an older import keeps its shape. A mesh body carries its file's materials;
+app and the MCP server do it, and `source` on `file.insert_mesh` names the file it was. A mesh body carries its file's materials;
 `appearance.list` with `body` lists them (`materials`) and says whether they show (`materials_shown`): a look the design
 gives the body, its component or its material covers them.
 A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, built 2026-12-22, upstream `b01cd951`;
@@ -404,7 +403,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
   `rolled_back: true`, and `revision` unchanged.
 - One `operationId` for the whole batch.
 
-**Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
+**Built 2026-11-23** (`DesignOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
 is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
@@ -680,8 +679,7 @@ loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths a
   and adapters convert. Names an operation gives are rules as data (`NameRule`: a text before the replaced name and one
   after it), never functions, and what a user should hear of a result is a `Notice` in its `notices` (2026-12-28).
   Implementation: `ModuleKernel` (`src/kernel/module.ts`), where every method is a request to NuoCAD's own kernel module
-  ([kernel-api.md](kernel-api.md)). `ReplicadKernel` (`src/kernel/replicad.ts`), the one before it, can still be chosen until
-  step KM4 of the kernel plan (removing replicad).
+  ([kernel-api.md](kernel-api.md)).
 - `SketchSolver` (`src/sketch/solver.ts`): `solve`, optional `determined` and `freedoms`, with `SolveReport { status, dof, redundant, conflicting,
   solver, reason? }` (`solveAfterValueEdit` remains in draft `spec/cad-api.ts` only). Implementation: `KernelSolver`
   (`src/sketch/kernel-solver.ts`), solidcraft's Rust solver behind the requests of `kernel/api` (planegcs until 2026-12-28).
@@ -695,7 +693,7 @@ loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths a
 The same six steps: sketch → rectangle → finish → extrude → fillet → measure, then a parameter edit.
 
 **TypeScript** (`spec/examples/plate.ts`, type-checked against `spec/cad-api.ts`; live runtime in `src/ops/cadops.ts`
-`PilotCadOps`): `buildPlate(ops)`. Each
+`DesignOps`): `buildPlate(ops)`. Each
 call passes `meta`; `rect.created.curves` gives `l1…l4`; `plate.edges` gives the twelve edge roles,
 of which the four `side:lN|side:lM` are bound into the fillet; `amend` widens the plate and the
 bindings survive; a retry with the same `operationId` appends nothing; a stale revision is a
@@ -734,8 +732,7 @@ per step, and `"$0"` / `"$3"` references; driving a size by a named parameter in
 
 ## 9. What the pilot settled and what is still draft
 
-Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts`, `tests/replay.test.ts` and
-`tests/replicad.test.ts`: the `Meta` triad, results as values, the error codes with their
+Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts` and `tests/replay.test.ts`: the `Meta` triad, results as values, the error codes with their
 `sideEffects` (originally six of eight in the pilot, now all 11 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
 0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; a command implemented by hand keeps its own
@@ -770,12 +767,21 @@ again after a WebAssembly trap (the change that crashed it is tried once more, t
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-31 (the owner's decision: no backwards compatibility while NuoCAD is an alpha): a design saved by an earlier
+  version is read by today's rules. A step no longer records which rules it was made under, so one saved before a rule
+  changed can build another shape, or fail with its reason, where it kept its old result, and so can a step whose sketch or source is edited now, which gives
+  what the same steps drawn anew give: the corners of a chamfer, a pipe
+  and a sweep; the profiles an extrude takes by default and those where outlines touch; a match, a mutual trim and a patch;
+  the start of a thread; the mass of a mirrored body; an offset plane whose lost base plane was answered with a face; the
+  sign of an angle and the side of a distance that an amend turned over; a drag of a circle's edge and the copy of a
+  rounded outline; the faces of an imported OBJ or PLY and the nodes of a glTF. An open design is repaired by an `amend`
+  or by undo. One such record stays: a STEP import made before units like the converted inch were read keeps its size
+  (`complex_unit_factors`, under "file.insert_step" above).
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #40156, #36298 and #39806; ledger rows `solid.split_body`,
-  `surface.match` and `solid.mirror`): three defaults changed, for new steps only. Split Body without `keep_name_at`
+  `surface.match` and `solid.mirror`): three defaults changed. Split Body without `keep_name_at`
   leaves the body's name on the largest piece, where the piece on the plane's front side had it. Surface Match keeps the
   sheet's other faces (`keep_other_faces: false` leaves the rebuilt face alone, as before). A mirrored copy of a body left
-  out of the mass (`body.mass`, `include: false`) is left out too, where it counted. A saved step records none of the three
-  and keeps its result, also when it is amended, but for a mirror amended to copy another body.
+  out of the mass (`body.mass`, `include: false`) is left out too, where it counted.
 - 2026-12-25, solidcraft `0b976da3` (following upstream #28499 and #33947; ledger row `parameters.change`): a
   parameter change that a sketch cannot take is refused and every value stays as it was, also in a batch and an
   import. A sketch cannot take a change that leaves its constraints in conflict, turns a length negative or shrinks a
@@ -786,10 +792,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `tests/parameters-refused.test.ts`).
 - 2026-12-25, solidcraft `0b976da3` (following upstream #35110 and #34854; ledger row `solid.chamfer`): where three
   chamfers meet at a corner they run on to a point (`corner: "mitre"`, the default; `"miter"` is an alias), where the
-  corner was cut flat before. `corner: "chamfer"` cuts it flat, for chamfers of equal distances only. A new step records
-  the mitre in `decided.corner`; a saved step without it keeps its flat corners, also when it is amended, until
-  `corner` is set. A corner the kernel cannot run to a point stays flat with a warning (`src/ops/chamfer.ts`,
-  `tests/chamfer-corner.test.ts`).
+  corner was cut flat before. `corner: "chamfer"` cuts it flat, for chamfers of equal distances only. A corner the
+  kernel cannot run to a point stays flat with a warning (`src/ops/chamfer.ts`, `tests/chamfer-corner.test.ts`).
 - 2026-12-23 (NuoCAD's own rule, stricter than solidcraft `b01cd951`, which guards Combine alone; the owner's decision,
   recorded in `docs/plans/2026-11-18-extensions-mesh-assemblies.md` under "Combine" instead of the ledger): a join that
   would take a body it uses up out of other placements of its component, or of a component that holds it, fails with the
@@ -804,18 +808,18 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   design with such a dimension now holds the distance along the axis.
 
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #43338 and #41863): the copy `sketch.offset` made of a rounded
-  outline follows it when it gets a corner, where the edit was refused or a drag stopped; an edit records `decided.corners`
-  for that, and one saved without it is replayed as it was. An inside arc whose radius is no larger than the distance is
-  left out of the copy, which meets there in a corner; an edit that gives it room again is refused.
+  outline follows it when it gets a corner, where the edit was refused or a drag stopped. An inside
+  arc whose radius is no larger than the distance is left out of the copy, which meets there in a corner; an edit that
+  gives it room again is refused.
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #37729): `solid.fillet` and `solid.chamfer` record how each picked
   edge lies (`decided.edge_places`: its midpoint and the faces at its ends), and so does an answer to a conflict of theirs.
   When an edit cuts that edge in more or fewer pieces, which numbers the pieces anew, the step stays on the piece picked,
   and where that can't be told it is a conflict that asks for the edge; it used to go to whichever piece had the name.
-  A step saved before has no such record and takes the name, until its `edges` are picked again.
+  A step without such a record (a log written by hand) takes the name, until its `edges` are picked again.
 - 2026-12-30, solidcraft `ca999a7d` (following upstream #41105 and #41529): a step that picks `profiles` records each
   region's holes and the closed outlines beside it. When another curve comes to cut the region's outline, the step is
-  built from the pieces inside it without those, and its warning says so, where it failed. A step saved before has no
-  such record and fails as it did, until its `profiles` are picked again.
+  built from the pieces inside it without those, and its warning says so, where it failed. A step
+  without such a record fails, until its `profiles` are picked again.
 - 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
   decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
   the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and
@@ -866,19 +870,15 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `scale_about_origin: true`, still scales about the origin. NuoCAD deviates in one case: a first dimension measured from the origin also scales about the
   origin (upstream decides the pivot before the dimension exists, so it scales about the middle, or refuses the scale
   when linked axes check it, and the solve then distorts the drawing). The step records that the rule picked the pivot
-  (`scaledAbout: "middle"`), and replay runs the rule again on the sketch as it stands; `scale_about_origin`, a
-  dimension from the origin and a step recorded earlier record none and replay about
-  the origin, as decided. A lone circle's first radius or diameter scales nothing (#11438). `sketch.line` refuses ends closer than
+  (`scaledAbout: "middle"`), and replay runs the rule again on the sketch as it stands; `scale_about_origin` and a
+  dimension from the origin record none and replay about the origin, as decided. A lone circle's first radius or diameter scales nothing (#11438). `sketch.line` refuses ends closer than
   the connect distance (1e-6 mm, was 1e-9) as a zero-length line (#11595), and ends that would each be tied to the same
   existing point.
 
 - 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
   another as its hole and a loop inside that hole as material again (#5172), and records the regions it took (since
   2026-11-16 it records `"nested"`, the rule itself, which replay runs again on the sketch as it stands, so it follows
-  Edit Sketch; a step that recorded regions keeps them); a log written earlier recorded none, so its steps keep taking
-  every profile. Since 2026-11-22 an amend that sends `profiles: null` to a step that names no profiles and recorded
-  regions or nothing (as Edit Extrude's OK does when the selection is the one the default takes) decides afresh and
-  records `"nested"`; Open and replay leave the step as it is. A repeated profile index, more picks than
+  Edit Sketch). A repeated profile index, more picks than
   the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
   refused (`BadParams`, nothing lands; #5023) where the step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
   middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.

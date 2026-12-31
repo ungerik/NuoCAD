@@ -89,9 +89,6 @@ export interface ProfileResult {
   readonly profiles: readonly Profile[];
   /** Why there are none: the sketch is too large to trace, or the tracer failed. */
   readonly error?: string;
-  /** A line and an arc that touch along a stretch were taken as one there (settledOverlaps), so there may be regions that
-   *  were not found before that (`apart`). */
-  readonly touches?: true;
 }
 
 /** The most curve pairs the crossing search compares: past it a sketch reports that it is too large to trace, rather
@@ -172,9 +169,7 @@ export function curveEnds(curves: readonly SketchCurve[], vertex: (pid: string) 
   return ends;
 }
 
-/** `apart`: a line's and an arc's pieces that touch along a stretch stay two (settledOverlaps), as every profile was found
- *  before they could be one: a step recorded then keeps the regions it was made of. */
-export function findProfiles(m: SketchModel, opts: { readonly work?: number; readonly apart?: boolean } = {}): ProfileResult {
+export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
   const curves = m.curves.filter((c) => !c.construction);
   // Points at the same place are one vertex, as the coincident constraints that tie them would make them; so are the
   // cuts where curves cross.
@@ -316,8 +311,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number; rea
   }
 
   const whole = withoutHairlines(edges, at);
-  const settled = opts.apart ? { live: withoutOverlaps(whole, () => false).live, touches: false } : settledOverlaps(whole);
-  let live = settled.live;
+  let live = settledOverlaps(whole);
   let faces: { halves: HalfEdge[]; poly: Vec2[]; area: number }[];
   for (;;) {
     live = withoutDanglers(live);
@@ -403,7 +397,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number; rea
     .map((r) => ({ outer: r.loop, holes: r.holes.map((h) => h.loop), area: r.area - r.holes.reduce((s, h) => s + h.area, 0), at: centroid(r.poly) }))
     .sort((a, b) => b.area - a.area || firstId(a).localeCompare(firstId(b)) || a.at[0] - b.at[0] || a.at[1] - b.at[1])
     .map(({ outer, holes, area }) => ({ outer, holes, area }));
-  return { profiles, ...(settled.touches ? { touches: true as const } : {}) };
+  return { profiles };
 }
 
 /** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. It
@@ -694,9 +688,9 @@ const MAX_JOIN_TRIES = 100;
  * The piece that stays stands for both, and that can lead the walk astray at its ends, where a second line starts a hair
  * before the touch or the rest of the circle leaves over the side by less than the join tolerance. So the touches are
  * joined together where that loses nothing; where it does, they are halved until those that lose a region are found, and
- * only these stay apart. `touches`: some were joined.
+ * only these stay apart.
  */
-function settledOverlaps(edges: readonly Edge[]): { live: Edge[]; touches: boolean } {
+function settledOverlaps(edges: readonly Edge[]): Edge[] {
   let joined = withoutOverlaps(edges, () => true);
   const touchesOf = (twins: ReadonlyMap<Edge, Edge>) => [...twins].filter(([e, k]) => !e.free && !k.free && !e.round !== !k.round);
   // An arc that runs along the line from end to end, cut where it touches it, closes a flat region with it: it touches
@@ -707,7 +701,7 @@ function settledOverlaps(edges: readonly Edge[]): { live: Edge[]; touches: boole
   const passes = (arc: Edge) => !flat.has(arc.carrier);
   if (flat.size) joined = withoutOverlaps(edges, passes);
   const touching = touchesOf(joined.twins).map(([e]) => e);
-  if (!touching.length) return { live: joined.live, touches: false };
+  if (!touching.length) return joined.live;
   // Pieces that meet at a vertex belong to one touch.
   const parent = new Map<string, string>();
   const find = (v: string): string => {
@@ -760,7 +754,7 @@ function settledOverlaps(edges: readonly Edge[]): { live: Edge[]; touches: boole
       groups.push(group.slice(half), group.slice(0, half));
     }
   }
-  return { live: settled.live, touches: done.size > 0 };
+  return settled.live;
 }
 
 /**
@@ -792,11 +786,11 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
  * are left out, an Intersect's section curves count as drawn. `found` (the sketch's own profiles) when the sketch has no
  * such reference curve.
  */
-export function drawnProfiles(m: SketchModel, found: ProfileResult, apart = false): readonly Profile[] {
+export function drawnProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
   const sections = new Set((m.links ?? []).filter((l) => l.kind === "intersect").map((l) => l.id));
   const reference = (c: SketchCurve) => c.link !== undefined && !sections.has(c.link);
   if (!m.curves.some((c) => !c.construction && reference(c))) return found.profiles;
-  return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }, { apart }).profiles;
+  return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }).profiles;
 }
 
 /**
@@ -804,8 +798,8 @@ export function drawnProfiles(m: SketchModel, found: ProfileResult, apart = fals
  * projected reference geometry (a face's outline) counts only when the drawn curves alone make no profile. `found`'s own
  * list when nothing is left out.
  */
-export function takenProfiles(m: SketchModel, found: ProfileResult, apart = false): readonly Profile[] {
-  const drawn = drawnProfiles(m, found, apart);
+export function takenProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
+  const drawn = drawnProfiles(m, found);
   return drawn.length ? drawn : found.profiles;
 }
 

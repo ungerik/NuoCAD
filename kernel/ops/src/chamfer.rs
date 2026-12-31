@@ -1,5 +1,5 @@
-//! A flat bevel on a solid's edges. Translated from src/kernel/replicad.ts: `chamferedShape`. The corners where three bevels
-//! meet are in `corners`, and which face the first distance runs along in the crate nuocad-kernel-geom-solidcore.
+//! A flat bevel on a solid's edges. The corners where three bevels meet are in `corners`, and which face the first
+//! distance runs along in the crate nuocad-kernel-geom-solidcore.
 
 mod corners;
 

@@ -1,19 +1,19 @@
 // The reads a UI runtime uses (src/ops/cadops.ts displayBodies, sketches, preview) and the kernel's display mesh
-// (src/kernel/replicad.ts tessellate): what the viewport draws and picks must be the design the log describes.
+// (GeometryKernel.tessellate): what the viewport draws and picks must be the design the log describes.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const CORNER = "side:l1|side:l2";
 
 describe("tessellate", () => {
   // Value: protects=every face and edge of a body gets its own triangle and segment range in the body's face and
-  // edge order, with the topology's centre and midpoint, so a pick maps to a role; fails_when=replicad's hash-coded
-  // mesh groups are taken as indices or the ranges are dropped; why_new=the viewport is the first consumer of meshes;
+  // edge order, with the topology's centre and midpoint, so a pick maps to a role; fails_when=the
+  // ranges are dropped or name another face; why_new=the viewport is the first consumer of meshes;
   // seam=the kernel itself; no_claim=the visual quality of the tessellation.
   it("gives each face and edge a range in topology order", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     must(ops.solid.fillet({ edges: { all: ops.getState().steps.at(-1)!.stepId }, radius: 2 }, meta(ops, "round it")));
     for (const b of ops.displayBodies()) {
@@ -43,7 +43,7 @@ describe("display reads", () => {
   // with the roles of the step that built it; fails_when=sketches are not exposed or the copy aliases replay state;
   // why_new=first UI reads; seam=none; no_claim=sketch kinds beyond the pilot's rectangle.
   it("lists sketches and bodies with their roles", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
     let [open] = ops.sketches();
@@ -67,7 +67,7 @@ describe("preview", () => {
   // undo/redo and committed operationIds untouched; fails_when=the draft is appended, replaces the state, or is
   // remembered as committed; why_new=guide §11 live preview is new with the UI; seam=none; no_claim=preview speed.
   it("builds a draft without an entry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { distance: 20 });
     must(ops.undo(meta(ops, "back")));
     must(ops.redo(meta(ops, "forward")));

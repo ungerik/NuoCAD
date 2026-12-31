@@ -1,5 +1,4 @@
-//! The turn a revolve makes, of profiles as of open curves. Translated from src/kernel/replicad.ts: `revolveTurn`, `spanText`, `sweepTo`, `profileCentre`, `farthestFrom`, `revolvedShape`, `turnAngle`,
-//! `turnedBack` and `revolvedFaces`.
+//! The turn a revolve makes, of profiles as of open curves.
 
 use crate::fault::{Fault, Result, refused, unsupported};
 use crate::limits::in_range;

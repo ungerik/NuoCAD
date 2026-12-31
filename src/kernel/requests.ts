@@ -1,6 +1,6 @@
 // Every method of GeometryKernel as a request to NuoCAD's kernel module, and the module's answer as what the method
-// returns (docs/kernel-api.md, "Requests"). Data only: src/kernel/module.ts sends the requests, and the comparison and the
-// tests check calls of today's adapter with the same table.
+// returns (docs/kernel-api.md, "Requests"). Data only: src/kernel/module.ts sends the requests, and the comparison of two
+// modules and the tests read recorded calls with the same table.
 //
 // The two sides differ in how a body is written: an object here, an id of its session there. What a caller may leave out
 // here (a tolerance, an option) has its value there.
@@ -131,7 +131,7 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   // c. Sweeps
   sweep: { request: (_, section, path, binormal) => ({ op: "sweep", section, path, binormal }), answer: built },
   sweepPath: {
-    request: (_, section, path, orientation, twist, asSaved) => ({ op: "sweepPath", section, path, orientation, ...(twist === undefined ? {} : { twist }), ...(asSaved === undefined ? {} : { asSaved }) }),
+    request: (_, section, path, orientation, twist) => ({ op: "sweepPath", section, path, orientation, ...(twist === undefined ? {} : { twist }) }),
     answer: built,
   },
   screwSweep: { request: (_, section, frame, axis, pitch, turns) => ({ op: "screwSweep", section, frame, axis, pitch, turns }), answer: built },
@@ -153,7 +153,7 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   reverseFaces: { request: (b, source, faces) => ({ op: "reverseFaces", source: named(b, source), faces }), answer: built },
   patchRegions: { request: (_, profiles, frame) => ({ op: "patchRegions", profiles, frame }), answer: built },
   patchEdges: {
-    request: (b, sources, edges, points, crown, asSaved) => ({ op: "patchEdges", sources: sources.map((s) => named(b, s)), edges, points, crown, ...(asSaved === undefined ? {} : { asSaved }) }),
+    request: (b, sources, edges, points, crown) => ({ op: "patchEdges", sources: sources.map((s) => named(b, s)), edges, points, crown }),
     answer: built,
   },
   trim: { request: (b, source, tool, keep) => ({ op: "trim", source: named(b, source), tool: trimTool(b, tool), keep }), answer: built },
@@ -170,7 +170,7 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   boundaryNetwork: { request: (_, u, v) => ({ op: "boundaryNetwork", u, v }), answer: built },
   surfaceCorner: { request: (b, x, y, shape, trim) => ({ op: "surfaceCorner", a: cornerSide(b, x), b: cornerSide(b, y), shape, trim }), answer: built },
   matchSurface: {
-    request: (b, source, face, target, edges, order, asSaved) => ({ op: "matchSurface", source: named(b, source), face, target: named(b, target), edges, order, ...(asSaved === undefined ? {} : { asSaved }) }),
+    request: (b, source, face, target, edges, order) => ({ op: "matchSurface", source: named(b, source), face, target: named(b, target), edges, order }),
     answer: built,
   },
   fairFaces: { request: (b, source, faces, options) => ({ op: "fairFaces", source: named(b, source), faces, options }), answer: built },
@@ -199,3 +199,6 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   sectionRegions: { request: (b, body, plane) => ({ op: "sectionRegions", body: b.id(body), plane }), answer: own },
   silhouette: { request: (b, body, frame) => ({ op: "silhouette", body: b.id(body), frame }), answer: own },
 };
+
+/** Every method by name: the type of the table keeps it whole. */
+export const METHODS = Object.keys(REQUESTS) as readonly Method[];

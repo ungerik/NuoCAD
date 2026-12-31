@@ -1,5 +1,4 @@
-//! Surface bodies cut. Translated from `trim`, `trimCutter`, `insideTest`, `splitBy` and
-//! `cutTopology` of src/kernel/replicad.ts.
+//! Surface bodies cut.
 
 use super::join::{Named, shell_of};
 use super::topology::{Placed, carried_topology, face_points, nearest, traces_of};

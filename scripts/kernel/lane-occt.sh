@@ -69,9 +69,7 @@ step "the files of a release, packed and checked; nothing is uploaded"
 rm -rf kernel/build/release
 scripts/kernel/publish.sh
 
-step "beside today's adapter"
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts
-step "beside today's adapter, unrelated memory allocated before each call"
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --disturb
+step "whether an answer hangs on what else is in memory: the frozen set, unrelated memory allocated before each call"
+bun scripts/kernel/compare.ts --disturb
 step "whether an operation changes the bodies it is given"
 NUOCAD_KERNEL_INPUTS=1 bun scripts/kernel/compare.ts --second tests/kernel-gate/module-through-bytes.ts

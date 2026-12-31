@@ -1,7 +1,7 @@
 // The change report on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c): what an
 // entry changed, as a diff of the document before and after it. An edit that moves points the agent did not name, splits
 // a region or breaks a later step answers `ok` like any other; the report says what moved, so the agent can decide.
-// Computed once, in PilotCadOps.appendEntry, for every entry that lands; no command computes its own.
+// Computed once, in DesignOps.appendEntry, for every entry that lands; no command computes its own.
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Entry } from "../log/document.js";
@@ -230,7 +230,7 @@ function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry:
     if (omitted) row.deleted_omitted = omitted;
   }
   const decision = entry.kind === "op" && entry.params["sketch"] === a.stepId ? entry.decided?.["sketch"] : undefined;
-  if (isSketchDecision(decision) && decision.incidental?.length) {
+  if (isSketchDecision(decision) && decision.incidental.length) {
     const inferred = constraintRows(a.model.constraints, decision.incidental, a.report.redundant, CHANGED_LIMIT);
     if (inferred.length) row.inferred = inferred;
   }

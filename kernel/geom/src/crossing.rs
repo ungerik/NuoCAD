@@ -1,4 +1,4 @@
-//! Whether the walls of a smooth loft pass through each other. Translated from `loftWallsCross` of src/kernel/replicad.ts.
+//! Whether the walls of a smooth loft pass through each other.
 
 use crate::vec3::{along, cross, dist, dot, len3, sub, unit_or_zero};
 use nuocad_kernel_api::Vec3;

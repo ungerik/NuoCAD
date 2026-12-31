@@ -17,8 +17,7 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
   (`.github/workflows/sketch-solver.yml`: from its release, or built from the sources) and the kernel module
   (`.github/workflows/kernel-module.yml`). For a pull request the module may be built from the sources; here only a
   published one will do, because the app links its release. Nothing below runs unless all of it passes.
-- **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks
-  that `node_modules` holds the library versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
+- **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
   build), checks that `index.html`, `licences.txt`, `favicon.ico`, `oauth-callback.html` and the legal pages are there, that `licences.txt`
   links the source archives' release and the kernel module's and carries the written offer of source (below), that every file `index.html`
@@ -62,13 +61,12 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   `/legal-notice/` and `/privacy/` (each a directory's `index.html`, so Caddy redirects the address without the slash
   to it), revalidated on every request.
 - `/assets/*`: every other file, its name carrying a hash of its content (the scripts, the worker, the stylesheet, the
-  fonts, `nuocad-kernel-*.wasm`, `nuocad-sketch-*.wasm` and, until step KM4 of the kernel plan (removing replicad),
-  `replicad_single-*.wasm`, which only `?kernel=replicad` loads, the demos' `.nuocad` files and pictures). The manifest's
+  fonts, `nuocad-kernel-*.wasm`, `nuocad-sketch-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
   `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a
   switch can still load them.
 - `/assets/nuocad-kernel-*.wasm.br`: the kernel module's 22.9 MB as Brotli at its highest level, 5.2 MB. A host that sends
   the `.br` file beside a file (Caddy's `file_server` with `precompressed br`) answers the `.wasm` address with it. A
-  host that compresses for each visitor has time for a low level only: 7.3 MB. Measured with the kernel before, at 20 Mbit/s
+  host that compresses for each visitor has time for a low level only: 7.3 MB. Measured with the kernel NuoCAD had before, at 20 Mbit/s
   the first solid could be built a second earlier (`scripts/bench-startup.ts`: 3.0 instead of 4.0 s). Without that setting
   the file is only unused, and a browser that does not take Brotli gets what it got before.
 - `/oauth-callback.html`: where Dropbox, OneDrive and Google Drive send a visitor back who signed in
@@ -96,18 +94,16 @@ can reach only the listed providers.
 
 ## The source archives
 
-The app ships OCCT under the LGPL 2.1, which asks for its source beside the program (NOTICE). It is in two files:
+The app ships OCCT under the LGPL 2.1, which asks for its source beside the program (NOTICE). It is in one file, NuoCAD's kernel module, and its source at two places:
 
-- **NuoCAD's kernel module.** Its release, `kernel-<name>`, has the module and one archive with everything that builds it,
+- **The kernel module's release,** `kernel-<name>`, has the module and one archive with everything that builds it,
   `nuocad-kernel-<name>-source.tar.gz` ([kernel-api.md](kernel-api.md#publishing-a-module)). `licences.txt` links both.
-- **`replicad-opencascadejs`,** the kernel before it, until step KM4 of the kernel plan (removing replicad). The rest of this
-  section is about its archives.
+- **OCCT as its authors publish it,** the archive `licenses/sources.txt` pins. The rest of this section is about it.
 
-The three archives `licenses/sources.txt` pins come to about 66 MB, most of the host's 100 MB per
-upload, so nuocad.com does not carry them in each release: they are the assets of one GitHub release of
-ungerik/NuoCAD per version of `licenses/sources.txt`, tagged `lgpl-sources-<first 12 hex of its SHA-256>`
+nuocad.com does not carry the archives in each release, as the host takes 100 MB per upload: what `licenses/sources.txt` pins
+is the assets of one GitHub release of ungerik/NuoCAD per version of `licenses/sources.txt`, tagged `lgpl-sources-<first 12 hex of its SHA-256>`
 (`scripts/lgpl-sources.sh tag`), and the app's `licences.txt` (Help › Licences and source) links that release and
-each archive (`vite.config.ts`). The tag changes only when a library does, so the archives are uploaded once per
+each archive (`vite.config.ts`). The tag changes only when that file does, so its archives are uploaded once per
 library update, not per deploy. The release is not marked latest, so the repository's latest release stays the newest
 version tag. `scripts/lgpl-sources.sh fetch <dir>` and `verify <dir>` fetch and check them by hand.
 
@@ -115,7 +111,7 @@ Those links are LGPL 2.1 section 6(d)'s route ("offer equivalent access to copy 
 the same place"), but from another site than nuocad.com. So nuocad.com's `licences.txt` also carries section 6(c)'s
 route below them: a **written offer** from Erik Unger, valid for at least three years after the last day nuocad.com
 serves NuoCAD with those versions of the libraries. It is open to anyone who received NuoCAD from nuocad.com and gives
-the complete corresponding source of the LGPL libraries in it, including any changes made for NuoCAD, for no more than
+the complete corresponding source of the LGPL library in it, including any changes made for NuoCAD, for no more than
 the cost of the distribution. Requests go to contact@unger.software (the address of the legal notice), naming the
 source releases' tags (`vite.config.ts` `sourceOffer`). The offer binds nuocad.com's operator, so only nuocad.com's
 release carries it: the `nuocad-licences` plugin adds it when `VITE_LEGAL_LINKS` is `nuocad.com`, and
@@ -128,9 +124,9 @@ the kernel module's among them, beside `licences.txt` in `sources/` and carries 
 The desktop app links both releases (`kernel-<name>` and `lgpl-sources-<hash>`). Its download sits on the same
 repository's releases, LGPL 2.1 §6(d)'s "same place". The two source releases are published and checked separately:
 
-- `kernel-<name>` is published by hand from `main` with `scripts/kernel/publish.sh --publish` (with the owner's yes; no
-  workflow publishes it), and checked before every deploy and release by `kernel-module.yml` (`published: true`), which
-  verifies that both the module and its source archive are public and match `SHA256SUMS`.
+- `kernel-<name>` is published by hand from `main` with `scripts/kernel/publish.sh --publish` after every merge that
+  changes it (no workflow publishes it), and checked before every deploy and release by `kernel-module.yml`
+  (`published: true`), which verifies that both the module and its source archive are public and match `SHA256SUMS`.
 - `lgpl-sources-<hash>` is published automatically on a push to `main` by `deploy.yml`'s `sources` job before it calls
   `release.yml`, and `release.yml`'s `publish` job checks that it is public with every pinned file before
   [publishing the version](release.md).

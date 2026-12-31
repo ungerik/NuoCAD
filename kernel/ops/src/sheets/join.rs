@@ -1,5 +1,4 @@
-//! Faces put together and taken apart. Translated from `stitch`, `unstitch`, `reverseFaces`, `shellOf`, `closedShellsSolid`,
-//! `sheetOf` and `sewnSeams` of src/kernel/replicad.ts.
+//! Faces put together and taken apart.
 
 use super::topology::{Placed, carried_topology, face_points, made_role, open_middles, traces_of};
 use super::{Groups, Op, Source, distinct, faces_text, picked_faces};

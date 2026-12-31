@@ -1890,7 +1890,7 @@
     background: color-mix(in oklch, var(--color-primary) 9%, var(--color-card));
   }
 
-  /* Client tabs: the Tabs primitive's segmented list (components/ui/overlays.tsx TabsList, TabsTab). */
+  /* Client tabs: a segmented list. */
   .tutorial-prose .tabs {
     margin: 14px 0 18px;
     overflow: hidden;

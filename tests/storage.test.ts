@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { serializeLog } from "../src/log/file.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { nodeFileHandlers } from "../src/mcp/files.js";
 import { toolContext } from "../src/mcp/context.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -54,7 +54,7 @@ const SAMPLE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const SAMPLE_PNG_2 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6, 5, 4, 3, 2]);
 
 function sampleProject(withPreview = true): Project {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   box(ops);
   const log = serializeLog(ops.entries(), "2026-12-21T12:00:00.000Z");
   const files = new Map<string, Uint8Array>();

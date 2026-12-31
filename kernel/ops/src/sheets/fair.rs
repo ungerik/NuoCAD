@@ -1,5 +1,4 @@
-//! The control points inside free-form faces moved to the shape that bends least. Translated from `fairFaceShapes` of
-//! src/kernel/replicad.ts.
+//! The control points inside free-form faces moved to the shape that bends least.
 
 use super::join::Named;
 use super::{Op, Source, faces_text, picked_faces};

@@ -253,10 +253,10 @@ export interface DesktopApi {
   fetchDesign(url: string): Promise<{ readonly bytes: Uint8Array } | { readonly error: string }>;
   readonly updates: DesktopUpdates;
   readonly agent: DesktopAgent;
-  /** The storage credentials, in the keychain (absent in a preload older than this page). */
-  readonly secrets?: DesktopSecrets;
-  /** Signing in to storage services (absent in a preload older than this page). */
-  readonly cloud?: DesktopCloud;
+  /** The storage credentials, in the keychain. */
+  readonly secrets: DesktopSecrets;
+  /** Signing in to storage services. */
+  readonly cloud: DesktopCloud;
 }
 
 declare global {

@@ -1,5 +1,4 @@
-//! What is read off a body's edges. Translated from src/kernel/replicad.ts: `edgeCurve`, `edgePieces`, `edgesAt`,
-//! `edgeEnds`, `edgeTopology`, and what they call.
+//! What is read off a body's edges.
 
 use crate::curves::curve_of;
 use crate::fault::{Explain, Result};
@@ -19,8 +18,8 @@ fn through<T>(shape: &Shape, at: Vec3, read: impl Fn(&Shape) -> Result<Option<T>
     Ok(edges_of(shape)?.into_iter().filter_map(move |e| one(e).transpose()))
 }
 
-/// What curve an edge runs along; none for the tip of a cone where today's adapter calls it an arc round no number. Where
-/// rounding leaves the points of a tip apart, both call it an arc of no size.
+/// What curve an edge runs along; none for the tip of a cone, which would be an arc round no number. Where
+/// rounding leaves the points of a tip apart, it is an arc of no size.
 pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
     let curve = curve_of(e)?;
     let known = match &curve {
@@ -30,8 +29,8 @@ pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
     Ok(known.then_some(curve))
 }
 
-/// The curve of an edge whose pieces can be read. The pole of a ball is an edge without a curve: today's adapter asks OCCT
-/// for it, which ends the whole kernel.
+/// The curve of an edge whose pieces can be read. The pole of a ball is an edge without a curve, and to ask OCCT
+/// for it ends the whole kernel.
 fn curve_in_pieces(e: &Shape) -> Result<Option<EdgeCurve>> {
     let curve = known_curve(e)?;
     Ok(if matches!(curve, Some(EdgeCurve::Other { .. })) && e.is_degenerated()? { None } else { curve })

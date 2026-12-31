@@ -4,9 +4,9 @@ The build applies these to the OCCT that `licenses/sources.txt` names, in the or
 OCCT and are under its licence, the LGPL 2.1 with Open CASCADE's exception (`licenses/LGPL-2.1.txt`,
 `licenses/OCCT-LGPL-exception.txt`), not under the kernel's.
 
-1 to 5 are the changes of five of the nine patch scripts that the build of today's module applies (opencascade.js,
-`src/patches/` at commit `341fa789`), as plain patches. They change what OCCT answers, or the kernel could not be compared
-with today's without them. The report says which four are left out, and why.
+1 to 5 are the changes of five of the nine patch scripts that opencascade.js applies (`src/patches/` at commit `341fa789`),
+as plain patches. They change what OCCT answers. [docs/kernel-gate-km0.md](../../../docs/kernel-gate-km0.md) says which four
+are left out, and why.
 
 | Patch | What it does | Upstream |
 |---|---|---|

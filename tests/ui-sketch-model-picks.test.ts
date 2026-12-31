@@ -199,7 +199,7 @@ describe("a body's edges and corners picked by the constraint tools", () => {
     expectClose((pos(p)[0] + pos(q)[0]) / 2, 40, 1e-6);
   });
 
-  // A constraint's operand reads a component's first placement (links.ts parseOperand), so a pick on another would hold
+  // A constraint's operand reads a component's first placement (projectedGeometry.ts parseOperand), so a pick on another would hold
   // the point somewhere else than under the pointer.
   it("refuses an edge or a corner in a further placement of its component, and takes the first", async () => {
     await mutated({ op: "sketch.finish", params: {} }, "done");

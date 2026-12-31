@@ -291,7 +291,7 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
   for (let round = 0; report.status === "ok"; round++) {
     let moved: boolean;
     try {
-      const refresh = () => refreshOffsets(m, undefined, options.keepRounded);
+      const refresh = () => refreshOffsets(m);
       moved = refresh();
       // An offset of another offset's copy follows that copy only once the copy has moved: refresh until nothing moves.
       for (let k = 0; moved && k < m.offsets!.length && refresh(); k++);
@@ -412,9 +412,9 @@ const lookupOf = (m: Pick<SketchModel, "curves" | "points">): Lookup => ({ curve
  * where neighbouring copies meet. With `only`, that one offset alone (a new offset placed by the rules every later
  * refresh uses, leaving the others as they are). Returns whether a copy moved. Throws RangeError, changing nothing, when
  * a source is gone or changed kind, an arc or circle would be offset to nothing, the copies no longer meet, or a closed
- * outline's copies would cross where the outline does not; and when an outline of `keepRounded` (SolveOptions) has a corner.
+ * outline's copies would cross where the outline does not.
  */
-export function refreshOffsets(m: SketchModel, only?: OffsetChain, keepRounded?: ReadonlySet<string>): boolean {
+export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   if (!m.offsets?.length) return false;
   const all = m.offsets;
   const picked = (o: OffsetChain) => only === undefined || o === only;
@@ -436,7 +436,6 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain, keepRounded?:
   all.forEach((o, i) => {
     if (!picked(o)) return;
     const plan = o.roles ? planConvex(m, lk, o, distances[i]!, writes) : null;
-    if (!plan && o.roles && keepRounded?.has(o.roles[0]!.output)) fail("the offset's rounded outline is no longer convex and tangent at every corner");
     if (plan) topologies.push(plan);
     else planOffset(lk, ofItsCurves(o), distances[i]!, writes);
   });
@@ -1638,19 +1637,6 @@ function convexBoundary(lk: Lookup, sources: readonly OffsetSource[]): Boundary 
     if (dot(end, next) < 1 - 1e-8 || Math.abs(cross(end, next)) > 1e-6) return null;
   }
   return lines >= 3 && Math.abs(turn - TAU) <= 1e-6 ? { src, orientation, pad } : null;
-}
-
-/** The offsets of `m` whose outlines are rounded all the way round as they stand, each by its first role's id. */
-export function roundedOutlines(m: SketchModel): ReadonlySet<string> {
-  const lk = lookupOf(m);
-  return new Set((m.offsets ?? []).flatMap((o) => {
-    if (!o.roles) return [];
-    try {
-      return convexBoundary(lk, o.sources) ? [o.roles[0]!.output] : [];
-    } catch {
-      return [];
-    }
-  }));
 }
 
 /** A rounded outline whose joints are drawn too far off tangent for its exact copy at a distance (upstream

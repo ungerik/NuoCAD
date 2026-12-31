@@ -2,7 +2,6 @@
 // docs/plans/2026-12-27-occt-kernel-module.md, how two adapters' results of its methods are compared.
 
 import type { FAMILIES } from "../../../src/kernel/generated/api.js";
-import type { Tessellation } from "../../../src/kernel/types.js";
 import { made, type Comparison, type Rules } from "../compare.js";
 
 type Family = (typeof FAMILIES)["solids"][number];

@@ -2,11 +2,12 @@
 // each with Recover and Discard; Later (also Esc) keeps them for the next start. Modal in the Preferences frame as
 // ImportReportWindow is.
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { ago, closeRecovery, confirmDiscard, discardCopies, placeName, recoverDesign, useRecovery } from "../autosave";
 import type { KeptCopy } from "../keptCopies";
 import { errorText } from "../../util/error";
+import { useModal } from "./modal";
 
 export function RecoveryWindow() {
   const open = useRecovery((s) => s.open);
@@ -17,27 +18,8 @@ function Recovery() {
   const copies = useRecovery((s) => s.copies);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const backdrop = useRef<HTMLDivElement>(null);
   const later = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const own = backdrop.current;
-    if (!own?.parentElement) return;
-    const before = document.activeElement;
-    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
-    for (const c of others) c.setAttribute("inert", "");
-    later.current?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") e.preventDefault(), closeRecovery();
-      e.stopPropagation();
-    };
-    addEventListener("keydown", key, true);
-    return () => {
-      removeEventListener("keydown", key, true);
-      for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
-    };
-  }, []);
-
+  const backdrop = useModal(true, later, closeRecovery);
   const run = async (work: () => Promise<string | null>) => {
     setBusy(true);
     setError(null);

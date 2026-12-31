@@ -24,7 +24,7 @@ const MAX_PROFILES = 10_000;
 
 const setKey = (ids: Iterable<string>): string => [...new Set(ids)].sort().join("\u0000");
 
-/** Whether a recorded pick may be built from pieces: a step saved before they were recorded has no `holes`, and fails as it did. */
+/** Whether a recorded pick may be built from pieces: one given as `{curves}` alone has no `holes`, and fails where they do. */
 export function isKeptPick(x: unknown): x is KeptPick {
   if (x === null || typeof x !== "object") return false;
   const { curves, holes, beside } = x as { curves?: unknown; holes?: unknown; beside?: unknown };

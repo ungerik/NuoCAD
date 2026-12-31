@@ -10,11 +10,11 @@ import { readObj } from "./read/obj.js";
 import { isPly, readPly } from "./read/ply.js";
 import { isZip, read3mf } from "./read/threemf.js";
 import { isGlb, isGltfJson, readGltf } from "./read/gltf.js";
-import { MESH_READING, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshReading, type MeshUnit } from "./read/types.js";
+import { MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
 import { MAX_MESH_COORDINATE, defectPlaces, meshBox, meshDefects, meshKind, orientMesh, weldMesh, type MeshDefects, type MeshKind, type TriMesh } from "./trimesh.js";
 import type { Vec3 } from "../kernel/types.js";
 
-export { MESH_FORMATS, MESH_READING, MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshReading, type MeshUnit } from "./read/types.js";
+export { MESH_UNITS, MeshReadError, type MeshFile, type MeshFormat, type MeshUnit } from "./read/types.js";
 
 /** The format of a mesh file by its bytes, or null: GLB and 3MF (a zip) by their magic, PLY by its header, binary STL
  *  by its size, ASCII STL by "solid" and facets, a .gltf as JSON with an asset, OBJ as text with `v` and `f` lines. */
@@ -31,11 +31,10 @@ export function sniffMeshFormat(bytes: Uint8Array): MeshFormat | null {
   return null;
 }
 
-/** The file's meshes as written; `defaultName` names a mesh the file leaves unnamed (an STL's, a PLY's);
- *  `reading`: the way an OBJ's or PLY's faces and a glTF's nodes are read (MeshReading), default today's. */
-export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName: string, reading = MESH_READING): MeshFile {
+/** The file's meshes as written; `defaultName` names a mesh the file leaves unnamed (an STL's, a PLY's). */
+export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName: string): MeshFile {
   try {
-    return readMeshFileAs(bytes, format, defaultName, reading);
+    return readMeshFileAs(bytes, format, defaultName);
   } catch (e) {
     // A file the reader did not foresee (a JSON field of the wrong type, a count too large to allocate) is still the
     // file's fault, not the importer's: callers handle a MeshReadError.
@@ -44,23 +43,23 @@ export function readMeshFile(bytes: Uint8Array, format: MeshFormat, defaultName:
   }
 }
 
-function readMeshFileAs(bytes: Uint8Array, format: MeshFormat, defaultName: string, reading: MeshReading): MeshFile {
+function readMeshFileAs(bytes: Uint8Array, format: MeshFormat, defaultName: string): MeshFile {
   switch (format) {
     case "stl": {
       const r = readStl(bytes, defaultName);
       return { format, meshes: [r.mesh], warnings: r.warnings };
     }
     case "obj":
-      return { format, ...readObj(bytes, defaultName, reading) };
+      return { format, ...readObj(bytes, defaultName) };
     case "ply":
-      return { format, meshes: [readPly(bytes, defaultName, reading)], warnings: [] };
+      return { format, meshes: [readPly(bytes, defaultName)], warnings: [] };
     case "3mf": {
       const r = read3mf(bytes);
       return { format, meshes: r.meshes, warnings: r.warnings, ...(r.unit ? { unit: r.unit } : {}) };
     }
     case "gltf":
     case "glb":
-      return { format, ...readGltf(bytes, defaultName, reading), unit: "m", up: "y" };
+      return { format, ...readGltf(bytes, defaultName), unit: "m", up: "y" };
   }
 }
 

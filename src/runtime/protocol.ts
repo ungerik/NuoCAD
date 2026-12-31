@@ -2,7 +2,7 @@
 // sends requests; the runtime owns the document, the kernel and the solver and answers with values. A Web Worker
 // carries the messages in the browser; tests call CadRuntime directly.
 
-import type { SolidcraftReport } from "../solidcraft/convert.js";
+import type { SolidcraftReport } from "../solidcraftImport/convert.js";
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
@@ -110,11 +110,6 @@ export interface StepParams {
   /** What an extrude's, fillet's or shell's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];
-  /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
-   *  profiles and recorded nothing takes every profile. */
-  readonly nested?: true;
-  /** A chamfer made while every corner of three was cut flat: without `corner` its corners stay so. */
-  readonly flatCorners?: true;
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };
@@ -201,7 +196,7 @@ export type Request =
   | { readonly kind: "snapshot"; readonly refresh?: boolean }
   /** The document's state alone (getState): what a snapshot holds without the sketches, bodies and meshes drawn. */
   | { readonly kind: "state" }
-  /** The log's entries after revision `since` (default 0), at most `limit` (PilotCadOps.history). */
+  /** The log's entries after revision `since` (default 0), at most `limit` (DesignOps.history). */
   | { readonly kind: "history"; readonly since?: number; readonly limit?: number }
   /** What became of a mutation sent with `operationId`: committed (with its result while it is kept), or unknown. */
   | { readonly kind: "operation"; readonly operationId: string }
@@ -225,7 +220,7 @@ export type Request =
    *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
   /** `over`: the document and revision it may replace; refused when another is open by now, or the design has changed. */
   | { readonly kind: "open"; readonly log: string; readonly assets?: Readonly<Record<string, Uint8Array>>; readonly over?: DesignMark }
-  /** Builds the design of a solidcraft file (`.sc`, src/solidcraft/) as NuoCAD steps beside the open document, which it
+  /** Builds the design of a solidcraft file (`.sc`, src/solidcraftImport/) as NuoCAD steps beside the open document, which it
    *  leaves alone: the answer's log and assets are for an `open`, and its `over` what was open as it began. Answered by CadRuntime.aside, not handle, once the kernel is there. */
   | { readonly kind: "design.convert"; readonly bytes: Uint8Array }
   /** An image's or a STEP file's bytes into the open document's assets (src/ops/assets.ts), an image checked as a canvas

@@ -5,20 +5,20 @@
 // (product_header) at b01cd9515700 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): FILE_NAME names
 // the file and carries the design's author and organization, FILE_DESCRIPTION its description (`NuoCAD model` when it has
 // none), each header field one line. The time stamp is NuoCAD's (owner, 2026-12-20; upstream leaves it empty): the UTC
-// time of the log entry the head is on, so the same revision gives the same bytes. OCCT writes the entities (src/kernel/replicad.ts writeStep); this module replaces OCCT's header and writes
-// every character past ASCII as the standard's \X2\ or \X4\ escape (OCCT writes UTF-8 bytes, which edition 2 readers
-// refuse).
+// time of the log entry the head is on, so the same revision gives the same bytes. OCCT writes the entities (the kernel's
+// writeStep); this module replaces OCCT's header and writes every character past ASCII as the standard's \X2\ or \X4\
+// escape (OCCT writes UTF-8 bytes, which edition 2 readers refuse).
 //
 // Product data, NuoCAD's (owner, 2026-12-20; upstream writes a product's name alone): PRODUCT.id is the part number,
 // PRODUCT.name the name, PRODUCT.description the description and PRODUCT_DEFINITION_FORMATION.id the revision, written
-// into OCCT's text (withProductData: replicad-opencascadejs binds no StepBasic product classes) and read from a file's
+// into OCCT's text (withProductData) and read from a file's
 // text (readStepText's `root`, stepPartProperties). A part without a number has an empty id, as upstream writes it
 // (owner, 2026-12-25).
 //
 // The names an import gives its bodies follow upstream's `names: auto` (crates/engine/src/cmd/file.rs insert_step at the
 // same commit): a solid's own name where it is meaningful, else its product's, a placeholder (empty, a bare number, an
 // exporter's "translator" or "Open CASCADE" name) giving way. OCCT's reader keeps no names, so they are read from the text
-// by entity number, and the kernel says which entity each body came from (ReplicadKernel.readStep).
+// by entity number, and the kernel says which entity each body came from (GeometryKernel.readStep).
 
 /** The most bodies one file.insert_step brings: the most steps a builder may generate (cadops.ts MAX_GENERATED_STEPS,
  *  held equal by tests/step-import.test.ts), so a larger file is refused with its count rather than the builder's limit. */
@@ -301,7 +301,7 @@ export interface StepText {
   readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
-  /** The instances the file's colours are read from (stepPaint), by entity number, in the file's order: its styles and
+  /** The instances the file's colours are read from (stepPaints), by entity number, in the file's order: its styles and
    *  colours, and the solids', shells' and faces' lists that place a face; none when the file styles nothing. */
   readonly styling?: ReadonlyMap<number, StepInstance>;
   /** The file's top product: its one product, or the one product an assembly places no other in (no
@@ -320,7 +320,7 @@ export interface StepProduct {
   readonly partNumber?: string;
 }
 
-/** An instance of the file as stepPaint reads it: its type, and its text from its number to its closing parenthesis. */
+/** An instance of the file as stepPaints reads it: its type, and its text from its number to its closing parenthesis. */
 export interface StepInstance {
   readonly type: string;
   readonly text: string;
@@ -455,7 +455,7 @@ export function readStepText(bytes: Uint8Array): StepText {
   return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed, partNumbers), ...(styling.size ? { styling } : {}) };
 }
 
-/** A parameter of an instance as stepPaint reads it: a reference `#n`, a string (its text between the quotes, unread), a
+/** A parameter of an instance as stepPaints reads it: a reference `#n`, a string (its text between the quotes, unread), a
  *  number, a list, a typed value `NAME(…)`, an enumeration `.NAME.`; `$` and `*` are null. */
 type StepParam = { readonly ref: number } | { readonly str: string } | { readonly enumeration: string } | number | null | readonly StepParam[] | { readonly typed: string; readonly args: readonly StepParam[] };
 
@@ -728,7 +728,7 @@ export interface StepShapeFaces {
 }
 
 /**
- * What the file paints each of `shapes` with, in their order (stepPaint). The kernel's reader makes a body of each shell of
+ * What the file paints each of `shapes` with, in their order. The kernel's reader makes a body of each shell of
  * a surface model, all with the model's number: the k-th of them takes the model's k-th shell's faces. A face is found by
  * its place in its solid's shells, the order the kernel's reader keeps: where the file lists another number of faces than
  * the body has (the reader healed or split some), no face is painted. A file whose styles cannot be read paints nothing.
@@ -755,11 +755,6 @@ export function stepPaints(t: StepText, shapes: readonly StepShapeFaces[]): (Ste
     // Colours are a dressing: a file whose styles break the reader still brings its shapes in.
     return shapes.map(() => null);
   }
-}
-
-/** What the file paints the one shape of `entity` with, of `faceCount` faces (stepPaints). */
-export function stepPaint(t: StepText, entity: number | null, faceCount: number): StepPaint | null {
-  return stepPaints(t, [{ entity, faceCount }])[0]!;
 }
 
 /** What one body of an export is called and the looks it shows, by name: its own (absent: none) and its faces' by index. */

@@ -165,9 +165,9 @@ export function isBodyMass(kg: unknown): kg is number {
 /** Copy `copy` of body `source` weighs what body.mass says of the source as the copy is made (upstream
  *  copy_keeps_appearance_for and mirror: the copies of a pattern of bodies, of a move and of a mirror; those of a pattern of
  *  features, copies of several bodies joined with each other and a split's further pieces weigh what their material says).
- *  `leftOut` false: it counts though the source is left out, as the copy of a mirror saved before #39806 was ported does. */
-export function copyMass(t: MaterialTable, copy: { readonly maker: string; readonly name: string }, source: string, leftOut = true): void {
-  if (leftOut && t.leftOut.has(source)) t.leftOut.set(copy.maker, copy.name);
+ *  It stays out of the mass where the source is left out (upstream #39806). */
+export function copyMass(t: MaterialTable, copy: { readonly maker: string; readonly name: string }, source: string): void {
+  if (t.leftOut.has(source)) t.leftOut.set(copy.maker, copy.name);
   const kg = t.given.get(source);
   if (kg !== undefined) t.given.set(copy.maker, kg);
 }

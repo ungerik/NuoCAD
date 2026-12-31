@@ -155,7 +155,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   Change Parameters, File › Change Parameters…). `inspect.parameter_variants` tries named sets of
   values in a copy of the design and says what volume and how many bodies each gives and what breaks;
   `inspect.parameter_sweep` says at which values of one parameter something breaks.
-- **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
+- **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `kernel/geom/src/fair.rs`,
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
   (`surface.extrude`, `surface.revolve`, `surface.sweep`, `surface.loft`) and `surface.thicken`, which makes a solid of
   one; the tools for open shells, an imported STEP shell included (stitch into a solid, unstitch, reverse normal,
@@ -366,7 +366,7 @@ page in one, and all four are skipped without it (`NUOCAD_CHROME` names one the 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `solidcraft`, `log`, `ops`, `project`,
+Top-level layout: `src/` (`kernel`, `sketch`, `mesh`, `formats`, `extensions`, `solidcraftImport`, `log`, `ops`, `project`,
 `storage`, `runtime`, `mcp`, `lib`, `ui`, `electron`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and
 the software renderer for agent pictures), and the shared helpers in `geom` and `util`), `spec/` (CAD API types,
 generated catalogue, examples),
@@ -426,15 +426,14 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them in two GitHub
-releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as replicad has it, with
-replicad and opencascade.js, pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
-module and its OCCT source archive) — together with a written offer of the same source, valid for at
+releases that its `licences.txt` links — `lgpl-sources-<hash>` (OCCT as its authors publish it,
+pinned in `licenses/sources.txt`) and `kernel-<name>` (NuoCAD's kernel
+module and the source archive that builds it, OCCT included) — together with a written offer of the same source, valid for at
 least three years ([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the
 same repository's releases, links the same two releases; its `licences.txt` adds Electron's licence
 and a written offer of the source of Electron's own LGPL libraries. A host that ships the `nuocad`
 package's kernel module must provide its notices (`dist/lib/nuocad-kernel.LICENCES.txt`) and its
-source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver); one that also bundles the
-optional replicad peers must provide notices and sources for the versions it ships.
+source (and `dist/lib/sketch-solver.LICENCES.txt` for the sketch solver).
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft, T3 Code and other upstream sources: [ATTRIBUTION.md](ATTRIBUTION.md)

@@ -3,7 +3,7 @@
 // that OCCT reads the file as the words say.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { stepNotes } from "../src/ops/stepNotes.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -11,14 +11,14 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 
 /** A box of 40 × 30 × 10 mm as file.export_step writes it. */
 function boxStep(): string {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   box(ops, { name: "Part", distance: 10 });
   return must(ops.file.exportStep({ name: "Widget" })).data;
 }
 
 /** A frustum 10 high from radius 10 to 10 - 10·tan 20°, whose cone's semi angle the file gives in radians. */
 function coneStep(): string {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "the base")));
   must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -40,12 +40,12 @@ const added = (text: string, entities: string) => swap(text, /ENDSEC;\s*END-ISO-
 
 /** `text` brought in by file.insert_step: the bodies' volumes and what the reply warned of. */
 function imported(text: string): { volumes: number[]; warnings: readonly string[] } {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const r = must(ops.execute("file.insert_step", { path: must(ops.addAsset(bytes(text))).asset, name: "F" }, meta(ops, "bring it in")));
   return { volumes: ops.getState().bodies.map((b) => b.measures.volume_mm3!), warnings: r.warnings };
 }
 function refusedImport(text: string): string {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   return refused(ops.execute("file.insert_step", { path: must(ops.addAsset(bytes(text))).asset }, meta(ops, "bring it in")), "BadParams").what;
 }
 const contextOf = (text: string) => /#(\d+) = \( ?GEOMETRIC_REPRESENTATION_CONTEXT\(3\)/u.exec(text)![1]!;

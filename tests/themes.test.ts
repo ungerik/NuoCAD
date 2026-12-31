@@ -24,7 +24,6 @@ import {
 import {
   applyThemeCss,
   detachThemeCss,
-  themeCssLoadsRemoteFiles,
   themeCssValueFetches,
 } from "../src/ui/theme/cssSanitizer.js";
 import {
@@ -482,20 +481,24 @@ describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
     const adoptedText = () =>
       document.adoptedStyleSheets.flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n");
 
-    expect(themeCssLoadsRemoteFiles(`@import url("https://attacker.example/leak.css");`)).toBe(true);
     // CSS hex/backslash escape vectors are caught without breaking escaped class selectors.
-    for (const escaped of [
+    for (const remote of [
+      `@import url("https://attacker.example/leak.css");`,
+      `body { background: url("https://attacker.example/a.png"); }`,
       `@\\69mport "https://attacker.example/leak.css";`,
       `body { background: u\\72l("https://attacker.example/leak.png"); }`,
       `body { background: \\75rl("https://attacker.example/leak.png"); }`,
       `body { background: image-s\\65t("https://attacker.example/leak.png" 1x); }`,
       `@font-face { font-family: x; src: \\73rc("https://attacker.example/f.woff2"); }`,
     ]) {
-      expect(themeCssLoadsRemoteFiles(escaped), escaped).toBe(true);
+      applyThemeCss(`${remote} .kept { color: red; }`);
+      expect(adoptedText(), remote).not.toContain("attacker.example");
+      // A sheet that imports another is refused whole by the tests' DOM; a browser skips the import.
+      if (!/mport/.test(remote)) expect(adoptedText(), remote).toContain(".kept");
     }
-    expect(themeCssLoadsRemoteFiles(`.w-1\\/2 { color: red; }`)).toBe(false);
-    expect(themeCssLoadsRemoteFiles(`body { background: url("https://example.com/a.png"); }`)).toBe(true);
-    expect(themeCssLoadsRemoteFiles(`body { background: url("data:image/svg+xml,<svg/>"); }`)).toBe(false);
+    applyThemeCss(`.w-1\\/2 { color: red; } body { background-image: url("data:image/svg+xml,<svg/>"); }`);
+    expect(adoptedText()).toContain(".w-1\\/2");
+    expect(adoptedText()).toContain("data:image/svg+xml");
     expect(themeCssValueFetches(`image-set("a.png" 1x)`)).toBe(true);
 
     // Runtime defense-in-depth (host theme CSS): strips flat url(), var()-pending shorthands, custom properties,
@@ -729,7 +732,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
     }
   });
 
-  it("blocks escaped unquoted url() smuggling in themeCssLoadsRemoteFiles and scopes adopted theme CSS to .nuocad-root", () => {
+  it("blocks escaped unquoted url() smuggling and scopes adopted theme CSS to .nuocad-root", () => {
     // Regression: backslash-escaped paren or escaped url( function names must not smuggle remote url() or @import.
     for (const vector of [
       "a { background: url(data:x\\)/*); background: url(https://evil.example/x); /* */ }",
@@ -738,12 +741,11 @@ describe("two-tier CAD token bridge and DOM application", () => {
       'a { background: u\\72l(data:x" ); } @import "https://evil.example/a.css"; /* " */',
       'a { background: \\75rl(data:x" ); background: url(https://evil.example/x); }',
     ]) {
-      expect(themeCssLoadsRemoteFiles(vector), vector).toBe(true);
+      applyThemeCss(vector);
+      expect(document.adoptedStyleSheets.flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n"), vector).not.toContain("evil.example");
     }
+    detachThemeCss();
     expect(themeCssValueFetches('u\\72l(data:x" ); url(https://evil.example/x)')).toBe(true);
-    expect(themeCssLoadsRemoteFiles("a { background: url(data:image/png;base64,AAAA); filter: url(#clip); }")).toBe(
-      false,
-    );
 
     // Regression: adopted theme CSS must be scoped to .nuocad-root so host elements outside NuoCAD stay unaffected.
     const beforeCount = document.adoptedStyleSheets.length;

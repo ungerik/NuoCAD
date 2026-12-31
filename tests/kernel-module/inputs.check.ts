@@ -3,13 +3,11 @@
 // here are the cases in which OCCT writes into its input.
 
 import { describe, expect, it } from "vitest";
-import { initReplicadKernel } from "../../src/kernel/replicad.js";
 import { KernelFailure, type Body } from "../../src/kernel/types.js";
-import { bytesOf, partsIn, partsOf } from "../kernel-gate/carried.js";
 import { at, FLAT } from "./exercise.js";
-import { openModule } from "./module.js";
+import { openModule, partsIn, savedBody } from "./module.js";
 
-const kernel = await openModule(), today = await initReplicadKernel();
+const kernel = await openModule();
 const box = () => kernel.primitive({ kind: "box", size: [40, 30, 20] }, FLAT);
 
 /** Whether `f` built something. It must leave the bytes of `body` as they are. */
@@ -61,25 +59,17 @@ describe("the body an operation is given stays as it is", () => {
 });
 
 describe("a thickened sheet", () => {
-  /** How many parts a flat sheet and the solids made of it to either side have together. */
-  const parts = (k: typeof kernel | typeof today, count: (bodies: readonly Body[]) => number) => {
-    const { body, topology } = k.primitive({ kind: "box", size: [40, 30, 20] }, FLAT), sheet = k.offsetFaces({ body, topology }, [0], 0, 1e-4, false, false);
-    const [up, down] = [1, -1].map((t) => k.thicken(sheet.body, t, false, sheet.topology).body) as [Body, Body];
-    return [[sheet.body], [up], [sheet.body, up], [up, down]].map(count);
-  };
-
-  it("has as many parts in common with its solids as today", () => {
-    expect(parts(kernel, (b) => partsIn(kernel.writeBodies(b)))).toEqual(parts(today, (b) => partsOf(b)));
+  it("has the sheet's face in common with a solid made of it to either side", () => {
+    const { body, topology } = box(), sheet = kernel.offsetFaces({ body, topology }, [0], 0, 1e-4, false, false);
+    const [up, down] = [1, -1].map((t) => kernel.thicken(sheet.body, t, false, sheet.topology).body) as [Body, Body];
+    expect([[sheet.body], [up], [sheet.body, up], [up, down]].map((bodies) => partsIn(kernel.writeBodies(bodies)))).toEqual([11, 34, 35, 58]);
   });
 });
 
 describe("a body that holds one face twice", () => {
   it("has each of its faces once, for the number of a face", () => {
-    const { body } = today.primitive({ kind: "box", size: [40, 30, 20] }, FLAT);
-    // A compound with the box in it twice.
-    const [twice] = kernel.readBodies(bytesOf([body, body])) as [Body];
-    const topology = kernel.topology(twice), count = topology.faces.length;
-    expect(count).toBe(6);
+    const twice = savedBody(kernel, "spline_cylinder_twice"), topology = kernel.topology(twice), count = topology.faces.length;
+    expect(count).toBe(3);
     expect(() => kernel.offsetFaces({ body: twice, topology }, [count], 0, 1e-4, false, false)).toThrow(`the body has no face ${count} (it has ${count})`);
     expect(() => kernel.shell(twice, [count], { thickness: 1, direction: "inside", tangentChain: true })).toThrow(`the body has no face ${count} (it has ${count})`);
   });

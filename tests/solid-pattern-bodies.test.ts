@@ -5,34 +5,34 @@
 
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../src/kernel/types.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 type P = Record<string, unknown>;
 const RECT = "solid.pattern.rectangular", RING = "solid.pattern.circular";
-const run = (ops: PilotCadOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
-const tried = (ops: PilotCadOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
-const amended = (ops: PilotCadOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
-const cube = (ops: PilotCadOps, p: P = {}) => run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube", ...p });
-const bodies = (ops: PilotCadOps) => ops.getState().bodies;
-const names = (ops: PilotCadOps) => bodies(ops).map((b) => b.name);
-const at = (ops: PilotCadOps, name: string): Vec3 => bodies(ops).find((b) => b.name === name)!.measures.bbox.min as Vec3;
-const volume = (ops: PilotCadOps) => bodies(ops).reduce((v, b) => v + b.measures.volume_mm3!, 0);
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const lookOf = (ops: PilotCadOps) => names(ops).map((name) => JSON.stringify((must(ops.appearance.chain({ target: { body: name } })) as { steps: { look: unknown }[] }).steps.map((s) => s.look)));
+const run = (ops: DesignOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
+const tried = (ops: DesignOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
+const amended = (ops: DesignOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
+const cube = (ops: DesignOps, p: P = {}) => run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube", ...p });
+const bodies = (ops: DesignOps) => ops.getState().bodies;
+const names = (ops: DesignOps) => bodies(ops).map((b) => b.name);
+const at = (ops: DesignOps, name: string): Vec3 => bodies(ops).find((b) => b.name === name)!.measures.bbox.min as Vec3;
+const volume = (ops: DesignOps) => bodies(ops).reduce((v, b) => v + b.measures.volume_mm3!, 0);
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const lookOf = (ops: DesignOps) => names(ops).map((name) => JSON.stringify((must(ops.appearance.chain({ target: { body: name } })) as { steps: { look: unknown }[] }).steps.map((s) => s.look)));
 const message = (r: ReturnType<typeof tried>): string => (r.ok ? "it landed" : JSON.stringify(r.error));
 
-function fresh(p: P = {}): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function fresh(p: P = {}): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   cube(ops, p);
   return ops;
 }
 
 /** Where the copies of a 10 mm cube at the origin lie, sorted, as upstream's rectangular_offsets gives them. */
-function offsets(ops: PilotCadOps): [number, number][] {
+function offsets(ops: DesignOps): [number, number][] {
   return bodies(ops).filter((b) => b.name !== "Cube").map((b): [number, number] => [b.measures.bbox.min[0], b.measures.bbox.min[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
-function expectOffsets(p: P, want: ([number, number] | number)[], tol = 1e-6): PilotCadOps {
+function expectOffsets(p: P, want: ([number, number] | number)[], tol = 1e-6): DesignOps {
   const ops = fresh();
   run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], ...p });
   const got = offsets(ops);
@@ -41,7 +41,7 @@ function expectOffsets(p: P, want: ([number, number] | number)[], tol = 1e-6): P
   return ops;
 }
 
-function expectReopens(ops: PilotCadOps): void {
+function expectReopens(ops: DesignOps): void {
   const cold = reopened(ops);
   expect(cold.getState().steps.map((s) => [s.stepId, s.status])).toEqual(ops.getState().steps.map((s) => [s.stepId, s.status]));
   expect(cold.getState().bodies).toEqual(ops.getState().bodies);
@@ -91,13 +91,13 @@ describe("patterns of bodies", () => {
 
   it("fits a total length, the bodies' width included", () => {
     expectOffsets({ distance1: "count_total", count1: 3, extent1: "59.74 mm" }, [24.87, 49.74]);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.sphere", { radius: 5, center: [0, 0, 0], name: "Ball" });
     run(ops, RECT, { bodies: ["Ball"], dir1: [3, 4, 0], distance1: "count_total", count1: 3, extent1: 59.74 });
     expectClose(at(ops, "Ball (2)").map((x) => x + 5), [14.922, 19.896, 0], 1e-4);
     expectClose(at(ops, "Ball (3)").map((x) => x + 5), [29.844, 39.792, 0], 1e-4);
     // A body that gets wider keeps the total: the last copy ends where it did.
-    const wide = new PilotCadOps(kernel, solver);
+    const wide = new DesignOps(kernel, solver);
     run(wide, "parameters.add", { name: "w", expression: "10 mm" });
     cube(wide, { length: "w" });
     run(wide, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], distance1: "count_total", count1: 3, extent1: 59.74 });
@@ -114,7 +114,7 @@ describe("patterns of bodies", () => {
     expectOffsets({ ...list, count1: 4, alignment: "center" }, [-10, 10, 30]);
     expectOffsets({ ...list, count1: 4, alignment: "center", reversed: true }, [-30, -10, 10]);
     expectOffsets({ ...list, count1: 5, alignment: "left" }, [-70, -60, -30, -10]);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "parameters.add", { name: "gap", expression: "10 mm" });
     cube(ops, { length: 2, width: 2, height: 2 });
     run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], distance1: "count_list", count1: 4, spacing_list1: ["gap", "2 * gap"] });
@@ -172,8 +172,8 @@ describe("patterns of bodies", () => {
 });
 
 describe("a pattern's copies", () => {
-  const row = (ops: PilotCadOps, p: P = {}) => run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 4, spacing1: 10 * 2, ...p });
-  const placed = (ops: PilotCadOps) => bodies(ops).slice(1).map((b) => [b.name, Math.round(b.measures.bbox.min[0])]);
+  const row = (ops: DesignOps, p: P = {}) => run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 4, spacing1: 10 * 2, ...p });
+  const placed = (ops: DesignOps) => bodies(ops).slice(1).map((b) => [b.name, Math.round(b.measures.bbox.min[0])]);
 
   it("keep their names when one of them is skipped", () => {
     const ops = fresh();
@@ -319,7 +319,7 @@ describe("a pattern that joins", () => {
   });
 
   it("keeps the threads of every body it joins", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, x] of [["A", 0], ["B", 20]] as const) {
       run(ops, "solid.box", { length: 20, width: 20, height: 10, corner: [x, 0, 0], name });
       run(ops, "solid.hole", { position: [x + 10, 10, 10], direction: [0, 0, -1], thread: "M6x1", targets: [name] });
@@ -411,7 +411,7 @@ describe("where a pattern's axis and copies are read", () => {
   });
 
   it("puts a copy in the component of its body and moves with the component it was made in", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const part = must(ops.execute("component.create", { name: "Arm", activate: true }, meta(ops, "a part")));
     cube(ops);
     const r = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 });
@@ -430,14 +430,14 @@ describe("where a pattern's axis and copies are read", () => {
 
 describe("a pattern in a component", () => {
   /** A part holding a cube and its two copies, and what `more` does before it is copied. */
-  function part(p: P = {}): { ops: PilotCadOps; part: string; pattern: string } {
-    const ops = new PilotCadOps(kernel, solver);
+  function part(p: P = {}): { ops: DesignOps; part: string; pattern: string } {
+    const ops = new DesignOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Arm", activate: true }).feature;
     cube(ops);
     const pattern = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20, ...p }).feature;
     return { ops, part, pattern };
   }
-  const inPart = (ops: PilotCadOps, component: string | undefined) => bodies(ops).filter((b) => b.component === component);
+  const inPart = (ops: DesignOps, component: string | undefined) => bodies(ops).filter((b) => b.component === component);
   const boxOf = (b: { measures: { bbox: { min: readonly number[]; max: readonly number[] } } }) => [...b.measures.bbox.min, ...b.measures.bbox.max].map((x) => Math.round(x * 1e6) / 1e6 + 0);
 
   it("is copied with it by Paste New, the names it gave its copies made free ones", () => {
@@ -466,7 +466,7 @@ describe("a pattern in a component", () => {
   });
 
   it("goes with it when the part is mirrored, moved to another part or deleted", () => {
-    const { ops, part: arm, pattern } = part();
+    const { ops, pattern } = part();
     run(ops, "component.activate", { component: "root" });
     const twin = run(ops, "component.mirror", { components: ["Arm"], plane: "YZ", as: "opposite_hand" });
     expect(twin.evaluation.status).toBe("ok");
@@ -487,7 +487,7 @@ describe("a pattern in a component", () => {
   });
 
   it("turns and steps in the part's own frame when the part moves after it was made", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     // A part turned a quarter back about Z: the world's X is its own Y.
     const quarter = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0];
     const arm = run(ops, "component.create", { name: "Arm", activate: true, transform: quarter }).feature;
@@ -532,8 +532,8 @@ describe("what a copy takes over from its body", () => {
 
 describe("patterns and Split Body", () => {
   const cut = (x: number): P => ({ origin: [x, 0, 0], normal: [1, 0, 0] });
-  const each = (ops: PilotCadOps) => Object.fromEntries(bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
-  const halves = (ops: PilotCadOps): string => run(ops, "solid.split_body", { body: "Cube", plane: cut(5) }).feature!;
+  const each = (ops: DesignOps) => Object.fromEntries(bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
+  const halves = (ops: DesignOps): string => run(ops, "solid.split_body", { body: "Cube", plane: cut(5) }).feature!;
 
   it("copies the pieces of a split body, which follow the cut", () => {
     const ops = fresh(), split = halves(ops);
@@ -585,10 +585,10 @@ describe("patterns and Split Body", () => {
 });
 
 describe("a pattern's step where a command takes the bodies of steps", () => {
-  const each = (ops: PilotCadOps) => bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
+  const each = (ops: DesignOps) => bodies(ops).map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
 
   it("stands for every copy, however many there are", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     run(ops, "solid.box", { length: 200, width: 20, height: 5, corner: [-5, -5, -5], name: "Plate" });
     const c = cube(ops).feature!, row = run(ops, RECT, { bodies: ["Cube"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }).feature!;
     const joined = run(ops, "solid.combine", { target: "Plate", tool_features: [row] });

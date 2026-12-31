@@ -1,9 +1,9 @@
 // Trim, Trim Along Path, Break and Extend, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (remove_piece,
-// trim_path, break_cmd, grow_line), called through PilotCadOps as an agent would. Each closed result is extruded to check that it makes the
+// trim_path, break_cmd, grow_line), called through DesignOps as an agent would. Each closed result is extruded to check that it makes the
 // profile expected.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, sharedEndAt, trimAlong, trimPath, trimPathRun, trimPiece } from "../src/sketch/modify.js";
@@ -12,17 +12,17 @@ import { addArc, addCircle, addLine, addPoint, curveRolePoint, emptySketch, MAX_
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
 
-const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
-const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
-const curve = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id);
+const view = (ops: DesignOps) => ops.sketches().at(-1)!;
+const pos = (ops: DesignOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const curve = (ops: DesignOps, id: string) => view(ops).curves.find((c) => c.id === id);
 /** The open sketch as a model, for the geometry helpers. */
-const model = (ops: PilotCadOps) => ({ points: view(ops).points.map((p) => ({ ...p, pos: [...p.pos] as [number, number] })), curves: [...view(ops).curves], constraints: [...view(ops).constraints], counters: {} }) as never;
+const model = (ops: DesignOps) => ({ points: view(ops).points.map((p) => ({ ...p, pos: [...p.pos] as [number, number] })), curves: [...view(ops).curves], constraints: [...view(ops).constraints], counters: {} }) as never;
 
 describe("curve geometry", () => {
   it("finds crossings of lines and circles, and a touch within the tolerance", () => {
@@ -124,14 +124,14 @@ describe("sketch.trim", () => {
 
 describe("sketch.trim.path", () => {
   /** The sketch as compared between two ways of building it: points, curves and constraints. */
-  const shape = (ops: PilotCadOps) => {
+  const shape = (ops: DesignOps) => {
     const v = view(ops);
     return { points: v.points.map((p) => ({ id: p.id, pos: p.pos.map((x) => Math.round(x * 1e6) / 1e6) })), curves: v.curves, constraints: v.constraints.map((c) => ({ id: c.id, kind: c.kind })) };
   };
 
   /** Upstream square_with_step: a 40 x 40 square with a step cut across its top right corner, the right side
    *  dimensioned; its curves are l1…l4 (bottom, right, top, left) and the step l5, l6. */
-  function squareWithStep(): PilotCadOps {
+  function squareWithStep(): DesignOps {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [40, 0], [40, 40], [0, 40]], closed: true, infer: true }, meta(ops, "a square")));
     must(ops.sketch.dimension({ entities: ["l2"] }, meta(ops, "the right side")));
@@ -202,7 +202,7 @@ describe("sketch.trim.path", () => {
   });
 
   /** A scene built twice, trimmed once along `path` and once by clicking each `clicks` in turn: the same sketch. */
-  function sameAsClicks(build: (ops: PilotCadOps) => void, path: [number, number][], clicks: { curve: string; at: [number, number] }[]) {
+  function sameAsClicks(build: (ops: DesignOps) => void, path: [number, number][], clicks: { curve: string; at: [number, number] }[]) {
     const clicked = open();
     build(clicked);
     for (const c of clicks) must(clicked.sketch.trim(c, meta(clicked, `trim ${c.curve}`)));
@@ -249,7 +249,7 @@ describe("sketch.trim.path", () => {
     expect(shape(ops)).toEqual(before);
     expect(ops.getState().revision).toBe(revision);
     // Outside a sketch.
-    const none = new PilotCadOps(kernel, solver);
+    const none = new DesignOps(kernel, solver);
     expect(none.sketch.trimPath({ points: [[0, -1], [0, 1]] }, meta(none, "no sketch")).ok).toBe(false);
   });
 
@@ -272,7 +272,7 @@ describe("sketch.trim.path", () => {
     // Value (extension, /ship coverage audit of 2bf5065): protects=a replay with no memo (a fresh Replayer) still hands
     // the trim its removed pieces (ReplayState.removed) and keeps them out of its step; fails_when=only a memo hit fills
     // ReplayState.removed, so a cold replay's reply has none; why_new=every op reply hits the trial's memo, so the cold
-    // path went unchecked; seam=none; no_claim=memo eviction inside PilotCadOps.
+    // path went unchecked; seam=none; no_claim=memo eviction inside DesignOps.
     const trimStep = ops.getState().steps.at(-1)!.stepId;
     const removed = replayed.removed.get(trimStep)!;
     expect(removed).toHaveLength(1);
@@ -350,7 +350,7 @@ describe("sketch.trim.path", () => {
   // left exactly as they were, the reason is named once in `skipped`, the rest of the path still trims, and a path
   // where every trim fails refuses with that reason; fails_when=the rollback is dropped (a stray point or half-split
   // curve stays) or the reason is lost; why_new=the other trim.path tests only see skipped=[]; seam=none;
-  // no_claim=other reasons a trim refuses (the entity cap stands in for any of them; model level, not through PilotCadOps).
+  // no_claim=other reasons a trim refuses (the entity cap stands in for any of them; model level, not through DesignOps).
   it("passes over a crossing it cannot trim, leaving that curve as it was", () => {
     /** Upstream's ladder (l1, l2 crossed by l3) and a lone line l4, filled to one below the entity cap: cutting out
      *  l3's middle piece needs two new points, so its trim fails after the first. */
@@ -524,7 +524,7 @@ describe("sketch.break", () => {
   // Tangent naming the curve, or one whose curves still meet; why_new=the case above only sees a Tangent go;
   // seam=none; no_claim=two curves that meet at both ends.
   it("keeps the Tangents a corner it separates did not hold", () => {
-    const tangents = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "tangent").map((c) => c.kind);
+    const tangents = (ops: DesignOps) => view(ops).constraints.filter((c) => c.kind.kind === "tangent").map((c) => c.kind);
     // l1 up the y axis, l2 along x, and an arc on from l2's far end tangent to it; Break pulls l2 off l1 at the origin.
     const chain = open();
     must(chain.sketch.line({ points: [[0, 10], [0, 0], [20, 0]] }, meta(chain, "a chain")));
@@ -742,29 +742,29 @@ describe("sketch.extend: a line", () => {
   // Upstream grow_line's end_is_held and its test solve: an end a constraint holds, or one the line's own length holds,
   // stays where it is, and the extension is a new line from it.
   it.each([
-    ["the line's own length", (ops: PilotCadOps) => must(ops.sketch.dimension({ entities: ["l1"], value: 9 }, meta(ops, "9 long")))],
-    ["a coincident", (ops: PilotCadOps) => {
+    ["the line's own length", (ops: DesignOps) => must(ops.sketch.dimension({ entities: ["l1"], value: 9 }, meta(ops, "9 long")))],
+    ["a coincident", (ops: DesignOps) => {
       must(ops.sketch.point({ point: [10, 0], connect: false }, meta(ops, "a point at its end")));
       must(ops.sketch.constraintCoincident({ a: "l1.end", b: view(ops).points.at(-1)!.id }, meta(ops, "held")));
     }],
-    ["a point on a curve", (ops: PilotCadOps) => {
+    ["a point on a curve", (ops: DesignOps) => {
       must(ops.sketch.line({ points: [[10, -10], [10, 10]], connect: false, infer: false }, meta(ops, "a guide through its end")));
       must(ops.sketch.constraintCoincident({ a: "l1.end", b: "l3" }, meta(ops, "the end on the guide")));
     }],
-    ["a midpoint", (ops: PilotCadOps) => {
+    ["a midpoint", (ops: DesignOps) => {
       must(ops.sketch.line({ points: [[8, -3], [12, 3]] }, meta(ops, "a crossing line")));
       must(ops.sketch.constraintMidpoint({ point: "l1.end", line: "l3" }, meta(ops, "the end at its middle")));
     }],
-    ["a symmetry", (ops: PilotCadOps) => {
+    ["a symmetry", (ops: DesignOps) => {
       must(ops.sketch.line({ points: [[0, 5], [0, 15]] }, meta(ops, "a mirror line")));
       must(ops.sketch.point({ point: [-10, 0] }, meta(ops, "a mirror image")));
       must(ops.sketch.constraintSymmetry({ a: view(ops).points.at(-1)!.id, b: "l1.end", line: "l3" }, meta(ops, "mirrored")));
     }],
-    ["horizontal points", (ops: PilotCadOps) => {
+    ["horizontal points", (ops: DesignOps) => {
       must(ops.sketch.point({ point: [40, 0] }, meta(ops, "a level point")));
       must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"] }, meta(ops, "level")));
     }],
-    ["vertical points", (ops: PilotCadOps) => {
+    ["vertical points", (ops: DesignOps) => {
       must(ops.sketch.point({ point: [10, 30] }, meta(ops, "a point above")));
       must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"], mode: "vertical" }, meta(ops, "above it")));
     }],
@@ -901,13 +901,13 @@ describe("sketch.extend: a line", () => {
 });
 
 describe("sketch.extend: an arc", () => {
-  const quarter = (ops: PilotCadOps) => must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], connect: false }, meta(ops, "a quarter arc")));
-  const deg = (ops: PilotCadOps, id: string) => {
+  const quarter = (ops: DesignOps) => must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], connect: false }, meta(ops, "a quarter arc")));
+  const deg = (ops: DesignOps, id: string) => {
     const sh = shapeOf(model(ops), curve(ops, id)!) as { start: number; sweep: number };
     return [(((sh.start * 180) / Math.PI) % 360 + 360) % 360, (sh.sweep * 180) / Math.PI];
   };
   /** A line crossing the radius-10 circle at `d` degrees, 2 mm either side of it. */
-  const cutAt = (ops: PilotCadOps, d: number) => {
+  const cutAt = (ops: DesignOps, d: number) => {
     const u = [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)] as const;
     must(ops.sketch.line({ points: [[8 * u[0], 8 * u[1]], [12 * u[0], 12 * u[1]]], connect: false, infer: false }, meta(ops, `a cutter at ${d}°`)));
   };
@@ -1045,8 +1045,8 @@ describe("sketch.extend: an arc", () => {
 });
 
 describe("sketch.extend: two curves", () => {
-  const line = (ops: PilotCadOps, points: [number, number][]) => must(ops.sketch.line({ points, connect: false, infer: false }, meta(ops, "a line"))).created!.curves;
-  const coincidents = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "coincident").length;
+  const line = (ops: DesignOps, points: [number, number][]) => must(ops.sketch.line({ points, connect: false, infer: false }, meta(ops, "a line"))).created!.curves;
+  const coincidents = (ops: DesignOps) => view(ops).constraints.filter((c) => c.kind.kind === "coincident").length;
 
   // Upstream extend_two_lines_meet_in_an_open_l_and_close_into_one_profile.
   it("grows two lines to where they meet and joins them: an open L closes into a profile", () => {
@@ -1220,7 +1220,7 @@ describe("sketch.extend: two curves", () => {
 
 describe("sketch.fillet", () => {
   const rectArea = (w: number, h: number, r: number) => w * h - (4 - Math.PI) * r * r;
-  const volume = (ops: PilotCadOps) => {
+  const volume = (ops: DesignOps) => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
     return ops.getState().bodies[0]!.measures.volume_mm3;
@@ -1298,7 +1298,7 @@ describe("sketch chamfers", () => {
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a plate")));
     return ops;
   };
-  const area = (ops: PilotCadOps) => {
+  const area = (ops: DesignOps) => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
     return ops.getState().bodies[0]!.measures.volume_mm3;
@@ -1337,7 +1337,7 @@ describe("sketch.rectangle.rounded", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
     expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 800 - (4 - Math.PI) * 25, 1e-6);
-    expect(refused(new PilotCadOps(kernel, solver).sketch.rectangleRounded({ p0: [0, 0], p1: [10, 10], radius: 5 }, { intent: "x", expected_revision: 0, operationId: "rr" }), "Disabled"));
+    expect(refused(new DesignOps(kernel, solver).sketch.rectangleRounded({ p0: [0, 0], p1: [10, 10], radius: 5 }, { intent: "x", expected_revision: 0, operationId: "rr" }), "Disabled"));
   });
 
   it("refuses a radius of half the shorter side or more", () => {

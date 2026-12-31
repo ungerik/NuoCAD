@@ -4,7 +4,7 @@
 // sketch_report.rs the_ribbon_button_opens_a_report_that_follows_the_sketch).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { DETERMINED_MAX } from "../src/ops/replay.js";
 import { inspectSketch, solvedReport } from "../src/sketch/inspect.js";
 import { emptySketch } from "../src/sketch/model.js";
@@ -12,16 +12,16 @@ import { kernel, meta, must, refused, solver } from "./support.js";
 
 const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
 
-function sketchOn(ops: PilotCadOps, name?: string) {
+function sketchOn(ops: DesignOps, name?: string) {
   return must(ops.sketch.create({ plane: "XY", ...(name ? { name } : {}) }, meta(ops, "a sketch")));
 }
 
 describe("sketch.inspect", () => {
   // Value: protects=the per-entity determination an agent reads to know what still moves; fails_when=a curve whose points
   // the dimensions pin reads as free, or the free circle reads as fixed, or dof drifts from upstream's 3; why_new=the
-  // command is new; seam=PilotCadOps.sketch.inspect over the solver's determined(); no_claim=which order constraints list in.
+  // command is new; seam=DesignOps.sketch.inspect over the solver's determined(); no_claim=which order constraints list in.
   it("reports degrees of freedom and which curves the constraints determine (upstream fully_constrained_feedback_is_per_entity)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [50, 35] }, meta(ops, "a rectangle away from the origin")));
     must(ops.sketch.circleCenter({ center: [80, 20], radius: 8 }, meta(ops, "a free circle")));
@@ -54,7 +54,7 @@ describe("sketch.inspect", () => {
   // redundant horizontal changes dof or vanishes from `redundant`; why_new=the command is new; seam=SolveReport.redundant
   // as sketch.inspect lists it; no_claim=which of two equivalent constraints the solver names.
   it("lists a redundant constraint and reads fully constrained once dimensioned (upstream an_explicit_redundant_constraint_keeps_the_dof_and_full_constraint)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.line({ points: [[0, 0], [10, 0]], infer: true }, meta(ops, "a line drawn level from the origin")));
     const r = must(ops.sketch.constraintHorizontalVertical({ line: "l1" }, meta(ops, "horizontal again")));
@@ -74,7 +74,7 @@ describe("sketch.inspect", () => {
   // only works on the open sketch, or a name lookup throws; why_new=the command is new; seam=readSketch;
   // no_claim=sketches past the path.
   it("inspects a finished sketch by id or name, and refuses what is not a sketch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     refused(ops.sketch.inspect({}), "Disabled");
     const sk = sketchOn(ops, "Outline");
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
@@ -95,7 +95,7 @@ describe("sketch.inspect", () => {
   // reversed swap (start_at reads the drawn end), reports the angle in radians, or loses text_at; why_new=the other
   // inspect tests have lines and circles only and no angle; seam=none (ops.sketch.inspect); no_claim=a three-point arc.
   it("reads a clockwise arc as drawn, an angle in degrees and a dimension's text place", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: true }, meta(ops, "clockwise, three quarters")));
     must(ops.sketch.line({ points: [[30, 0], [50, 0], [30, 20]], infer: false, connect: false }, meta(ops, "two lines from a corner")));
@@ -131,7 +131,7 @@ describe("sketch.inspect", () => {
   // radius (the ellipse reads determined with its points fixed alone), or a fixed ellipse reads fixed;
   // why_new=the other inspect tests have lines, circles and arcs only; seam=none; no_claim=a periodic or fit point spline.
   it("lists ellipses and splines, and reads an ellipse determined only with its radius held", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.ellipse({ center: [30, 10], major: [40, 10], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     must(ops.sketch.splineControlPoint({ points: [[50, 0], [55, 5], [60, 0]] }, meta(ops, "a control point spline")));
@@ -153,7 +153,7 @@ describe("sketch.inspect", () => {
     // Value: protects=sketch.inspect names an ellipse's radius across as free while only its points are held, and not
     // once a dimension holds it; fails_when=KernelSolver.freedoms or withReadFields handles circles only (the class of
     // slip the change report's `resized` had), or the ellipse's radius probe pins the wrong primitive at the nearby pose;
-    // why_new=the `free` tests read circles and points only; seam=PilotCadOps.sketch.inspect; no_claim=a rotated ellipse.
+    // why_new=the `free` tests read circles and points only; seam=DesignOps.sketch.inspect; no_claim=a rotated ellipse.
     expect(curve("e1").free).toEqual(["radius"]);
     must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 3 }, meta(ops, "its radius across")));
     si = must(ops.sketch.inspect({}));
@@ -172,7 +172,7 @@ describe("sketch.inspect with the newer geometry", () => {
   // no_claim=none. Expected: the circle's own count, 1 (the radius across, which neither the Fix nor the pattern holds).
   it("measures a fixed ellipse's pattern as it does a circle's", () => {
     for (const shape of ["circle", "ellipse"] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       sketchOn(ops);
       if (shape === "circle") must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle")));
       else must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
@@ -196,7 +196,7 @@ describe("sketch.inspect with the newer geometry", () => {
   // a linked circle reads free; why_new=the review's (b) (upstream inspect.rs sketch_json has them since before the pin);
   // seam=inspect.ts; no_claim=upstream's link fields NuoCAD's links do not have (face_name, lost, …).
   it("names the link of projected curves and points, and lists the sketch's links", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops, "Rod");
     must(ops.sketch.circleCenter({ center: [60, 0], radius: 5 }, meta(ops, "a rod")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -219,7 +219,7 @@ describe("sketch.inspect with the newer geometry", () => {
   // dimension is listed (`["a2"]`); why_new=the review's (c); seam=what the solver names; no_claim=which constraints
   // the solver names redundant where several are.
   it("lists only constraints as redundant", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.arcThreePoint({ start: [20, 3], through: [14, 11], end: [5, 14] }, meta(ops, "an arc")));
     must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 16 }, meta(ops, "its length")));
@@ -236,7 +236,7 @@ describe("sketch.inspect with the newer geometry", () => {
   // rectangle reads fixed and not fully constrained at once, or its corners read determined; why_new=the review's (d);
   // seam=inspect.ts fixedPoints, offset.ts outputPoints; no_claim=a Fix on a copy (refused: a copy follows its source).
   it("reads an offset's copy as following its sources, not as fixed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a free rectangle")));
     const made = must(ops.sketch.offset({ curves: ["l1"], distance: 2 }, meta(ops, "2 mm in"))).created!;
@@ -258,7 +258,7 @@ describe("sketch.inspect on a large sketch", () => {
   // limit goes, or falls back to the 150 of the solver before; why_new=only the unit path with determined: null ran;
   // seam=none; no_claim=what the reading costs.
   it("measures what is constrained up to 1,000 points, skips it past them, and the next edit still solves", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10], connect: false }, meta(ops, "a rectangle")));
     must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 20, spacing: 30, count2: 10, spacing2: 20 }, meta(ops, "a grid of them")));
@@ -279,7 +279,7 @@ describe("sketch.solve", () => {
   // Value: protects=the agent-only read of the last solve; fails_when=status, dof or the profile count drift from
   // sketch.inspect's; why_new=the command is new; seam=solvedReport; no_claim=re-solving (the sketch solves on every edit).
   it("reports the solver status, degrees of freedom and the profile count", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
     const r = must(ops.sketch.solve({}));

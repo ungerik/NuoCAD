@@ -1555,13 +1555,6 @@
     },
     "MatchSurface": {
       "properties": {
-        "asSaved": {
-          "description": "Built as before upstream's changes, for the steps recorded then.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "edges": {
           "description": "Edges of the target, by their midpoints.",
           "items": {
@@ -1933,13 +1926,6 @@
     },
     "PatchEdges": {
       "properties": {
-        "asSaved": {
-          "description": "Built as before upstream's change of the crown, for the steps recorded then.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "crown": {
           "description": "How much fuller the middle is, by the loop's size.",
           "format": "double",
@@ -4713,13 +4699,6 @@
     },
     "SweepPath": {
       "properties": {
-        "asSaved": {
-          "description": "Built as before the corners were ported, for the steps recorded then.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "orientation": {
           "$ref": "#/$defs/SweepOrientation"
         },

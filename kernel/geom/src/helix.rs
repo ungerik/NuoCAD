@@ -1,5 +1,5 @@
-//! The helical sweep's geometry (src/kernel/helix.ts): a closed section carried by a screw motion, as the control nets of
-//! its walls.
+//! The helical sweep's geometry: a closed section carried by a screw motion, as the control nets of its walls. The app
+//! has the section's curves in TypeScript as well (src/kernel/sectionCurves.ts).
 //!
 //! OCCT's own pipe along a helix follows a fitted path and leaves the walls a few µm off, and its booleans fail on them.
 //! Here every wall is the tensor product of the section curve and one B-spline of the screw motion: a point (x, y, z) of the

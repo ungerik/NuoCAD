@@ -36,9 +36,8 @@ import { assetImages, meanLooks } from "../importedPaint.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { applyPoint, isIdentityMat, type Mat34 } from "../../geom/placement.js";
 import { componentInstances, componentNameOf, placementLabel } from "../occurrences.js";
-import { exportGateError } from "../dxfops.js";
+import { exportGate } from "../exportGate.js";
 import { unmetRow } from "../requirement-params.js";
-import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, fail, kernelFailed, ok, unresolvedReference, disabled } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
@@ -137,7 +136,7 @@ const result = object({
 export type SaveMeshParams = Infer<typeof params>;
 export type SavedMesh = Infer<typeof result>;
 
-/** The kernel's refusal of a mesh that is not closed (src/kernel/replicad.ts tessellate). */
+/** The kernel's refusal of a mesh that is not closed (`tessellate`). */
 const NOT_CLOSED = /^the print mesh is not closed: (.*)$/;
 
 export const fileSaveMesh = defineCommand({
@@ -165,13 +164,9 @@ export const fileSaveMesh = defineCommand({
     // Checked here, not in `check`: the host's file tool checks the same params before it runs this read without them.
     if (typeof p.path === "string") return fail(pathRefused(ID, p.path));
     // The gate answers before the bodies are looked up, as sketch.export_dxf's does.
-    const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
-    const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);
-    if (gate) return fail(gate);
-    const unmet = requirementsGate(ID, doc.state.requirements, p.proceed === true);
-    if (unmet) return fail(unmet);
-    const unmetNow = unmetRequirements(doc.state.requirements);
-    const went = unmetNow.length ? { requirements_unmet: unmetNow } : {};
+    const gate = exportGate(ID, doc, p.proceed === true);
+    if (!gate.ok) return gate;
+    const went = gate.value;
     const all = [...doc.state.bodies.keys()];
     if (!all.length) return fail(disabled(ID, "the design has no body to save", "solid.extrude"));
     const asked = p.bodies ?? [];

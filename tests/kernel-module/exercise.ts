@@ -3,11 +3,14 @@
 
 import type { StartModule } from "../../src/kernel/client/instance.js";
 import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
-import type { Answers, Profile, Request, RoledBody, Topology } from "../../src/kernel/generated/api.js";
+import type { Answers, Profile, Request, Topology } from "../../src/kernel/generated/api.js";
 import type { Body, Frame, Vec2, Vec3 } from "../../src/kernel/types.js";
 
 export const FLAT: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 export const at = (origin: Vec3): Frame => ({ ...FLAT, origin });
+
+/** A body with its faces' names, each after `prefix`, as an operation that keeps them is given it. */
+export const roled = <B>({ body, topology }: { readonly body: B; readonly topology: Topology }, prefix = ""): { body: B; faceRoles: string[] } => ({ body, faceRoles: topology.faces.map((f) => `${prefix}${f.role}`) });
 
 /** A rectangle with round holes. */
 export function plate(width: number, depth: number, holes: readonly (readonly [x: number, y: number, r: number])[]): Profile {
@@ -31,7 +34,6 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
     if (!result.ok) throw new Error(`${request.op}: ${result.failure.detail}`);
     return result.value;
   };
-  const roled = ({ body, topology }: { body: RoledBody["body"]; topology: Topology }): RoledBody => ({ body, faceRoles: topology.faces.map((f) => f.role) });
   const block = ask({ op: "primitive", solid: { kind: "box", size: [30, 20, 10] }, frame: FLAT });
   const pin = ask({ op: "primitive", solid: { kind: "cylinder", radius: 4, height: 30 }, frame: at([15, 10, -5]) });
   ask({ op: "primitive", solid: { kind: "sphere", radius: 3 }, frame: FLAT });

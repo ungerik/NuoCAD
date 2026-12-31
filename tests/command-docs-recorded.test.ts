@@ -7,7 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
 import type { AssetStore } from "../src/ops/assets.js";
-import type { PilotCadOps } from "../src/ops/cadops.js";
+import type { DesignOps } from "../src/ops/cadops.js";
 import { LogPlayer } from "../src/ops/player.js";
 import { describeCommand, listCommandSummaries } from "../src/runtime/commands.js";
 import { UNRECORDED } from "./command-docs-unrecorded.js";
@@ -118,10 +118,10 @@ describe("what a description excludes, its command refuses", () => {
       // The recording with the shortest history before the call: the cheapest design to build.
       const call = calls.reduce((a, b) => (b.at < a.at ? b : a));
       const player = new LogPlayer(kernel, solver, call.assets);
-      const fresh = (): PilotCadOps => {
+      const fresh = (): DesignOps => {
         const ops = player.at(call.entries, sentAt(call));
         // A paste lands the look a read copied before, which no log holds: its step records it.
-        if (d.id === "appearance.paste") ops.lookClipboard = call.entry.decided!["look"] as PilotCadOps["lookClipboard"];
+        if (d.id === "appearance.paste") ops.lookClipboard = call.entry.decided!["look"] as DesignOps["lookClipboard"];
         // It saves the section on show, which is view state no log holds.
         if (d.id === "inspect.section.save") must(ops.execute("inspect.section", { plane: "XY", at: 1 }, meta(ops, "a section to save")));
         if (call.entry.component) must(ops.execute("component.activate", { component: call.entry.component }, meta(ops, "where the call was made")));

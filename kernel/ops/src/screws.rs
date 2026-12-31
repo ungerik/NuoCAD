@@ -1,6 +1,5 @@
-//! The walls of helical and twisted sweeps, and what a boolean of bodies with them must not be asked. Translated from
-//! src/kernel/replicad.ts: `screwSurface`, `hasScrewWall`, and what `windings` reads off a body; the arithmetic of it is in
-//! kernel/geom/src/windings.rs. What each limit was measured on is written in the TypeScript.
+//! The walls of helical and twisted sweeps, and what a boolean of bodies with them must not be asked. The arithmetic of
+//! it is in kernel/geom/src/windings.rs. How its limits were measured: kernel/README.md, "Where the limits come from".
 
 use crate::fault::Result;
 use crate::parts::faces_of;

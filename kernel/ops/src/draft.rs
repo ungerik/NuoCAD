@@ -1,4 +1,4 @@
-//! Faces of a solid leaned after it was made. Translated from src/kernel/replicad.ts: `draftedFaces`.
+//! Faces of a solid leaned after it was made.
 
 use crate::fault::{Explain, Fault, Result, missing, not_built};
 use crate::names::{faces_named, named_topology};

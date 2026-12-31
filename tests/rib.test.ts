@@ -1,9 +1,9 @@
 // solid.rib (upstream crates/engine/src/cmd/features_more.rs rib_like and crates/doc/src/eval_more.rs rib_tool at
 // 0b976da3bc2406ccde5b057f049805e1a13a8ab6): thin walls along curves of a sketch, filled out to the part, called through
-// PilotCadOps as an agent would. Oracle values are those of upstream's own tests (features_more_tests.rs).
+// DesignOps as an agent would. Oracle values are those of upstream's own tests (features_more_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { RibParams } from "../src/ops/rib.js";
 import { RibMaterial } from "../src/ops/ribOutline.js";
@@ -14,31 +14,31 @@ type P2 = [number, number];
 type P3 = [number, number, number];
 interface Plane { origin: P3; x_dir: P3; y_dir: P3 }
 
-const design = () => new PilotCadOps(kernel, solver);
-const rib = (ops: PilotCadOps, params: Omit<RibParams, "curves"> & { curves?: string[] }) => ops.solid.rib({ curves: ["l1"], ...params }, meta(ops, "a rib"));
-const block = (ops: PilotCadOps, length: number, width: number, height: number, corner: P3 = [0, 0, 0], name = "Base") => must(ops.solid.box({ length, width, height, corner, name }, meta(ops, "a block")));
-const bodies = (ops: PilotCadOps) => must(ops.inspect.measure({})).bodies;
-const volume = (ops: PilotCadOps) => bodies(ops).reduce((v, b) => v + b.measures.volume_mm3!, 0);
+const design = () => new DesignOps(kernel, solver);
+const rib = (ops: DesignOps, params: Omit<RibParams, "curves"> & { curves?: string[] }) => ops.solid.rib({ curves: ["l1"], ...params }, meta(ops, "a rib"));
+const block = (ops: DesignOps, length: number, width: number, height: number, corner: P3 = [0, 0, 0], name = "Base") => must(ops.solid.box({ length, width, height, corner, name }, meta(ops, "a block")));
+const bodies = (ops: DesignOps) => must(ops.inspect.measure({})).bodies;
+const volume = (ops: DesignOps) => bodies(ops).reduce((v, b) => v + b.measures.volume_mm3!, 0);
 const faces = (r: OpResult) => r.faces!.map((f) => f.role);
 
 /** A finished sketch on `plane` of what `draw` draws, its id. */
-function sketch(ops: PilotCadOps, plane: Plane, draw: () => void, name?: string): string {
+function sketch(ops: DesignOps, plane: Plane, draw: () => void, name?: string): string {
   const s = must(ops.sketch.create({ plane, ...(name ? { name } : {}) }, meta(ops, "a plane")));
   draw();
   must(ops.sketch.finish({}, meta(ops, "done")));
   return s.feature;
 }
-const line = (ops: PilotCadOps, a: P2, b: P2, id?: string) => must(ops.sketch.line({ points: [a, b], ...(id ? { ids: [id] } : {}) }, meta(ops, "a line")));
-const run = (ops: PilotCadOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
+const line = (ops: DesignOps, a: P2, b: P2, id?: string) => must(ops.sketch.line({ points: [a, b], ...(id ? { ids: [id] } : {}) }, meta(ops, "a line")));
+const run = (ops: DesignOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command)));
 const xz = (y: number, z = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 0, 1] });
 const xy = (z: number, y = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 
 /** Whether a point is in, on or outside the design's one body. */
-const where = (ops: PilotCadOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, [p])[0]!;
+const where = (ops: DesignOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, [p])[0]!;
 
 /** Upstream's L bracket (7500 mm³): a plate 40 × 20 × 5 and a wall 5 × 20 × 40 on it, with a line from the wall to the
  *  plate on the plane halfway across. */
-function bracket(a: P2 = [5, 25], b: P2 = [25, 5]): PilotCadOps {
+function bracket(a: P2 = [5, 25], b: P2 = [25, 5]): DesignOps {
   const ops = design();
   block(ops, 40, 20, 5);
   must(ops.solid.box({ length: 5, width: 20, height: 40, corner: [0, 0, 0], operation: "join" }, meta(ops, "a wall")));
@@ -81,16 +81,16 @@ describe("solid.rib in the sketch's plane", () => {
   });
 
   it("fills under curves that turn back, and refuses an outline that would cross itself", () => {
-    const at = (draw: (ops: PilotCadOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
+    const at = (draw: (ops: DesignOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
       const ops = design();
       block(ops, 40, 40, 5);
       sketch(ops, xz(20, 12), () => draw(ops));
       const r = ops.execute("solid.rib", { curves, thickness: 2, ...more }, meta(ops, "a rib"));
       return r.ok ? volume(ops) - 8000 : r.error.what;
     };
-    const z = (ops: PilotCadOps) => run(ops, "sketch.line", { points: [[10, 12], [30, 10], [14, 6], [34, 3]] });
+    const z = (ops: DesignOps) => run(ops, "sketch.line", { points: [[10, 12], [30, 10], [14, 6], [34, 3]] });
     // An arc of more than half a turn: its segment above the chord, 12 wide, and the 12 × 7 below it.
-    const arc = (ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [14, 0], end: [26, 0], through: [20, 14] });
+    const arc = (ops: DesignOps) => run(ops, "sketch.arc.three_point", { start: [14, 0], end: [26, 0], through: [20, 14] });
     const r = 58 / 7, turn = 2 * Math.PI - 2 * Math.asin(6 / r);
     expect(at(arc, ["a1"])).toBeCloseTo(2 * ((r * r * (turn - Math.sin(turn))) / 2 + 12 * 7), 5);
     expect(at(z, ["l1", "l2", "l3"])).toBeGreaterThan(700);
@@ -197,14 +197,14 @@ describe("solid.rib in the sketch's plane", () => {
   });
 
   it("follows a spline and an arc with one face each, and with a draft too", () => {
-    const at = (draw: (ops: PilotCadOps) => void, curve: string, more: Omit<RibParams, "curves" | "thickness"> = {}) => {
+    const at = (draw: (ops: DesignOps) => void, curve: string, more: Omit<RibParams, "curves" | "thickness"> = {}) => {
       const ops = design();
       block(ops, 40, 40, 5);
       sketch(ops, xz(20, 15), () => draw(ops));
       const r = must(rib(ops, { curves: [curve], thickness: 2, ...more }));
       return { volume: volume(ops), faces: r.faces!.length, along: faces(r).filter((f) => f.endsWith(`side:${curve}`)).length };
     };
-    const spline = (ops: PilotCadOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
+    const spline = (ops: DesignOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
     expect(at(spline, "s1")).toEqual({ volume: expect.closeTo(8414.285271, 5), faces: 11, along: 1 });
     expect(at(spline, "s1", { draft: 2 })).toEqual({ volume: expect.closeTo(8483.061408, 5), faces: 11, along: 1 });
     expect(at(spline, "s1", { draft: 2, pull: "X" }).volume).toBeCloseTo(8421.269712, 5);
@@ -216,7 +216,7 @@ describe("solid.rib in the sketch's plane", () => {
     // Clear of the block both long sides follow the spline: the strip between it and itself 2 mm down.
     const floating = at(spline, "s1", { depth: 2 });
     expect(floating).toMatchObject({ volume: expect.closeTo(8000 + 2 * 20 * 2, 5), faces: 12 });
-    const arc = (ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [10, 0], end: [30, 0], through: [20, 4] });
+    const arc = (ops: DesignOps) => run(ops, "sketch.arc.three_point", { start: [10, 0], end: [30, 0], through: [20, 4] });
     expect(at(arc, "a1", { draft: 2 })).toEqual({ volume: expect.closeTo(8573.622015, 5), faces: 11, along: 1 });
   });
 
@@ -361,7 +361,7 @@ describe("solid.rib in the sketch's plane", () => {
   });
 
   it("takes its curves in any order and direction", () => {
-    const order = (draw: (ops: PilotCadOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> = {}) => {
+    const order = (draw: (ops: DesignOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> = {}) => {
       const ops = design();
       const l = sketch(ops, xz(0), () => run(ops, "sketch.line", { points: [[0, 0], [40, 0], [40, -2], [2, -2], [2, -30], [0, -30]], closed: true }));
       must(ops.solid.extrude({ sketch: l, distance: 10, extent: "symmetric", name: "L" } as never, meta(ops, "a profile")));
@@ -370,16 +370,16 @@ describe("solid.rib in the sketch's plane", () => {
       must(rib(ops, { curves, thickness: 2, ...more }));
       return volume(ops) - before;
     };
-    const two = (ops: PilotCadOps) => {
+    const two = (ops: DesignOps) => {
       line(ops, [2, -22], [12, -12]);
       line(ops, [12, -12], [22, -2]);
     };
-    const back = (ops: PilotCadOps) => {
+    const back = (ops: DesignOps) => {
       line(ops, [22, -2], [12, -12]);
       line(ops, [2, -22], [12, -12]);
     };
     for (const draw of [two, back]) for (const curves of [["l1", "l2"], ["l2", "l1"]]) expect(order(draw, curves)).toBeCloseTo(400, 3);
-    const three = (ops: PilotCadOps) => {
+    const three = (ops: DesignOps) => {
       line(ops, [2, -22], [8, -16]);
       line(ops, [16, -8], [8, -16]);
       line(ops, [16, -8], [22, -2]);
@@ -390,7 +390,7 @@ describe("solid.rib in the sketch's plane", () => {
 
 describe("solid.rib along the sketch's normal", () => {
   /** A block 20 × 20 × 10 with a line 16 long on a plane 10 in front of it. */
-  const facing = (): PilotCadOps => {
+  const facing = (): DesignOps => {
     const ops = design();
     block(ops, 20, 20, 10);
     sketch(ops, xz(-10), () => line(ops, [2, 5], [18, 5]));
@@ -398,7 +398,7 @@ describe("solid.rib along the sketch's normal", () => {
   };
 
   /** A wall 10 mm above a 40 × 40 × 5 block, along what `draw` draws on the plane there: what it adds and its faces. */
-  const above = (draw: (ops: PilotCadOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> & { thickness?: number } = {}) => {
+  const above = (draw: (ops: DesignOps) => void, curves: string[], more: Omit<RibParams, "curves" | "thickness"> & { thickness?: number } = {}) => {
     const ops = design();
     block(ops, 40, 40, 5);
     sketch(ops, xy(15, 20), () => draw(ops));
@@ -406,8 +406,8 @@ describe("solid.rib along the sketch's normal", () => {
     expect(bodies(ops)).toHaveLength(1);
     return { added: volume(ops) - 8000, faces: r.faces!.length };
   };
-  const spline = (ops: PilotCadOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
-  const lines = (points: P2[], closed = false) => (ops: PilotCadOps) => run(ops, "sketch.line", { points, closed });
+  const spline = (ops: DesignOps) => run(ops, "sketch.spline.fit_point", { points: [[10, 0], [17, 2], [23, -1], [30, 0]] });
+  const lines = (points: P2[], closed = false) => (ops: DesignOps) => run(ops, "sketch.line", { points, closed });
 
   it("follows curves exactly, one face to a side", () => {
     expect(above(spline, ["s1"])).toEqual({ added: expect.closeTo(427.091121, 4), faces: 11 });
@@ -462,7 +462,7 @@ describe("solid.rib along the sketch's normal", () => {
   });
 
   it("refuses what it cannot draft, chains that do not join and curves that face nothing", () => {
-    const why = (draw: (ops: PilotCadOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
+    const why = (draw: (ops: DesignOps) => void, curves: string[], more: Record<string, unknown> = {}) => {
       const ops = design();
       block(ops, 40, 40, 5);
       sketch(ops, xy(15, 20), () => draw(ops));
@@ -482,7 +482,7 @@ describe("solid.rib along the sketch's normal", () => {
   });
 
   it("leans the many sides of a sampled curve evenly", () => {
-    for (const draw of [(ops: PilotCadOps) => run(ops, "sketch.arc.three_point", { start: [5, -2], end: [35, -2], through: [20, 2] }), spline]) {
+    for (const draw of [(ops: DesignOps) => run(ops, "sketch.arc.three_point", { start: [5, -2], end: [35, -2], through: [20, 2] }), spline]) {
       const curve = draw === spline ? "s1" : "a1";
       const upright = above(draw, [curve], { whole_curves: false }).added, leaning = above(draw, [curve], { whole_curves: false, draft: 2 }).added;
       // The mean thickness over the 10 mm of wall is 2 + 10 tan 2°.
@@ -536,7 +536,7 @@ describe("what follows a rib", () => {
       must(ops.sketch.finish({}, meta(ops, "done")));
       return s;
     });
-    const at = (o: PilotCadOps) => on.map((s) => o.sketches().find((x) => x.stepId === s)!.frame.origin[0]).sort();
+    const at = (o: DesignOps) => on.map((s) => o.sketches().find((x) => x.stepId === s)!.frame.origin[0]).sort();
     expectClose(at(ops), [29, 31]);
     must(ops.amend(drawn, { name: "Moved line" }, meta(ops, "a new name")));
     must(ops.amend(drew, { points: [[35, 1], [35, 39]] }, meta(ops, "5 mm along")));
@@ -594,7 +594,7 @@ describe("what follows a rib", () => {
 
 describe("solid.rib across components", () => {
   /** The bracket as a component of its own, placed 100 mm along x; the root active again. */
-  function placed(): PilotCadOps {
+  function placed(): DesignOps {
     const ops = design();
     run(ops, "component.create", { name: "Arm" });
     block(ops, 40, 20, 5);
@@ -700,7 +700,7 @@ describe("the names of a rib's ends", () => {
 
   /** The names of a rib's own faces, with where the middle of each is; and a round on one of its edges that a later change
    *  of the rib either leaves where it is or loses. */
-  function rounded(ops: PilotCadOps, params: RibParams | Omit<RibParams, "curves">, beside: string) {
+  function rounded(ops: DesignOps, params: RibParams | Omit<RibParams, "curves">, beside: string) {
     const { feature } = must(rib(ops, params));
     const topology = () => ops.getState().steps.find((x) => x.stepId === feature)!.topology!;
     const own = (role: string) => role.split("|").map((r) => r.split(`${feature}:`).at(-1)!).sort().join("|");
@@ -814,7 +814,7 @@ describe("the names of a rib's ends", () => {
   });
 
   /** A rib of its own with a round on its edge at `near`, which after a change of the rib may only stay or be reported lost. */
-  function cutEnds(ops: PilotCadOps, params: RibParams, near: P3) {
+  function cutEnds(ops: DesignOps, params: RibParams, near: P3) {
     const { feature } = must(rib(ops, { ...params, operation: "new", name: "Fin" }));
     const topology = () => ops.getState().steps.find((x) => x.stepId === feature)!.topology!;
     const far = (p: readonly number[]) => Math.hypot(p[0]! - near[0], p[1]! - near[1], p[2]! - near[2]);
@@ -886,7 +886,7 @@ describe("the names of a rib's ends", () => {
   });
 
   /** An arch in the sketch's plane, its first leg ending in the floor and its last a little above the floor's middle. */
-  const archLines = (ops: PilotCadOps) => sketch(ops, xz(20), () => {
+  const archLines = (ops: DesignOps) => sketch(ops, xz(20), () => {
     line(ops, [10, 4], [20, 30]);
     line(ops, [20, 30], [40, 30]);
     line(ops, [40, 30], [50, 6.5]);
@@ -899,7 +899,7 @@ describe("the names of a rib's ends", () => {
       archLines(ops);
       return ops;
     };
-    const foot = (ops: PilotCadOps, params: Partial<RibParams>) => {
+    const foot = (ops: DesignOps, params: Partial<RibParams>) => {
       const all = { curves: ["l1", "l2", "l3"], thickness: 2, ...params } as RibParams, probe = must(rib(ops, { ...all, operation: "new", name: "Probe" }));
       const at = ops.getState().steps.find((x) => x.stepId === probe.feature)!.topology!.edges.find((e) => e.role.includes(":+z@l1") && e.role.includes("top"))!.midpoint as P3;
       must(ops.undo(meta(ops, "only looked")));

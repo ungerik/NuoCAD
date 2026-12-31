@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert";
-import type { SolidcraftReport } from "../solidcraft/convert";
+import type { SolidcraftReport } from "../solidcraftImport/convert";
 import type { DisplayTessellation } from "../kernel/types";
 import { type EntityRef } from "../log/document";
 import type { OpResult, State as DesignState } from "../ops/cadops";
@@ -404,10 +404,10 @@ export type Dialog =
       readonly distance2: string;
       readonly angle: string;
       readonly flip: boolean;
-      /** Corners: how three bevels meet, a point or the corner cut flat. `cornerWas`, what an edited chamfer has: `flat`
-       *  is one made when every corner was cut flat, which says nothing of its corners (StepParams.flatCorners). */
+      /** Corners: how three bevels meet, a point or the corner cut flat. `cornerWas`, what an edited chamfer
+       *  has. */
       readonly corner: "mitre" | "chamfer";
-      readonly cornerWas?: "mitre" | "chamfer" | "flat";
+      readonly cornerWas?: "mitre" | "chamfer";
       readonly editing?: string;
       readonly all?: string;
     }

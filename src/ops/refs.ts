@@ -1,7 +1,7 @@
 // References to what an earlier call made (docs/plans/2026-11-21-agent-interface.md, stage 5: one resolver for recorded
 // sessions and batches): a string `$<n>` is the step id call n made (its result's `feature`), `$<n>.<path>` a value of its
 // result (`$2.created.curves.0`), and in the name of a copy or a face made of step ids `$<n>` stands for each
-// (`{step: "$6", role: "$6~3:top"}`). src/runtime/record.ts and PilotCadOps.batch share it.
+// (`{step: "$6", role: "$6~3:top"}`). src/runtime/record.ts and DesignOps.batch share it.
 
 /** `$<n>` inside a name: a step id is followed there by `~` (a pattern's copy) or `:` (a role of the step's). */
 const WITHIN = /\$(\d+)(?=[~:])/g;

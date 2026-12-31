@@ -1,5 +1,4 @@
-//! Edges picked on a body, and how they run on from one another. Translated from `edgeWithFace`, `edgeBeside`, `closedLoop`,
-//! `edgeChain` and `chainedEdges` of src/kernel/replicad.ts.
+//! Edges picked on a body, and how they run on from one another.
 
 use super::Source;
 use crate::fault::Result;

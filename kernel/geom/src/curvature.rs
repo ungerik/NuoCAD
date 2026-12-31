@@ -1,5 +1,4 @@
-//! How tightly a face is bent, read from points of it with their normals. Translated from src/kernel/replicad.ts:
-//! `curvatureRadii`, `tightestNear` and `insideLoops`.
+//! How tightly a face is bent, read from points of it with their normals.
 
 use crate::js::hypot;
 use crate::vec3::{dot, length, sub, unit};

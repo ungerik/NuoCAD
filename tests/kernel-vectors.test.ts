@@ -1,14 +1,14 @@
-// The geometry that is in TypeScript and in the kernel's Rust, held together by one file of inputs and answers
+// What TypeScript and the kernel's Rust both do with a mesh, held together by one file of inputs and answers
 // (kernel/geom/tests/meshes.json): this side makes the answers, and kernel/geom/tests and kernel/geom-solidcore/tests
-// check that Rust gives the same, to the last bit. After a change that is meant, write them again with
+// check that Rust gives the same, to the last bit. The flat faces of a mesh (`facets`), which only the kernel makes, stand
+// in the same file. After a change that is meant, write the answers of the TypeScript again with
 //
 //   NUOCAD_WRITE_VECTORS=1 bunx vitest run tests/kernel-vectors.test.ts
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { planarFacets } from "../src/mesh/facets.js";
-import { measureMesh, meshDefects, meshKind, orientMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
+import { measureMesh, meshDefects, orientMesh, weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
 
 const FILE = path.join(import.meta.dirname, "../kernel/geom/tests/meshes.json");
 
@@ -69,24 +69,29 @@ const list = (m: TriMesh) => ({ positions: [...m.positions], indices: [...m.indi
 function answers({ name, triangles, tolerance }: Soup) {
   const positions = triangles.flat(2), corners = triangles.flatMap((_, t) => [3 * t, 3 * t + 1, 3 * t + 2]);
   const welded = weldMesh(positions, corners, 0), oriented = orientMesh(welded).mesh;
-  const { open, overShared } = meshDefects(oriented), measured = measureMesh(oriented), closed = meshKind(oriented) === "body";
+  const { open, overShared } = meshDefects(oriented), measured = measureMesh(oriented);
   return {
     name, positions, triangles: corners, tolerance,
     welded: list(welded), oriented: list(oriented), open, overShared,
     area: measured.area_mm2, volume: measured.volume_mm3,
-    // Only of a closed mesh, which is all a conversion takes.
-    facets: closed ? planarFacets(oriented, tolerance) : null,
   };
 }
 
 /** JSON with the sign of zero, which JSON.stringify leaves out and JSON.parse reads. */
 const json = (x: unknown): string => JSON.stringify(x, (_, v: unknown) => (Object.is(v, -0) ? "-0" : v)).replaceAll('"-0"', "-0");
 
+type Kept = ReturnType<typeof answers> & { readonly facets: readonly { readonly loops: readonly unknown[] }[] | null };
+const kept = (): Kept[] => JSON.parse(fs.readFileSync(FILE, "utf8")) as Kept[];
+
 describe("the shared vectors", () => {
   it("are what TypeScript answers", () => {
     const now = SOUPS.map(answers);
-    if (process.env.NUOCAD_WRITE_VECTORS === "1") fs.writeFileSync(FILE, `[\n${now.map(json).join(",\n")}\n]\n`);
-    expect(JSON.parse(json(now))).toEqual(JSON.parse(fs.readFileSync(FILE, "utf8")));
+    if (process.env.NUOCAD_WRITE_VECTORS === "1") {
+      // The faces stay as they are; for a new mesh, the test in Rust says which ones it made.
+      const facets = new Map(kept().map((k) => [k.name, k.facets]));
+      fs.writeFileSync(FILE, `[\n${now.map((x) => json({ ...x, facets: facets.get(x.name) ?? null })).join(",\n")}\n]\n`);
+    }
+    expect(JSON.parse(json(now))).toEqual(kept().map(({ facets: _, ...rest }) => rest));
   });
 
   it("hold both forms of zero", () => {
@@ -94,7 +99,7 @@ describe("the shared vectors", () => {
   });
 
   it("reach every branch worth it", () => {
-    const now = SOUPS.map(answers), of = (name: string) => now.find((x) => x.name === name)!;
+    const all = kept(), of = (name: string) => all.find((x) => x.name === name)!;
     expect(of("a box").facets).toHaveLength(6);
     expect(of("a box inside out").volume).toBeCloseTo(0.006, 12);
     expect(of("a block with a hole through it").facets!.map((f) => f.loops.length).sort()).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 2, 2]);

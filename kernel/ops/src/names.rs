@@ -1,5 +1,4 @@
-//! The names of a body's faces, edges and corners. Translated from src/kernel/replicad.ts: `numberDuplicateRoles`,
-//! `namedTopology`, `vertexRoles`, `seamsNamed` and `primitiveTopology`.
+//! The names of a body's faces, edges and corners.
 
 use crate::fault::Result;
 use crate::parts::{corners_of, edges_of, faces_of, free_edges};

@@ -2,12 +2,12 @@
 // command is a read, through ops.read(id, params) (the registry's reads) or the method that refusal names ("a read: call
 // ops.<ns>.<method>"), with the params and no meta. A new read joins the hostile-params and schema tests without an edit.
 
-import type { Meta, PilotCadOps } from "../src/ops/cadops.js";
+import type { DesignOps, Meta } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 
 const READ = /a read: call (ops\.[a-z]+\.[A-Za-z0-9]+)/;
 
-export function agentCall(ops: PilotCadOps, id: string, params: unknown, meta: Meta): Result<unknown> {
+export function agentCall(ops: DesignOps, id: string, params: unknown, meta: Meta): Result<unknown> {
   const r = ops.execute(id, params as Record<string, unknown>, meta);
   // A read of the command registry (src/ops/commands/): execute names read(id, params), which takes no meta.
   if (!r.ok && r.error.what.includes("a read: call read(id, params)")) return ops.read(id, params);

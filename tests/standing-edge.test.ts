@@ -2,18 +2,18 @@
 // sheet touches it there. Every command that takes one stays with that edge instead of the first through the point.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { expectClose, kernel, meta, must, reopened, solver } from "./support.js";
 
 type Params = Record<string, unknown>;
 
-const run = (ops: PilotCadOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const box = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
-const failures = (ops: PilotCadOps) => ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command}: ${s.error}`);
+const run = (ops: DesignOps, id: string, params: Params): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const box = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+const failures = (ops: DesignOps) => ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command}: ${s.error}`);
 
 /** A bar 100 mm long that a block cuts off at `x`; `cut` moves the block. The bar's top front edge is `edge`. */
 function bar(x: number) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const step = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
   const tool = run(ops, "solid.box", { corner: [x, -5, -5], length: 60, width: 20, height: 20, name: "Tool", operation: "new" }).feature;
   run(ops, "solid.combine", { target: "Bar", tools: ["Tool"], operation: "cut" });
@@ -21,7 +21,7 @@ function bar(x: number) {
 }
 type Bar = ReturnType<typeof bar>;
 
-const cube = (ops: PilotCadOps) => run(ops, "solid.box", { corner: [0, 20, 10], length: 5, width: 5, height: 5, name: "Cube", operation: "new" });
+const cube = (ops: DesignOps) => run(ops, "solid.box", { corner: [0, 20, 10], length: 5, width: 5, height: 5, name: "Cube", operation: "new" });
 /** What takes the edge, and the size of what it makes. */
 const takers: [string, (b: Bar) => () => unknown][] = [
   ["a revolve", ({ ops, edge }) => {
@@ -75,7 +75,7 @@ describe("an edge a later cut ends at its former middle", () => {
 
   // The centre of so flat an arc is only as good as the three points it is read from.
   it.each(["right", "left"] as const)("is still the %s half of an arc 100 mm long and 10 m in radius", (side) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const outline = run(ops, "sketch.create", { plane: "XY" }).feature;
     const sag = 10_000 - Math.sqrt(10_000 ** 2 - 50 ** 2);
     run(ops, "sketch.arc.three_point", { start: [0, 20], through: [50, 20 + sag], end: [100, 20] });
@@ -98,7 +98,7 @@ describe("an edge a later cut ends at its former middle", () => {
   });
 
   it("is gone where only others pass that point", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const step = run(ops, "solid.box", { corner: [0, 0, 0], length: 100, width: 10, height: 10, name: "Bar" }).feature;
     // Both halves of the front go: what is left comes to a point where the edge's middle was.
     const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
@@ -115,7 +115,7 @@ describe("an edge a later cut ends at its former middle", () => {
 
 describe("an edge that another wall of its sheet touches in the middle", () => {
   it.each([true, false])("is still the one Extend grows, the long wall drawn first: %s", (first) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
     const lines = [[[0, 0], [20, 0]], [[10, 0], [10, 10]]];
     const curves = (first ? lines : [...lines].reverse()).map((points) => run(ops, "sketch.line", { points }).created!.curves[0]!);

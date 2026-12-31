@@ -7,8 +7,8 @@
 import type { McpSurface } from "../mcp/dispatch.js";
 
 export async function headlessSurface(): Promise<McpSurface> {
-  const [{ loadChosenRuntime }, { toolContext }, { nuocadTools }, { nuocadResources }, { viewResources, viewTools }, { uiTools }, { userResources, userTools }, { headlessViewEndpoint, imageOf, snapshotOf }] = await Promise.all([
-    import("../runtime/chosen.js"),
+  const [{ loadCadRuntime }, { toolContext }, { nuocadTools }, { nuocadResources }, { viewResources, viewTools }, { uiTools }, { userResources, userTools }, { headlessViewEndpoint, imageOf, snapshotOf }] = await Promise.all([
+    import("../runtime/load.js"),
     import("../mcp/context.js"),
     import("../mcp/tools.js"),
     import("../mcp/resources.js"),
@@ -17,7 +17,7 @@ export async function headlessSurface(): Promise<McpSurface> {
     import("../mcp/user.js"),
     import("../view/headless.js"),
   ]);
-  const runtime = await loadChosenRuntime();
+  const runtime = await loadCadRuntime();
   const context = toolContext(runtime);
   const endpoint = headlessViewEndpoint(() => snapshotOf(context), { image: (asset, n) => imageOf(context, asset, n), drawn: () => runtime.drawnKey, unsaved: () => runtime.ops.revision > 0 }); // no file holds any of it
   // The view resources too (the selection), as the relay lists them: none goes unanswered for want of a tab.

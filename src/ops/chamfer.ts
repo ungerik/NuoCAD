@@ -22,16 +22,11 @@ export interface SolidChamferParams {
   corner?: "mitre" | "miter" | "chamfer";
 }
 
-/** What a chamfer step records in `decided` since 2026-12-25: a corner it does not set is a mitre, as upstream's default.
- *  A step without it was made when every corner was cut flat, and stays so. */
-export const MITRED = { corner: "mitre" } as const;
-
 /** Upstream CHAMFER_CORNER_EQUAL_ONLY, for a live call and an edit. */
 const CORNER_EQUAL_ONLY = "\"mitre\", or absent: a chamfered corner is built for equal-distance chamfers only, and a chamfer of two distances or an angle meets at its corners in a mitre";
 
-/** The kernel's size for a chamfer's params (its expressions already numbers) and what its step recorded, or what is wrong
- *  with them. */
-export function chamferSize(p: Readonly<Record<string, unknown>>, decided?: Readonly<Record<string, unknown>>): { ok: true; size: ChamferSize } | { ok: false; pointer: string; expected: string; value: unknown } {
+/** The kernel's size for a chamfer's params (its expressions already numbers), or what is wrong with them. */
+export function chamferSize(p: Readonly<Record<string, unknown>>): { ok: true; size: ChamferSize } | { ok: false; pointer: string; expected: string; value: unknown } {
   const bad = (key: string, expected: string) => ({ ok: false as const, pointer: `/${key}`, expected, value: p[key] });
   const { distance, distance2, angle, flip, tangent_chain: chain, corner } = p;
   const length = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= MIN_LENGTH_MM;
@@ -43,6 +38,5 @@ export function chamferSize(p: Readonly<Record<string, unknown>>, decided?: Read
   if (chain !== undefined && chain !== true) return bad("tangent_chain", "true, or absent: a chamfer always follows the edges that run smoothly on from a picked one (stopping at the picked edge is not ported)");
   if (corner !== undefined && corner !== "mitre" && corner !== "miter" && corner !== "chamfer") return bad("corner", "\"mitre\" or \"chamfer\"");
   if (corner === "chamfer" && (distance2 !== undefined || angle !== undefined)) return bad("corner", CORNER_EQUAL_ONLY);
-  const meets = corner ?? decided?.["corner"] ?? "chamfer";
-  return { ok: true, size: { distance, distance2: distance2 ?? null, angle: angle === undefined ? null : (angle * Math.PI) / 180, flip: flip === true, corner: meets === "chamfer" ? "chamfer" : "mitre" } };
+  return { ok: true, size: { distance, distance2: distance2 ?? null, angle: angle === undefined ? null : (angle * Math.PI) / 180, flip: flip === true, corner: corner === "chamfer" ? "chamfer" : "mitre" } };
 }

@@ -1,5 +1,4 @@
-//! A body cut apart into several. Translated from `splitShape`, `splitCutter`, `extendedChain` and `joinedLumps` of
-//! src/kernel/replicad.ts.
+//! A body cut apart into several.
 
 use super::cut::{InsideTest, Tool, cutter_of, pick_tolerance, split_by};
 use super::join::{Named, shell_of};

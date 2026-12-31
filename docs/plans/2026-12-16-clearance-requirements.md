@@ -267,7 +267,7 @@ commit. CHANGELOG names the solidcraft commit `0d753a903ace19a2d8c0ddee6f98d845d
 | Unit | What | Tests |
 |---|---|---|
 | **R0** | design.md and this plan | `scripts/test.sh --docs` |
-| **R1** | Kernel `distance(a, b, faces?)` → `{distance, from, to}`, `facesAt` → roles; `inspect.clearance`; its ledger row | through `PilotCadOps`: two boxes 2 mm apart (2 ± 1e-6, faces named), overlapping boxes (volume oracle), contact (0), `pairs`/`against`, refused params; a session |
+| **R1** | Kernel `distance(a, b, faces?)` → `{distance, from, to}`, `facesAt` → roles; `inspect.clearance`; its ledger row | through `DesignOps`: two boxes 2 mm apart (2 ± 1e-6, faces named), overlapping boxes (volume oracle), contact (0), `pairs`/`against`, refused params; a session |
 | **R1b** | Kernel `distance` with a `shift`, the directional gap, `inspect.gap` | a box above a box, axial gap 3 and sidewall gap 1 (along 3 ± 1e-6, shortest 1); a tilted direction; nothing ahead → unknown; grazing converges within the cap; a `normal` follows a rotated face; a session |
 | **R2** | `inspect.interference`; its ledger row | overlap count and volume, `"*"`, exclusion; a session |
 | **R3** | The entry, `fold()`, evaluation in replay, the statuses, `requirement.clearance`/`.no_overlap`/`.rationale`, `requirement.list` | pass → amend the extrude so it fails → notice; retract the operand's step → conflict → a resolution rebinds; failed producer → unknown; rename → still bound; undo past it; a session where a parameter edit breaks a requirement |

@@ -96,7 +96,7 @@ export function MaterialDialog({ d }: { d: MaterialState }) {
       {d.draft && w && <Draft draft={d.draft} w={w} />}
       {!d.draft && cardText(material?.physical_card) && <span className="hint full">{cardText(material?.physical_card)}</span>}
       {!d.draft && on.length === 1 && on[0]!.mass !== null && <OwnMass key={`${on[0]!.name} ${on[0]!.given} ${on[0]!.mass}`} body={on[0]!} />}
-      {!d.draft && w && on.length > 0 && <Masses w={w} on={on} material={material} />}
+      {!d.draft && w && on.length > 0 && <Masses on={on} material={material} />}
     </Frame>
   );
 }
@@ -131,7 +131,7 @@ function OwnMass({ body }: { body: WeighedBody }) {
 }
 
 /** What each body weighs with the material shown, and together. */
-function Masses({ w, on, material }: { w: Weights; on: ReturnType<typeof targetBodies>; material: ReturnType<typeof shownMaterial> }) {
+function Masses({ on, material }: { on: ReturnType<typeof targetBodies>; material: ReturnType<typeof shownMaterial> }) {
   const rows = on.map((b) => {
     // Without a material chosen, what the body is made of now (inspect.measure): the list, a read of its own, may lack it.
     return { name: b.name, material: material?.name ?? b.material, mass: material ? massAs(b, material) : b.mass, out: b.out, given: b.given };

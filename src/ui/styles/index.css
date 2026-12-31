@@ -98,25 +98,6 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
-
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --animate-skeleton: skeleton 2.4s infinite;
-
-  @keyframes skeleton {
-    0%,
-    42% {
-      opacity: 1;
-      animation-timing-function: steps(4);
-    }
-    50%,
-    92% {
-      opacity: 0.55;
-      animation-timing-function: steps(4);
-    }
-    100% {
-      opacity: 1;
-    }
-  }
 }
 
 /* Scoped semantic tokens under .nuocad-root (Decision 5):

@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { defaultSettings } from "../src/bridge/config.js";
 import { createBridge, type Bridge } from "../src/bridge/server.js";
 import { pairBridge } from "../src/compute/bridgeClient.js";
-import { toolContext, type ToolContext } from "../src/mcp/context.js";
+import { type ToolContext } from "../src/mcp/context.js";
 import type { McpSurface } from "../src/mcp/dispatch.js";
 import { nuocadResources } from "../src/mcp/resources.js";
 import { nuocadTools } from "../src/mcp/tools.js";

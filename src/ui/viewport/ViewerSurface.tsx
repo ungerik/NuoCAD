@@ -5,7 +5,7 @@ import { renderScene } from "../../view/render.js";
 import { labelledSketches } from "../../view/labels.js";
 import { sceneBounds, type ViewScene } from "../../view/scene.js";
 import { DEFAULT_NAVIGATION } from "./navigationDefaults.js";
-import { CameraController, DEFAULT_CAMERA, fit, HOME, pan, zoomAt, type OrbitCamera } from "./camera.js";
+import { CameraController, DEFAULT_CAMERA, fit, HOME, pan, zoomAt } from "./camera.js";
 import { Compass } from "./Compass.js";
 import type { DesignViewerHandle, DesignViewerProps, ViewerSettings } from "./DesignViewer.js";
 import { lookAtSketch } from "./lookAtSketch.js";

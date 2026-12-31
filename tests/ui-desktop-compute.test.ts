@@ -60,6 +60,8 @@ const api: DesktopApi = {
     openDebugWindow: async () => null,
     setup: async () => (setupCalls++, 'claude mcp add --transport http nuocad http://127.0.0.1:8766/mcp --header "Authorization: Bearer <credential>"'),
   },
+  secrets: { load: async () => ({ text: null }), save: async () => ({ kept: false, encrypted: true }) },
+  cloud: { googleDrive: false, signIn: async () => ({ ok: false, code: "Cancelled", message: "" }), cancel: () => undefined, refresh: async () => ({ ok: false, code: "Cancelled", message: "" }) },
 };
 
 const data = new Map<string, string>();

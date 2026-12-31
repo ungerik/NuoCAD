@@ -8,7 +8,7 @@
 // The file holds the user's geometry. Nothing here sends it anywhere.
 
 import type { BodyId, Budget, Failure, Reproduction, Request, SavedCall, SavedRequest } from "../generated/api.js";
-import { bodiesIn, keyOf, withBuffers, written } from "./crossing.js";
+import { bodiesIn, keyOf, withBuffers, written } from "./jsonBuffers.js";
 import type { KernelInstance, KernelResult, KernelSession } from "./instance.js";
 
 const FORMAT = "nuocad-kernel-reproduction", VERSION = 1;

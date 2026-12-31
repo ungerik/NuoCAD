@@ -186,6 +186,11 @@ export function nullable<T>(s: Schema<T>, description?: string): Schema<T | null
   return { ...make<T | null>("nullable", (v, at) => (v === null ? null : s.check(v, at)), () => ({ anyOf: [s.json(), { type: "null" }] }), description), inner: s };
 }
 
+/** A JSON object of any keys, only described (`object` names its keys): a design's metadata as saved, a row of a reply. */
+export function anyObject(description: string): Schema<Record<string, unknown>> {
+  return make("object", (v, at) => (isRecord(v) ? null : fail(at, "an object", v)), () => ({ type: "object" }), description);
+}
+
 /** A list of `item`, `min` to `max` long. */
 export function array<T>(item: Schema<T>, bounds: { min?: number; max?: number } = {}, description?: string): Schema<T[]> {
   const { min = 0, max } = bounds;

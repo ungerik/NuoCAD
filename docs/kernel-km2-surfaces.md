@@ -1,5 +1,8 @@
 # Surfaces in the kernel module
 
+*Written before step KM4 (removing replicad, 2026-12-31). The adapter `src/kernel/replicad.ts` and the scripts and tests that
+compared with it are gone; `git show 839f46ad3:<path>` shows a file as it was.*
+
 The report of the sixth and last family of step KM2 (moving the operations from TypeScript to the module) of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md): the 21 operations that make, cut, join and reshape surface bodies.
 With this family the module has all 75 methods and step KM2 (moving the operations) is complete. The app still runs on

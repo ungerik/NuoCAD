@@ -38,15 +38,14 @@
 import { IDENTITY_MAT } from "../../geom/placement.js";
 import { KernelFailure, type Body, type StepBody, type StepProduct } from "../../kernel/types.js";
 import { componentInstances, componentNameOf, occurrenceName, placementLabel } from "../occurrences.js";
-import { exportGateError } from "../dxfops.js";
+import { exportGate } from "../exportGate.js";
 import { unmetRow } from "../requirement-params.js";
-import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, disabled, fail, kernelFailed, ok, unresolvedReference } from "../errors.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { AUTHOR, DESCRIPTION, ORGANIZATION, PART_NUMBER, PROJECT, REVISION, textOf, utcTime } from "../metadata.js";
 import { partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
-import { array, flag, integer, literal, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
+import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { withColourNames, withoutNameIds, withProductData, withStepHeader, type StepLookNames } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
@@ -95,13 +94,9 @@ export const fileExportStep = defineCommand({
     // Checked here, not in `check`: the host's file tool checks the same params before it runs this read without them.
     if (typeof p.path === "string") return fail(pathRefused(ID, p.path));
     // The gate answers before the bodies are looked up, as file.save_mesh's does.
-    const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
-    const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);
-    if (gate) return fail(gate);
-    const unmet = requirementsGate(ID, doc.state.requirements, p.proceed === true);
-    if (unmet) return fail(unmet);
-    const unmetNow = unmetRequirements(doc.state.requirements);
-    const went = unmetNow.length ? { requirements_unmet: unmetNow } : {};
+    const gate = exportGate(ID, doc, p.proceed === true);
+    if (!gate.ok) return gate;
+    const went = gate.value;
     const all = [...doc.state.bodies.keys()];
     if (!all.length) return fail(disabled(ID, "the design has no body to export", "solid.extrude"));
     const products = p.structure === "products";

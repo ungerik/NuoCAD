@@ -688,11 +688,7 @@ export type MatchSurface = { source: NamedBody, face: number, target: NamedBody,
 /**
  * Edges of the target, by their midpoints.
  */
-edges: ReadonlyArray<readonly [number, number, number]>, order: PatchContinuity, 
-/**
- * Built as before upstream's changes, for the steps recorded then.
- */
-asSaved?: boolean, };
+edges: ReadonlyArray<readonly [number, number, number]>, order: PatchContinuity, };
 
 /**
  * A body's measures. A surface body encloses nothing: its volume and centre are null.
@@ -834,11 +830,7 @@ points: ReadonlyArray<readonly [number, number, number]>,
 /**
  * How much fuller the middle is, by the loop's size.
  */
-crown: number, 
-/**
- * Built as before upstream's change of the crown, for the steps recorded then.
- */
-asSaved?: boolean, };
+crown: number, };
 
 export type PatchRegions = { profiles: ReadonlyArray<Profile>, frame: Frame, };
 
@@ -1297,11 +1289,7 @@ section: SweepSection, path: SpacePath, orientation: SweepOrientation,
 /**
  * How far the section turns about the path over its length, evenly along it.
  */
-twist?: Degrees, 
-/**
- * Built as before the corners were ported, for the steps recorded then.
- */
-asSaved?: boolean, };
+twist?: Degrees, };
 
 /**
  * A closed region to sweep, in its frame's coordinates.

@@ -1,5 +1,5 @@
 // inspect.compare (upstream crates/engine/src/cmd/compare.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through
-// PilotCadOps as an agent calls it. The cases of upstream's compare_tests.rs, with their exact oracle values, then what
+// DesignOps as an agent calls it. The cases of upstream's compare_tests.rs, with their exact oracle values, then what
 // NuoCAD adds: bodies in every position to each other, a kernel whose cut is wrong, the limits on size, and pairs of
 // parts from the BenchCAD corpus whose volumes are known.
 
@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { KernelFailure, type BooleanResult, type DisplayTessellation } from "../src/kernel/types.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { CompareParams, CompareResult } from "../src/ops/commands/inspect.compare.js";
 import { inspectCompare } from "../src/ops/commands/inspect.compare.js";
 import { compareBodies, MAX_CUT_FACES, MAX_CUT_FREEFORM, TRIANGLE_BUDGET } from "../src/ops/compareBodies.js";
@@ -18,38 +18,38 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 
 type P3 = [number, number, number];
 
-const compare = (ops: PilotCadOps, params: Record<string, unknown> = {}): CompareResult => {
+const compare = (ops: DesignOps, params: Record<string, unknown> = {}): CompareResult => {
   const r = must(ops.read("inspect.compare", params)) as CompareResult;
   // Every reply fits the result schema agents are given.
   expect(validate("inspect.compare", inspectCompare.result!, r)).toBeNull();
   return r;
 };
-const move = (ops: PilotCadOps, bodies: string[], translate: P3) => must(ops.solid.move({ bodies, translate }, meta(ops, "put it in place")));
+const move = (ops: DesignOps, bodies: string[], translate: P3) => must(ops.solid.move({ bodies, translate }, meta(ops, "put it in place")));
 
 /** A box named `name` with a corner at `at`. */
-function block(ops: PilotCadOps, name: string, at: P3, size: P3): void {
+function block(ops: DesignOps, name: string, at: P3, size: P3): void {
   box(ops, { p0: [at[0], at[1]], p1: [at[0] + size[0], at[1] + size[1]], distance: size[2], name });
   if (at[2]) move(ops, [name], [0, 0, at[2]]);
 }
 
 /** A block cut from, or joined to, `target`. */
-function combine(ops: PilotCadOps, operation: "cut" | "join", target: string, at: P3, size: P3): void {
+function combine(ops: DesignOps, operation: "cut" | "join", target: string, at: P3, size: P3): void {
   const tool = `Tool ${ops.getState().steps.length}`;
   block(ops, tool, at, size);
   must(ops.solid.combine({ target, tools: [tool], operation }, meta(ops, operation)));
 }
 
 /** A, 40 × 30 × 10 at the origin, and B, the same. */
-function twoBoxes(k = kernel): PilotCadOps {
-  const ops = new PilotCadOps(k, solver);
+function twoBoxes(k = kernel): DesignOps {
+  const ops = new DesignOps(k, solver);
   block(ops, "A", [0, 0, 0], [40, 30, 10]);
   block(ops, "B", [0, 0, 0], [40, 30, 10]);
   return ops;
 }
 
 /** A plate with a 5 mm hole at x 50 and one with the hole moved 2 mm: a crescent of 2.5 mm height on either side. */
-function movedHole(k = kernel): PilotCadOps {
-  const ops = new PilotCadOps(k, solver);
+function movedHole(k = kernel): DesignOps {
+  const ops = new DesignOps(k, solver);
   for (const [name, x] of [["Before", 50], ["After", 52]] as const) {
     block(ops, name, [0, 0, 0], [100, 60, 2.5]);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the hole's sketch")));
@@ -72,12 +72,12 @@ function cutting(cut: (made: BooleanResult, nth: number, target: BooleanResult["
 }
 
 /** Two bodies compared by a kernel whose cuts pass through `cut`: the design is built by the real one. */
-function compareWith(ops: PilotCadOps, a: string, b: string, cut: Parameters<typeof cutting>[0]) {
+function compareWith(ops: DesignOps, a: string, b: string, cut: Parameters<typeof cutting>[0]) {
   return compareBy(cutting(cut), ops, a, b);
 }
 
 /** Two bodies compared by `k`. */
-function compareBy(k: typeof kernel, ops: PilotCadOps, a: string, b: string, options: { tolerance?: number } = {}) {
+function compareBy(k: typeof kernel, ops: DesignOps, a: string, b: string, options: { tolerance?: number } = {}) {
   const bodies = (ops as unknown as { state: { bodies: Map<string, { body: Parameters<typeof compareBodies>[1] }> } }).state.bodies;
   return compareBodies(k, bodies.get(a)!.body, bodies.get(b)!.body, { tolerance: 0.01, spacing: 0.5, maxPoints: 100_000, maxRegions: 50, measure: true, evidence: false, ...options });
 }
@@ -152,7 +152,7 @@ describe("inspect.compare: upstream's cases", () => {
 
   /** A block `name`, 40 × 30 × 10, with a groove 2 wide in its top round an island of 20 × 10 in the middle: the island
    *  and the ring round the groove share centre and normal. */
-  const grooved = (ops: PilotCadOps, name: string) => {
+  const grooved = (ops: DesignOps, name: string) => {
     block(ops, name, [0, 0, 0], [40, 30, 10]);
     const ring = `Ring of ${name}`;
     block(ops, ring, [8, 8, 8], [24, 14, 2]);
@@ -169,7 +169,7 @@ describe("inspect.compare: upstream's cases", () => {
     ["on the island of a body moved together with others", [18, 13, 9] as P3, true],
     ["on the ring of a body moved together with others", [2, 13, 9] as P3, true],
   ])("names a face only when the name leads back to it: a pocket %s, which share centre and direction", (where, pocket, together) => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) grooved(ops, name);
     combine(ops, "cut", "B", pocket, [4, 4, 1]);
     if (together) {
@@ -195,7 +195,7 @@ describe("inspect.compare: upstream's cases", () => {
   // A slot leaves the top of each box in two pieces that share the name's stem and are told apart by a number. The names
   // the comparison gives must lead to the piece that differs, also after the two bodies have swapped their names.
   it("names the piece of a basic solid's face that differs, though the bodies swapped names", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id))).feature;
     const makers = ["A", "B"].map((name) => run("solid.box", { length: 40, width: 30, height: 10, name }));
     run("solid.box", { length: 4, width: 30, height: 5, corner: [10, 0, 5], operation: "cut", targets: ["A", "B"] });
@@ -217,7 +217,7 @@ describe("inspect.compare: upstream's cases", () => {
   });
 
   it("names the eight faces with the most of a region, and lists them all by index", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Pocketed", [0, 0, 0], [40, 30, 10]);
     combine(ops, "cut", "Pocketed", [10, 10, 5], [10, 8, 5]);
     block(ops, "Far", [100, 0, 0], [5, 5, 5]);
@@ -233,7 +233,7 @@ describe("inspect.compare: upstream's cases", () => {
     expect(r.regions).toMatchObject([{ side: "only_in_b", measured_by: "boolean" }]);
     expectClose(r.regions[0]!.volume_mm3, 60, 1e-9);
     expectClose(r.regions[0]!.max_deviation_mm, 2);
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [40, 30, 20]);
     block(ops, "B", [0, 0, 0], [40, 30, 25]);
     const t = compare(ops);
@@ -267,7 +267,7 @@ describe("inspect.compare: upstream's cases", () => {
   });
 
   it("gives no volume for a body that encloses none, and says why", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Block", [0, 0, 0], [10, 10, 10]);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a square")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "the square")));
@@ -313,7 +313,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
 
   it("does not take surfaces it has no triangles of for identical", () => {
     let mesh = (t: DisplayTessellation): DisplayTessellation => t;
-    const ops = new PilotCadOps(meshing((t) => mesh(t)), solver);
+    const ops = new DesignOps(meshing((t) => mesh(t)), solver);
     for (const [name, x] of [["A", 0], ["B", 100]] as const) {
       block(ops, name, [x, 0, 0], [40, 30, 10]);
       must(ops.execute("surface.unstitch", { body: name, name: `${name} skin` }, meta(ops, "its surface only")));
@@ -327,7 +327,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
   });
 
   it("says that faces of a closed body have no triangles, though the volume enclosed hardly shows it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Whole", "Hollow"]) block(ops, name, [0, 0, 0], [100, 100, 100]);
     combine(ops, "cut", "Hollow", [50, 50, 50], [5, 5, 5]);
     // The hollow's six faces come out of meshing empty.
@@ -351,7 +351,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
 
   it("refuses, naming both bodies, when the kernel cannot read the faces it is to name", () => {
     let topology: typeof kernel.topology = (body) => kernel.topology(body);
-    const ops = new PilotCadOps(Object.assign(Object.create(kernel) as typeof kernel, { topology: (body: Parameters<typeof kernel.topology>[0]) => topology(body) }), solver);
+    const ops = new DesignOps(Object.assign(Object.create(kernel) as typeof kernel, { topology: (body: Parameters<typeof kernel.topology>[0]) => topology(body) }), solver);
     block(ops, "A", [0, 0, 0], [40, 30, 10]);
     block(ops, "B", [0, 0, 1], [40, 30, 10]);
     topology = () => { throw new KernelFailure("topology", "a face could not be read", "1 body"); };
@@ -364,7 +364,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
   });
 
   it("sees a missing flat face even when it runs from corner to corner of the bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) {
       must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a wedge")));
       must(ops.sketch.line({ points: [[0, 0], [30, 0], [0, 10], [0, 0]] }, meta(ops, "its outline")));
@@ -383,7 +383,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
 
   it("keeps the first meshes when closer ones lose a face, have too many triangles or cannot be made", () => {
     // Two pins 0.0085 mm apart: near enough to the tolerance to mesh them again more closely.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, radius] of [["Pin", 20], ["Thicker", 20.0085]] as const) {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a circle")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "the outline")));
@@ -410,7 +410,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
 
   it("gives no volume where sampling found none and no cut can be checked", () => {
     // B's underside is missing from its mesh, so no line through the material only it has goes in and out again.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [40, 30, 10]);
     block(ops, "B", [0, 0, -5], [30, 30, 15]);
     const width = (t: DisplayTessellation) => Math.max(...t.positions.filter((_, i) => i % 3 === 0)) - Math.min(...t.positions.filter((_, i) => i % 3 === 0));
@@ -446,7 +446,7 @@ describe("inspect.compare: bodies in every position", () => {
   });
 
   it("measures the shell between a body and one inside it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [20, 20, 20]);
     block(ops, "B", [5, 5, 5], [10, 10, 10]);
     const r = compare(ops);
@@ -456,7 +456,7 @@ describe("inspect.compare: bodies in every position", () => {
 
   it("tells a difference just over the tolerance from one just under it", () => {
     for (const [height, regions] of [[10.012, 1], [10.008, 0]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       block(ops, "A", [0, 0, 0], [40, 30, 10]);
       block(ops, "B", [0, 0, 0], [40, 30, height]);
       const r = compare(ops);
@@ -468,7 +468,7 @@ describe("inspect.compare: bodies in every position", () => {
   });
 
   it("finds a tiny stud on a large plate", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [400, 300, 20]);
     block(ops, "B", [0, 0, 0], [400, 300, 20]);
     combine(ops, "join", "B", [200, 150, 20], [0.3, 0.3, 0.2]);
@@ -491,7 +491,7 @@ describe("inspect.compare: bodies in every position", () => {
 
   it("tells a part from its mirror image", () => {
     // An L of 40 × 30 with a leg 10 wide, 10 high, and its image in the plane x = 20, where a 40 mm part lies on itself.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "L", [0, 0, 0], [40, 10, 10]);
     combine(ops, "join", "L", [0, 10, 0], [10, 20, 10]);
     must(ops.solid.mirror({ bodies: ["L"], plane: "YZ", name: "Image" }, meta(ops, "the other hand")));
@@ -521,7 +521,7 @@ describe("inspect.compare: bodies in every position", () => {
   });
 
   it("compares a component's further place under its world name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a part")));
     box(ops, { name: "Block" });
     must(ops.occurrence.copy({ component: "Bracket", translate: [0, 0, 5] }, meta(ops, "a second one")));
@@ -536,7 +536,7 @@ describe("inspect.compare: what its first version got wrong", () => {
     // The hole's wall is 0.025 mm high: none of its samples is 0.01 mm from the plain sheet. Only samples of the sheet
     // inside the hole can find it.
     for (const at of [[2.05, 2.4], [5, 5], [7.31, 8.87]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       for (const name of ["Plain", "Holed"]) block(ops, name, [0, 0, 0], [10, 10, 0.025]);
       combine(ops, "cut", "Holed", [at[0], at[1], 0], [0.1, 0.1, 0.025]);
       const r = compare(ops);
@@ -547,7 +547,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("finds a hole whose wall strays from the sheet only at half its height", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Plain", "Holed"]) block(ops, name, [0, 0, 0], [100, 100, 0.29]);
     combine(ops, "cut", "Holed", [20.5, 24, 0], [0.21, 0.21, 0.29]);
     const r = compare(ops, { tolerance: 0.1 });
@@ -558,7 +558,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("finds a tapered hole through a sheet thinner than the meshes' own error", () => {
     // Meshed to 0.0025 mm, the sheet is 0.002 mm thick: no corner of the hole's wall is that far from the plain sheet.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Plain", "Holed"]) block(ops, name, [0, 0, 0], [10, 10, 0.002]);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "the hole's sketch")));
     must(ops.sketch.circleCenter({ center: [2.15, 2.4], radius: 0.025 }, meta(ops, "the hole")));
@@ -571,7 +571,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("finds a long slot through a thin sheet as one place", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Plain", "Slotted"]) block(ops, name, [0, 0, 0], [300, 200, 0.1]);
     combine(ops, "cut", "Slotted", [70, 90, 0], [150, 0.3, 0.1]);
     const r = compare(ops, { tolerance: 0.05 });
@@ -580,7 +580,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("does not call a cube identical to one that is hollow just under its surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Solid", "Hollow"]) block(ops, name, [0, 0, 0], [10, 10, 10]);
     combine(ops, "cut", "Hollow", [0.005, 0.005, 0.005], [9.99, 9.99, 9.99]);
     const r = compare(ops);
@@ -590,7 +590,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("finds a small cavity whose walls are all within the tolerance of two outer sides", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Solid", "Hollow"]) block(ops, name, [0, 0, 0], [0.27, 0.27, 0.27]);
     combine(ops, "cut", "Hollow", [0.01, 0.01, 0.01], [0.25, 0.25, 0.25]);
     const r = compare(ops, { tolerance: 0.1 });
@@ -600,7 +600,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("counts the material of two bosses once when a layer thinner than the tolerance joins them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Plain", [0, 0, 0], [40, 30, 10]);
     block(ops, "Bosses", [0, 0, 0], [40, 30, 10.001]);
     combine(ops, "join", "Bosses", [5, 5, 10.001], [10, 10, 0.999]);
@@ -615,7 +615,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("gives places taken together their common centre when their piece is not believed after all", () => {
     // Two bosses on a layer of 0.001 mm, one piece of 105 mm³ whose box, wrongly, ends within the smaller boss.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Plain", [0, 0, 0], [40, 30, 10]);
     block(ops, "Bosses", [0, 0, 0], [40, 30, 10.001]);
     combine(ops, "join", "Bosses", [5, 5, 10.001], [10, 10, 0.999]);
@@ -637,7 +637,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("counts it once too when the second place also has a piece of its own", () => {
     // Beside the small boss on the layer stands a stud of its own, near enough to be one place with it.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Plain", [0, 0, 0], [40, 30, 10]);
     block(ops, "Bosses", [0, 0, 0], [40, 30, 10]);
     combine(ops, "join", "Bosses", [0, 0, 10], [20, 30, 0.001]);
@@ -652,7 +652,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("gives an exact place the deviation and faces of its own material only", () => {
     // As above, with a stud so large that its volume alone nearly fits the place the two share.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Plain", [0, 0, 0], [40, 30, 10]);
     block(ops, "Bosses", [0, 0, 0], [40, 30, 10]);
     combine(ops, "join", "Bosses", [0, 0, 10], [20, 30, 0.001]);
@@ -666,7 +666,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it.each([[10, 5, 8, 4], [8, 4, 10, 5]])("gives an exact place no faces of another one in an opening of its material: a boss of %d on the layer", (wide, high, inside, low) => {
     // A layer thinner than the tolerance with an opening, a boss on the layer and one in the opening.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) block(ops, name, [0, 0, 0], [40, 30, 10]);
     combine(ops, "join", "B", [0, 0, 10], [40, 30, 0.001]);
     combine(ops, "cut", "B", [20, 5, 10], [15, 20, 0.001]);
@@ -688,7 +688,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("gives an exact place no deviation of a neighbour's that is too small to show in its volume", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Plain", [0, 0, 0], [40, 30, 10]);
     block(ops, "Bosses", [0, 0, 0], [40, 30, 10]);
     combine(ops, "join", "Bosses", [0, 0, 10], [20, 30, 0.001]);
@@ -718,7 +718,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("names the tolerance it was given in its verdict", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [10, 10, 10]);
     block(ops, "B", [0, 0, 0], [10, 10, 10.1004]);
     expect(compare(ops, { tolerance: 0.10049 }).verdict).toBe("identical within 0.10049 mm (largest deviation 0.1004 mm)");
@@ -736,7 +736,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   it("does not take the mesh's own error on a sphere for a difference", () => {
     // Two balls 0.009 mm apart all round, one turned so that their triangles lie differently: OCCT's meshes leave a
     // sphere by twice what they are asked to.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, r] of [["Ball", 29], ["Larger", 29.009]] as const) {
       must(ops.sketch.create({ plane: "XZ" }, meta(ops, "half a disc")));
       must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [0, -r], end: [0, r] }, meta(ops, "the round side")));
@@ -753,7 +753,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("says the same of two cylinders whichever way one is turned, and says when it cannot tell", () => {
     const answer = (radius: number, turn: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       for (const [name, r] of [["Pin", 10], ["Thicker", radius]] as const) {
         must(ops.sketch.create({ plane: "XY" }, meta(ops, "a circle")));
         must(ops.sketch.circleCenter({ center: [0, 0], radius: r }, meta(ops, "the outline")));
@@ -783,7 +783,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("raises the tolerance of a solid too long for single precision to hold it, not of two mesh bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, x] of [["Short", 70_000], ["Long", 70_000.0015]] as const) {
       const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `v ${i & 1 ? x : 0} ${i & 2 ? 100 : 0} ${i & 4 ? 100 : 0}`);
       const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [`f ${a! + 1} ${b! + 1} ${c! + 1}`, `f ${a! + 1} ${c! + 1} ${d! + 1}`]);
@@ -805,7 +805,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   it("does not call a cylinder identical to a prism just too thin, without a word", () => {
     // Between its corners the prism is 0.0107 mm inside the cylinder: over the tolerance, at places a coarse mesh of the
     // cylinder has no corner.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a circle")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 1 }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -824,7 +824,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("finds a side just out of tolerance beside another difference, or says that it cannot tell", () => {
     // A bar 0.01 mm longer, which single precision puts on either side of the tolerance, and a boss far from that end.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [10, 10, 4500.00037]);
     block(ops, "B", [0, 0, 0], [10, 10, 4500.01037]);
     combine(ops, "join", "A", [10, 4, 100], [2, 2, 2]);
@@ -838,7 +838,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("meshes flat faces with a round outline closely enough to compare them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, radius] of [["Disc", 1], ["Wider", 1.009]] as const) {
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a circle")));
       must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "the outline")));
@@ -860,7 +860,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("keeps the exact volume of a diagonal slot as wide as its plate is thick", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Plain", "Slotted"]) block(ops, name, [0, 0, 0], [120, 40, 2]);
     combine(ops, "cut", "Slotted", [10, 19, 0], [100, 2, 2]);
     must(ops.solid.move({ bodies: ["Plain", "Slotted"], axis: [0, 0, 1], angle: 45 }, meta(ops, "turned")));
@@ -871,7 +871,7 @@ describe("inspect.compare: what its first version got wrong", () => {
 
   it("says that it cannot tell where single precision decides, on either side of the tolerance", () => {
     for (const [a, b, tolerance] of [[4500.00037, 4500.01037, 0.0099], [4500, 4500.0099, 0.01]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       block(ops, "A", [0, 0, 0], [10, 10, a]);
       block(ops, "B", [0, 0, 0], [10, 10, b]);
       expect(compare(ops, { tolerance }).warnings, `${a}`).toContainEqual(expect.stringMatching(/cannot tell whether they agree/));
@@ -906,7 +906,7 @@ describe("inspect.compare: what its first version got wrong", () => {
   });
 
   it("takes a world name longer than a body's own may be", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const name = "B".repeat(195);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a part")));
     box(ops, { name });
@@ -967,7 +967,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("does not believe such cuts of plates hardly thicker than the tolerance", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) block(ops, name, [0, 0, 0], [10, 10, 0.025]);
     move(ops, ["B"], [0, 0, 0.012]);
     const right = compareWith(ops, "A", "B", (made) => made);
@@ -983,7 +983,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("does not believe such a cut for what lies between the surfaces of another solid", () => {
     // Two plates in each body, one raised by 1.2 and the other by 0.9 of the tolerance.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, small, large] of [["A", 0, 0], ["B", 1.2, 0.9]] as const) {
       block(ops, name, [0, 0, small], [50, 50, 2.5]);
       combine(ops, "join", name, [100, 0, large], [100, 100, 2.5]);
@@ -1012,7 +1012,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("does not believe such cuts where sampling is too sparse to have a volume of its own", () => {
     // Two plates, turned, with a slot of 0.1 mm at different places: few lines meet the 20 mm³ each has alone.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, y] of [["A", 10], ["B", 25]] as const) {
       block(ops, name, [0, 0, 0], [120, 40, 2]);
       combine(ops, "cut", name, [10, y, 0], [100, 0.1, 2]);
@@ -1027,7 +1027,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("does not believe such cuts where sampling met a little of a place with much surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, y] of [["A", 0.6], ["B", 2.1]] as const) {
       block(ops, name, [0, 0, 0], [120, 40, 2]);
       for (let k = 0; k < 13; k++) combine(ops, "cut", name, [0.5, y + 3 * k, 0], [119, 0.05, 2]);
@@ -1046,7 +1046,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   }, 180_000);
 
   it("does not believe a cut that lost most of a place hardly thicker than the tolerance", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, y] of [["A", 0.6], ["B", 2.1]] as const) {
       block(ops, name, [0, 0, 0], [120, 40, 2]);
       for (let k = 0; k < 13; k++) combine(ops, "cut", name, [0.5, y + 3 * k, 0], [119, 0.03, 2]);
@@ -1097,7 +1097,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("raises the tolerance, and says so, where the bodies are too large for it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [20_000, 100, 100]);
     block(ops, "B", [0, 0, 0], [20_000, 100, 105]);
     const r = compare(ops, { tolerance: 0.001 });
@@ -1107,7 +1107,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("gives no deviation in its verdict that reads as more than the tolerance", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "A", [0, 0, 0], [10, 10, 1]);
     block(ops, "B", [0, 0, 0], [10, 10, 1.00106]);
     expect(compare(ops, { tolerance: 0.00108 }).verdict).toMatch(/^identical within 0.00108 mm \(largest deviation 0.00106 mm\)/);
@@ -1115,7 +1115,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("gives no raised tolerance in its verdict that contradicts the deviation", () => {
     const heights = (height: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       block(ops, "A", [0, 0, 0], [5001, 10, 10]);
       block(ops, "B", [0, 0, 0], [5001, 10, height]);
       return compare(ops);
@@ -1129,7 +1129,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("meshes a cylinder as finely as ever beside a mesh body of very many triangles", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a circle")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "the outline")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -1152,7 +1152,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   /** Boxes, each from its lowest to its highest corner, as one mesh body. */
-  const meshOf = (ops: PilotCadOps, name: string, boxes: readonly (readonly [P3, P3])[]) => {
+  const meshOf = (ops: DesignOps, name: string, boxes: readonly (readonly [P3, P3])[]) => {
     const parts = boxes.map(([lo, hi]) => ({
       positions: Float64Array.from([0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]])),
       indices: Uint32Array.from([[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!])),
@@ -1163,7 +1163,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("keeps every box the right way round and in the bodies, far from the origin", () => {
     // At this height single precision has steps of 0.06 mm: the upper square's mesh lies beside where it is measured.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { asset } = must(ops.addAsset(new TextEncoder().encode("v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nf 1 2 3\nf 1 3 4")));
     for (const [name, z] of [["Low", -900_000], ["High", 900_000.1]] as const) {
       must(ops.execute("file.insert_mesh", { path: asset, name, units: "mm", gap: 0 }, meta(ops, name)));
@@ -1182,7 +1182,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("measures thin plates far apart, and says when rounding shows in their volumes", () => {
     // At 17.5 m from the middle of both, single precision has steps of 0.002 mm: twice the plates' thickness.
-    const ops = new PilotCadOps(kernel, solver), far = 35_000;
+    const ops = new DesignOps(kernel, solver), far = 35_000;
     for (const name of ["Here", "There"]) meshOf(ops, name, [[[0, 0, 0], [10, 10, 0.001]]]);
     move(ops, ["There"], [0, 0, far]);
     const meshes = compare(ops, { a: "Here", b: "There" });
@@ -1198,7 +1198,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("numbers a mesh body's faces as it is drawn", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, z] of [["Low", 10], ["High", 12]] as const) meshOf(ops, name, [[[0, 0, 0], [10, 10, z]]]);
     const topOf = (name: string, z: number) => kernel.tessellate(ops.displayBodies().find((b) => b.name === name)!.body, "display").faces.findIndex((f) => Math.abs(f.center[2] - z) < 1e-6);
     const r = compare(ops, { a: "Low", b: "High" });
@@ -1209,7 +1209,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("numbers them so even where bends are just the angle that parts faces", () => {
     // Moved to the middle of both, the corners are rounded, and some of the bends of 30° go over it.
-    const ops = new PilotCadOps(kernel, solver), n = 12;
+    const ops = new DesignOps(kernel, solver), n = 12;
     for (const [name, x] of [["Here", 0], ["There", 60]] as const) {
       const at = (k: number, z: number) => `v ${x + 10 * Math.cos((2 * Math.PI * k) / n)} ${10 * Math.sin((2 * Math.PI * k) / n)} ${z}`;
       const corners = Array.from({ length: n }, (_, k) => [at(k, 0), at(k, 20)]).flat();
@@ -1227,7 +1227,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("counts all the material of thin plates far from the middle of both", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const name of ["Low", "High"]) meshOf(ops, name, [[[0, 0, 0], [30, 10, 0.0008]], [[40, 0, 0], [50, 10, 0.02]]]);
     move(ops, ["Low"], [0, 0, -900_000]);
     move(ops, ["High"], [0, 0, 900_000]);
@@ -1237,7 +1237,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
   it("says that sampled volumes leave out what lies between surfaces that agree", () => {
     // Moved by 0.006 mm along each axis, only two corners are 0.0104 mm apart: the rest of the 1.8 mm³ is within 0.01 mm.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     meshOf(ops, "Here", [[[0, 0, 0], [10, 10, 10]]]);
     meshOf(ops, "Moved", [[[0.006, 0.006, 0.006], [10.006, 10.006, 10.006]]]);
     // More material elsewhere, on one side only, does not make up for it.
@@ -1252,7 +1252,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("gives a sampled region a box within the bodies, up to the end of the space", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     for (const [name, z] of [["Low", 10], ["High", 12]] as const) meshOf(ops, name, [[[999_990, 0, 0], [1_000_000, 10, z]]]);
     const r = compare(ops, { a: "Low", b: "High" });
     expect(r.regions).toMatchObject([{ side: "only_in_b", measured_by: "sampled" }]);
@@ -1261,7 +1261,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("says when there are more places than it can measure", () => {
-    const ops = new PilotCadOps(kernel, solver), base = [[-5, -5, -1], [5, 5, 0]] as [P3, P3];
+    const ops = new DesignOps(kernel, solver), base = [[-5, -5, -1], [5, 5, 0]] as [P3, P3];
     meshOf(ops, "Base", [base]);
     meshOf(ops, "Stack", [base, ...Array.from({ length: 200 }, (_, k): [P3, P3] => [[-0.2, -0.2, 3 * k + 3], [0.2, 0.2, 3 * k + 3.1]])]);
     const r = compare(ops, { a: "Base", b: "Stack", max_regions: 1 });
@@ -1269,7 +1269,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   });
 
   it("samples the volumes of a mesh body, which cannot be cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     block(ops, "Part", [0, 0, 0], [40, 30, 10]);
     const t = 12, positions = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [i & 1 ? 40 : 0, i & 2 ? 30 : 0, i & 4 ? t : 0]);
     const indices = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]);
@@ -1285,7 +1285,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
 
 describe("inspect.compare: evidence and the regions listed", () => {
   it("takes thin mesh plates at an angle for closed, whatever single precision does to their corners", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const [ca, sa, cb, sb] = [Math.cos(0.7), Math.sin(0.7), Math.cos(0.4), Math.sin(0.4)];
     const positions = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => {
       const [x, y, z] = [i & 1 ? 300 : 0, i & 2 ? 210 : 0, i & 4 ? 0.5 : 0];
@@ -1338,7 +1338,7 @@ describe("inspect.compare: evidence and the regions listed", () => {
     const r = compare(ops, { max_regions: 1 });
     expectClose(r.regions[0]!.volume_mm3!, 0.0006776, 1e-9);
     expect(r.verdict).toContain("(over 0.000677 mm³)");
-    const large = new PilotCadOps(kernel, solver);
+    const large = new DesignOps(kernel, solver);
     for (const name of ["A", "B"]) block(large, name, [0, 0, 0], [800, 300, 10]);
     combine(large, "join", "B", [10, 10, 10], [200, 200, 100]);
     combine(large, "join", "B", [700, 100, 10], [0.1, 0.1, 0.05]);
@@ -1349,8 +1349,8 @@ describe("inspect.compare: evidence and the regions listed", () => {
 // Two bodies of BenchCAD's corpus each (tests/fixtures/benchcad/README.md): the part a task starts from and the part its
 // edit must reach. The volumes are the files' own, measured apart from this command.
 describe("inspect.compare: BenchCAD's originals against their edited parts", () => {
-  function pair(id: string): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver);
+  function pair(id: string): DesignOps {
+    const ops = new DesignOps(kernel, solver);
     for (const [file, name] of [["orig.step", "Original"], ["gt.step", "Edited"]] as const) {
       const bytes = fs.readFileSync(path.resolve(import.meta.dirname, "fixtures/benchcad", id, file));
       const { asset } = must(ops.addAsset(new Uint8Array(bytes)));

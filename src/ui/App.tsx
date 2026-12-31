@@ -1,8 +1,7 @@
 // The NuoCAD window, laid out as solidcraft's (ui-egui lib.rs:1434-1503): app bar 34 px, toolbar 92 px, browser and
 // viewport, command line 28 px, timeline 40 px.
 
-import { useEffect, useState } from "react";
-import { PortalContainerProvider } from "./components/ui/portal";
+import { useEffect } from "react";
 import { installKeys } from "./keys";
 import { AppBar } from "./shell/AppBar";
 import { Browser } from "./shell/Browser";
@@ -40,35 +39,32 @@ export function App() {
   const dark = useStore((s) => s.theme === "dark");
   // A design presented by a link with `ui=none`: only the viewport shows (styles/shell.css).
   const bare = useDemos((d) => d.playing?.watch.bare === true);
-  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   return (
-    <div ref={setRootEl} className={`app nuocad-root${dark ? " dark" : ""}${bare ? " bare" : ""}`}>
-      <PortalContainerProvider value={rootEl}>
-        <AppBar />
-        <Toolbar />
-        <div className="main">
-          <Browser />
-          <Viewport />
-          <SideDock />
-        </div>
-        <CommandLine />
-        {replaying ? <ReplayBar /> : <Timeline />}
-        <SBox />
-        <VoicePanel />
-        <ChoiceMenu />
-        <Tooltips />
-        <VectorizeDialog />
-        <PreferencesWindow />
-        <DemosWindow />
-        <McpTutorialWindow />
-        <AboutWindow />
-        <ImportReportWindow />
-        <SaveDialog />
-        <LoadDialog />
-        <CopyLinkWindow />
-        <LinkWindow />
-        <RecoveryWindow />
-      </PortalContainerProvider>
+    <div className={`app nuocad-root${dark ? " dark" : ""}${bare ? " bare" : ""}`}>
+      <AppBar />
+      <Toolbar />
+      <div className="main">
+        <Browser />
+        <Viewport />
+        <SideDock />
+      </div>
+      <CommandLine />
+      {replaying ? <ReplayBar /> : <Timeline />}
+      <SBox />
+      <VoicePanel />
+      <ChoiceMenu />
+      <Tooltips />
+      <VectorizeDialog />
+      <PreferencesWindow />
+      <DemosWindow />
+      <McpTutorialWindow />
+      <AboutWindow />
+      <ImportReportWindow />
+      <SaveDialog />
+      <LoadDialog />
+      <CopyLinkWindow />
+      <LinkWindow />
+      <RecoveryWindow />
     </div>
   );
 }

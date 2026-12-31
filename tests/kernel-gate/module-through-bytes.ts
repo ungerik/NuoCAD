@@ -9,25 +9,20 @@
 // With NUOCAD_KERNEL_INPUTS=1 the bodies stay as they are, and each operation is checked instead for what it does to the bodies it
 // is given: it fails when their bytes are others after it.
 
-import type { Body, GeometryKernel } from "../../src/kernel/types.js";
-import { MODULE_METHODS, type ModuleKernel, type ModuleMethod } from "../../src/kernel/module.js";
+import type { Body } from "../../src/kernel/types.js";
+import type { ModuleKernel } from "../../src/kernel/module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
-import type { SecondAdapter } from "./adapter.js";
-import { carryingOf } from "./carried.js";
+import type { AdapterKernel, SecondAdapter } from "./adapter.js";
+import { exchangeBodies } from "./bodies.js";
+import { METHODS, type Method } from "./methods.js";
 import { disturbance, openModule } from "./module.js";
+import { methodOf } from "./wrapped.js";
 
-const isBody = (x: unknown): x is Body => typeof x === "object" && x !== null && (x as Body).__brand === "Body" && !isMeshBody(x as Body);
-
-/** Every body in a value, exchanged by `f`. */
-function bodies(x: unknown, f: (b: Body) => Body): unknown {
-  if (isBody(x)) return f(x);
-  if (Array.isArray(x)) return x.map((v) => bodies(v, f));
-  if (typeof x !== "object" || x === null || isMeshBody(x as Body) || ArrayBuffer.isView(x)) return x;
-  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, bodies(v, f)]));
-}
+/** Every exact body in a value, exchanged by `f`: a mesh body is no kernel's. */
+const exactBodies = <T>(x: T, f: (b: Body) => Body): T => exchangeBodies(x, (b) => (isMeshBody(b) ? b : f(b)));
 
 /** `kernel` with its methods as said above. */
-export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
+export function throughBytes(kernel: ModuleKernel): AdapterKernel {
   const inputs = process.env.NUOCAD_KERNEL_INPUTS === "1", written = new WeakMap<Body, Uint8Array>();
   const readBack = (b: Body): Body => {
     if (!inputs) return kernel.readBodies(kernel.writeBodies([b]))[0]!;
@@ -35,7 +30,7 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
     return b;
   };
   const check = (method: string, args: readonly unknown[]) => {
-    bodies(args, (b) => {
+    exactBodies(args, (b) => {
       const was = written.get(b), now = kernel.writeBodies([b]);
       written.set(b, now);
       const at = was ? was.findIndex((v, i) => v !== now[i]) : -1;
@@ -43,19 +38,17 @@ export function throughBytes(kernel: ModuleKernel): Partial<GeometryKernel> {
       return b;
     });
   };
-  const method = (m: ModuleMethod) => (...args: unknown[]) => {
-    // One handed over from today's adapter was not seen yet.
-    if (inputs) bodies(args, (b) => (written.has(b) ? b : readBack(b)));
+  const method = (m: Method) => (...args: unknown[]) => {
     try {
-      return bodies((kernel[m] as (...a: unknown[]) => unknown)(...args), readBack);
+      return exactBodies(methodOf(kernel, m)!(...args), readBack);
     } finally {
       if (inputs) check(m, args);
     }
   };
-  return Object.fromEntries(MODULE_METHODS.map((m) => [m, method(m)])) as Partial<GeometryKernel>;
+  return { ...Object.fromEntries(METHODS.map((m) => [m, method(m)])), memoryBytes: () => kernel.memoryBytes() };
 }
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: MODULE_METHODS, kernel: throughBytes(kernel), disturb: disturbance(kernel), carrying: carryingOf(kernel) };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}, bodies as bytes`, methods: METHODS, kernel: throughBytes(kernel), disturb: disturbance(kernel) };
 }

@@ -1,5 +1,4 @@
-//! What an operation takes at all, asked before anything is built: the checks that the operations of
-//! src/kernel/replicad.ts begin with, and one of its own (`incomplete_curve`).
+//! What an operation takes at all, asked before anything is built.
 
 use crate::{MIN_LENGTH_MM, MODELLING_RANGE_MM};
 use nuocad_kernel_api::ProfileSegment;

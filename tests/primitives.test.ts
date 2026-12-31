@@ -1,24 +1,23 @@
 // solid.box, solid.cylinder, solid.sphere and solid.torus (upstream crates/engine/src/cmd/features.rs and
-// crates/doc/src/eval.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent would. The
+// crates/doc/src/eval.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through DesignOps as an agent would. The
 // expected values are the solids' formulas, and for the placements by expressions upstream's own
 // (crates/engine/src/tests/primitive_points.rs).
 
 import { readFileSync } from "node:fs";
-import { getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
 import { MIN_SOLID_MM, type Vec3 } from "../src/kernel/types.js";
-import { expectClose, kernel, meta, must, onReplicad, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const PI = Math.PI;
-const fresh = () => new PilotCadOps(kernel, solver);
-const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
-const cannot = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => refused(ops.execute(id, params, meta(ops, "a wrong one")), "BadParams").what;
-const topologyOf = (ops: PilotCadOps, name: string) => ops.displayBodies().find((b) => b.name === name)!.topology!;
-const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+const fresh = () => new DesignOps(kernel, solver);
+const measured = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const cannot = (ops: DesignOps, id: string, params: Record<string, unknown>) => refused(ops.execute(id, params, meta(ops, "a wrong one")), "BadParams").what;
+const topologyOf = (ops: DesignOps, name: string) => ops.displayBodies().find((b) => b.name === name)!.topology!;
+const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
 
 /** One of each, apart from one another, away from the origin. */
 const EACH = [
@@ -41,20 +40,6 @@ describe("the basic solids", () => {
       expect(m.closed).toBe(true);
     }
   });
-
-  it.each(EACH)("%s frees the kernel handle its body was copied from", onReplicad((id, params) => {
-    const ops = fresh();
-    // The one Shape() returns: replicad's cast makes a handle of its own for the body.
-    const shape = vi.spyOn((getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): { isDeleted(): boolean } } } }).BRepBuilderAPI_MakeShape.prototype, "Shape");
-    try {
-      run(ops, id, params);
-      const made = shape.mock.results.map((r) => r.value as { isDeleted(): boolean });
-      expect(made.length).toBeGreaterThan(0);
-      expect(made.filter((h) => !h.isDeleted())).toHaveLength(0);
-    } finally {
-      shape.mockRestore();
-    }
-  }));
 
   it("names every face, edge and corner of the thinnest solids, and refuses thinner ones", () => {
     const thin = 1e-5;
@@ -110,7 +95,7 @@ describe("the basic solids", () => {
   });
 
   it("a preview refuses two definitions of one parameter, as the call does", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const twice = { length: "dimA = 10", width: "dimA = 20", height: "dimA" };
     const seen = refused(ops.preview((m) => ops.execute("solid.box", twice, m)), "BadParams");
     const said = refused(ops.execute("solid.box", twice, meta(ops, "twice")), "BadParams");
@@ -262,7 +247,7 @@ describe("the names of a basic solid's faces and edges", () => {
 });
 
 describe("a basic solid on the bodies there are", () => {
-  const block = (ops: PilotCadOps) => run(ops, "solid.box", { length: 40, width: 40, height: 20, corner: [-20, -20, -20], name: "Block" }).feature;
+  const block = (ops: DesignOps) => run(ops, "solid.box", { length: 40, width: 40, height: 20, corner: [-20, -20, -20], name: "Block" }).feature;
 
   it("cuts a ball's and a ring's groove, joins them and intersects, exactly", () => {
     const half = { "solid.sphere": [{ radius: 10 }, (2 / 3) * PI * 1000], "solid.torus": [{ major: 12, minor: 3 }, PI * PI * 12 * 9] } as const;
@@ -436,7 +421,7 @@ describe("a cut or a join the kernel gets wrong", () => {
       run(ops, "solid.torus", { major: 5, minor: 2.8351691185194854, center: [2.0467384553266403, -1.88802292774805, -1.7547453261235475], name: "B" });
       return ops;
     };
-    const cut = (ops: PilotCadOps) => (run(ops, "solid.combine", { target: "A", tools: ["B"], operation: "cut" }), measured(ops, "A").volume_mm3);
+    const cut = (ops: DesignOps) => (run(ops, "solid.combine", { target: "A", tools: ["B"], operation: "cut" }), measured(ops, "A").volume_mm3);
     const ops = rings();
     // A combine lands and says that it can't be built; taking it back leaves the two rings.
     const join = ops.execute("solid.combine", { target: "A", tools: ["B"], operation: "join" }, meta(ops, "the join"));
@@ -615,7 +600,7 @@ describe("a basic solid carried on", () => {
   it("stands in a component placed turned, cuts into it from the root, and is brought into its copy turned", () => {
     // The part stands a quarter turn about X and 100 mm along X: its Z runs along the design's -Y.
     const transform = [1, 0, 0, 100, 0, 0, -1, 0, 0, 1, 0, 0];
-    const at = (ops: PilotCadOps, name: string) => (must(ops.read("component.properties", { component: "root" })) as { bodies: { name: string; volume_mm3: number; bbox: { min: Vec3; max: Vec3 } }[] }).bodies.find((b) => b.name === name)!;
+    const at = (ops: DesignOps, name: string) => (must(ops.read("component.properties", { component: "root" })) as { bodies: { name: string; volume_mm3: number; bbox: { min: Vec3; max: Vec3 } }[] }).bodies.find((b) => b.name === name)!;
     const tools = [
       ["solid.box", { length: 4, width: 6, height: 50, corner: [118, -20, -10] }, 4 * 6 * 30],
       ["solid.box", { length: 4, width: 6, height: 50, center: [120, -20, 15] }, 4 * 6 * 30],
@@ -650,12 +635,12 @@ describe("a basic solid carried on", () => {
   });
 
   /** The design as its saved file gives it back; a file refused fails the test with the reason. */
-  const throughFile = (ops: PilotCadOps) => {
+  const throughFile = (ops: DesignOps) => {
     const parsed = parseLog(serializeLog(ops.entries(), "2026-12-23T00:00:00.000Z"), loadableCommands(), loadedParamsError);
     if (!parsed.ok) throw new Error(parsed.error.what);
-    return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+    return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
   };
-  const volumes = (ops: PilotCadOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
+  const volumes = (ops: DesignOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
 
   it("a copy of a part whose cut names a body by a name it had before opens again", () => {
     const ops = fresh();
@@ -703,7 +688,7 @@ describe("a basic solid carried on", () => {
     run(made, "solid.box", { length: 10, width: 20, height: 30, center: [0, 0, 0] });
     const reopenedWith = (turn: unknown) => {
       const entries = made.entries().map((r) => ("command" in r.entry && r.entry.command === "solid.box" ? { ...r.entry, decided: { turn } } : r.entry));
-      return PilotCadOps.fromEntries(kernel, solver, entries as Parameters<typeof PilotCadOps.fromEntries>[2]).getState();
+      return DesignOps.fromEntries(kernel, solver, entries as Parameters<typeof DesignOps.fromEntries>[2]).getState();
     };
     expectClose(reopenedWith({ x_dir: [0, 1, 0], y_dir: [-1, 0, 0] }).bodies[0]!.measures.bbox.max, [10, 5, 15], 1e-6);
     for (const turn of [{ x_dir: [0.2, 0, 0], y_dir: [0, 1, 0] }, { x_dir: [1, 0, 0], y_dir: [0.6, 0.8, 0] }, { x_dir: [1, 0, 0] }, null]) {
@@ -717,16 +702,16 @@ describe("a basic solid carried on", () => {
     const made = fresh();
     const [a, b] = ["A", "B"].map((name, i) => run(made, "solid.box", { length: 10, width: 10, height: 10, corner: [i * 20, 0, 0], name }).feature);
     const cut = run(made, "solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] }).feature;
-    const cutWith = (targets: unknown, names?: string[]): PilotCadOps => {
+    const cutWith = (targets: unknown, names?: string[]): DesignOps => {
       const entries = made.entries().map((r) => {
         if (!("command" in r.entry) || r.entry.command !== "solid.cylinder") return r.entry;
         const { targets: _, ...rest } = r.entry.params as Record<string, unknown>;
         const { decided: _d, ...entry } = r.entry;
         return { ...entry, params: { ...rest, ...(names ? { targets: names } : {}) }, ...(targets === undefined ? {} : { decided: { targets } }) };
       });
-      return PilotCadOps.fromEntries(kernel, solver, entries as Parameters<typeof PilotCadOps.fromEntries>[2]);
+      return DesignOps.fromEntries(kernel, solver, entries as Parameters<typeof DesignOps.fromEntries>[2]);
     };
-    const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
+    const volumes = (ops: DesignOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
     expectClose(volumes(cutWith([a], ["A"])), [1000 - PI * 10, 1000], 1e-6);
     // One body under two names is no damage: an edit may name it by its old and its new one.
     expectClose(volumes(cutWith([a, a], ["A", "C"])), [1000 - PI * 10, 1000], 1e-6);
@@ -756,12 +741,12 @@ describe("a basic solid carried on", () => {
     must(made.sketch.rectangleTwoPoint({ p0: [4, 4], p1: [6, 6] }, meta(made, "a square")));
     must(made.sketch.finish({}, meta(made, "done")));
     const cut = must(made.solid.extrude({ sketch, distance: 60, operation: operation as "cut", targets: ["A"] } as never, meta(made, "into the first cube"))).feature!;
-    const reopened = (): PilotCadOps => PilotCadOps.fromEntries(kernel, solver, made.entries().map((r) => {
+    const reopened = (): DesignOps => DesignOps.fromEntries(kernel, solver, made.entries().map((r) => {
       if (!("command" in r.entry) || r.entry.command !== "solid.extrude") return r.entry;
       const { targets: _, ...params } = r.entry.params as Record<string, unknown>;
       return { ...r.entry, params };
-    }) as Parameters<typeof PilotCadOps.fromEntries>[2]);
-    const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
+    }) as Parameters<typeof DesignOps.fromEntries>[2]);
+    const volumes = (ops: DesignOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
     const [of, other] = operation === "cut" ? [960, 1000] : [40, 1000];
     expectClose(volumes(made), [of, other], 1e-6);
     const every = reopened(), named = reopened();
@@ -845,7 +830,7 @@ describe("a basic solid's amends", () => {
   // Turned by 4e-10 the top of a cylinder of 10 m moves by 4e-6 mm: too little to see in nine decimals of the axis, and
   // the design opened again would show it.
   it("rebuild for the least change of an axis", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const rod = must(ops.execute("solid.cylinder", { radius: 5, height: 10000, axis: "Z", name: "Rod" }, meta(ops, "rod"))).feature;
     const before = ops.displayBodies()[0]!.topology!.faces.find((f) => f.role === "top")!.center[1];
     must(ops.amend(rod, { axis: [0, 4e-10, 1] }, meta(ops, "lean")));
@@ -895,7 +880,7 @@ describe("a basic solid's amends", () => {
 });
 
 describe("a basic solid whose size or place is said twice (upstream #34478, #34507)", () => {
-  const held = (ops: PilotCadOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
+  const held = (ops: DesignOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
 
   it("builds when the two agree, to a rounding, and keeps one", () => {
     const ops = fresh();

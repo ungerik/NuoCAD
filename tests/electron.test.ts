@@ -133,7 +133,7 @@ describe("the desktop app's notices", () => {
   // with the version and the contact; fails_when=the wording forks, or the offer loses its version, term or address;
   // why_new=EL4 (decision 5); seam=vite.config.ts; no_claim=the legal reading itself.
   it("names the app as the place, and offers Electron's LGPL source in writing", () => {
-    const sources = "replicad 66aa https://example.invalid/p\n";
+    const sources = "occt 66aa https://example.invalid/p\n";
     const web = lgplSources(sources, "0123456789abcdef").split("\n");
     const app = lgplSources(sources, "0123456789abcdef", { place: "this app" }).split("\n");
     expect(app[0]).toBe(web[0]!.replace("as nuocad.com ships", "as this app ships"));

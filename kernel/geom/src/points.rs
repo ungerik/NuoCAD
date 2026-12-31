@@ -1,4 +1,4 @@
-//! Points with a value each, found again by place (`PointCells` and `facesByPoint` of src/kernel/replicad.ts).
+//! Points with a value each, found again by place.
 
 use crate::vec3::dist;
 use nuocad_kernel_api::Vec3;

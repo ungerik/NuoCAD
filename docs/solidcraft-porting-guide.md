@@ -38,8 +38,7 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
-call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel module; `src/kernel/replicad.ts`
-is the earlier replicad adapter, selectable until step KM4 (removing replicad)), `src/sketch/kernel-solver.ts`
+call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel module), `src/sketch/kernel-solver.ts`
 (what a sketch becomes for the solver, and what NuoCAD does with its answer), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
@@ -248,7 +247,7 @@ means an asset.
    changed at a time, and fails where the command takes what its schema excludes; a command no recorded log holds goes
    into `tests/command-docs-unrecorded.ts`, with calls of its own in `CASES` of `tests/command-docs.test.ts`.
 5. No file from the §2.6 list.
-6. If the unit is a feature solidcraft's design files hold, its converter in `src/solidcraft/features.ts`, so that opening a
+6. If the unit is a feature solidcraft's design files hold, its converter in `src/solidcraftImport/features.ts`, so that opening a
    `.sc` file takes the feature over (`docs/plans/2026-12-28-solidcraft-files.md`).
 
 ## 3. Layer map
@@ -260,7 +259,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 |---|---|---|---|
 | `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); the solver is upstream's own crate, compiled to WebAssembly (`kernel/sketch`), behind the `SketchSolver` seam (§8) |
-| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`; `src/kernel/replicad.ts` selectable until step KM4 (removing replicad)) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
+| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1289 at ca999a7d) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
@@ -377,7 +376,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 
 - A reference is `{ step, index?, role? }`. The pilot resolves by `role` when given, else by `index`.
   Roles are what survive a replay: indices are stable only for one build.
-- **Roles an extrude exposes** (`src/kernel/replicad.ts`, `extrudeTopology`): faces `top` (the cap whose
+- **Roles an extrude exposes** (`kernel/ops/src/extrude.rs`): faces `top` (the cap whose
   outward normal is the sketch normal), `bottom` (the cap facing the other way; a positive extent starts `bottom` on
   the sketch plane, a negative one `top`, a symmetric one neither), `side:<curveId>` (the wall
   grown from that profile curve); edges `<roleA>|<roleB>` with the two face roles sorted, so the
@@ -409,7 +408,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `boundary|u1`, a surface fillet's round `blend(<a's face>|<b's face>)` and a surface chamfer's bevel
   `chamfer(<a's face>|<b's face>)`; a fair keeps every role. Faces and edges of these steps, and of a surface extrude
   and a thicken, are references as an extrude's are (`NAMED_STEPS` in `src/ops/cadops.ts`).
-- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
+- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/projectedGeometry.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
   `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
   role holds a number by position (`face:<k>`, `edge:<k>`, alone or inside another role, with any `#n`), which an amend
@@ -453,7 +452,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
   references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
   edges and corners of a `solid.fillet` step are references as an extrude's are. Since 2026-12-23 OCCT's answer is checked
-  (`filletedShape` in `src/kernel/replicad.ts`), because it reports success on a body with a hole dropped or with no
+  (`kernel/ops/src/fillet.rs`), because it reports success on a body with a hole dropped or with no
   volume: a hole or pocket the round runs over is taken out, the body rounded and the hole cut again, its names kept; what
   would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
@@ -550,21 +549,20 @@ The four outcomes, as `tests/pilot.test.ts` exercises them:
 
 Also measured in the pilot, worth stating as rules:
 
-- **The kernel instance survives its own failures.** replicad-opencascadejs 1.1.0 (OCCT, WASM
+- **The kernel instance survives its own failures.** The OCCT build of the pilot (replicad-opencascadejs 1.1.0, WASM
   exceptions on) throws a catchable `WebAssembly.Exception` for an impossible fillet and the next
-  build on the same instance succeeds. The adapter turns the exception into `KernelFailure` with
+  build on the same instance succeeds. The pilot's adapter turned the exception into `KernelFailure` with
   the OCCT message; no process boundary is needed for this failure class (design.md's SCAFFOLD
   question).
 - **A WebAssembly trap is not an OCCT exception.** A `WebAssembly.RuntimeError` (signature mismatch,
   out-of-bounds access) may leave the shared heap corrupt: the /ship security review (2026-10-19)
-  corrupted it with ~400 repeated traps until a plain box failed in another document. The adapter
-  latches on the first trap and refuses every later build with a `KernelFailure` that says to restart
-  the process (`tests/replicad.test.ts`), and replay caches failed builds so a trapping step does not
-  run again on every append. NuoCAD's own kernel module, which took the adapter's place, starts a new instance after
-  a trap, and the design is built anew from its log (`src/kernel/restarts.ts`, 2026-12-30).
+  corrupted it with ~400 repeated traps until a plain box failed in another document. NuoCAD's
+  kernel module therefore starts a new instance after a trap, and the design is built anew from its log
+  (`src/kernel/restarts.ts`, 2026-12-30); replay caches failed builds so a trapping step does not run again on every
+  append.
 - **OCCT does not return on some in-range inputs.** An extrusion of about 1e-162 mm or of 2 × 1e308 mm
   spins forever. Lengths, radii and rectangle sides below 1e-6 mm are refused at the API, in replay
-  and in the adapter (`MIN_LENGTH_MM`), and non-finite lengths in the adapter.
+  and in the kernel (`MIN_LENGTH_MM`), and non-finite lengths in the kernel.
 - **`expected_revision` is required and compared to `revision`, never to `head`.** A stale value is
   refused with `Conflict { currentRevision, changelog }` where the changelog lists the entries since
   the stale revision with their intents: the latest 20, with `omitted` counting the rest.
@@ -658,7 +656,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
 | `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric \| positive, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}`, or `{type: full_round, faces: [side, end, side]}` (2026-12-25; `fullRound`, built directly since OCCT's fillet gives up at exactly half the width) |
-| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip, corner: mitre \| chamfer}`; `corner` since 2026-12-25; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`src/kernel/chamferSides.ts`) |
+| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip, corner: mitre \| chamfer}`; `corner` since 2026-12-25; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`kernel/geom-solidcore/src/chamfer_sides.rs`) |
 | `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) + `boolean` | `op solid.box {length, width, height, corner \| center, operation, targets, touching, name}` (2026-12-23); face roles `+x`, `-x`, `+y`, `-y`, `+z`, `-z`; upstream's `turn` is `decided.turn`, written by Paste New |
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) + `boolean` | `op solid.cylinder {radius \| diameter, height, base, axis, operation, targets, touching, name}` (2026-12-23; `references` refused); face roles `side`, `bottom`, `top` |
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) + `boolean` | `op solid.sphere {radius \| diameter, center, operation, targets, touching, name}` (2026-12-23); face role `side` |
@@ -683,7 +681,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `ReplaceFace` | `solid.replace_face` (`features_more.rs`) | `delete_faces` + `boolean` | `op solid.replace_face` |
 | `Pipe` | `solid.pipe` (`features.rs`) | `sweep_path` with a circular section (`sweepPath`) | `op solid.pipe {path_sketch, path, diameter, wall, operation, targets, name}` (2026-12-20); face roles `start`, `end`, `side`, `inner`, and `mitre` for a part of a corner's plane no other stretch covers (2026-12-25) |
 | `Rib` | `solid.rib`, `solid.web` (`features_more.rs`) | `triangles` and `where` to find the part, `extrude` of a thin profile, `draftFaces`, `boolean join` | `op solid.rib {sketch, curves, thickness, depth, direction, flip, symmetric, extend, draft, pull, operation, whole_curves, name}` (2026-12-25); face roles `side:<curve>`, `top`, `bottom`, along the normal `side:<curve>:left`, `side:<curve>:right`; `op solid.web` with the same params (2026-12-25), one wall per curve, each joined to the bodies it touches |
-| `Coil` | `solid.coil` (`features_more.rs`) | `sweep_helix` (`screwSweep`: B-spline walls of the screw motion, `src/kernel/helix.ts`) + `boolean` | `op solid.coil {base, axis, reversed, sketch, profiles, diameter, section_size, section, section_position, revolutions, height, pitch, height_measure, start_angle, clockwise, end_cut, operation, targets, name}` (2026-12-22); face roles `start`, `end`, `side:<piece>` |
+| `Coil` | `solid.coil` (`features_more.rs`) | `sweep_helix` (`screwSweep`: B-spline walls of the screw motion, `kernel/geom/src/helix.rs`) + `boolean` | `op solid.coil {base, axis, reversed, sketch, profiles, diameter, section_size, section, section_position, revolutions, height, pitch, height_measure, start_angle, clockwise, end_cut, operation, targets, name}` (2026-12-22); face roles `start`, `end`, `side:<piece>` |
 | `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies, body_features}`; the body leaves the state, the step stays on the path |
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, body_features, translate, axis, angle, origin \| about, matrix, tolerance, copy, name}` (2026-12-22); vectors in the world; each copy is a step of its own |
@@ -704,7 +702,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
 | `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | step-level component transfer (`component.move_bodies`, `component.move_features` built in C1, 2026-12-18; `component.extract` not ported yet) | the step's component changes (extensions plan step C1, components) |
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
-| `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints; since 2026-12-25 a rim of fewer than three corners and a crowned loop are a height field over the loop's plane, `src/kernel/heightFill.ts`) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
+| `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints; since 2026-12-25 a rim of fewer than three corners and a crowned loop are a height field over the loop's plane, `kernel/geom-solidcore/src/height.rs`) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
 | `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, body_features, tolerance, allow_open, stays_surface, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
 | `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation, targets, name}`: the surface stays, the solid is a new body or is joined to, cut from or intersected with `targets` (surfaces plan, step S2); the entry records the step that made the surface (`decided.bodies`), so a rename keeps the thicken (owner, 2026-12-10; upstream reads the name); of a surface a later step changed in place (such as a move), that step and the surface's maker (`decided.maker`, 2026-12-22), so the thicken stays on it when the move's bodies are edited or the move is retracted |
 | `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | `extrudeSheet`: one OCCT prism per chain of curves, walls only, turned to face the curve's direction crossed with the normal | `op surface.extrude {sketch, curves, profiles, distance, extent, direction, name}` (surfaces plan, step S1) |
@@ -722,7 +720,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `SurfaceBoundary` | `surface.boundary` (`surface_boundary.rs`) | `boundaryLoop`: the loop's flat face, or a two-curve bridge crowned through OCCT's filling | `op surface.boundary {sketch, curves, continuity, crown, samples, name}` (surfaces plan, slice T4) |
 | `SurfaceNetwork` | `surface.boundary` with `u` and `v` (`surface_boundary.rs`) | `boundaryNetwork`: the u-curves lofted (`ThruSections`), or with `v` the four outer curves filled through the inner ones | `op surface.boundary {u, v, name}` (surfaces plan, slice T4) |
 | `SurfaceMatch` | `surface.match` (`surface_match.rs`) | `matchSurface`: upstream's search over 25 crownings of OCCT's filling, the one nearest the original kept | `op surface.match {body, faces, target, edges, order, keep_other_faces}` (surfaces plan, slice T5; order g1 only; the sheet's other faces kept since 2026-12-30, `src/ops/matchSheet.ts`) |
-| `SurfaceFair` | `surface.fair` (`surface.rs`) | `fairFaces`: upstream's thin-plate fairing (`src/kernel/fair.ts`) on the face's own B-spline poles, topology and roles kept | `op surface.fair {body, faces, strength, iterations, keep_edges, tolerance}` (surfaces plan, slice T5) |
+| `SurfaceFair` | `surface.fair` (`surface.rs`) | `fairFaces`: upstream's thin-plate fairing (`kernel/geom/src/fair.rs`) on the face's own B-spline poles, topology and roles kept | `op surface.fair {body, faces, strength, iterations, keep_edges, tolerance}` (surfaces plan, slice T5) |
 | `SurfaceMorph` | `surface.morph` (`surface_morph.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.morph` |
 | `SurfaceTrim` | `surface.trim` (`surface.rs`) | `trim`: OCCT's `BRepAlgoAPI_Splitter`, the pieces `keep` picks kept | `op surface.trim {body, keep, plane \| tool \| curves \| with, keep_with, stitch}` (surfaces plan, slice T2) |
 | `SurfaceFillet` | `surface.fillet` (`surface.rs`) | `surfaceCorner` (a round): each side cut by the other (`BRepAlgoAPI_Splitter`), the kept pieces sewn, every seam rounded by `BRepFilletAPI_MakeFillet` | `op surface.fillet {a, b, radius, trim, name}` (surfaces plan, slice T4) |
@@ -1012,7 +1010,7 @@ or the script by hand, and for every reported item:
    in `notes`.
 6. **Format bump that changes semantics?** Upstream's `FORMAT` moves often (28 at the pin); only a
    change that alters what a feature *means* matters; note it against the affected variants. Check the change against the
-   converter of design files (`src/solidcraft/`) and raise `SOLIDCRAFT_FORMAT` in `src/solidcraft/file.ts` once it reads the new format.
+   converter of design files (`src/solidcraftImport/`) and raise `SOLIDCRAFT_FORMAT` in `src/solidcraftImport/file.ts` once it reads the new format.
 7. A ported unit's row is updated **in the same commit** as its code. **Status:** a row is
    `ported` until an upstream change to it after the port has been read; once one has, and its
    decision is in `notes` (preserve, adapt or a breaking change, "no change" included), it is

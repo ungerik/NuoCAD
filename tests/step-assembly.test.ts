@@ -7,13 +7,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { ExportedStep } from "../src/ops/commands/file.export_step.js";
 import { orthonormalised, rotationMat, tidyMat } from "../src/geom/placement.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
 /** A box of `size` at the origin of the active component. */
-function box(ops: PilotCadOps, name: string, size: [number, number, number] = [20, 10, 5]): OpResult {
+function box(ops: DesignOps, name: string, size: [number, number, number] = [20, 10, 5]): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch for the box")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [size[0], size[1]] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -22,8 +22,8 @@ function box(ops: PilotCadOps, name: string, size: [number, number, number] = [2
 
 /** A design of a Base (the design's own, 40 × 40 × 2) and a component Bracket (Block, 20 × 10 × 5) placed twice: at
  *  (0, 0, 2) and turned a quarter turn about Z at (100, 0, 2). */
-function assembly(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function assembly(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops, "Base", [40, 40, 2]);
   must(ops.component.create({ name: "Bracket", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "the bracket part")));
   box(ops, "Block");
@@ -32,7 +32,7 @@ function assembly(): PilotCadOps {
   return ops;
 }
 
-const exported = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as ExportedStep;
+const exported = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as ExportedStep;
 const lines = (text: string, kind: string) => text.split("\n").filter((l) => new RegExp(`=\\s*${kind}\\(`).test(l));
 const quoted = (line: string, k: number) => [...line.matchAll(/'((?:[^']|'')*)'/g)][k]?.[1];
 
@@ -47,7 +47,7 @@ describe("file.export_step of a design with components (STEP assemblies)", () =>
   // its bodies once in its own frame, a NEXT_ASSEMBLY_USAGE_OCCURRENCE per placement named `<component>:<n>`, and every
   // body back where the design shows it when the file is read; fails_when=a placed part is written once per placement
   // (no product reuse), placements are lost or applied twice, or the names drop their suffix; why_new=A1 makes
-  // placements, and the export was flat; seam=file.export_step, ReplicadKernel.writeStepAssembly; no_claim=OCCT's
+  // placements, and the export was flat; seam=file.export_step, GeometryKernel.writeStepAssembly; no_claim=OCCT's
   // own reading of the names, posed occurrences.
   it("writes a product per component and a placement per occurrence, each body where the design shows it", () => {
     const ops = assembly();
@@ -102,7 +102,7 @@ describe("file.export_step of a design with components (STEP assemblies)", () =>
   // export turns into an assembly; why_new=A1 changed the default for designs with components; seam=file.export_step;
   // no_claim=none.
   it("keeps a design without components flat", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Base");
     const r = exported(ops);
     expect(r.structure).toBe("flat");
@@ -116,13 +116,13 @@ const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtur
 /** An inch (#999), defined by the fixtures' millimetre (#1), to add before a STEP file's ENDSEC. */
 const INCH_UNIT = "#998=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);\n#999=( CONVERSION_BASED_UNIT('INCH',#998) LENGTH_UNIT() NAMED_UNIT(*) );\n";
 
-function withStep(bytes: Uint8Array): { ops: PilotCadOps; asset: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function withStep(bytes: Uint8Array): { ops: DesignOps; asset: string } {
+  const ops = new DesignOps(kernel, solver);
   return { ops, asset: must(ops.addAsset(bytes)).asset };
 }
 
 /** Each body where the design shows it, from component.properties of the design: its name and rounded bbox, sorted. */
-function worldBoxes(ops: PilotCadOps): string[] {
+function worldBoxes(ops: DesignOps): string[] {
   const all = must(ops.read("component.properties", { component: "root" })) as { bodies: { name: string; bbox: { min: number[]; max: number[] } }[] };
   const r = (v: number[]) => v.map((x) => Math.round(x * 1e4) / 1e4 + 0);
   return all.bodies.map((b) => `${b.name} ${JSON.stringify(r(b.bbox.min))} ${JSON.stringify(r(b.bbox.max))}`).sort();
@@ -293,7 +293,7 @@ describe("file.insert_step of a STEP assembly", () => {
   it("follows a revised file that moves a part placed at an oblique turn", () => {
     const r = tidyMat(orthonormalised(rotationMat([1, 2, 3], (10 * Math.PI) / 180)!));
     const version = (x: number): Uint8Array => {
-      const src = new PilotCadOps(kernel, solver);
+      const src = new DesignOps(kernel, solver);
       box(src, "Base");
       must(src.component.create({ name: "Bracket", transform: [r[0], r[1], r[2], x, r[4], r[5], r[6], 0, r[8], r[9], r[10], 0] }, meta(src, "a turned part")));
       box(src, "Block");
@@ -335,7 +335,7 @@ describe("a nested STEP assembly", () => {
   // copies its parts as new components; why_new=A1; seam=writeStepAssembly, readStepAssembly's composition,
   // stepAssemblyPlan; no_claim=other writers' nesting.
   it("exports and imports a subassembly placed twice that holds a part placed twice", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Axle" }, meta(ops, "the axle subassembly")));
     must(ops.component.create({ name: "Wheel", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1] }, meta(ops, "a wheel on it")));
     box(ops, "Tyre", [10, 10, 4]);
@@ -359,7 +359,7 @@ describe("a nested STEP assembly", () => {
 
   it("clips long STEP product names to 128 chars on assembly import and reports flat when child components are empty", () => {
     // 1. Root body + empty child component writes a flat STEP file and reports structure: "flat".
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Base", [20, 10, 5]);
     must(ops.component.create({ name: "EmptyChild", activate: false }, meta(ops, "empty child")));
     const exp = exported(ops);

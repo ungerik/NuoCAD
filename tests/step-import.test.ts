@@ -14,14 +14,13 @@ import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers, nodeStepReader } from "../src/lib/mcp-server.js";
 import { readConfined } from "../src/mcp/files.js";
 import { execFileSync } from "node:child_process";
-import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, MAX_GENERATED_STEPS } from "../src/ops/cadops.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { DocumentLog, refOfConflictKey } from "../src/log/document.js";
 import { serializeLog } from "../src/log/file.js";
 import { MAX_GENERATED_STEPS_IMPORT, readStepText } from "../src/ops/step.js";
 import { addLine, addPoint, emptySketch } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
-import { getOC } from "replicad";
 import { entityRefsIn, importsBehind, importSource, parseSources, type SourceLookup, sourcesFor, staleSource } from "../src/ops/sources.js";
 import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
 import { BUILDER_RESULT, defineCommand } from "../src/ops/registry.js";
@@ -29,7 +28,7 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import { object, validate } from "../src/ops/schema.js";
 import { CadRuntime, type RuntimeSession } from "../src/runtime/runtime.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type ProjectBounds } from "../src/project/container.js";
-import { box, kernel, meta, must, onReplicad, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -43,7 +42,7 @@ const revisedStep = (): string => twoBoxesStep("Fixture", 25).replace(/CLOSED_SH
 /** A STEP file of two boxes, Box (40 × 30 × 20, 24000 mm³) and Peg (10 × 10 × 20, 2000 mm³), as NuoCAD exports it: made
  *  at a fixed time, so the header's time stamp (the head's log time) and the file's hash are the same on every call. */
 function twoBoxesStep(product = "Fixture", height = 20): string {
-  const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
+  const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
   box(src, { distance: height });
   box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return must(src.file.exportStep({ name: product })).data;
@@ -72,8 +71,8 @@ function noisyPng(bytes: number, seed: number): Uint8Array {
 }
 
 /** A design holding `step` as an asset, and the asset's name. */
-function withAsset(step: string): { ops: PilotCadOps; asset: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function withAsset(step: string): { ops: DesignOps; asset: string } {
+  const ops = new DesignOps(kernel, solver);
   const a = must(ops.addAsset(new TextEncoder().encode(step)));
   expect(a).toMatchObject({ format: "step", asset: expect.stringMatching(/^assets\/[0-9a-f]{64}\.step$/) });
   return { ops, asset: a.asset };
@@ -100,7 +99,7 @@ function withWireframe(step: string): string {
   return step.replace("ENDSEC;\nEND-ISO", `${wire}\nENDSEC;\nEND-ISO`);
 }
 
-const bodies = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
+const bodies = (ops: DesignOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
 
 describe("file.insert_step", () => {
   // Value: protects=a STEP file's solids come in as one body each, with the volumes written, named from the file, in a
@@ -133,7 +132,7 @@ describe("file.insert_step", () => {
   // +Y becomes +Z, a second import's names are made unique against the design's bodies, and the import's name names
   // the component without the file's names giving way; fails_when=up turns the wrong way, body_index counts from 1, or a
   // second import's Box collides with the first's; why_new=the STEP port is new; seam=file.insert_step build and
-  // ReplicadKernel.readStep's turnYUp; no_claim=surface bodies' order among solids (they follow the solids).
+  // GeometryKernel.readStep's turnYUp; no_claim=surface bodies' order among solids (they follow the solids).
   it("picks one body, turns a Y-up file, and keeps names unique", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the whole file")));
@@ -171,7 +170,7 @@ describe("file.insert_step", () => {
   });
 
   /** Where the import's component stands in the world, as its first placement puts it. */
-  const placedAt = (ops: PilotCadOps, component: string) => ops.getState().instances![component]![0]!.world;
+  const placedAt = (ops: DesignOps, component: string) => ops.getState().instances![component]![0]!.world;
 
   // Value: protects=decision 53 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (matrix wired once A1 and P1 were
   // both on main): matrix places the import's component, its translation entries length expressions the step keeps as
@@ -202,7 +201,7 @@ describe("file.insert_step", () => {
     must(ops.amend(r.feature, { matrix: [1, 0, 0, "dx + 10 mm", 0, 1, 0, 0, 0, 0, 1, 0] }, meta(ops, "square, a little further")));
     expect(placedAt(ops, r.component!)).toEqual([1, 0, 0, 130, 0, 1, 0, 0, 0, 0, 1, 0]);
     // The design opened from its log stands the same.
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(placedAt(cold, r.component!)).toEqual(placedAt(ops, r.component!));
   });
 
@@ -239,7 +238,7 @@ describe("file.insert_step", () => {
     expect(placedAt(ops, f.component!)).toEqual([0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
     must(ops.amend(f.feature, { matrix: null, translate: [1, 2, 3] }, meta(ops, "moved again")));
     expect(placedAt(ops, f.component!)).toEqual([1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 3]);
-    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const cold = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(placedAt(cold, f.component!)).toEqual(placedAt(ops, f.component!));
     // Both at once, and values that are no translation, land nothing.
     const landed = ops.entries().length;
@@ -283,7 +282,7 @@ describe("file.insert_step", () => {
 
   // Value: protects=a file imported twice exports every body under its own name, though the replayer reads the file
   // once and both imports hold the same shapes; fails_when=the second body's name overwrites the first's in the file
-  // and the copies go out unnamed; why_new=review finding (two bodies sharing one OCCT shape); seam=ReplicadKernel
+  // and the copies go out unnamed; why_new=review finding (two bodies sharing one OCCT shape); seam=GeometryKernel
   // writeStep's sub-shape names; no_claim=how OCCT orders the solids.
   it("exports a file imported twice with each body's own name", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
@@ -297,7 +296,7 @@ describe("file.insert_step", () => {
   // Value: protects=an import is refused, landing nothing, for a path that is no STEP asset of the design, an asset the
   // design lacks, and bytes the kernel cannot read as STEP; and the asset store takes STEP text but no other text;
   // fails_when=a file path reaches the core (it reads no files), a missing asset lands an empty component, or garbage
-  // lands a failed step; why_new=the STEP port is new; seam=cadops stepFileInfo, AssetStore.add, ReplicadKernel.readStep;
+  // lands a failed step; why_new=the STEP port is new; seam=cadops stepFileInfo, AssetStore.add, GeometryKernel.readStep;
   // no_claim=IGES (OCCT's reader here reads STEP only).
   it("refuses a path that is no readable STEP asset, landing nothing", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
@@ -317,7 +316,7 @@ describe("file.insert_step", () => {
   // (Buffer.slice() is no copy) and the import reads the changed bytes; why_new=the 2026-12-20 outside review;
   // seam=AssetStore.addStep's copy; no_claim=images (the same copy, through addImage).
   it("keeps an asset's bytes when the caller changes its Buffer", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const buffer = Buffer.from(twoBoxesStep());
     const a = must(ops.addAsset(buffer));
     buffer.fill(0x20);
@@ -330,7 +329,7 @@ describe("file.insert_step", () => {
   // the import's body takes a name another body holds; why_new=the 2026-12-20 outside review; seam=cadops
   // stepFileInfo; no_claim=names freed by a retract (a retracted step holds none).
   it("keeps another body's name when an amended import shares it with its component", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     box(src, { name: "Solid1" });
     const { ops, asset } = withAsset(must(src.file.exportStep({ name: "Widget" })).data);
     box(ops, { name: "Widget" });
@@ -343,7 +342,7 @@ describe("file.insert_step", () => {
   // Value: protects=what a file holds beside its solids and shells (here a wireframe's edge) is left out and said so,
   // each Import step warning and the import's reply saying it once; fails_when=the loose edge is dropped silently, or
   // the reply repeats one warning per body; why_new=the pre-landing review's fix (1dc896f2) had no test;
-  // seam=ReplicadKernel.readStep's leftOut, stepNotes (a loose edge of a curve set is a free curve, #37884), the
+  // seam=GeometryKernel.readStep's leftOut, stepNotes (a loose edge of a curve set is a free curve, #37884), the
   // replayer's file.import_body warning, extensionStep's warnings; no_claim=loose faces (counted by leftOut).
   it("says once that it left out the file's loose edges", () => {
     const { ops, asset } = withAsset(withWireframe(twoBoxesStep()));
@@ -355,7 +354,7 @@ describe("file.insert_step", () => {
   // Value: protects=an imported body takes the name of the solid it was made of: the file's entity numbers and OCCT's
   // order are unrelated, so names pair by entity, never by position; fails_when=renumbering the two solids swaps their
   // names (Codex: Pin on the 12000 mm³ body); why_new=the 2026-12-20 outside review (finding 3);
-  // seam=ReplicadKernel.readStep's stepEntities, stepBodyNames; no_claim=names of solids repeated in an assembly.
+  // seam=GeometryKernel.readStep's stepEntities, stepBodyNames; no_claim=names of solids repeated in an assembly.
   it("names each body after the solid it was made of, whatever the entity numbers", () => {
     const step = twoBoxesStep();
     const [box, peg] = [/#(\d+) = MANIFOLD_SOLID_BREP\('Box'/u, /#(\d+) = MANIFOLD_SOLID_BREP\('Peg'/u].map((re) => re.exec(step)![1]!);
@@ -373,11 +372,11 @@ describe("file.insert_step", () => {
   // build behind Replayer.buildBodies' memo; no_claim=the cost of the first read.
   it("reads each STEP file once, however many a design imports", () => {
     const files = Array.from({ length: 10 }, (_, k) => {
-      const src = new PilotCadOps(kernel, solver);
+      const src = new DesignOps(kernel, solver);
       box(src, { p0: [0, 0], p1: [10 + k, 10], name: `Part ${k + 1}` });
       return must(src.file.exportStep({ name: `part-${k + 1}` })).data;
     });
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const reads = vi.spyOn(kernel, "readStep");
     try {
       for (const [k, data] of files.entries()) {
@@ -601,7 +600,7 @@ describe("file.insert_step", () => {
   // why_new=STEP product data (owner, 2026-12-20); seam=Replayer.importPartProperties at the file.insert_step step;
   // no_claim=an assembly's parts (they come in flat until A1).
   it("gives the import's component the file's part number, description and revision", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     box(src);
     must(src.document.metadataSet({ values: { part_number: "FX-7", description: "Welding fixture", revision: "D" } }, meta(src, "its properties")));
     const { ops, asset } = withAsset(must(src.file.exportStep({ name: "Fixture" })).data);
@@ -611,7 +610,7 @@ describe("file.insert_step", () => {
     expect(must(ops.document.metadata()).properties).toMatchObject({ part_number: null, description: null, revision: null });
     must(ops.component.metadataSet({ component: r.component!, revision: "E" }, meta(ops, "our own revision")));
     expect(part()).toMatchObject({ part_number: "FX-7", revision: "E" });
-    const reloaded = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const reloaded = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(must(reloaded.component.metadata({ component: r.component! }))).toMatchObject({ part_number: "FX-7", description: "Welding fixture", revision: "E" });
     // A file without product data: the file's values go, the revision set after the import stays.
     const plain = must(ops.addAsset(new TextEncoder().encode(twoBoxesStep("Plain")))).asset;
@@ -625,7 +624,7 @@ describe("file.insert_step", () => {
   // seam=amendError's file.import_body name check under rebuildExtension; no_claim=a name another import or body holds.
   it("amends an import to a file whose bodies trade names", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
     box(src);
     const swapped = must(ops.addAsset(new TextEncoder().encode(must(src.file.exportStep({ name: "Fixture" })).data))).asset;
@@ -670,7 +669,7 @@ describe("file.insert_step", () => {
     const { ops } = withAsset(step);
     const asset = must(ops.addAsset(new TextEncoder().encode(step))).asset;
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
-    const bare = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const bare = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(bare.getState().steps.filter((s) => s.command === "file.import_body").map((s) => s.status)).toEqual(["failed", "failed"]);
     must(bare.addAsset(new TextEncoder().encode(step)));
     box(bare, { p0: [100, 0], p1: [110, 10], name: "Later" });
@@ -681,15 +680,15 @@ describe("file.insert_step", () => {
   // Value: protects=the file travels with the design: a log replayed with its assets builds the same bodies, without
   // them its import bodies fail (nothing guessed), and the project's assets list the STEP file; fails_when=replay reads
   // the file from anywhere but the asset store, or a save leaves the STEP asset out; why_new=the STEP port is new;
-  // seam=PilotCadOps.fromEntries with assets, Replayer.useAssets, assetNames; no_claim=the zip container's compression.
+  // seam=DesignOps.fromEntries with assets, Replayer.useAssets, assetNames; no_claim=the zip container's compression.
   it("replays from the asset kept with the design", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
     expect(ops.assetNames()).toEqual([asset]);
     const entries = ops.entries().map((e) => e.entry);
-    const again = PilotCadOps.fromEntries(kernel, solver, entries, { assets: ops.assets });
+    const again = DesignOps.fromEntries(kernel, solver, entries, { assets: ops.assets });
     expect(bodies(again)).toEqual(bodies(ops));
-    const bare = PilotCadOps.fromEntries(kernel, solver, entries);
+    const bare = DesignOps.fromEntries(kernel, solver, entries);
     expect(bare.getState().bodies).toEqual([]);
     expect(bare.getState().steps.filter((s) => s.command === "file.import_body").map((s) => s.status)).toEqual(["failed", "failed"]);
   });
@@ -699,7 +698,7 @@ describe("file.insert_step", () => {
   // solid, or comes back closed; why_new=the STEP port is new; seam=writeStep's surface model, readStep's free shells;
   // no_claim=a closed shell outside a solid (made a solid on import).
   it("brings a surface body back as a surface body", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     box(src);
     must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
     must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
@@ -719,7 +718,7 @@ describe("file.insert_step", () => {
   // the shells in the file's order and the open sheet listed first becomes body 1; why_new=the 2026-12-20 adversarial
   // review; seam=readStep's shell order; no_claim=how OCCT orders the solids themselves.
   it("numbers a closed shell with the solids, before an open one listed first", () => {
-    const src = new PilotCadOps(kernel, solver);
+    const src = new DesignOps(kernel, solver);
     must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
     must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
     must(src.sketch.finish({}, meta(src, "done")));
@@ -741,13 +740,10 @@ describe("file.insert_step", () => {
     expect(Math.round(ops.getState().bodies.find((b) => b.name === "Box")!.measures.volume_mm3!)).toBe(24000);
   });
 
-  // Value: protects=the reader pairs each solid with its entity by a hash of its shape, one IsPartner check per solid,
-  // each body still named after its own solid; fails_when=stepEntities compares every shape the file's entities make
-  // with every solid again (N(N+1)/2 calls into WASM, 2,001,000 for a 2000-solid file), or the hash misses a solid
-  // the reader placed or turned and it loses its name; why_new=the final read-only review of PR #66 (quadratic name
-  // matching in stepEntities); seam=ReplicadKernel.readStep's stepEntities and partnerHash, counted on the OCCT
-  // prototype; no_claim=the time a read takes (measured, not tested: it depends on the machine).
-  it("pairs each solid with its entity in one IsPartner check per solid", onReplicad(() => {
+  // Value: protects=each solid of a file with many alike is named after its own entity, in the order they were written;
+  // fails_when=a solid the reader placed is paired with another's entity or with none; seam=GeometryKernel.readStep;
+  // no_claim=the time a read takes.
+  it("names each of sixty equal solids after its own entity", () => {
     const sketch = emptySketch();
     const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
     corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
@@ -758,69 +754,10 @@ describe("file.insert_step", () => {
       body: kernel.extrude(profiles, { origin: [(k % 10) * 10, Math.floor(k / 10) * 10, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, { type: "distance", distance: 5, direction: "positive" }).body,
     }));
     const text = kernel.writeStep("Grid", bodies);
-    const partner = vi.spyOn((getOC() as unknown as { TopoDS_Shape: { prototype: { IsPartner(x: unknown): boolean } } }).TopoDS_Shape.prototype, "IsPartner");
-    let read: ReturnType<typeof kernel.readStep>;
-    let checks: number;
-    try {
-      read = kernel.readStep(new TextEncoder().encode(text), "z");
-      checks = partner.mock.calls.length;
-    } finally {
-      partner.mockRestore();
-    }
-    // Each body named after its own solid, the grid in the order it was written; one check per solid (the old loop
-    // made 1830 here).
+    const read = kernel.readStep(new TextEncoder().encode(text), "z");
     const named = readStepText(new TextEncoder().encode(text)).named;
     expect(read.shapes.map((x) => named.get(x.entity!))).toEqual(bodies.map((b) => b.name));
-    expect(checks).toBe(count);
-  }));
-
-  // Value: protects=a solid an assembly places by a transform keeps its own name: the reader's placed solid and the
-  // entity's bare one hash alike; fails_when=partnerHash hashes the shape with its location, so each placed solid finds
-  // no entity and takes the fallback name; why_new=the grid test's solids sit unplaced in one part; seam=none (XCAF
-  // writes the assembly, file.insert_step reads it); no_claim=a reversed instance (orientation) and one part placed twice.
-  it("names each solid an assembly places after its own entity", onReplicad(() => {
-    // OCCT's own XCAF calls, which the kernel does not wrap: the test writes the assembly as another CAD system would.
-    const o = getOC() as unknown as Record<string, any>;
-    const sketch = emptySketch();
-    const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
-    corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
-    const profiles = findProfiles(sketch).profiles;
-    const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
-    // Two parts, Short (8 × 8 × 5, 320 mm³) and Tall (8 × 8 × 9, 576 mm³), each placed in the assembly by a translation.
-    const parts = [["Short", 5], ["Tall", 9]] as const;
-    const text = (t: string) => new o.TCollection_ExtendedString(t, true);
-    const doc = new o.TDocStd_Document(text("XmlOcaf"));
-    const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
-    const assembly = tool.NewShape();
-    o.TDataStd_Name.Set(assembly, text("Rig"));
-    parts.forEach(([name, distance], k) => {
-      const solid = (kernel.extrude(profiles, frame, { type: "distance", distance, direction: "positive" }).body as unknown as { shape: { wrapped: unknown } }).shape.wrapped;
-      const builder = new o.TopoDS_Builder();
-      const part = new o.TopoDS_Compound();
-      builder.MakeCompound(part);
-      builder.Add(part, solid);
-      const label = tool.AddShape(part, false, false);
-      o.TDataStd_Name.Set(label, text(`${name} part`));
-      o.TDataStd_Name.Set(tool.AddSubShape(label, solid), text(name));
-      const move = new o.gp_Trsf();
-      move.SetTranslation(new o.gp_Vec(30 * (k + 1), 15 * k, 0));
-      tool.AddComponent(assembly, label, new o.TopLoc_Location(move));
-    });
-    tool.UpdateAssemblies();
-    const file = "/nuocad-test-assembly.step";
-    const writer = new o.STEPCAFControl_Writer(new o.XSControl_WorkSession(), false);
-    writer.SetNameMode(true);
-    o.Interface_Static.SetIVal("write.step.schema", 5);
-    o.Interface_Static.SetIVal("write.stepcaf.subshapes.name", 1);
-    expect(writer.Perform(doc, file, new o.Message_ProgressRange())).toBe(true);
-    const step = new TextDecoder().decode(o.FS.readFile(file) as Uint8Array);
-    o.FS.unlink(file);
-    // The file places its parts: each solid comes back where the assembly put it, not where its part holds it.
-    expect(step).toContain("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
-    const { ops, asset } = withAsset(step);
-    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
-    expect(bodies(ops).sort()).toEqual([["Short", 320], ["Tall", 576]]);
-  }));
+  });
 
   // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
   // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still
@@ -844,7 +781,7 @@ describe("file.insert_step", () => {
   // are pickable in the view by their numbered roles; a bare log opens with a STEP-specific E_ASSET_MISSING warning and
   // no bodies; fails_when=assetNames or writeProject drop the STEP asset, Open's missing-asset check ignores STEP
   // imports, or file.import_body leaves NAMING_COMMANDS so a click on an imported face names nothing;
-  // why_new=step-import tests replay through PilotCadOps.fromEntries, never through the runtime and the project file;
+  // why_new=step-import tests replay through DesignOps.fromEntries, never through the runtime and the project file;
   // seam=none; no_claim=the browser's file picker (src/ui/stepFile.ts insertStep).
   it("saves the STEP file with the design and opens it again through the runtime", () => {
     const rt = new CadRuntime(kernel, solver);
@@ -1198,7 +1135,7 @@ describe("a builder step's declared reply", () => {
 describe("asset.drop", () => {
   // Value: protects=an asset goes only when no log entry names it: one an undone import names stays, so redo finds it;
   // fails_when=a drop after an undo loses the file and redo builds nothing; why_new=asset.drop is new (finding 16);
-  // seam=PilotCadOps.dropAsset; no_claim=none beyond protects.
+  // seam=DesignOps.dropAsset; no_claim=none beyond protects.
   it("keeps an asset an undone step names", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
@@ -1215,10 +1152,10 @@ describe("asset.drop", () => {
   // add only: the file stays until both have, whichever added first; fails_when=one client's refused call drops the
   // file the other added and has not yet named, whose file.insert_step then finds no STEP file; why_new=the final
   // read-only review of PR #66 (two clients can drop each other's asset); seam=AssetStore.add and release through
-  // PilotCadOps.dropAsset; no_claim=an add whose caller neither names the asset nor lets it go (it stays, unsaved, until
+  // DesignOps.dropAsset; no_claim=an add whose caller neither names the asset nor lets it go (it stays, unsaved, until
   // the design closes).
   it("keeps a file another client added until that client lets go too", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const bytes = new TextEncoder().encode(twoBoxesStep());
     const agent = must(ops.addAsset(bytes)).asset;
     const app = must(ops.addAsset(bytes)).asset;
@@ -1250,7 +1187,7 @@ describe("asset.drop", () => {
   // caller neither names the asset nor lets it go, which counts until the design closes.
   it("counts the files other adds hold for steps not yet landed", () => {
     const [a, b] = ["A", "B"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
-    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: Math.round(a!.length * 1.5), file: MAX_PART_BYTES }) });
+    const ops = new DesignOps(kernel, solver, { assets: new AssetStore({ total: Math.round(a!.length * 1.5), file: MAX_PART_BYTES }) });
     const first = must(ops.addAsset(a!)).asset;
     expect(ops.addAsset(b!)).toMatchObject({ ok: false, error: { what: expect.stringContaining("with this file") } });
     // Once the first add is let go, the second file fits.
@@ -1269,7 +1206,7 @@ describe("asset.drop", () => {
     const step = new TextEncoder().encode(twoBoxesStep("A"));
     // The project file may be one and a half STEP files: three STEP files deflate to well under it.
     const bounds: ProjectBounds = { total: step.length * 20, file: Math.round(step.length * 1.5) };
-    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore(bounds) });
+    const ops = new DesignOps(kernel, solver, { assets: new AssetStore(bounds) });
     // What a save writes now, with `extra` beside the files the log names: whether it writes it, and how many bytes.
     const save = (extra?: readonly [string, Uint8Array]): number | null => {
       const files = ops.assets.pick(ops.assetNames());
@@ -1289,7 +1226,7 @@ describe("asset.drop", () => {
     expect(save()).not.toBeNull();
     // Images are stored as they are: each adds its bytes to the file, until the next would take it past its bound. Each
     // answer is a save's of the design as it is when the image is added.
-    let refusal: ReturnType<PilotCadOps["addAsset"]> | null = null;
+    let refusal: ReturnType<DesignOps["addAsset"]> | null = null;
     for (let k = 0; k < 10 && !refusal; k++) {
       const image = noisyPng(Math.round(step.length * 0.2), k);
       const name = `assets/${createHash("sha256").update(image).digest("hex")}.png`;
@@ -1329,7 +1266,7 @@ describe("asset.drop", () => {
     // What a save of an empty design holding the file writes.
     const saved = writeProject({ ...newProject(log), files: new Map([[name, step]]) }).length;
     for (const file of [saved - 1, saved]) {
-      const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: MAX_PART_BYTES, file }) });
+      const ops = new DesignOps(kernel, solver, { assets: new AssetStore({ total: MAX_PART_BYTES, file }) });
       expect(ops.addAsset(step).ok, `the file's bound is ${file}, a save writes ${saved}`).toBe(file >= saved);
     }
   });
@@ -1338,10 +1275,10 @@ describe("asset.drop", () => {
   // import amended away included) and the new one are counted, a file refused is not kept, and one already kept costs
   // nothing again; fails_when=repeated large imports leave a design no save can write, its error advising a retract that
   // frees nothing; why_new=finding 4 of the 2026-12-20 read-only review; seam=AssetStore.add's kept bound through
-  // PilotCadOps.addAsset; no_claim=the real 512 MiB bound, given smaller here.
+  // DesignOps.addAsset; no_claim=the real 512 MiB bound, given smaller here.
   it("refuses a file that would take the kept files past what a project holds", () => {
     const files = ["A", "B", "C"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
-    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: Math.round(files[0]!.length * 2.5), file: MAX_PART_BYTES }) });
+    const ops = new DesignOps(kernel, solver, { assets: new AssetStore({ total: Math.round(files[0]!.length * 2.5), file: MAX_PART_BYTES }) });
     const a = must(ops.addAsset(files[0]!)).asset;
     const r = must(ops.execute("file.insert_step", { path: a }, meta(ops, "the first file")));
     const b = must(ops.addAsset(files[1]!)).asset;

@@ -1,5 +1,4 @@
-//! Loops of edges filled with one face. Translated from `patchEdges`, `faceFillOrder`, `planarFill`, `rimOf`, `heightFace`,
-//! `inPieces` and `crownPoints` of src/kernel/replicad.ts.
+//! Loops of edges filled with one face.
 
 use super::edges::{Beside, chained_edges, closed_loop, digits, edge_with_face, name_of_two, point_word};
 use super::join::{Named, shell_of};
@@ -94,8 +93,8 @@ fn in_pieces(side: &Side, count: usize, op: Op) -> Result<Vec<Side>> {
     let cutters = side.at.edge.points_at(&at)?.into_iter().map(vertex).collect::<nuocad_kernel_occt::Result<Vec<_>>>()?;
     let made = op.or_not_built(Splitter::new(&[&side.at.face], &[&compound(&cutters)?], 0.0), "OCCT could not cut the surface")?;
     let (faces, mut images) = (made.shape()?.explore(Kind::Face)?, made.image(&side.at.edge)?);
-    // An edge that was not cut comes back as its own image. Today's adapter counts it as none, and so refuses a loop of four
-    // or more edges that run smoothly on, whose sides need no cut.
+    // An edge that was not cut comes back as its own image, as the sides of a loop of four or more edges that run smoothly
+    // on do: they need no cut.
     images.retain(|m| !m.is_same(&side.at.edge));
     match &faces[..] {
         [face] if images.len() == count => {
@@ -133,8 +132,7 @@ pub fn crown_points(plain: &Shape, rim: &[Vec3], crown: f64, rise: Option<&Rise>
             let [u, v] = plain.parameters(on_plane)?;
             let q = plain.face_point((u - range.u[0]) / (range.u[1] - range.u[0]), (v - range.v[0]) / (range.v[1] - range.v[0]))?;
             if plain.point_distance(q)? < 1e-6 {
-                // Multiplied in this order: OCCT's filling turns a last digit of a point into another approximation, and a
-                // step recorded before keeps the digits of its shape.
+                // Multiplied in this order: OCCT's filling turns a last digit of a point into another approximation.
                 out.push(along(q, n, rise.map_or(crown * size * 16.0 * s * (1.0 - s) * t * (1.0 - t), |r| crown * size * r.at(q))));
             }
         }
@@ -156,8 +154,6 @@ struct Side {
 pub struct PatchBy<'a> {
     pub points: &'a [Vec3],
     pub crown: f64,
-    /// Built as before upstream's change of the crown.
-    pub as_saved: bool,
 }
 
 pub fn patch_edges(sources: &[Source], edges: &[PatchEdge], by: PatchBy) -> Result<Named> {
@@ -201,7 +197,7 @@ fn patched(sources: &[Source], edges: &[PatchEdge], by: PatchBy, op: Op) -> Resu
     Ok((shape, topology))
 }
 
-fn filled(found: &[Side], order: &[usize], PatchBy { points, crown, as_saved }: PatchBy, op: Op) -> Result<Shape> {
+fn filled(found: &[Side], order: &[usize], PatchBy { points, crown }: PatchBy, op: Op) -> Result<Shape> {
     // A loop in one plane, met at g0 with no points, is that plane exactly, whatever the crown.
     if found.iter().all(|f| f.continuity == PatchContinuity::G0) && points.is_empty() {
         let flat = planar_fill(&order.iter().map(|i| found[*i].at.edge.clone()).collect::<Vec<_>>(), false)?;
@@ -213,9 +209,9 @@ fn filled(found: &[Side], order: &[usize], PatchBy { points, crown, as_saved }: 
     // A rim of one edge has no sides to span between, and a crown is one rise of the loop's own shape: both are a height
     // field over the loop's plane, where the loop has one.
     let chain: Vec<Side> = order.iter().map(|i| Side { at: found[*i].at.clone(), continuity: found[*i].continuity }).collect();
-    let rim = if as_saved && found.len() > 1 { Vec::new() } else { rim_of(&chain)? };
-    let ring = found.len() == 1 || (!as_saved && rim_corners(&rim) < 3);
-    if ring || (crown != 0.0 && !as_saved) {
+    let rim = rim_of(&chain)?;
+    let ring = found.len() == 1 || rim_corners(&rim) < 3;
+    if ring || crown != 0.0 {
         let field = height_face(&chain, &rim, points, crown)?;
         trace::tried("a height field over the loop's plane", if field.is_some() { "taken" } else { "none meets the loop closely" });
         if let Some(field) = field {
@@ -247,9 +243,6 @@ fn filled(found: &[Side], order: &[usize], PatchBy { points, crown, as_saved }: 
     let [low, high] = box_of(&samples);
     let size = dist(low, high);
     let tame = |face: &Shape, within: &[Vec3], past: f64| -> Result<Vec<Vec3>> {
-        if as_saved {
-            return Ok(Vec::new());
-        }
         let (reach, room) = (face.bounds()?, box_of(within));
         let far = (0..3).map(|k| (room[0][k] - reach[0][k]).max(reach[1][k] - room[1][k])).fold(f64::NEG_INFINITY, f64::max);
         if !trace::check("the fill ends near its loop", far <= past || far.is_nan()) {
@@ -264,7 +257,7 @@ fn filled(found: &[Side], order: &[usize], PatchBy { points, crown, as_saved }: 
     if crown == 0.0 {
         return only_face(&plain, op);
     }
-    let rise = if as_saved { None } else { Rise::of(&rim.iter().map(|r| r.at).collect::<Vec<_>>()) };
+    let rise = Rise::of(&rim.iter().map(|r| r.at).collect::<Vec<_>>());
     let all: Vec<Vec3> = found.iter().flat_map(|f| f.at.samples.iter().copied()).collect();
     let crowned = fill(&crown_points(&plain, &all, crown, rise.as_ref())?)?;
     tame(&crowned, &[&samples[..], &plain_reach].concat(), (1.1 * crown.abs() + 0.02) * size)?;

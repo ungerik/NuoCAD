@@ -1,10 +1,10 @@
 // An extrude of every profile says when an outline of its sketch crosses itself (upstream crossing_loops and
-// crossing_loop_notes, f29a1ae335, #29849, at b01cd951), called through PilotCadOps as an agent calls them. The cases are
+// crossing_loop_notes, f29a1ae335, #29849, at b01cd951), called through DesignOps as an agent calls them. The cases are
 // upstream's an_extrude_of_every_profile_says_when_its_loop_comes_to_cross_itself and
 // an_extrude_of_every_profile_is_quiet_about_a_loop_that_only_touches_itself (crates/engine/tests/unit/profile_curves_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { crossingLoops } from "../src/sketch/profiles.js";
 import { kernel, meta, must, solver } from "./support.js";
 
@@ -13,7 +13,7 @@ const CROSSING = "the outline of `Profile` crosses itself (`l1` and `l4` cross),
 /** Upstream's notched block: a 40 × 30 block with a 20 × 20 notch, its sides dimensioned, the notch wall l4 20 mm,
  *  extruded 10 mm with every profile. */
 function notchedBlock(profiles?: unknown) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const sketch = must(ops.sketch.create({ plane: "XY", name: "Profile" }, meta(ops, "the profile"))).feature;
   must(ops.execute("sketch.line", { points: [[0, 0], [40, 0], [40, 30], [20, 30], [20, 10], [0, 10]], closed: true, infer: true }, meta(ops, "the notched outline")));
   for (const [line, value] of [["l1", 40], ["l2", 30], ["l3", 20]] as const) must(ops.execute("sketch.dimension", { entities: [line], value }, meta(ops, `${line} is ${value}`)));
@@ -23,7 +23,7 @@ function notchedBlock(profiles?: unknown) {
   return { ops, wall, block };
 }
 
-const stepWarning = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)?.warning;
+const stepWarning = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)?.warning;
 
 describe("an extrude of every profile and an outline that crosses itself", () => {
   // Value: protects=upstream: a dimension that runs the notch wall past the bottom line makes the one loop cross itself,
@@ -73,7 +73,7 @@ describe("an extrude of every profile and an outline that crosses itself", () =>
   // a nested selection (it has no note for one).
   it("stays quiet for the default when a hole nests, and names an unnamed sketch and a renumbered extrude", () => {
     const crossing = (profiles?: unknown) => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "an unnamed sketch"))).feature;
       must(ops.execute("sketch.line", { points: [[0, 0], [40, 0], [40, 30], [20, 30], [20, 10], [0, 10]], closed: true, infer: true }, meta(ops, "the notched outline")));
       for (const [line, value] of [["l1", 40], ["l2", 30], ["l3", 20]] as const) must(ops.execute("sketch.dimension", { entities: [line], value }, meta(ops, `${line} is ${value}`)));
@@ -98,7 +98,7 @@ describe("an extrude of every profile and an outline that crosses itself", () =>
     const cornerOnASide = [[0, 0], [40, 0], [40, 20], [20, 0], [0, 20]];
     const bowTie = [[0, 0], [20, 10], [40, 0], [40, 20], [20, 10], [0, 20]];
     for (const points of [cornerOnASide, bowTie]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const sketch = must(ops.sketch.create({ plane: "XY", name: "Touching" }, meta(ops, "a sketch"))).feature;
       must(ops.execute("sketch.line", { points, closed: true, infer: false }, meta(ops, "a loop that touches itself")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -112,7 +112,7 @@ describe("an extrude of every profile and an outline that crosses itself", () =>
   // tangent arc and an open chain do not, construction curves are left out; fails_when=any of these is misread;
   // why_new=the f29a1ae335 port (crossing_loops).
   it("finds crossing loops of lines and arcs as upstream does", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     // A bow tie whose crossing is in the middle of two sides: l1 and l3 cross.
     must(ops.execute("sketch.line", { points: [[0, 0], [20, 20], [20, 0], [0, 20]], closed: true, infer: false }, meta(ops, "a crossed bow tie")));

@@ -1,8 +1,7 @@
 // Surfaces through curves and points. SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The recipes are those of NuoCAD's adapter (src/kernel/replicad.ts), its numbers included. The edge near points is made as
-// replicad 1.2.2 makes it (shapeHelpers.ts, makeBSplineApproximation; MIT, Copyright 2023 QuaroTech Sàrl; see
-// ATTRIBUTION.md). OCCT works on copies of the edges and faces of a body: it notes curves and tolerances in them.
+// The edge near points is made as replicad 1.2.2 makes it (shapeHelpers.ts, makeBSplineApproximation; MIT, Copyright 2023
+// QuaroTech Sàrl; see ATTRIBUTION.md). OCCT works on copies of the edges and faces of a body: it notes curves and tolerances in them.
 #include "copies.hxx"
 #include "guard.hxx"
 

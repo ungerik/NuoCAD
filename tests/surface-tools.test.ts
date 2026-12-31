@@ -4,14 +4,14 @@
 // one until the STEP import lands; the values are analytic (a 10 mm cube is 1000 mm³ and 600 mm²).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { EntityRef } from "../src/log/document.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 /** A 10 mm square on XY swept 10 mm up into four walls: an open shell, its top and bottom open. */
-function tube(): { ops: PilotCadOps; tube: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function tube(): { ops: DesignOps; tube: string } {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "the square's sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -20,12 +20,12 @@ function tube(): { ops: PilotCadOps; tube: string } {
 }
 
 /** The edges of step `step` whose roles hold `part`, as references. */
-function edgesOf(ops: PilotCadOps, step: string, part: string): EntityRef[] {
+function edgesOf(ops: DesignOps, step: string, part: string): EntityRef[] {
   return ops.getState().steps.find((s) => s.stepId === step)!.topology!.edges.filter((e) => e.role.split("|").some((r) => r.endsWith(part))).map((e) => ({ step, role: e.role }));
 }
 
 /** The tube with a lid patched on its bottom loop and a cap on its top loop, both stitched in: a closed 10 mm cube. */
-function closedBox(): { ops: PilotCadOps; tube: string; stitched: string } {
+function closedBox(): { ops: DesignOps; tube: string; stitched: string } {
   const { ops, tube: t } = tube();
   must(ops.surface.patch({ edges: edgesOf(ops, t, "bottom"), name: "Lid" }, meta(ops, "the bottom")));
   const first = must(ops.surface.stitch({ bodies: ["Tube", "Lid"], allow_open: true }, meta(ops, "lid on")));
@@ -34,8 +34,8 @@ function closedBox(): { ops: PilotCadOps; tube: string; stitched: string } {
   return { ops, tube: t, stitched: closed.feature };
 }
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const step = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const step = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 
 describe("surface.patch and surface.stitch", () => {
   // Value: protects=an open shell is closed by patching each opening on its edges and stitching the patches in (upstream
@@ -107,7 +107,7 @@ describe("surface.patch and surface.stitch", () => {
   // Value: protects=a patch of a sketch's regions is one flat face per region with its holes (upstream patch on a
   // sketch); fails_when=a hole is filled or the region faces away from the sketch's normal; why_new=T1; seam=selectProfiles.
   it("patches a sketch's regions flat, holes kept", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
     must(ops.sketch.circleCenter({ center: [5, 5], radius: 3 }, meta(ops, "a hole")));
@@ -121,8 +121,8 @@ describe("surface.patch and surface.stitch", () => {
 
 /** A 40 mm high prism over the outline `draw` draws on XY, its top cut by a cylinder of radius 60 lying along Y with its
  *  axis at z = 70: the step of the cut and its rim's edges. The rim's height is 70 - √(3600 - x²). */
-function cup(draw: (ops: PilotCadOps) => unknown): { ops: PilotCadOps; rim: EntityRef[] } {
-  const ops = new PilotCadOps(kernel, solver);
+function cup(draw: (ops: DesignOps) => unknown): { ops: DesignOps; rim: EntityRef[] } {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "the outline's sketch")));
   draw(ops);
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -182,7 +182,7 @@ describe("surface.patch on a curved rim", () => {
   });
 
   it("passes a round rim's fill through its points", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 15 }, meta(ops, "a circle")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -197,7 +197,7 @@ describe("surface.patch on a curved rim", () => {
   // R = (50² + rise²) / (2 rise), so the piece cut out of it has the area ∬ R / √(R² - x²) over the hole.
   it("fills round holes in a curved sheet, tangent to it", () => {
     for (const [rise, centre, a, b] of [[3.555, -3.769, 16.581, 16.581], [2.421, 0, 8.757, 3.027], [3.745, 4.601, 31.448, 31.448], [1.725, 0, 25.519, 10.991]] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const radius = (2500 + rise * rise) / (2 * rise);
       must(ops.sketch.create({ plane: { origin: [0, 50, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, name: "P" }, meta(ops, "the sheet's sketch")));
       const arc = must(ops.sketch.arcThreePoint({ start: [-50, rise], through: [0, 0], end: [50, rise] }, meta(ops, "an arc"))).created!.curves![0]!;
@@ -223,25 +223,14 @@ describe("surface.patch on a curved rim", () => {
     }
   });
 
-  // A crown saved before was a bump over the loop's box, 16 s(1 - s) t(1 - t): such a step keeps it, and one that is
-  // edited takes the smooth rise.
-  it("keeps the crown of a patch saved before the smooth rise, until the patch is edited", () => {
+  it("rises smoothly from its rim with a crown", () => {
     const { ops, rim } = squareCup();
     expect(rim).toHaveLength(4);
-    const made = must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Cover" }, meta(ops, "a crowned cover")));
-    const now = measures(ops, "Cover");
-    const n = 40 * Math.SQRT2;
-    const old = reopened(ops, { edit: (text) => text.replace(/,?"decided":\{"loop_fill":true\}/, "") });
-    const before = measures(old, "Cover");
-    expect(Math.abs(before.area_mm2 - now.area_mm2)).toBeGreaterThan(1);
-    expectClose(before.area_mm2, 1652.72478623, 1e-9);
+    must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Cover" }, meta(ops, "a crowned cover")));
     // The rise's top is crown × the loop's size over the plain fill's middle, which lies between the rim's heights.
+    const now = measures(ops, "Cover"), n = 40 * Math.SQRT2;
     expect(now.bbox.max[2]).toBeGreaterThan(10 + 0.1 * n);
     expect(now.bbox.max[2]).toBeLessThan(70 - Math.sqrt(3200) + 0.1 * n);
-    must(old.amend(made.feature, { crown: 0.1000001 }, meta(old, "the crown again")));
-    expectClose(measures(old, "Cover").area_mm2, now.area_mm2, 1e-5);
-    must(old.amend(made.feature, { name: "Top" }, meta(old, "another name")));
-    expectClose(measures(old, "Top").area_mm2, now.area_mm2, 1e-5);
   });
 
   // Tangent to the cup's upright wall no height field is, and OCCT's filling rises to z = 38 between its points for a
@@ -261,12 +250,12 @@ describe("surface.stitch with stays_surface", () => {
     const stitched = must(ops.surface.stitch({ bodies: ["Tube", "Lid", "Cap"], ...(stays_surface === undefined ? {} : { stays_surface }) }, meta(ops, "closed")));
     return { ops, stitched };
   };
-  const isSurface = (ops: PilotCadOps) => {
+  const isSurface = (ops: DesignOps) => {
     const m = measures(ops, "Tube");
     expect([m.closed, m.volume_mm3, m.faces, m.edges]).toEqual([false, null, 6, 12]);
     expectClose(m.area_mm2, 600, 1e-6);
   };
-  const isSolid = (ops: PilotCadOps) => {
+  const isSolid = (ops: DesignOps) => {
     const m = measures(ops, "Tube");
     expect(m.closed).toBe(true);
     expectClose(m.volume_mm3!, 1000, 1e-6);

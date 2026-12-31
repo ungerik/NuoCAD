@@ -9,15 +9,15 @@
 // images for them, the bumps and the corners' shade. Upstream makes one body per mesh and material and keeps no image;
 // here a mesh stays one body with a material per triangle, so a closed shape painted in two colours stays closed.
 //
-// The second reading (MeshReading; designs made before keep the first) also poses what moves: a mesh hung on bones stands
-// as the bones do, shape keys count at the weights the file gives, instanced nodes place each instance, and a node the
-// file hides (KHR_node_visibility) is left out. Animations are not played.
+// What moves is posed: a mesh hung on bones stands as the bones do, shape keys count at the weights the file gives,
+// instanced nodes place each instance, and a node the file hides (KHR_node_visibility) is left out. Animations are not
+// played.
 //
 // Not read here: a buffer in another file and the compression extensions (Draco, meshopt), which src/formats/gltf.ts
 // resolves into a plain .glb as the file is inserted; and the file's normals, as the display works out its own.
 
 import { imageOf, openGltf, type Gltf, type GltfMaterial, type GltfTextureRef } from "./gltfFile.js";
-import { MAX_FILE_PLACEMENTS, MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MESH_READING, MeshReadError, type FileMesh, type MeshReading } from "./types.js";
+import { MAX_FILE_PLACEMENTS, MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh } from "./types.js";
 import { linearHex, PLAIN_MATERIAL, srgbByte, turnCorners, type MeshMaterial, type MeshPaint, type MeshTexture, type TextureWrap } from "../paint.js";
 
 export { isGlb, isGltfJson } from "./gltfFile.js";
@@ -58,7 +58,7 @@ function bare(m: ReadMaterial): ReadMaterial {
   return { material: { ...rest, ...(emissive && !emissiveMap ? { emissive } : {}) }, uv: null, apart: false };
 }
 
-export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshReading = MESH_READING): { meshes: FileMesh[]; warnings: string[] } {
+export function readGltf(bytes: Uint8Array, defaultName: string): { meshes: FileMesh[]; warnings: string[] } {
   const file = openGltf(bytes);
   const { json, buffer } = file;
   const required = (json.extensionsRequired ?? []).filter((x) => !KNOWN.has(x) && !x.startsWith("KHR_materials_"));
@@ -71,7 +71,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   }
   /** Accessor `index`'s values, refused when it holds more than `most` elements (checked before anything is allocated),
    *  and for an index list unless it is whole numbers, one per element. */
-  const accessor = (index: number, what: string, most: number, as: "numbers" | "indices" | "positions" = "numbers"): { values: Float64Array; width: number } => {
+  const accessor = (index: number, what: string, most: number, as: "numbers" | "indices" = "numbers"): { values: Float64Array; width: number } => {
     const a = json.accessors?.[index];
     if (!a) throw new MeshReadError(`${what}: no accessor ${index}`);
     const c = COMPONENTS[a.componentType], width = WIDTH[a.type];
@@ -91,9 +91,8 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       if (count && base + stride * (count - 1) + type.size * per > Math.min(buf.byteLength, (bv.byteOffset ?? 0) + bv.byteLength)) throw new MeshReadError(`${what}: accessor ${index} reaches past its buffer`);
       for (let i = 0; i < count; i++) for (let k = 0; k < per; k++) take(i, k, type.read(data, base + i * stride + k * type.size));
     };
-    // Whole numbers that stand for 0 to 1 (or -1 to 1), as quantized files store UVs, colours and positions. The first
-    // reading took positions as the numbers they are, and a design made with it keeps its size.
-    const scale = a.normalized && !indices && !(as === "positions" && reading === 1) ? c.scale : 1;
+    // Whole numbers that stand for 0 to 1 (or -1 to 1), as quantized files store UVs, colours and positions.
+    const scale = a.normalized && !indices ? c.scale : 1;
     const read = (v: number) => (scale === 1 ? v : Math.max(v / scale, -1));
     // Without a buffer view its values are zeros, which only a sparse accessor fills.
     if (a.bufferView === undefined && !a.sparse) throw new MeshReadError(`${what}: accessor ${index} has no buffer view`);
@@ -121,7 +120,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
   const warnings: string[] = [];
   let total = 0, points = 0, moved = 0, placements = 0, leftOut = 0, degenerate = 0, stray = 0, hidden = 0, unread = 0, unplaced = 0;
   /** What a surface alone needs, its colours or its places on the images: null when it cannot be read. The mesh is read
-   *  without it, as it was before NuoCAD read colours, so no design made then loses its body. */
+   *  without it then: its body matters more than its look. */
   const looks = (index: number | undefined, what: string, count: number): ReturnType<typeof accessor> | null => {
     if (index === undefined) return null;
     try {
@@ -161,8 +160,8 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     // Whether the file gives the mesh a triangle, usable or not: one that has only unusable ones keeps its place among
     // the file's meshes, which an import's steps name by number, and the import says that nothing of it is left.
     let given = false;
-    const matrices = reading > 1 && posed.skin !== undefined ? bonesOf(posed.skin) : null;
-    const weights = reading > 1 ? (posed.weights ?? mesh.weights ?? []) : [];
+    const matrices = posed.skin !== undefined ? bonesOf(posed.skin) : null;
+    const weights = posed.weights ?? mesh.weights ?? [];
     for (const p of mesh.primitives ?? []) {
       const mode = p.mode ?? 4;
       if (mode < 4 || mode > 6) {
@@ -172,7 +171,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
       const at = p.attributes?.POSITION;
       if (at === undefined) continue;
       // Points are counted per use: each primitive, and each node placing the mesh, copies all of its POSITION accessor.
-      const pos = accessor(at, `mesh ${m}`, MAX_FILE_POINTS - points, "positions");
+      const pos = accessor(at, `mesh ${m}`, MAX_FILE_POINTS - points);
       if (pos.width !== 3) throw new MeshReadError(`mesh ${m}: POSITION is not VEC3`);
       points += pos.values.length / 3;
       const base = positions.length / 3, before = triangles.length;
@@ -257,7 +256,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     if (depth > 64) throw new MeshReadError("nodes nest deeper than 64 (or contain themselves)");
     if (++placements > MAX_FILE_PLACEMENTS) throw new MeshReadError(`glTF places nodes more than ${MAX_FILE_PLACEMENTS} times`);
     // A hidden node is not placed, nor what is under it; but a bone among them still holds the mesh that hangs on it.
-    if (!out && reading > 1 && node.extensions?.KHR_node_visibility?.visible === false) (out = true), hidden++;
+    if (!out && node.extensions?.KHR_node_visibility?.visible === false) (out = true), hidden++;
     const xf = multiply(parent, local(node));
     world.set(n, xf);
     if (node.mesh !== undefined && !out) placed.push({ n, xf });
@@ -269,7 +268,7 @@ export function readGltf(bytes: Uint8Array, defaultName: string, reading: MeshRe
     for (const { n, xf } of placed) {
       const node = json.nodes![n]!;
       const name = node.name?.trim() || json.meshes?.[node.mesh!]?.name?.trim() || `Mesh${meshes.length + 1}`;
-      const at = reading > 1 ? instances(node.extensions?.EXT_mesh_gpu_instancing?.attributes, (a) => accessor(a, `node ${n}`, MAX_FILE_PLACEMENTS - placements)) : null;
+      const at = instances(node.extensions?.EXT_mesh_gpu_instancing?.attributes, (a) => accessor(a, `node ${n}`, MAX_FILE_PLACEMENTS - placements));
       if (!at) meshOf(node.mesh!, xf, name, { skin: node.skin, weights: node.weights });
       else {
         placements += at.length;

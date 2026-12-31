@@ -57,12 +57,6 @@ export function parseRevolveAxis(v: unknown): RevolveAxis | null {
   return null;
 }
 
-/** The model reference a revolve's axis names, if any. */
-export function revolveAxisRef(v: unknown): EntityRef | null {
-  const a = parseRevolveAxis(v);
-  return a && (a.kind === "edge" || a.kind === "face") ? a.ref : null;
-}
-
 /** The faces and edges of the model a revolve names: its axis's edge or face, and its To face. `key` is the param, `path`
  *  the pointer to the reference in it. */
 export function revolveRefList(p: Record<string, unknown>): { key: "axis" | "to"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {

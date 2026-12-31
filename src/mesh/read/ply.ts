@@ -6,7 +6,7 @@
 // file.insert_mesh refuses.
 
 import { beyondAFan } from "./polygon.js";
-import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MESH_READING, MeshReadError, type FileMesh } from "./types.js";
+import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh } from "./types.js";
 
 type Scalar = "int8" | "uint8" | "int16" | "uint16" | "int32" | "uint32" | "float32" | "float64";
 
@@ -34,7 +34,7 @@ export function isPly(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x70 && bytes[1] === 0x6c && bytes[2] === 0x79 && (bytes[3] === 0x0a || bytes[3] === 0x0d);
 }
 
-export function readPly(bytes: Uint8Array, name: string, reading = MESH_READING): FileMesh {
+export function readPly(bytes: Uint8Array, name: string): FileMesh {
   // The header is ASCII and ends at the line "end_header".
   const headText = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 64 * 1024)));
   const end = /end_header(?:\r\n|\r|\n)/.exec(headText);
@@ -83,7 +83,7 @@ export function readPly(bytes: Uint8Array, name: string, reading = MESH_READING)
   const fans: { at: number; corners: number[] }[] = [];
   const addFace = (corners: number[]) => {
     if (corners.length < 3 || corners.some((c) => !Number.isInteger(c) || c < 0 || c >= vertexEl.size)) throw new MeshReadError("a PLY face names a vertex the file does not have");
-    if (reading >= 2 && corners.length > 3) fans.push({ at: triangles.length, corners });
+    if (corners.length > 3) fans.push({ at: triangles.length, corners });
     for (let k = 1; k + 1 < corners.length; k++) triangles.push(corners[0]!, corners[k]!, corners[k + 1]!);
     if (triangles.length / 3 > MAX_FILE_TRIANGLES) throw new MeshReadError(`PLY with more than ${MAX_FILE_TRIANGLES} triangles`);
   };

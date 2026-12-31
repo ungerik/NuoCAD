@@ -80,7 +80,7 @@ export function ChamferDialog({ d }: { d: ChamferDialogState }) {
           <select
             aria-label="Corners"
             title={d.size === "equal" ? CORNERS_TIP : CORNERS_EQUAL_ONLY}
-            disabled={d.size !== "equal" && d.cornerWas !== "flat"}
+            disabled={d.size !== "equal"}
             value={chamferCorner(d)}
             onChange={(e) => s.patchDialog({ corner: e.target.value as ChamferDialogState["corner"] })}
           >

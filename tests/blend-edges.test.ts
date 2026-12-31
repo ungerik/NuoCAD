@@ -3,23 +3,23 @@
 // size s takes s²·L/2 off, a round of radius s (1 − π/4)·s²·L.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { EntityRef } from "../src/log/document.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const newOps = () => new PilotCadOps(kernel, solver);
-const volume = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
-const step = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const cold = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
-const edge = (ops: PilotCadOps, id: string, a: string, b: string): { step: string; role: string } => {
+const newOps = () => new DesignOps(kernel, solver);
+const volume = (ops: DesignOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
+const step = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const cold = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+const edge = (ops: DesignOps, id: string, a: string, b: string): { step: string; role: string } => {
   const e = step(ops, id).topology!.edges.find((x) => x.role === `${a}|${b}` || x.role === `${b}|${a}`);
   if (!e) throw new Error(`no edge ${a}|${b}`);
   return { step: id, role: e.role };
 };
 
 /** A rectangle from `p0` to `p1` on XY, extruded `distance` as a cut of `targets` or a join to them. */
-function extrude(ops: PilotCadOps, operation: "cut" | "join", p0: [number, number], p1: [number, number], distance: number, targets = ["Box"]): void {
+function extrude(ops: DesignOps, operation: "cut" | "join", p0: [number, number], p1: [number, number], distance: number, targets = ["Box"]): void {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -28,8 +28,8 @@ function extrude(ops: PilotCadOps, operation: "cut" | "join", p0: [number, numbe
 
 type Edges = EntityRef[] | { all: string };
 const blends = {
-  chamfer: { run: (ops: PilotCadOps, edges: Edges, size: number): Result<OpResult> => ops.solid.chamfer({ edges, distance: size }, meta(ops, "bevel")), section: 1 / 2 },
-  fillet: { run: (ops: PilotCadOps, edges: Edges, size: number): Result<OpResult> => ops.solid.fillet({ edges, radius: size }, meta(ops, "round")), section: 1 - Math.PI / 4 },
+  chamfer: { run: (ops: DesignOps, edges: Edges, size: number): Result<OpResult> => ops.solid.chamfer({ edges, distance: size }, meta(ops, "bevel")), section: 1 / 2 },
+  fillet: { run: (ops: DesignOps, edges: Edges, size: number): Result<OpResult> => ops.solid.fillet({ edges, radius: size }, meta(ops, "round")), section: 1 - Math.PI / 4 },
 };
 
 describe.each(["chamfer", "fillet"] as const)("the edges of a solid.%s", (command) => {
@@ -128,7 +128,7 @@ describe.each(["chamfer", "fillet"] as const)("the edges of a solid.%s", (comman
     // A log written by hand, or by a version that let the rebind through, does not build it either.
     const entries = ops.entries().map((r) => r.entry);
     const last = entries.at(-1)!;
-    const loaded = PilotCadOps.fromEntries(kernel, solver, [...entries, { ...last, kind: "resolution", conflictKey: conflict.conflictKey, choice: { rebind: upright }, intent: "by hand", operationId: "by-hand" } as never]);
+    const loaded = DesignOps.fromEntries(kernel, solver, [...entries, { ...last, kind: "resolution", conflictKey: conflict.conflictKey, choice: { rebind: upright }, intent: "by hand", operationId: "by-hand" } as never]);
     expect(step(loaded, blend).status).toBe("failed");
     expect(JSON.stringify(step(loaded, blend))).toContain("not a solid");
   });
@@ -157,12 +157,12 @@ describe.each(["chamfer", "fillet"] as const)("a rebind of a solid.%s", (command
 
 describe.each(["chamfer", "fillet"] as const)("the edges of a solid.%s on a body that moved", (command) => {
   const { run, section } = blends[command];
-  const bounds = (ops: PilotCadOps, body = "Box") => {
+  const bounds = (ops: DesignOps, body = "Box") => {
     const { min, max } = must(ops.inspect.measure({ body })).bodies[0]!.measures.bbox;
     return [...min, ...max];
   };
-  const expectBounds = (ops: PilotCadOps, expected: number[], body = "Box") => bounds(ops, body).forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 6));
-  const move = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.solid.move({ bodies: ["Box"], ...params }, meta(ops, "a move"))).feature!;
+  const expectBounds = (ops: DesignOps, expected: number[], body = "Box") => bounds(ops, body).forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 6));
+  const move = (ops: DesignOps, params: Record<string, unknown>) => must(ops.solid.move({ bodies: ["Box"], ...params }, meta(ops, "a move"))).feature!;
 
   it("are found where the body stands, named by the step before the move, and follow an amended move", () => {
     const ops = newOps();

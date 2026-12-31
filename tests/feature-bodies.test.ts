@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { defineCommand, length, object, number, text, type GeneratedStep } from "../src/lib/sdk.js";
 import { registerExtension } from "../src/lib/index.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { bodySteps, loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { bodySteps, DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import { AssetStore } from "../src/ops/assets.js";
 import type { Vec3 } from "../src/kernel/types.js";
 import type { FoldedStep } from "../src/log/document.js";
@@ -36,23 +36,23 @@ registerExtension({ id: "test.lifts", version: "1.0.0", commands: [defineCommand
   build: (v): GeneratedStep[] => Array.from({ length: v.count }, (_, i) => ({ local: `m${i + 1}`, command: "solid.move", params: { body_features: [v.of], translate: [0, 0, 5] } })),
 })] });
 
-const fresh = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: object, intent = id): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, intent)));
-const cube = (ops: PilotCadOps, size: Vec3, corner: Vec3, name: string) => run(ops, "solid.box", { length: size[0], width: size[1], height: size[2], corner, name });
-const row = (ops: PilotCadOps, count: number, spacing: number, at: Vec3, name: string) => run(ops, ROW, { count, spacing, x: at[0], y: at[1], z: at[2], name });
-const amend = (ops: PilotCadOps, step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "change it")));
-const body = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
-const volume = (ops: PilotCadOps, name: string) => body(ops, name).volume_mm3!;
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name).sort();
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const fresh = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: object, intent = id): OpResult => must(ops.execute(id, params as Record<string, unknown>, meta(ops, intent)));
+const cube = (ops: DesignOps, size: Vec3, corner: Vec3, name: string) => run(ops, "solid.box", { length: size[0], width: size[1], height: size[2], corner, name });
+const row = (ops: DesignOps, count: number, spacing: number, at: Vec3, name: string) => run(ops, ROW, { count, spacing, x: at[0], y: at[1], z: at[2], name });
+const amend = (ops: DesignOps, step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "change it")));
+const body = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures;
+const volume = (ops: DesignOps, name: string) => body(ops, name).volume_mm3!;
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name).sort();
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
 
 /** A cold replay of the log as a file would hold it, which must build what the live design holds. */
-function expectReopens(ops: PilotCadOps): PilotCadOps {
+function expectReopens(ops: DesignOps): DesignOps {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-25T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
   const assets = new AssetStore();
   expect(assets.load(ops.assets.pick(ops.assetNames()))).toEqual([]);
-  const cold = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets });
+  const cold = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry), { assets });
   expect(cold.getState().steps.map((s) => [s.stepId, s.status, s.warning])).toEqual(ops.getState().steps.map((s) => [s.stepId, s.status, s.warning]));
   expect(cold.getState().bodies).toEqual(ops.getState().bodies);
   return cold;
@@ -344,7 +344,7 @@ describe("solid.emboss with target_features", () => {
 });
 
 /** A circle (or a square) on `plane`; the sketch's step id. */
-function drawn(ops: PilotCadOps, plane: unknown, shape: { center: [number, number]; radius: number } | { p0: [number, number]; p1: [number, number] }): string {
+function drawn(ops: DesignOps, plane: unknown, shape: { center: [number, number]; radius: number } | { p0: [number, number]; p1: [number, number] }): string {
   const s = run(ops, "sketch.create", { plane });
   run(ops, "center" in shape ? "sketch.circle.center" : "sketch.rectangle.two_point", shape);
   run(ops, "sketch.finish", {});
@@ -353,7 +353,7 @@ function drawn(ops: PilotCadOps, plane: unknown, shape: { center: [number, numbe
 
 describe("target_features on the other solid tools", () => {
   // Two rows of cubes one above the other: each tool reaches both, and cuts only the row it names.
-  const tools: Record<string, (ops: PilotCadOps) => [string, object]> = {
+  const tools: Record<string, (ops: DesignOps) => [string, object]> = {
     "solid.revolve": (ops) => ["solid.revolve", { sketch: drawn(ops, "XZ", { p0: [0, 2], p1: [60, 8] }), axis: "X", angle: 360 }],
     "solid.loft": (ops) => {
       const a = drawn(ops, { origin: [-5, 5, 5], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, { center: [0, 0], radius: 2 });
@@ -435,7 +435,7 @@ describe("surface.stitch with body_features", () => {
 describe("the step taken in the rest of the design", () => {
   /** A STEP file of `n` 10 mm cubes, 20 mm apart along X. */
   const file = (n: number): string => {
-    const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
+    const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
     for (let i = 0; i < n; i++) cube(src, [10, 10, 10], [20 * i, 0, 0], `Peg${i + 1}`);
     return must(src.file.exportStep({ name: "Pegs" })).data;
   };
@@ -527,8 +527,8 @@ describe("the step taken in the rest of the design", () => {
 
 describe("a step that lists steps, as the review of 2026-12-25 found it", () => {
   /** A 90° turn of a component's placement about the world's X axis. */
-  const turn = (ops: PilotCadOps, occurrence: string) => run(ops, "occurrence.move", { occurrence, axis: [1, 0, 0], angle: 90, move_grounded: true });
-  const at = (ops: PilotCadOps, name: string) => body(ops, name).bbox.min;
+  const turn = (ops: DesignOps, occurrence: string) => run(ops, "occurrence.move", { occurrence, axis: [1, 0, 0], angle: 90, move_grounded: true });
+  const at = (ops: DesignOps, name: string) => body(ops, name).bbox.min;
 
   it("moves a part a new file adds as its siblings, also when the assembly is turned before or after", () => {
     const ops = fresh();
@@ -606,7 +606,7 @@ describe("a step that lists steps, as the review of 2026-12-25 found it", () => 
       must(ops.sketch.project({ refs: [{ edge: { step: fixed.feature, role: top } }] }, meta(ops, "an edge of the moved body")));
       run(ops, "sketch.finish", {});
       const again = expectReopens(ops);
-      const heights = (o: PilotCadOps) => o.sketches().find((x) => x.stepId === sk)!.points.map((q) => q.pos[1]).sort((a, b) => a - b);
+      const heights = (o: DesignOps) => o.sketches().find((x) => x.stepId === sk)!.points.map((q) => q.pos[1]).sort((a, b) => a - b);
       return [heights(ops), heights(again), names(ops), ops.getState().steps.map((s) => s.status)];
     };
     expect(built(true)).toEqual(built(false));
@@ -681,7 +681,7 @@ describe("a step that lists steps, as the review of 2026-12-25 found it", () => 
   });
 
   /** A sketch of its own to edit, an extrude of it, then `after`, then the sketch edited: the steps wait anew. */
-  const editedBehind = (ops: PilotCadOps, after: () => void) => {
+  const editedBehind = (ops: DesignOps, after: () => void) => {
     const sk = run(ops, "sketch.create", { plane: "XY" }).feature;
     run(ops, "sketch.rectangle.two_point", { p0: [200, 0], p1: [210, 10] });
     run(ops, "sketch.finish", {});
@@ -692,13 +692,13 @@ describe("a step that lists steps, as the review of 2026-12-25 found it", () => 
     run(ops, "sketch.finish", {});
   };
   /** A pad on the top face `step` names, 10 mm high. */
-  const padOn = (ops: PilotCadOps, step: string, role: string) => {
+  const padOn = (ops: DesignOps, step: string, role: string) => {
     const sk = run(ops, "sketch.create", { plane: { face: { step, role } } }).feature;
     run(ops, "sketch.rectangle.two_point", { p0: [1, 1], p1: [3, 3] });
     run(ops, "sketch.finish", {});
     run(ops, "solid.extrude", { sketch: sk, distance: 10, name: "Pad" });
   };
-  const topOf = (ops: PilotCadOps, step: string) => stepOf(ops, step).topology!.faces.map((f) => f.role).find((r) => r.endsWith("+z"))!;
+  const topOf = (ops: DesignOps, step: string) => stepOf(ops, step).topology!.faces.map((f) => f.role).find((r) => r.endsWith("+z"))!;
 
   it("is waited for by a sketch on a body a thicken it lists joined", () => {
     const ops = fresh();
@@ -795,8 +795,8 @@ describe("a step that lists steps, as the review of 2026-12-25 found it", () => 
   });
 
   /** A linked STEP file of `n` parts of one cube each, 20 mm apart, as an asset. */
-  const pegFile = (ops: PilotCadOps, n: number) => {
-    const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
+  const pegFile = (ops: DesignOps, n: number) => {
+    const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
     for (let i = 0; i < n; i++) {
       run(src, "component.create", { name: `Part${i + 1}`, parent: "root" });
       cube(src, [10, 10, 10], [20 * i, 0, 0], `Peg${i + 1}`);
@@ -1266,8 +1266,8 @@ describe("a step that lists steps, as the review of 2026-12-25 found it", () => 
 });
 
 describe("a step an edit adds to a move", () => {
-  const turn = (ops: PilotCadOps, occurrence: string) => run(ops, "occurrence.move", { occurrence, axis: [1, 0, 0], angle: 90, move_grounded: true });
-  const at = (ops: PilotCadOps, name: string) => body(ops, name).bbox.min;
+  const turn = (ops: DesignOps, occurrence: string) => run(ops, "occurrence.move", { occurrence, axis: [1, 0, 0], angle: 90, move_grounded: true });
+  const at = (ops: DesignOps, name: string) => body(ops, name).bbox.min;
 
   it.each([["the assembly of the part it moves", false], ["the component it moves a body of", true]] as const)("moves what it makes later as what it had, in %s", (_, together) => {
     const ops = fresh();
@@ -1292,7 +1292,7 @@ describe("a step an edit adds to a move", () => {
   it.each([["one of its parts", false], ["another body of its assembly", true]] as const)("moves a part a new file adds as the import's others, where the move held %s", (_, beside) => {
     const ops = fresh();
     const file = (n: number) => {
-      const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
+      const src = new DesignOps(kernel, solver, { now: () => Date.UTC(2026, 11, 25) });
       for (let i = 0; i < n; i++) {
         run(src, "component.create", { name: `Part${i + 1}`, parent: "root" });
         cube(src, [10, 10, 10], [20 * i, 0, 0], `Peg${i + 1}`);
@@ -1384,7 +1384,7 @@ describe("a step that lists a split", () => {
     const split = run(ops, "solid.split_body", { body: "Bar", trim_planes: [X20] }).feature;
     return { ops, bar, split };
   };
-  const heights = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!), Math.round(b.measures.bbox.min[2] * 1e6) / 1e6]);
+  const heights = (ops: DesignOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!), Math.round(b.measures.bbox.min[2] * 1e6) / 1e6]);
 
   it("takes every piece, also one an edit of the split adds", () => {
     const { ops, split } = halved();

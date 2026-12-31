@@ -12,7 +12,6 @@
 import type { SplitLump, Vec3 } from "../kernel/types.js";
 import { MAX_ID_CHARS, PLANE_ROLE, type EntityRef } from "../log/document.js";
 import { parseMirrorPlane, suffixedName } from "./bodyMotion.js";
-import { planeRefOf } from "./constructplane.js";
 import { parseFaceRef } from "./sketchplane.js";
 import { MAX_SURFACE_REFS, parseFaceRefs, sameRef, trimTool } from "./surfacetools.js";
 

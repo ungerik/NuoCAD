@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
-import { loadableCommands, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Golden } from "../src/ops/player.js";
 import { assetsOf, sessionsOf } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
@@ -18,7 +18,7 @@ import { captionFor, parseTrack } from "../src/ui/track.js";
 import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { box, kernel, meta, must, solver } from "./support.js";
-import { CHECKS, DEMOS, demos, design, load, nameOf, PARTS, recordings } from "./sessions-recorded.js";
+import { CHECKS, DEMOS, demos, load, nameOf, PARTS, recordings } from "./sessions-recorded.js";
 
 describe("demos", () => {
   const callsOf = (file: string) => JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".calls.json"), "utf8")) as CallsFile;
@@ -194,7 +194,7 @@ describe("the recorded sessions' split", () => {
 
 describe("the log player", () => {
   const session = () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
     must(ops.undo(meta(ops, "undo the fillet")));

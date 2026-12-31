@@ -1,5 +1,5 @@
 // Appearances (step AP1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream appearance.* at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent calls them. The oracle cases are
+// b01cd9515700fedc2f2bc2051b472dc93859d65e), called through DesignOps as an agent calls them. The oracle cases are
 // upstream's crates/engine/src/tests.rs `appearances_by_face_body_and_component` (precedence, clearing back down the
 // chain), `a_slot_cut_across_a_painted_top_leaves_both_halves_painted` and
 // `setting_a_value_it_already_has_adds_no_undo_step_and_keeps_redo`, and the library values of library.rs.
@@ -7,7 +7,7 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { colorParam, LIBRARY } from "../src/ops/appearance.js";
 import { displayColor, modelXml, THREEMF_MODEL } from "../src/ops/threemf.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -16,17 +16,17 @@ import { box, kernel, meta, must, refused, solver } from "./support.js";
 type LookReply = { name: string; color: string; opacity: number };
 type BodyLooks = { name: string; appearance: LookReply | null; faces: { face: number; appearance: LookReply }[] };
 
-const assign = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.appearance.assign(params, meta(ops, "a look")));
-const bodyLooks = (ops: PilotCadOps, body: string) => (must(ops.appearance.list({ body })) as { body: BodyLooks }).body;
+const assign = (ops: DesignOps, params: Record<string, unknown>) => must(ops.appearance.assign(params, meta(ops, "a look")));
+const bodyLooks = (ops: DesignOps, body: string) => (must(ops.appearance.list({ body })) as { body: BodyLooks }).body;
 /** The face of `body` whose centre has z = `z` (a box's top at its height). */
-const topFaces = (ops: PilotCadOps, body: string, z: number) => ops.displayBodies().find((b) => b.name === body)!.topology!.faces.filter((f) => Math.abs(f.center[2] - z) < 1e-6 && f.normal[2] > 0.99).map((f) => f.index);
+const topFaces = (ops: DesignOps, body: string, z: number) => ops.displayBodies().find((b) => b.name === body)!.topology!.faces.filter((f) => Math.abs(f.center[2] - z) < 1e-6 && f.normal[2] > 0.99).map((f) => f.index);
 
 describe("appearance.library", () => {
   // Value: protects=the twenty plain looks upstream's library holds, by name with their colour and opacity, and their
   // category; fails_when=a value is mistyped or the PBR finishes leak in; why_new=appearances are new; seam=the read;
   // no_claim=PBR finishes and starter recipes (refused, decision 60).
   it("lists upstream's twenty plain looks with their categories", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const lib = (must(ops.appearance.library()) as { appearances: (LookReply & { category: string })[] }).appearances;
     expect(lib).toHaveLength(20);
     expect(lib.find((l) => l.name === "ABS - Red")).toEqual({ name: "ABS - Red", color: "#c42828", opacity: 1, category: "ABS" });
@@ -54,7 +54,7 @@ describe("appearance.assign", () => {
   // the entry at its exact point; why_new=appearances are new; seam=assignLook, applyAppearanceStep, resolveLooks;
   // no_claim=the material step (tests/materials.test.ts).
   it("resolves face over body over component, and clears back down the chain", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Root" });
     must(ops.component.create({ name: "Case" }, meta(ops, "a component")));
     box(ops, { p0: [50, 0], p1: [60, 10], distance: 10, name: "Shell" });
@@ -87,7 +87,7 @@ describe("appearance.assign", () => {
   // fails_when=the look is lost or lands on the slot's walls; why_new=as above; seam=faceLookIndices; no_claim=a face a
   // fillet reshapes (the role holds it).
   it("keeps a look on both halves of a top a slot cuts across", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [100, 40], distance: 10, name: "Base" });
     assign(ops, { faces: [[20, 20, 10]], color: "#ffff00" });
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "slot sketch"))).feature;
@@ -109,7 +109,7 @@ describe("appearance.assign", () => {
   // seam=faceLookIndices, BodyLooks.faceEntries in assignLook; no_claim=keeping the look on one piece only (upstream
   // keys a face look by the face it was given to, which both pieces descend from).
   it("keeps a look on both pieces of a top a slot cuts off its centre, and clears it from either", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [0, 0], p1: [100, 40], distance: 10, name: "Base" });
     // Given at a point on what becomes the left piece (x 0 to 65).
     assign(ops, { faces: [[20, 20, 10]], color: "#ffff00" });
@@ -134,7 +134,7 @@ describe("appearance.assign", () => {
   // a call that changes nothing adds no step and keeps redo (upstream SETS_A_VALUE); fails_when=looks are keyed by name, or
   // a repeat adds an undo step; why_new=as above; seam=AssignDecided, sameAppearances; no_claim=none.
   it("keeps a body's look through a rename, undoes as one step, and adds no step for a repeat", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const b = box(ops, { name: "Lid" });
     const r = assign(ops, { bodies: ["Lid"], appearance: "ABS - Red" });
     const rev = ops.getState().revision;
@@ -156,7 +156,7 @@ describe("appearance.assign", () => {
   // fails_when=replay decides again from params, or the loader refuses the commands; seam=parseLog, fromEntries;
   // no_claim=none.
   it("saves and reopens with the same looks", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Part" });
     assign(ops, { bodies: ["Part"], appearance: "Copper" });
     assign(ops, { faces: [[10, 10, 20]], color: "#00ff00", name: "Signal green" });
@@ -164,7 +164,7 @@ describe("appearance.assign", () => {
     const parsed = parseLog(text, loadableCommands(), loadedParamsError);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const reopened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    const reopened = DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(bodyLooks(reopened, "Part")).toEqual(bodyLooks(ops, "Part"));
     expect(bodyLooks(reopened, "Part").faces[0]!.appearance).toEqual({ name: "Signal green", color: "#00ff00", opacity: 1 });
   });
@@ -175,14 +175,14 @@ describe("appearance.assign", () => {
   // why_new=the 2026-12-20 ship review; seam=appearanceDecidedError in Replayer.runStep; no_claim=a well-formed decided
   // naming steps that are gone (that look waits, unattached).
   it("fails a look step whose decided is malformed, alone", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Part" });
     assign(ops, { bodies: ["Part"], appearance: "Copper" });
     assign(ops, { faces: [[10, 10, 20]], color: "#00ff00" });
     const entries = ops.entries().map((e) => structuredClone(e.entry));
     const last = entries[entries.length - 1]! as unknown as { decided: { faces: { point?: unknown }[] } };
     delete last.decided.faces[0]!.point;
-    const reopened = PilotCadOps.fromEntries(kernel, solver, entries);
+    const reopened = DesignOps.fromEntries(kernel, solver, entries);
     const steps = reopened.getState().steps;
     expect(steps.filter((x) => x.status === "failed").map((x) => [x.command, x.error])).toEqual([["appearance.assign", "appearance.assign's decided faces are not faces"]]);
     expect(bodyLooks(reopened, "Part")).toMatchObject({ appearance: { name: "Copper" }, faces: [] });
@@ -192,7 +192,7 @@ describe("appearance.assign", () => {
   // starter recipes, face names); fails_when=a bad call lands or is refused with a different pointer; seam=lookParam,
   // shapeError, faceTarget; no_claim=none.
   it("refuses what upstream refuses, and PBR", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Part" });
     const no = (params: Record<string, unknown>) => refused(ops.appearance.assign(params, meta(ops, "bad")), "BadParams");
     expect(no({ bodies: ["Part"], appearance: "Unobtainium" }).what).toMatch(/no appearance `Unobtainium` in the library/);
@@ -217,7 +217,7 @@ describe("appearance.copy, .paste, .replace", () => {
   // rewrites every exact match within its scope and counts them, zero adding no step; fails_when=paste reads the log,
   // or replace matches by name alone; seam=copiedLook, replaceLook; no_claim=none.
   it("copies, pastes and replaces looks", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
     refused(ops.appearance.paste({ bodies: ["B"] }, meta(ops, "paste nothing")), "BadParams");
@@ -247,7 +247,7 @@ describe("appearance.copy, .paste, .replace", () => {
   // scope, and nothing outside them; fails_when=the scope filters body looks only, or a component scope rewrites the
   // looks of the bodies in it; seam=applyAppearanceStep (appearance.replace); no_claim=none.
   it("scopes a replace to the faces of its bodies and to its components", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
     must(ops.component.create({ name: "Case" }, meta(ops, "a component")));
@@ -301,7 +301,7 @@ describe("3MF colours (AP2)", () => {
   // looks, tags the wrong face, or a body whose faces alone have looks is written in its face's colour; why_new=AP2;
   // seam=file.save_mesh meshObject over state.looks and the print mesh's face ranges; no_claim=a slicer's reading of it.
   it("exports a body's look and a face's look in file.save_mesh's 3MF", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Part", distance: 10 });
     const save = () => model(Uint8Array.from(atob((must(ops.read("file.save_mesh", { format: "3mf" })) as { data: string }).data), (c) => c.charCodeAt(0)));
     expect(save()).not.toContain("basematerials");
@@ -325,7 +325,7 @@ describe("appearance edges (ship coverage audit)", () => {
   // entry is skipped so the replace widens to every override; why_new=the replace test only sends valid looks and scopes;
   // seam=none; no_claim=the wording beyond the pointer and its key phrase.
   it("refuses replace looks and scopes it cannot bind, and an ambiguous component name", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     assign(ops, { bodies: ["A"], appearance: "Copper" });
     const no = (params: Record<string, unknown>) => refused(ops.appearance.replace(params, meta(ops, "bad replace")), "BadParams");
@@ -350,7 +350,7 @@ describe("appearance edges (ship coverage audit)", () => {
   // fallback is removed (the stale look can then never be cleared by its point) or applies to a non-clear; why_new=no
   // test moves a painted face before clearing it; seam=none; no_claim=which face the look then shows on (the role follows).
   it("clears a face look at its stored point after the face moved away", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops, { name: "Part", distance: 20 });
     assign(ops, { faces: [[10, 10, 20]], color: "#00ff00" });
     must(ops.amend(extrude.feature, { distance: 30 }, meta(ops, "taller")));
@@ -369,7 +369,7 @@ describe("appearance edges (ship coverage audit)", () => {
   // dropped with their body, or active_only/inactive_bodies are inverted; why_new=no test lists a look whose body is gone;
   // seam=none; no_claim=a body deleted by selection.delete (the same maker lookup).
   it("keeps a consumed body's look unattached and lists it as inactive", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     box(ops, { p0: [30, 0], p1: [60, 30], name: "B" });
     assign(ops, { bodies: ["A"], appearance: "Copper" });
@@ -392,7 +392,7 @@ describe("appearance edges (ship coverage audit)", () => {
   // look for empty params; why_new=the reads are tested on valid targets only (paint and favorite by a session with no
   // expect); seam=none; no_claim=the app's paint tool itself (UI).
   it("refuses read targets the design lacks and looks that are none", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Part" });
     assign(ops, { components: ["root"], appearance: "Wood - Oak" });
     const bad = <T>(r: { ok: boolean } & T) => expect(r.ok).toBe(false);
@@ -416,7 +416,7 @@ describe("appearance edges (ship coverage audit)", () => {
   // reports "something outside the sketch changed"; why_new=no test cancels a sketch around a look; seam=none;
   // no_claim=the app's own flow (the dialog finishes a sketch first).
   it("cancels a sketch around a look given while it was open, keeping the look", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "Part" });
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "an open sketch")));
     must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "an outline")));
@@ -433,7 +433,7 @@ describe("appearances the final review found wanting (2026-12-20)", () => {
   // why_new=the 2026-12-20 Codex review, finding 7; seam=resolveComponent in assignLook, replaceLook and targetOf;
   // no_claim=none.
   it("refuses a component name the root shares", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     const root = ops.getState().components?.find((c) => c.id === "root")?.name ?? "Untitled";
     must(ops.component.create({ name: root }, meta(ops, "a child named as the root")));
@@ -448,7 +448,7 @@ describe("appearances the final review found wanting (2026-12-20)", () => {
   // refused as out of range, or a control character is kept as a look's name that appearance.replace then refuses;
   // why_new=the 2026-12-20 reviews (Claude 3 and 4, Codex 15); seam=lookParam; no_claim=none.
   it("takes a null opacity as none and refuses a name with controls", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     assign(ops, { bodies: ["A"], color: "#ff0000", opacity: null });
     expect(bodyLooks(ops, "A").appearance).toEqual({ name: "Custom", color: "#ff0000", opacity: 1 });
@@ -460,10 +460,10 @@ describe("appearances the final review found wanting (2026-12-20)", () => {
 
   // Value: protects=a read answers with copies of the design's looks: changing what it returned changes neither the
   // design, its export nor its next read; fails_when=a read hands out the looks the state holds and an in-process caller
-  // repaints the design without a step; why_new=the 2026-12-20 Codex review, finding 6; seam=PilotCadOps.read;
+  // repaints the design without a step; why_new=the 2026-12-20 Codex review, finding 6; seam=DesignOps.read;
   // no_claim=reads outside appearance.*.
   it("answers reads with copies of the design's looks", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { name: "A" });
     assign(ops, { bodies: ["A"], appearance: "Copper" });
     const copper = bodyLooks(ops, "A").appearance!;

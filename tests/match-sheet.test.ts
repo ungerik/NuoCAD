@@ -266,7 +266,7 @@ describe("a matched face among the other faces of its sheet", () => {
     expect(counts(kept.out)).toEqual([6, 2]);
     // The match can't rebuild a disc (nor could it with the whole sheet): upstream's second case is a square patch in a square hole.
     const disc = sheet();
-    expect(() => kernel.matchSurface(disc, faceAt(disc, [10, 10, 0]), target, [edgeAt(target, [25, 10, 0])], "g1", false)).toThrow(/no edges along the boundary/);
+    expect(() => kernel.matchSurface(disc, faceAt(disc, [10, 10, 0]), target, [edgeAt(target, [25, 10, 0])], "g1")).toThrow(/no edges along the boundary/);
     const hole = lines([[8, 8], [12, 8], [12, 12], [8, 12]]);
     const filled = sewn([patch(lines([[0, 0], [20, 0], [20, 20], [0, 20]]), XY, [lines([[8, 8], [8, 12], [12, 12], [12, 8]])]), patch(hole)], 4);
     const over = matched(filled, [10, 10, 0], target, [25, 10, 0]);

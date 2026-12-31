@@ -91,9 +91,6 @@ export type ResolutionChoice =
        *  another component was picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the
        *  step was made with. Null, for a sketch: read where the component stands, though the sketch recorded a placement
        *  with the reference it lost. */ readonly placement?: readonly number[] | null;
-       /** In `decided` only: an Offset Plane whose base plane is gone starts at the centre of the flat face it was answered
-        *  with, as one made on that face does. Without it, as answers were recorded before, it starts at the world origin
-        *  laid onto the face, so that a saved design stays as it is. */ readonly centred?: true;
        /** In `decided` only: how a fillet's or chamfer's edge lay when it was answered with (src/ops/edgePlaces.ts). */ readonly edge_place?: unknown }
   | { readonly retract: true };
 
@@ -380,11 +377,11 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
           const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
           for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-          // A step's decision that holds only the files its references were picked on, or how a drag moves a round
-          // curve, decides nothing a later amend would keep as `prior`: the earlier prior stays.
+          // A step's decision that holds only the files its references were picked on decides nothing a later amend would
+          // keep as `prior`: the earlier prior stays.
           const was = decided && decidesStep(decided) ? decided : prior;
-          // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
-          // decides again, as after an amend without `decided`.
+          // An amend that records only those (src/ops/sources.ts) decides nothing else: the step decides again, as after an
+          // amend without `decided`.
           const decides = e.decided !== undefined && decidesStep(e.decided);
           // `edges_now` says something of this amend alone: a later one that carries the decision on (a parameter's rename)
           // must not drop the answers given in between.
@@ -416,20 +413,19 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   return { steps, retracted, resolutions, path, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
-/** Whether a record holds more than the files a step's references were picked on (`sources`), how a drag moves a round
- *  curve (`whole`) and that a sketch edit may give a rounded outline a corner its offset follows (`corners`), which are
- *  said of a step that still decides. */
+/** Whether a record holds more than the files a step's references were picked on (`sources`), which are said of a step
+ *  that still decides. */
 function decidesStep(decided: Decided): boolean {
-  return Object.keys(decided).some((k) => k !== "sources" && k !== "whole" && k !== "corners");
+  return Object.keys(decided).some((k) => k !== "sources");
 }
 
-/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`,
- *  `centred` or `edge_place` where it has one. */
+/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`
+ *  or `edge_place` where it has one. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
-  const { placement, centred, edge_place: _place, ...choice } = c as { placement?: unknown; centred?: unknown; edge_place?: unknown };
+  const { placement, edge_place: _place, ...choice } = c as { placement?: unknown; edge_place?: unknown };
   void _place;
-  return (centred === undefined || centred === true) && (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
+  return (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

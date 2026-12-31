@@ -1,5 +1,4 @@
-//! Triangle meshes: points joined that lie together, and the edges that keep a mesh from being closed
-//! (src/kernel/tessellation.ts).
+//! Triangle meshes: points joined that lie together, and the edges that keep a mesh from being closed.
 
 use nuocad_kernel_api::FaceRange;
 use std::collections::HashMap;
@@ -49,7 +48,7 @@ fn weld_points(positions: &[f32], gap: f64) -> (Vec<f32>, Vec<u32>) {
     let mut welded: Vec<[f64; 3]> = Vec::new();
     let mut vertex_of = Vec::with_capacity(positions.len() / 3);
     let size = gap * CELLS_PER_GAP;
-    // Points per cell, the latest first, as the TypeScript looks them up.
+    // Points per cell, looked up from the latest.
     let mut cells: HashMap<[i64; 3], Vec<u32>> = HashMap::new();
     let find = |cells: &HashMap<[i64; 3], Vec<u32>>, welded: &[[f64; 3]], p: &[f64; 3], c: [i64; 3]| {
         cells.get(&c).and_then(|list| list.iter().rev().copied().find(|w| (0..3).all(|k| (welded[*w as usize][k] - p[k]).abs() <= gap)))
@@ -123,6 +122,25 @@ mod tests {
         assert_eq!(edge_defects(&m.indices), (0, 0));
         assert_eq!(m.faces[3], FaceRange { start: 9, count: 3, center: [0.0; 3] });
         assert_eq!(edge_defects(&m.indices[3..]), (3, 0));
+    }
+
+    #[test]
+    fn points_join_across_the_border_of_a_cell() {
+        // At negative coordinates too, where a cell's number is rounded down.
+        for sign in [1.0_f32, -1.0] {
+            let gap = weld_gap(&[1000.0 * sign, 0.0, 0.0], 0.01);
+            assert_eq!(gap, 1000.0 * 2.0_f64.powi(-21));
+            let border = f64::from(sign) * gap * CELLS_PER_GAP * 5.0;
+            // Two points a little under a gap apart on the two sides of the border, and one two gaps off.
+            let (below, above, apart) = (border - 0.45 * gap, border + 0.45 * gap, border + 2.45 * gap);
+            for order in [[below, above, apart], [above, below, apart]] {
+                let points: Vec<f32> = order.iter().flat_map(|x| [*x as f32, 0.0, 0.0]).collect();
+                let cell = |i: usize| (f64::from(points[3 * i]) / (gap * CELLS_PER_GAP)).floor();
+                assert_ne!(cell(0), cell(1));
+                let (_, vertex_of) = weld_points(&points, gap);
+                assert_eq!(vertex_of, [0, 0, 1]);
+            }
+        }
     }
 
     #[test]

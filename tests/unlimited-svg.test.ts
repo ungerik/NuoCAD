@@ -2,11 +2,11 @@
 // makes (Pillow's ImageOps.pad, its rounding included), the model's SVG taken out of its answer with its repeated ids
 // renamed, the pad and scale undone, and the drawing placed on the canvas. The placement is checked end to end: a
 // synthetic "model answer" whose marks sit at known pixels of the picture goes through the pipeline and
-// sketch.insert_svg (called through PilotCadOps as the dialog's OK calls it), and every mark must land on the canvas
+// sketch.insert_svg (called through DesignOps as the dialog's OK calls it), and every mark must land on the canvas
 // where those pixels are drawn, on plain, turned, flipped, portrait, anchored and sheared canvases.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import type { CanvasView } from "../src/ops/canvas.js";
 import { toWorld } from "../src/geom/frame.js";
 import type { Frame, Vec2, Vec3 } from "../src/kernel/types.js";
@@ -16,12 +16,10 @@ import {
   cornersOn,
   dedupeIds,
   extractSvg,
-  imageToModel,
   MODEL_VIEW_SIDE,
   modelToImage,
   padGeometry,
   paddingPicks,
-  pixelOnCanvas,
   placeOnCanvas,
   readModelSvg,
   roundHalfEven,
@@ -31,6 +29,7 @@ import {
 import { classifySvg, DEFAULT_FILTER, filteredSvg } from "../src/sketch/svgFilter.js";
 import { agentCall } from "./agent-call.js";
 import { kernel, meta, must, solver } from "./support.js";
+import { imageToModel } from "./unlimited-svg-support.js";
 
 /** A PNG header of w × h (canvas.test.ts's): enough for canvas.insert, which reads only the header. */
 function png(w: number, h: number, salt = 0): Uint8Array {
@@ -82,8 +81,8 @@ const markCorners = (w: number, h: number): Vec2[] => {
   return MARKS.flatMap(([u, v]): Vec2[] => [[u * w - k, v * h - k], [u * w + k, v * h - k], [u * w + k, v * h + k], [u * w - k, v * h + k]]);
 };
 
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<PilotCadOps["execute"]>;
-const canvasOf = (ops: PilotCadOps, id: string): CanvasView => (ops.getState().canvases as CanvasView[]).find((c) => c.id === id)!;
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>) => agentCall(ops, id, params, meta(ops, id)) as ReturnType<DesignOps["execute"]>;
+const canvasOf = (ops: DesignOps, id: string): CanvasView => (ops.getState().canvases as CanvasView[]).find((c) => c.id === id)!;
 
 /** Where picture pixel `p` is drawn in the world, by the canvas's world corners (the viewport's quad). */
 function onPicture(c: Pick<CanvasView, "corners" | "pixels">, p: Vec2): Vec3 {
@@ -94,7 +93,7 @@ function onPicture(c: Pick<CanvasView, "corners" | "pixels">, p: Vec2): Vec3 {
 
 /** The pipeline as the app runs it, then sketch.insert_svg into a new sketch on `frame` (the canvas's plane), with the
  *  padding picks applied as the Insert SVG dialog applies them: the sketch's points in the world. */
-function insertOnCanvas(ops: PilotCadOps, c: Pick<CanvasView, "corners" | "pixels">, frame: Frame): { world: Vec3[]; mode: string } {
+function insertOnCanvas(ops: DesignOps, c: Pick<CanvasView, "corners" | "pixels">, frame: Frame): { world: Vec3[]; mode: string } {
   const [w, h] = c.pixels;
   const m = readModelSvg(modelAnswer(w, h), w, h) as ModelSvg;
   expect("error" in m).toBe(false);
@@ -198,7 +197,7 @@ describe("the model's answer", () => {
   });
 });
 
-describe("the drawing lands on the picture (sketch.insert_svg through PilotCadOps)", () => {
+describe("the drawing lands on the picture (sketch.insert_svg through DesignOps)", () => {
   const cases: { name: string; w: number; h: number; insert: Record<string, unknown> }[] = [
     { name: "plain, on XY", w: 400, h: 300, insert: { plane: "XY", center: [10, 5], width: 80 } },
     { name: "turned and flipped, on XZ moved along its normal", w: 400, h: 300, insert: { plane: "XZ", offset: 7, center: [-12, 30], width: 55, angle: 30, flip: true } },
@@ -212,7 +211,7 @@ describe("the drawing lands on the picture (sketch.insert_svg through PilotCadOp
     // direction or the pad's offset is wrong (a mark lands off the picture); why_new=new; seam=placeOnCanvas;
     // no_claim=what the model draws.
     it(`${k.name}: every mark within 1e-6 mm of its pixel`, () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const asset = must(ops.addAsset(png(k.w, k.h))).asset;
       const id = must(run(ops, "canvas.insert", { path: asset, ...k.insert })).feature;
       const c = canvasOf(ops, id);
@@ -227,7 +226,7 @@ describe("the drawing lands on the picture (sketch.insert_svg through PilotCadOp
   // seam=cornersOn with the anchor's frame.
   it("an anchored canvas (Frame Sketch): the marks land where its anchor draws it", () => {
     for (const flip of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const asset = must(ops.addAsset(png(400, 200))).asset;
       const id = must(run(ops, "canvas.insert", { path: asset, plane: "XZ", offset: 10, center: [20, 15], width: 20, angle: 30, flip })).feature;
       must(run(ops, "canvas.frame_sketch", { canvas: id }));
@@ -242,16 +241,13 @@ describe("the drawing lands on the picture (sketch.insert_svg through PilotCadOp
   // whole map goes into the text and the drawing still lands on the picture; fails_when=the similar placement is used
   // for a sheared frame (marks off by the shear); why_new=new; seam=placeOnCanvas's affine mode.
   it("a sheared, stretched frame: the whole map is written into the drawing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const frame: Frame = { origin: [1, 2, 3], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] };
     const local: [Vec2, Vec2, Vec2, Vec2] = [[10, 10], [70, 18], [75, 60], [15, 52]];
     const c = { pixels: [300, 200] as const, corners: local.map((p) => toWorld(frame, p)) as unknown as CanvasView["corners"] };
     const { world, mode } = insertOnCanvas(ops, c, frame);
     expect(mode).toBe("affine");
     expectOnPicture(c, world);
-    // The ghost's and the tests' map agrees with the canvas's quad.
-    expect(pixelOnCanvas(local, 300, 200, [0, 200])).toEqual([10, 10]);
-    expect(pixelOnCanvas(local, 300, 200, [0, 0])).toEqual([15, 52]);
   });
 
   // Value: protects=a canvas that is not on the open sketch's plane is refused rather than squashed onto it;

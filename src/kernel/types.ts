@@ -3,8 +3,7 @@
 // type leaks through this interface: a Body is opaque to everything above the kernel adapter.
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
-import type { FairOptions, FairReport } from "./fair.js";
-import type { Failure } from "./generated/api.js";
+import type * as api from "./generated/api.js";
 import type { TessellationPaint } from "../mesh/paint.js";
 
 export type { Frame, Vec2, Vec3 };
@@ -22,29 +21,22 @@ export const clearsAxis = (major: number, minor: number): boolean => major - min
 /** A shell's thinnest walls: below them the check of what OCCT built cannot tell a wall's two sides apart. */
 export const MIN_SHELL_MM = 1e-3;
 
-/** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
-export type ProfileSegment =
-  | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
-  /** `ccw`: the arc runs counter-clockwise from `from` to `to`; `mid` is a point on it halfway. */
-  | { readonly kind: "arc"; readonly from: Vec2; readonly to: Vec2; readonly center: Vec2; readonly mid: Vec2; readonly ccw: boolean; readonly curveId: string }
-  /** `cw`: run clockwise (a surface extrude's hole); extrude ignores it, its holes are turned by their loop. */
-  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string; readonly cw?: boolean }
-  /** A free-form piece (a spline's, between two cuts or whole): Bézier pieces end to end from `from` to `to`, each its
-   *  control points, rational with `weights` per piece; one curve, one wall. A closed curve on its own has `from` = `to`. */
-  | { readonly kind: "bezier"; readonly from: Vec2; readonly to: Vec2; readonly pieces: readonly (readonly Vec2[])[]; readonly weights?: readonly (readonly number[])[]; readonly curveId: string };
+/** A type of the kernel's interface (src/kernel/generated/api.ts, written from kernel/api) as NuoCAD holds it: a body
+ *  where the interface has a body's id, and nothing in it to be changed. */
+export type Held<T> = T extends api.BodyId ? Body : T extends string | number | boolean | null | undefined | ArrayBufferView ? T : { readonly [K in keyof T]: Held<T[K]> };
+
+/** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. An `arc` runs
+ *  counter-clockwise from `from` to `to` with `ccw`, and `mid` lies on it halfway. A `circle` with `cw` runs clockwise (a
+ *  surface extrude's hole); extrude ignores it, its holes are turned by their loop. A `bezier` is a free-form piece (a
+ *  spline's, between two cuts or whole): Bézier pieces end to end from `from` to `to`, each its control points, rational
+ *  with `weights` per piece; one curve, one wall. A closed curve on its own has `from` = `to`. */
+export type ProfileSegment = Held<api.ProfileSegment>;
 
 /** A closed loop: its segments end to end (a circle alone). */
-export interface ProfileLoop {
-  readonly segments: readonly ProfileSegment[];
-}
+export type ProfileLoop = Held<api.ProfileLoop>;
 
 /** A closed region of a sketch: an outer loop and the loops of its holes. */
-export interface Profile {
-  readonly outer: ProfileLoop;
-  readonly holes: readonly ProfileLoop[];
-  /** Enclosed area in mm² (holes subtracted). */
-  readonly area: number;
-}
+export type Profile = Held<api.Profile>;
 
 /** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance).
  *  `span`: from `low` to `high` mm along the frame's normal (the profile stays the section on the frame's plane, at 0),
@@ -52,10 +44,7 @@ export interface Profile {
  *  and taper2 sign rule: positive leans outward, so the end away from the plane is larger; a hole's wall leans into the
  *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane.
  *  `firstBelow`: the extrude's first side is the one below the plane; a refusal names the side by it. */
-export type Extent =
-  | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
-  | { readonly type: "symmetric"; readonly distance: number }
-  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number]; readonly firstBelow?: true };
+export type Extent = Held<api.Extent>;
 
 /** The largest taper a side takes, in degrees: upstream's |taper| < 90° − 1e-3 rad (crates/kernel extrude_tapered_between). */
 export const MAX_TAPER_DEG = 90 - (1e-3 * 180) / Math.PI;
@@ -65,114 +54,60 @@ export interface Body {
   readonly __brand: "Body";
 }
 
-export interface FaceInfo {
-  readonly index: number;
-  readonly role: string;
-  /** The name the face had before this step numbered it among others of that name (`top` of `top#2`): a freed number is given
-   *  again, so `side#2` need not be the `side#2` of the step before. For each piece a fillet names after the faces it ends
-   *  at, the name without them (`bottom` of `bottom@side:l2+side:l3`). Absent where the step gave it neither. A face a step
-   *  cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
-  readonly of?: string;
-  /** The other faces a boolean merged into this one, as they were named before it: side by side on one surface, they are
-   *  one face from then on, under the name of the first. */
-  readonly also?: readonly string[];
-  /** The face is of a body made of several, and one there with this name was of more than one of them: it may hold no part
-   *  of the one it is named after. */
-  readonly mixed?: true;
-  readonly center: Vec3;
-  readonly normal: Vec3;
-}
+/** A face of a body with its name, `role`.
+ *
+ *  `of`: the name the face had before this step numbered it among others of that name (`top` of `top#2`): a freed number is
+ *  given again, so `side#2` need not be the `side#2` of the step before. For each piece a fillet names after the faces it
+ *  ends at, the name without them (`bottom` of `bottom@side:l2+side:l3`). Absent where the step gave it neither. A face a
+ *  step cut apart had that name on the body before, so its pieces are found (src/view/names.ts).
+ *
+ *  `also`: the other faces a boolean merged into this one, as they were named before it: side by side on one surface, they
+ *  are one face from then on, under the name of the first.
+ *
+ *  `mixed`: the face is of a body made of several, and one there with this name was of more than one of them: it may hold
+ *  no part of the one it is named after. */
+export type FaceInfo = Held<api.FaceInfo>;
 
-export interface EdgeInfo {
-  readonly index: number;
-  readonly role: string;
-  /** As FaceInfo.of. */
-  readonly of?: string;
-  readonly midpoint: Vec3;
-}
+/** An edge of a body, named by the faces it joins; `of` as FaceInfo's. */
+export type EdgeInfo = Held<api.EdgeInfo>;
 
-/** A corner of a body. An extrude names it by the faces that meet there, sorted and joined with `|` (owner decision
- *  2026-11-19, following the edge rule): the corner of `side:l1`, `side:l2` and `top` is `side:l1|side:l2|top`. */
-export interface VertexInfo {
-  readonly index: number;
-  readonly role: string;
-  /** As FaceInfo.of. */
-  readonly of?: string;
-  readonly point: Vec3;
-}
-
-export interface Topology {
-  readonly faces: readonly FaceInfo[];
-  readonly edges: readonly EdgeInfo[];
-  /** Absent in topologies recorded before vertices were named. */
-  readonly vertices?: readonly VertexInfo[];
-}
+/** The named faces, edges and corners of a body. An extrude names a corner by the faces that meet there, sorted and joined
+ *  with `|` (owner decision 2026-11-19, following the edge rule): the corner of `side:l1`, `side:l2` and `top` is
+ *  `side:l1|side:l2|top`. */
+export type Topology = Held<api.Topology>;
 
 /** A body edge (or a section or outline curve) in world coordinates: exact for lines, circles and arcs, any other curve as
- *  points along it with the kernel's name for its type. */
-export type EdgeCurve =
-  | { readonly kind: "line"; readonly a: Vec3; readonly b: Vec3 }
-  /** `normal` follows the edge's own direction (counter-clockwise about it). */
-  | { readonly kind: "circle"; readonly center: Vec3; readonly normal: Vec3; readonly r: number }
-  /** Counter-clockwise about `normal` from `a` to `b`; `mid` lies on it halfway. */
-  | { readonly kind: "arc"; readonly center: Vec3; readonly normal: Vec3; readonly a: Vec3; readonly b: Vec3; readonly mid: Vec3 }
-  | { readonly kind: "other"; readonly type: string; readonly points: readonly Vec3[] };
+ *  points along it with the kernel's name for its type. The `normal` of a circle follows the edge's own direction
+ *  (counter-clockwise about it); an arc runs counter-clockwise about `normal` from `a` to `b`, and `mid` lies on it halfway. */
+export type EdgeCurve = Held<api.EdgeCurve>;
 
 /** A face of a body: its plane when it is flat (a point on it and its outward normal), and its boundary loops, the outer
  *  one first. */
-export interface FaceGeometry {
-  readonly plane: { readonly origin: Vec3; readonly normal: Vec3 } | null;
-  readonly loops: readonly (readonly EdgeCurve[])[];
-}
+export type FaceGeometry = Held<api.FaceGeometry>;
 
-/** One edge of a body as the select-by-rule commands read it. `faces`: the faces it bounds, by index (one for an open edge,
- *  or a seam its face uses twice). `turn` and `convex` only between two faces: how far their outward normals turn across the
- *  edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the faces
- *  fold back or run on and it cannot be told). */
-export interface EdgeFacts {
-  readonly faces: readonly number[];
-  /** The ends of an exactly straight edge. */
-  readonly line: readonly [Vec3, Vec3] | null;
-  readonly turn: number | null;
-  readonly convex: boolean | null;
-}
-
-/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes). A face's
- *  loops list its edges in the order they run round it, the outer loop first; a seam stands twice in its loop. A point
- *  (a sphere's pole, a cone's tip) is in none. */
-export interface EdgeTopology {
-  readonly edges: readonly EdgeFacts[];
-  readonly faces: readonly { readonly flat: boolean; readonly loops: readonly (readonly number[])[] }[];
-}
+/** How a body's edges and faces hang together, in the body's own order (the order `topology(body)` indexes), as the
+ *  select-by-rule commands read it. An edge's `faces` are those it bounds, by index (one for an open edge, or a seam its
+ *  face uses twice). Its `turn` and `convex` are known only between two faces: how far their outward normals turn across
+ *  the edge, in degrees, at its sharpest point, and whether the material's corner there points outward (null where the
+ *  faces fold back or run on and it cannot be told). A face's loops list its edges in the order they run round it, the
+ *  outer loop first; a seam stands twice in its loop. A point (a sphere's pole, a cone's tip) is in none. */
+export type EdgeTopology = Held<api.EdgeTopology>;
 
 /** A body's measures. A surface body (open edges, or a closed shell that is not a solid: `closed` false) encloses no
  *  volume: its `volume_mm3` and `center_of_mass` are null, as upstream's measure leaves them out for a body that is not
  *  closed (inspect.rs measure_sheet). A stitch that closes makes a solid, so `closed` reads the solid, not the shell. */
-export interface Measures {
-  readonly closed: boolean;
-  readonly volume_mm3: number | null;
-  readonly area_mm2: number;
-  readonly center_of_mass: Vec3 | null;
-  readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
-  readonly faces: number;
-  readonly edges: number;
-}
+export type Measures = Held<api.Measures>;
 
 /** One region of a body's section: its area with the holes taken away, the length of its outer loop and its holes, its
  *  centre of area in the body's coordinates, and how many holes it has. */
-export interface SectionRegion {
-  readonly area_mm2: number;
-  readonly perimeter_mm: number;
-  readonly centroid: Vec3;
-  readonly holes: number;
-}
+export type SectionRegion = Held<api.SectionRegion>;
 
 /** What a tessellation is made for (decision 13 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
  *  - `display`: triangles with normals per vertex, edge lines and per-face ranges, for drawing and picking. Each face
  *    has vertices of its own, so a sharp edge stays sharp in the shading.
  *  - `print`: a closed triangle mesh for 3D print output, checked before it is returned: every point once, shared by
  *    the faces that meet there, every triangle facing out, none collapsed. */
-export type TessellationPurpose = "display" | "print";
+export type TessellationPurpose = api.Purpose;
 
 /** What every tessellation carries. `faces[k]` follows the body's own face order (the order `topology(body)`
  *  indexes); `center` is computed as the topology computes it, so a caller can map a picked triangle to a role. */
@@ -213,84 +148,49 @@ export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellatio
 
 /** A boolean's operation (upstream `Operation` without `new`): `join` the union, `cut` the target less the tools,
  *  `intersect` the volume the target shares with the tools (taken as one body). */
-export type BooleanOperation = "join" | "cut" | "intersect";
+export type BooleanOperation = Held<api.BooleanOperation>;
 
-/** A naming rule as data: the role of what was replaced (or a curve's id), between two texts (`nameBy`). A kernel in a
+/** A naming rule as data: the role of what was replaced (or a curve's id), between two texts. A kernel in a
  *  module of its own cannot call a function of its caller, and a recorded call can be read again. */
-export interface NameRule {
-  readonly before: string;
-  readonly after: string;
-}
-
-/** The name `rule` gives. */
-export const nameBy = (rule: NameRule, replaced: string): string => rule.before + replaced + rule.after;
+export type NameRule = Held<api.NameRule>;
 
 /** The rule that names `<by>(<replaced>)`. */
 export const namedAs = (by: string): NameRule => ({ before: `${by}(`, after: ")" });
 
 /** How a fillet names its faces: the input body's topology, and the role of a face it made from what that face
  *  replaced (an edge's or a corner's role). */
-export interface FilletNames {
-  readonly topology: Topology;
-  readonly blend: NameRule;
-}
+export type FilletNames = Held<api.FilletNames>;
 
 /** Something a user should hear of a result that was built all the same: `cornerFlat`, a chamfered corner that was to run
  *  to a point stayed flat; `unchecked`, a check of what was built could not be made. What a caller acts on is a field of
  *  the result, never a notice. */
-export interface Notice {
-  readonly code: "cornerFlat" | "unchecked";
-  /** The sentence a user reads. */
-  readonly detail: string;
-}
+export type Notice = Held<api.Notice>;
 
 /** The size of a chamfer of a solid's edges (upstream solid.chamfer): `distance` back from the edge along both faces, or
  *  along the first face with `distance2` along the second or the bevel at `angle` (radians) to the first. The first face is
- *  the one that faces up most (+Z), the other with `flip` (chamferSides.ts firstFaces). */
-export interface ChamferSize {
-  readonly distance: number;
-  readonly distance2: number | null;
-  readonly angle: number | null;
-  readonly flip: boolean;
-  /** Where all three edges at a corner are chamfered (upstream's `corner`): `mitre` runs the bevels on until they meet in a
-   *  point, `chamfer` cuts the corner off flat through the ends of the bevels, as OCCT builds it. */
-  readonly corner: "mitre" | "chamfer";
-}
+ *  the one that faces up most (+Z), the other with `flip`. `corner`: where all three edges at a corner are chamfered,
+ *  `mitre` runs the bevels on until they meet in a point, and `chamfer` cuts the corner off flat through the ends of the
+ *  bevels, as OCCT builds it. */
+export type ChamferSize = Held<api.ChamferSize>;
 
 /** How a solid is hollowed out (upstream solid.shell): walls `thickness` thick, into the body, out of it, or half to each
  *  side; `tangentChain` also opens every face an opened one runs smoothly into. */
-export interface ShellOptions {
-  readonly thickness: number;
-  readonly direction: "inside" | "outside" | "both";
-  readonly tangentChain: boolean;
-}
+export type ShellOptions = Held<api.ShellOptions>;
 
 /** How a shell names its faces: the input body's topology, and from the role of a face the role of its wall's inner side
  *  and of the side of the opening cut through it. */
-export interface ShellNames {
-  readonly topology: Topology;
-  readonly inner: NameRule;
-  readonly opening: NameRule;
-}
+export type ShellNames = Held<api.ShellNames>;
 
 /** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
  *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
-export interface RoledBody {
-  readonly body: Body;
-  readonly faceRoles: readonly string[];
-}
+export type RoledBody = Held<api.RoledBody>;
 
 /** What a boolean leaves: the body (null when nothing is left: a cut that takes the whole target, an empty
- *  intersection) with its topology, and how many solids it holds. */
-export interface BooleanResult {
-  readonly body: Body | null;
-  /** Each face named by the operand face it came from (the target's before the tools', when coplanar faces of both were
-   *  merged into one); a role two faces would share (a face cut in two) is numbered `#2`, `#3`… in position order. Edges
-   *  and corners are named by their faces as an extrude's are. Empty when `body` is null. */
-  readonly topology: Topology;
-  /** Solids in the result: a join of bodies that do not meet, or a cut through the middle, leaves more than one. */
-  readonly pieces: number;
-}
+ *  intersection) with its topology, and how many solids it holds: a join of bodies that do not meet, or a cut through the
+ *  middle, leaves more than one. Each face is named by the operand face it came from (the target's before the tools', when
+ *  coplanar faces of both were merged into one); a role two faces would share (a face cut in two) is numbered `#2`, `#3`… in
+ *  position order. Edges and corners are named by their faces as an extrude's are. */
+export type BooleanResult = Held<api.BooleanResult>;
 
 /** The surface a face lies on, as far as a command needs it: a plane (a point on the face and its outward normal), a
  *  cylinder (a point on its axis, the axis, the radius, whether the face bulges out of the material, how far along the
@@ -306,182 +206,96 @@ export interface BooleanResult {
  *  extensions plan decision 55): its surface type, its area, and the axis and radius of a surface of revolution (a
  *  cylinder's, a cone's reference radius, a sphere's, a torus's major radius); its centroid and normal are its
  *  topology's `center` and `normal`. */
-export interface FaceDescriptor {
-  readonly type: "plane" | "cylinder" | "cone" | "sphere" | "torus" | "bspline" | "other";
-  readonly area: number;
-  /** A surface of revolution's axis direction (unit, either sense) and a point on it; absent for a plane, a sphere, a
-   *  B-spline and any other surface. */
-  readonly axis?: { readonly origin: Vec3; readonly direction: Vec3 };
-  readonly radius?: number;
-}
+export type FaceDescriptor = Held<api.FaceDescriptor>;
 
-export type FaceSurface =
-  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | {
-      readonly kind: "cylinder";
-      readonly origin: Vec3;
-      readonly axis: Vec3;
-      readonly radius: number;
-      readonly convex: boolean;
-      readonly along: readonly [number, number];
-      readonly xDir: Vec3;
-      readonly angles: readonly [number, number];
-      readonly fullTurn: boolean;
-      readonly rectangular: boolean;
-      readonly holes: readonly (readonly Vec3[])[];
-    }
-  | { readonly kind: "other"; readonly type: string; readonly marks: readonly Vec3[]; readonly sizes: readonly number[] };
+export type FaceSurface = Held<api.FaceSurface>;
 
 /** A cylinder's wall as a wrap reads it: its axis through `origin` and its `radius`. */
-export interface CylinderAxis {
-  readonly origin: Vec3;
-  readonly axis: Vec3;
-  readonly radius: number;
-}
+export type CylinderAxis = Held<api.CylinderAxis>;
 
 /** A path on a frame's plane: pieces end to end in the frame's coordinates (a sketch's curves), each piece starting where
  *  the one before it ends. Open, or closed when the last piece ends where the first starts (a circle alone is closed). */
-export interface PlanarPath {
-  readonly frame: Frame;
-  readonly segments: readonly ProfileSegment[];
-}
+export type PlanarPath = Held<api.PlanarPath>;
 
 /** A piece of a path in space, in world coordinates, with the id of the curve it came from (upstream PathSpan):
  *  - `line` from `from` to `to`;
  *  - `arc` on the circle about `center` of `radius` in the plane of the unit axes `x` and `y`, from angle `start` to
  *    `end` (degrees, `start` < `end` ≤ `start` + 360) counter-clockwise about x × y;
  *  - `bezier`: one (rational with `weights`) Bézier piece of 2 to 10 points. */
-export type SpacePiece =
-  | { readonly kind: "line"; readonly from: Vec3; readonly to: Vec3; readonly curveId: string }
-  | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
-  | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
+export type SpacePiece = Held<api.SpacePiece>;
 
 /** An edge through a point: its midpoint, its curve in both forms, whether it ends at the point, and the unit direction it
  *  runs in there where the point is an end or the midpoint. */
-export interface EdgeAt {
-  readonly mid: Vec3;
-  readonly curve: EdgeCurve;
-  readonly pieces: readonly SpacePiece[];
-  readonly ends: boolean;
-  readonly dir?: Vec3;
-}
+export type EdgeAt = Held<api.EdgeAt>;
 
 /** The two ends of an edge, and the unit direction its curve runs at each. */
-export interface EdgeEnds {
-  readonly mid: Vec3;
-  readonly start: Vec3;
-  readonly startDir: Vec3;
-  readonly end: Vec3;
-  readonly endDir: Vec3;
-}
+export type EdgeEnds = Held<api.EdgeEnds>;
 
 /** A path in space: pieces end to end, each starting where the one before it ends (within the kernel's tolerance).
  *  Closed when the last piece ends where the first starts. */
-export interface SpacePath {
-  readonly pieces: readonly SpacePiece[];
-}
+export type SpacePath = Held<api.SpacePath>;
 
 /** How a swept profile turns along its path (upstream SweepOrientation): `perpendicular` keeps it square to the path
  *  without twisting it (a rotation-minimising frame), `parallel` only moves it, and `direction` keeps it square to the
  *  path turned so that the direction's projection stays fixed. */
-export type SweepOrientation = "perpendicular" | "parallel" | { readonly direction: Vec3 };
+export type SweepOrientation = Held<api.SweepOrientation>;
 
 /** A closed region to sweep, on a frame's plane: its outer loop and its holes, in the frame's coordinates. `wallRole`
  *  names the wall a section piece grows, from its curve's id (default `side:<curveId>`). */
-export interface SweepSection {
-  readonly frame: Frame;
-  readonly outer: ProfileLoop;
-  readonly holes: readonly ProfileLoop[];
-  readonly wallRole?: NameRule;
-}
+export type SweepSection = Held<api.SweepSection>;
 
 /** An axis in a frame's plane, in the frame's coordinates: a point on it and its direction. */
-export interface PlanarAxis {
-  readonly origin: Vec2;
-  readonly direction: Vec2;
-}
+export type PlanarAxis = Held<api.PlanarAxis>;
 
 /** A body with the roles of its faces and edges, as a surface tool takes it: the tool carries the roles over to what it
  *  makes (a face keeps its role through a stitch, an unstitch, a reverse or an offset; an edge its role while it stays
  *  where it was). */
-export interface NamedBody {
-  readonly body: Body;
-  readonly topology: Topology;
-}
+export type NamedBody = Held<api.NamedBody>;
 
 /** How a patch meets the faces beside its loop across one edge (upstream's continuity words): `g0` touching, `g1` along
  *  their tangent planes, `g2` their curvature too. OCCT's filling builds up to `g2`; `g3` and `g4` are refused. */
-export type PatchContinuity = "g0" | "g1" | "g2";
+export type PatchContinuity = Held<api.PatchContinuity>;
 
 /** A loop of edges a patch fills: a point on each edge (its midpoint) with how the patch meets the face beside it. */
-export interface PatchEdge {
-  readonly at: Vec3;
-  readonly continuity: PatchContinuity;
-}
+export type PatchEdge = Held<api.PatchEdge>;
 
 /** What a trim cuts a surface with (upstream SplitTool): a plane; a whole bounded sheet (another body as it is); a face's
  *  surface, extended past the face (its periodic directions whole, its unbounded ones well past both bodies); or sketch
  *  chains swept along `along` through the surface (the sketch's normal by default). */
-export type TrimTool =
-  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | { readonly kind: "sheet"; readonly body: Body; readonly sides?: boolean }
-  | { readonly kind: "surface"; readonly body: Body; readonly face: number }
-  | { readonly kind: "curves"; readonly chains: readonly SegmentChain[]; readonly frame: Frame; readonly along: Vec3 };
+export type TrimTool = Held<api.TrimTool>;
 
 /** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane, and for a body that
  *  closes, a solid or a closed surface, given with `sides`, every piece on that side, connected or not, the point anywhere
  *  on it; for any other tool the piece it lies on); with several, the pieces they lie on. */
-export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Vec3[] };
+export type TrimKeep = Held<api.TrimKeep>;
 
 /** What a body is split by (upstream split_body): a plane; a face's surface, extended past the face; faces of a body as
  *  they are (`"all"`: the whole sheet or solid); or one chain of sketch curves swept along the sketch's normal through the
  *  body, an open chain with `extend` going on along the tangents at its ends. */
-export type SplitTool =
-  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | { readonly kind: "surface"; readonly body: Body; readonly face: number }
-  | { readonly kind: "faces"; readonly body: Body; readonly faces: readonly number[] | "all" }
-  | { readonly kind: "curves"; readonly chain: SegmentChain; readonly frame: Frame; readonly extend: boolean };
+export type SplitTool = Held<api.SplitTool>;
 
-/** One cut of a split. */
-export interface SplitCut {
-  readonly tool: SplitTool;
-  /** The role of a face the cut leaves on both sides of it: one for all, one per face of the tool body it lies on (by that
-   *  body's face order), or from the id of the sketch curve it lies along. */
-  readonly role: string | readonly string[] | NameRule;
-  /** What a split is refused with when it goes through no piece the cuts before it left; null: it may miss (one of several
-   *  planes). */
-  readonly refusal: string | null;
-}
+/** One cut of a split. `role` names a face the cut leaves on both sides of it: one name for all, one per face of the tool
+ *  body it lies on (by that body's face order), or a rule from the id of the sketch curve it lies along. */
+export type SplitCut = Held<api.SplitCut>;
 
 /** One connected piece of a split body, with its faces' roles: on which side of each cut it lies (`key`: `+` or `-` per
  *  cut), its volume (a surface's area) and its centre. `+` is in front of a plane, behind a face or inside a solid, and to
  *  the right of a chain of curves, as upstream orders the pieces. Its body may share faces with the other pieces:
  *  joinLumps makes one of it that does not. */
-export interface SplitLump extends RoledBody {
-  readonly key: string;
-  readonly size: number;
-  readonly center: Vec3;
-}
+export type SplitLump = Held<api.SplitLump>;
 
 /** The edges of a split surface body that have names, by their midpoints (those the cuts opened, then the body's own), and
  *  how near an edge's midpoint must be to one of them to be it. None for a solid, whose edges are named by their faces. */
-export interface SplitEdges {
-  readonly named: readonly { readonly at: Vec3; readonly role: string }[];
-  readonly within: number;
-}
+export type SplitEdges = Held<api.SplitEdges>;
 
 /** What the cuts of a split left (GeometryKernel.split): how many connected pieces the body was in before, the pieces there
  *  are now, and what joinLumps needs to name a surface piece's edges. The pieces are bodies as any other: they take the
  *  kernel's memory until nothing holds them any more, also once joinLumps has copied them (docs/kernel-api.md, "Bodies"). */
-export interface SplitLumps {
-  readonly had: number;
-  readonly lumps: readonly SplitLump[];
-  readonly edges: SplitEdges;
-}
+export type SplitLumps = Held<api.SplitLumps>;
 
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
  *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
-export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
+export type ExtendMode = Held<api.ExtendMode>;
 
 /** What a stitch does beside sewing (GeometryKernel.stitch). */
 export interface StitchOptions {
@@ -491,81 +305,60 @@ export interface StitchOptions {
 
 /** How far an extension goes (upstream ExtendLimit): a distance across the surface, up to a tool (a plane, a face's
  *  surface, a whole body), or back to the surface's own bounds. */
-export type ExtendLimit = { readonly distance: number } | { readonly upTo: TrimTool } | { readonly bounds: true };
+export type ExtendLimit = Held<api.ExtendLimit>;
 
-export interface ExtendOptions {
-  /** A law strip's angle to the surface, radians (0: tangent to it). */
-  readonly angle: number;
-  readonly neighbours: boolean;
-  readonly solid: boolean;
-}
+/** `angle`: a law strip's to the surface, radians (0: tangent to it). */
+export type ExtendOptions = Held<api.ExtendOptions>;
 
 /** How a ruled surface's rulings leave its edges (upstream RuledMode): along the normal of the face beside each edge,
  *  continuing that face (square to the edge, away from it), at `angle` radians from `reference` (else the face's normal)
  *  turned away from the face, or along a fixed `direction`. */
-export type RuledMode =
-  | { readonly kind: "normal" }
-  | { readonly kind: "tangent" }
-  | { readonly kind: "angle"; readonly angle: number; readonly reference: Vec3 | null }
-  | { readonly kind: "direction"; readonly direction: Vec3 };
+export type RuledMode = Held<api.RuledMode>;
 
-export interface RuledOptions {
-  /** How far each ruling reaches (mm, above 0). */
-  readonly distance: number;
-  readonly mode: RuledMode;
-  /** The face the directions come from, by index on the body, where it borders an edge; else the face beside the most
-   *  picked edges, carried on to the faces meeting it smoothly. */
-  readonly face: number | null;
-  /** The rulings turned round (the other side). */
-  readonly flip: boolean;
-  /** A result whose shells close becomes a solid (upstream stays_surface false). */
-  readonly solid: boolean;
-}
+/** `distance`: how far each ruling reaches (mm, above 0). `face`: the one the directions come from, by index on the body,
+ *  where it borders an edge; else the face beside the most picked edges, carried on to the faces meeting it smoothly.
+ *  `flip` turns the rulings round; `solid` makes a solid of a result whose shells close (upstream stays_surface false). */
+export type RuledOptions = Held<api.RuledOptions>;
 
 /** One side of a blend (upstream surface_blend's from and to): a chain of a body's edges, each given by its midpoint, how
  *  the blend meets the faces beside them, and a point its stations start from (the chain's end nearer it). */
-export interface BlendSide {
-  readonly source: NamedBody;
-  readonly edges: readonly Vec3[];
-  readonly continuity: PatchContinuity;
-  readonly seam: Vec3 | null;
-}
+export type BlendSide = Held<api.BlendSide>;
 
 /** One side of a surface fillet or chamfer (upstream surface_fillet's a and b): a body, and a point on it that picks
  *  what is kept: on a surface, the side of the other the point lies on; on a solid, the face the point lies on (the
  *  solid itself never changes). */
-export interface CornerSide {
-  readonly source: NamedBody;
-  /** The body's name, for refusals. */
-  readonly name: string;
-  readonly keep: Vec3;
-}
+export type CornerSide = Held<api.CornerSide>;
 
 /** What a surface corner builds along the seam: an exact rolling-ball round, or a flat bevel (`distance` along the
  *  reference surface, `distance2` or `angle` (radians) for the other side; the reference is the surface whose normal at
  *  the seam's middle points most up, +Z, or most down with `flip`). */
-export type CornerShape =
-  | { readonly kind: "fillet"; readonly radius: number }
-  | { readonly kind: "chamfer"; readonly distance: number; readonly distance2: number | null; readonly angle: number | null; readonly flip: boolean };
+export type CornerShape = Held<api.CornerShape>;
 
 /** What a surface corner keeps (upstream FilletTrim): both cut back and sewn to the round, the first only, or neither. */
-export type CornerTrim = "both" | "first" | "none";
+export type CornerTrim = Held<api.CornerTrim>;
 
 /** One curve of a boundary surface's network (upstream NetworkCurve): a chain of a sketch's curves on its frame, or a
  *  point a side collapses to. `label` names it in the result's edge roles and in refusals (`u1`, `v2`…). */
-export type NetworkCurve =
-  | { readonly frame: Frame; readonly chain: SegmentChain; readonly label: string }
-  | { readonly point: Vec3; readonly label: string };
+export type NetworkCurve = Held<api.NetworkCurve>;
+
+/** How a face is faired: `strength` is the fraction of each step taken (1 is the exact minimiser), `iterations` the most
+ *  steps, `keepEdges` holds the row next to the boundary too, so the edges keep their tangent, and `tolerance` is the
+ *  farthest a control point may move (mm). */
+export type FairOptions = Held<api.FairOptions>;
+
+/** What a fairing did: the bending energy before, after, and after each step, the steps taken, and the farthest any control
+ *  point moved (mm). */
+export type FairReport = Held<api.FairReport>;
 
 /** A refusal, or an operation that did not build. `operation`, `detail` and `inputSummary` make the sentence a user
- *  reads. `failure` is what the kernel module says beside it, its kind and its debug record; today's adapter has none, and
- *  nothing in NuoCAD's behaviour depends on it. */
+ *  reads. `failure` is what the kernel module says beside it, its kind and its debug record; nothing in NuoCAD's
+ *  behaviour depends on it. */
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
     readonly detail: string,
     readonly inputSummary: string,
-    readonly failure?: Failure,
+    readonly failure?: api.Failure,
   ) {
     super(`${operation}: ${detail}`);
   }
@@ -578,38 +371,23 @@ export type SegmentChain = readonly ProfileSegment[];
 /** Where a revolve runs: `start` degrees round from the sketch plane, then `sweep` degrees (negative: the other way); or
  *  from the sketch plane until it reaches a point (upstream To Object: the point's angle round the axis from the profile)
  *  or the first half of a plane through the axis that it meets. */
-export type RevolveSpan =
-  | { readonly start: number; readonly sweep: number }
-  | { readonly toPoint: Vec3 }
-  | { readonly toPlane: { readonly origin: Vec3; readonly normal: Vec3 } };
+export type RevolveSpan = Held<api.RevolveSpan>;
 
 /** How a sweep carries its profile along the path (upstream SweepOrientation): square to the path and turning with it,
  *  parallel as drawn (moving without turning), or square to it with its turn about the path fixed by a direction; `scale`
  *  the profile's scale at the path's end, linear along it (1 by default). */
-export interface SweepOptions {
-  readonly orientation: "perpendicular" | "parallel" | Vec3;
-  readonly scale?: number;
-}
+export type SweepSheetOptions = Held<api.SweepSheetOptions>;
 
 /** A section of a loft: a profile on a frame, or a point it closes at (an apex, first or last). */
-export type LoftSection = { readonly frame: Frame; readonly profile: Profile } | { readonly point: Vec3 };
+export type LoftSection = Held<api.LoftSection>;
 
 /** The shortest distance between two bodies (or chosen faces of each), with a closest point on each: `from` on the first,
  *  `to` on the second. `inner`: one solid lies inside the other (OCCT's inner solution), so they overlap at distance 0. */
-export interface BodyDistance {
-  readonly distance: number;
-  readonly from: Vec3;
-  readonly to: Vec3;
-  readonly inner: boolean;
-}
+export type BodyDistance = Held<api.BodyDistance>;
 
 /** Where a point lies to a closed solid's skin (signedDistances): `distance` is negative inside the material, and `face` is
  *  the index of a face that holds `closest`. */
-export interface PointToSkin {
-  readonly distance: number;
-  readonly closest: Vec3;
-  readonly face: number;
-}
+export type PointToSkin = Held<api.PointToSkin>;
 
 /** A body a STEP file holds, as the kernel read it: a solid, or a shell that lies in no solid (a surface body). Its faces
  *  are named `f1`, `f2`… in the order the file's shape gives them, its edges and corners by their faces as an extrude's
@@ -631,7 +409,7 @@ export interface StepShape {
 /** Where a STEP read leaves the bodies (readStep): `file`, placed where the file places them (an assembly's parts where
  *  its tree puts them); `part`, each in its own product's frame (its placement taken off, `up` not applied), for an
  *  import that places the parts itself. */
-export type StepFrame = "file" | "part";
+export type StepFrame = Held<api.StepFrame>;
 
 /** One product of a STEP assembly (writeStepAssembly): its own bodies, each a named solid or surface model, and the
  *  products placed in it, each by index into the list, a rigid row-major 3×4 matrix in mm and the instance's name. */
@@ -649,10 +427,7 @@ export interface StepRead {
 }
 
 /** A colour as a STEP export writes it: `#rrggbb` (sRGB) and an opacity from 0 (clear) to 1. */
-export interface StepLook {
-  readonly color: string;
-  readonly opacity: number;
-}
+export type StepLook = Held<api.StepLook>;
 
 /** A body a STEP export writes: its name, its look (absent: none) and its faces' own looks by face index. */
 export interface StepBody {
@@ -663,48 +438,28 @@ export interface StepBody {
 }
 
 /** Which way up a STEP file is: `z`, as NuoCAD is (its axes kept), or `y` (turned a quarter turn about X, Y becoming Z). */
-export type StepUp = "z" | "y";
+export type StepUp = Held<api.StepUp>;
 
 /** Why a fillet or chamfer refuses a body without a solid; `resolve` looks for it in the step's error. */
 export const OPEN_BODY = "the body is a surface body (open edges), not a solid: thicken it first";
 
 /** A basic solid by its sizes in mm (GeometryKernel.primitive): a box's along the frame's x, y and normal. */
-export type PrimitiveSolid =
-  | { readonly kind: "box"; readonly size: Vec3 }
-  | { readonly kind: "cylinder"; readonly radius: number; readonly height: number }
-  | { readonly kind: "sphere"; readonly radius: number }
-  | { readonly kind: "torus"; readonly major: number; readonly minor: number };
+export type PrimitiveSolid = Held<api.PrimitiveSolid>;
 
-/** One of several faces of a body asked of together (GeometryKernel.facesAmong). */
-export interface FaceAmong {
-  /** A point on it (faceInside). */
-  readonly inside: Vec3;
-  readonly area: number;
-  /** Which of the others, by their place in what was asked, lie in its holes: on its surface, within its outer boundary, as
-   *  the disc in a round groove is wherever in the face the groove is. Not told of a hole that crosses the seam of a round
-   *  wall. Of a torus's face: which lie in its box. */
-  readonly round: readonly number[];
-  /** The body's faces it shares an edge with, by index. */
-  readonly beside: readonly number[];
-  /** The unit directions its surface's two parameters run in at one place of them, wherever the face's edges are: they turn
-   *  with the body, also where its shape doesn't show a turn (a ball). [0, 0, 0] where one has none (a cone at its tip). */
-  readonly axes: readonly [Vec3, Vec3];
-}
+/** One of several faces of a body asked of together (GeometryKernel.facesAmong). `round`: which of the others, by their
+ *  place in what was asked, lie in its holes: on its surface, within its outer boundary, as the disc in a round groove is
+ *  wherever in the face the groove is. Not told of a hole that crosses the seam of a round wall. Of a torus's face: which
+ *  lie in its box. `axes`: the unit directions its surface's two parameters run in at one place of them, wherever the
+ *  face's edges are: they turn with the body, also where its shape doesn't show a turn (a ball). [0, 0, 0] where one has
+ *  none (a cone at its tip). */
+export type FaceAmong = Held<api.FaceAmong>;
 
 /** What picked faces of a body close in: a pocket, hole or boss as solids of its own (GeometryKernel.faceSetTool). */
-export interface FaceSetTool {
-  /** One solid for each pocket, hole or boss the faces belong to. The faces it has from the body keep their roles; a face
-   *  that closes it where it opens on the body's face `r` is `mouth(r)`. */
-  readonly tools: readonly RoledBody[];
-  /** Whether it is material of the body (a boss), which a copy is joined to, not space, which a copy is cut from. */
-  readonly joins: boolean;
-  /** The faces of the body that were not picked and that the solids need to close, by index. */
-  readonly added: readonly number[];
-}
+export type FaceSetTool = Held<api.FaceSetTool>;
 
 /** Why picked faces are nothing to copy: they do not close with their neighbours (`open`), hold no volume (`empty`), or
  *  are partly a recess and partly raised (`mixed`). */
-export type FaceSetRefusal = "open" | "empty" | "mixed";
+export type FaceSetRefusal = Held<api.FaceSetRefusal>;
 
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
@@ -842,11 +597,9 @@ export interface GeometryKernel {
    *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
    *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size, in one
    *  smooth rise of the loop's own shape, level along it). A loop of fewer than three corners, and a crowned one, is a
-   *  height field over the loop's plane where it has one (heightFill.ts). `asSaved` is the fill before upstream #37997,
-   *  for a step recorded then: a crown of 16 s(1−s) t(1−t) over the loop's box, a loop of few corners left to OCCT
-   *  unless it is one edge, and a fill that runs wild kept. The face is `patch`; its edges `patch|<role of the edge
-   *  filled>`. */
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology };
+   *  height field over the loop's plane where it has one. The face is `patch`; its edges
+   *  `patch|<role of the edge filled>`. */
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
   /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
    *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
@@ -909,9 +662,8 @@ export interface GeometryKernel {
    *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
    *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
    *  face was, turned to face the way the target does at the seam, its holes and the cuts into its other two sides where
-   *  they were. `asSaved` is the match before upstream #34649 and #35139, for the steps recorded with it: the side of
-   *  least mean distance moves, and the holes and cuts are lost. */
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology };
+   *  they were. */
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
   /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
    *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
    *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
@@ -925,7 +677,7 @@ export interface GeometryKernel {
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
   /** The body's triangles for `purpose`, within `tolerance` mm of the exact surface. A `print` tessellation that is
-   *  not closed, is empty, or whose weld gap (src/kernel/tessellation.ts weldGap) passes `tolerance` is refused (a
+   *  not closed, is empty, or whose weld gap (`weld_gap` in kernel/geom/src/mesh.rs) passes `tolerance` is refused (a
    *  KernelFailure), never returned. */
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
@@ -996,10 +748,8 @@ export interface GeometryKernel {
    *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist (one for each piece of the
    *  path, also where the plain sweep has one flat wall over several). Refused along a path with corners (but for
    *  orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
-   *  come back to its first section. `asSaved`: as sweeps were built before upstream's corners were ported, for the steps
-   *  recorded then: OCCT's own mitres, which it calls valid with a wrong volume where a stretch is shorter than they take
-   *  or stretches cross, and none where a corner lies at a curve. */
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology };
+   *  come back to its first section. */
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology };
   /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times
    *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
    *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The
@@ -1033,7 +783,7 @@ export interface GeometryKernel {
   /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), carried along
    *  the path as `options` says, sharp corners mitred; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
    *  `|rim`; a closed chain's seams `seam:<face>`. */
-  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepSheetOptions): { body: Body; topology: Topology };
   /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
    *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
    *  the first section's curves), `start`, `end`. `crosses`: a smooth loft's flat walls pass through each other between

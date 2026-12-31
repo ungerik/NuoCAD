@@ -1,5 +1,14 @@
 # How the kernel gate is measured
 
+*Written before step KM4 (removing replicad, 2026-12-31). The harness compares two builds of the kernel module since then, not
+the module with the adapter of replicad: `bun scripts/kernel/compare.ts` runs the module that ships beside the one in the
+folder that `NUOCAD_KERNEL_MODULE` names, or beside itself on an instance of its own. The switch `KERNEL` is `second` or `both`,
+and no longer `today` (`tests/kernel-gate/switch.ts`). `scripts/kernel/timing.ts` times the module, and another build of it with
+`--second <file>`. The adapter, the list of OCCT classes it used and the tests of its inside are gone; `git show
+839f46ad3:<path>` shows a file as it was. Fourteen tests of the set and two of those left out by name went with it and with the
+rules for designs of older versions, so a run passes 2,392 tests. The other tests, the rules of the comparison and what a new
+method of `GeometryKernel` needs hold as they stand here.*
+
 The report of the first piece of work on step KM0 (the kernel gate of the
 [kernel plan](plans/2026-12-27-occt-kernel-module.md)): before NuoCAD writes its own kernel module in place of replicad,
 a part of it, "the slice", is built and measured against today's adapter (`src/kernel/replicad.ts`). This piece of work
@@ -13,7 +22,7 @@ It leaves behind:
 | The frozen set of tests and recorded sessions | `tests/kernel-gate/frozen-set.json` |
 | A harness that runs two adapters side by side | `tests/kernel-gate/`, `bun scripts/kernel/compare.ts` |
 | A timing script | `node --import tsx scripts/kernel/timing.ts` |
-| The OCCT classes today's adapter uses | [kernel-gate-km0-occt-classes.md](kernel-gate-km0-occt-classes.md), `scripts/kernel/occt-classes.cpp` |
+| The OCCT classes today's adapter uses | `docs/kernel-gate-km0-occt-classes.md`, `scripts/kernel/occt-classes.cpp` (both removed since) |
 
 An ordinary test run is unchanged: without the switches below, none of this is in the way, and `scripts/test.sh --all`
 needs neither cargo nor a network.
@@ -364,7 +373,7 @@ the adapter is 1 to 4 ms of it.
 `bun scripts/kernel/occt-classes.ts` reads `src/kernel/`, the source of replicad (its source maps carry it) and the
 declarations of the bindings, and writes two files:
 
-- [kernel-gate-km0-occt-classes.md](kernel-gate-km0-occt-classes.md): 87 classes the adapter names, 24 that only the
+- `docs/kernel-gate-km0-occt-classes.md`: 87 classes the adapter names, 24 that only the
   replicad functions it calls name, and 27 whose objects come back from calls on those, plus 14 enumerations and 4 C++
   classes of the bindings' own build. With each class stand the constructors and methods called.
 - `scripts/kernel/occt-classes.cpp`: one function, `nuocad_occt_classes`, never called itself, that makes those calls

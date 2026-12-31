@@ -67,8 +67,8 @@ export NUOCAD_KERNEL_MODULE=$FOLDER
 say "" "## The module's own checks" ""
 if bunx vitest run --config scripts/kernel/vitest.config.ts >"$OUT/checks.log" 2>&1; then say "All passed."; else say "Some failed:"; fence "$OUT/checks.log" 60; fi
 
-say "" "## The frozen set beside today's adapter" "" "Today's adapter stays on the pinned OCCT, so a difference may be OCCT's."
-bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts >"$OUT/compare.log" 2>"$OUT/compare.err" || true
+say "" "## The frozen set beside the module that ships" "" "That one stays on the pinned OCCT, so a difference may be OCCT's."
+bun scripts/kernel/compare.ts >"$OUT/compare.log" 2>"$OUT/compare.err" || true
 # Node's warnings go to the errors' side; without a result, that side says why.
 [ -s "$OUT/compare.log" ] || cp "$OUT/compare.err" "$OUT/compare.log"
 fence "$OUT/compare.log" 120

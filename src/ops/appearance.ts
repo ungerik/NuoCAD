@@ -375,7 +375,7 @@ export function importedLook(c: { readonly color: string; readonly opacity: numb
   return { name: c.name ?? unnamedColour(c.color, opacity), color: c.color, opacity };
 }
 
-/** What a STEP file paints the body one import step made (stepPaint): its look, and each face's by the role the step gave
+/** What a STEP file paints the body one import step made (stepPaints): its look, and each face's by the role the step gave
  *  it (`f1`, `f2`…) and where it was. Carried through later steps by the face's role, as upstream carries imported paint
  *  by face name. */
 export interface ImportedPaint {

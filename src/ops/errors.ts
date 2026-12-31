@@ -117,7 +117,7 @@ export function kernelCrashed(id: string, crash: string): ErrorBase {
   };
 }
 
-/** The design could not be built again on the kernel that started after a crash (PilotCadOps.outdated), so nothing can be
+/** The design could not be built again on the kernel that started after a crash (DesignOps.outdated), so nothing can be
  *  built on it. `cause`: why, where it is known. */
 export function designNotBuilt(id: string, cause?: string): ErrorBase {
   return {

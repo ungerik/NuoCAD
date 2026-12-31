@@ -14,7 +14,7 @@ import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers, nodeMeshReader } from "../src/lib/mcp-server.js";
 import { MESH_PATH_COMMANDS, STL_INPUT_COMMANDS } from "../src/mcp/tools.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { float32Loss, stlAscii, stlBinary } from "../src/ops/stl.js";
 import { write3mf } from "../src/ops/threemf.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
@@ -31,8 +31,8 @@ function cube(s = 10, o: readonly [number, number, number] = [0, 0, 0]): TriMesh
 }
 
 /** A design holding `bytes` as an asset, and the asset's name. */
-function withAsset(bytes: Uint8Array): { ops: PilotCadOps; asset: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function withAsset(bytes: Uint8Array): { ops: DesignOps; asset: string } {
+  const ops = new DesignOps(kernel, solver);
   const a = must(ops.addAsset(bytes));
   return { ops, asset: a.asset };
 }
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 const cubeStl = (s = 10, o: readonly [number, number, number] = [0, 0, 0]) => stlBinary([cube(s, o)], "Cube").bytes;
-const bodies = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3 === null ? null : Math.round(b.measures.volume_mm3)]);
+const bodies = (ops: DesignOps) => ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3 === null ? null : Math.round(b.measures.volume_mm3)]);
 
 describe("file.insert_mesh", () => {
   // Value: protects=an STL comes in as a closed mesh body scaled by the unit given, in a component named by the import,
@@ -66,59 +66,37 @@ describe("file.insert_mesh", () => {
 
   // Value: protects=decision 42: the design stores the file, not the welded mesh, and a design rebuilt from its log and
   // assets has the same body; an amend of the import's unit rebuilds its step; fails_when=replay needs the session's
-  // cache, or the amend leaves the old scale; why_new=decision 42; seam=PilotCadOps.fromEntries with the assets,
+  // cache, or the amend leaves the old scale; why_new=decision 42; seam=DesignOps.fromEntries with the assets,
   // rebuildExtension.
   it("replays from the file and rebuilds on an amend of the unit", () => {
     const { ops, asset } = withAsset(cubeStl());
     const r = must(ops.execute("file.insert_mesh", { path: asset, units: "mm", gap: 0 }, meta(ops, "the cube")));
     expect(bodies(ops)).toEqual([["Import", 1000]]);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expect(bodies(again)).toEqual([["Import", 1000]]);
     expect(ops.assetNames()).toEqual([asset]);
     must(ops.amend(r.feature, { units: "in" }, meta(ops, "it was inches")));
     expect(bodies(ops).map(([n, v]) => [n, Math.round((v as number) / 25.4 ** 3)])).toEqual([["Import", 1000]]);
   });
 
-  // Value: protects=an OBJ's concave faces keep their notch in a new import (upstream #37681), its step records the way
-  // the file was read, and a design saved before that keeps the shape it has, through a reload, an amend of the import's
-  // values and a new import of the same file beside it, until the import is given another file; fails_when=an old design
-  // opens to other triangles, or an amend changes how its faces are filled; why_new=there is a second way to read a file
-  // now; seam=file.import_mesh's `decided.reading`, cadops meshReading, the replayer's meshFile cache; no_claim=PLY (the
-  // same path, tests/mesh.test.ts reads one).
-  it("keeps the notch of a concave face, and the old shape of a design saved before", () => {
+  // Value: protects=an OBJ's concave faces keep their notch (upstream #37681), through an amend of the import's values and
+  // of its file; fails_when=a concave face is filled as a fan; no_claim=PLY (the same path, tests/mesh.test.ts reads one).
+  it("keeps the notch of a concave face", () => {
     // An L-shaped plate of 3 × 1 × 1, its top and bottom one six-sided face each, from a corner that sees not all others.
     const ell = [[2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [0, 0]];
     const plate = (h: number) => new TextEncoder().encode([
       ...[0, h].flatMap((z) => ell.map(([x, y]) => `v ${x} ${y} ${z}`)),
       "f 6 5 4 3 2 1", "f 7 8 9 10 11 12", ...ell.map((_, k) => `f ${k + 1} ${((k + 1) % 6) + 1} ${((k + 1) % 6) + 7} ${k + 7}`),
     ].join("\n"));
-    const areas = (o: PilotCadOps) => o.getState().bodies.map((b) => Math.round(b.measures.area_mm2 * 1e6) / 1e6);
+    const areas = (o: DesignOps) => o.getState().bodies.map((b) => Math.round(b.measures.area_mm2 * 1e6) / 1e6);
     const { ops, asset } = withAsset(plate(1));
     must(ops.execute("file.insert_mesh", { path: asset, name: "Plate", units: "mm", gap: 0 }, meta(ops, "the plate")));
     expect(areas(ops)).toEqual([14]);
-    expect(ops.entries().flatMap(({ entry }) => (entry.kind === "op" && entry.command === "file.import_mesh" ? [entry.decided] : []))).toEqual([{ reading: 2 }]);
-    // The same design as it was saved before: its import step records no way of reading.
-    const saved = ops.entries().map(({ entry }) => {
-      if (entry.kind !== "op" || entry.command !== "file.import_mesh") return entry;
-      const { decided: _, ...rest } = entry;
-      return rest;
-    });
-    const old = PilotCadOps.fromEntries(kernel, solver, saved, { assets: ops.assets });
-    const [folded] = areas(old);
-    expect(folded).toBe(15);
-    const insert = old.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId;
-    must(old.amend(insert, { units: "cm" }, meta(old, "it was centimetres")));
-    expect(areas(old)[0]).toBeCloseTo(100 * folded!, 6);
-    must(old.amend(insert, { units: "mm" }, meta(old, "no, millimetres")));
-    must(old.execute("file.insert_mesh", { path: asset, name: "Again", units: "mm", gap: 0 }, meta(old, "the plate again")));
-    expect(areas(old)).toEqual([folded, 14]);
-    expect(areas(PilotCadOps.fromEntries(kernel, solver, old.entries().map((e) => e.entry), { assets: old.assets }))).toEqual([folded, 14]);
-    // An amend of the new import keeps the new way, and another file is read the new way.
-    must(ops.amend(ops.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId, { units: "cm" }, meta(ops, "centimetres")));
+    const insert = ops.foldedSteps().find((s) => s.command === "file.insert_mesh")!.stepId;
+    must(ops.amend(insert, { units: "cm" }, meta(ops, "it was centimetres")));
     expect(areas(ops)).toEqual([1400]);
-    const taller = must(old.addAsset(plate(2))).asset;
-    must(old.amend(insert, { path: taller }, meta(old, "a taller plate")));
-    expect(areas(old)).toEqual([2 * 3 + 8 * 2, 14]);
+    must(ops.amend(insert, { units: "mm", path: must(ops.addAsset(plate(2))).asset }, meta(ops, "no, a taller plate in millimetres")));
+    expect(areas(ops)).toEqual([2 * 3 + 8 * 2]);
   });
 
   // Value: protects=a 3MF's objects each come in as a body named after its object, in the unit the file states, and
@@ -184,7 +162,7 @@ describe("file.insert_mesh", () => {
   // and still refuses text that is no format; fails_when=an OBJ is refused as no image, or any text passes as a mesh;
   // why_new=mesh assets are new; seam=AssetStore.add's sniffing.
   it("takes a mesh file as an asset by its bytes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const obj = must(ops.addAsset(new TextEncoder().encode("o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")));
     expect(obj).toMatchObject({ format: "obj", asset: expect.stringMatching(/\.obj$/) });
     expect(ops.addAsset(new TextEncoder().encode("hello")).ok).toBe(false);
@@ -194,7 +172,7 @@ describe("file.insert_mesh", () => {
   // file's meshes, a name another body holds and an STL read without a unit before anything lands, and lands a body
   // when the values are good; fails_when=the mesh-number or name check is dropped so a step lands that fails on every
   // replay, or two bodies share a name; why_new=the existing tests reach file.import_mesh only through file.insert_mesh's
-  // builder, which never generates a bad number or a taken name; seam=none (PilotCadOps.execute as an agent calls it);
+  // builder, which never generates a bad number or a taken name; seam=none (DesignOps.execute as an agent calls it);
   // no_claim=the amend path's name check (importNamesHeld).
   it("refuses a direct file.import_mesh of a mesh the file lacks or a name in use, and lands a good one", () => {
     const { ops, asset } = withAsset(cubeStl());
@@ -312,7 +290,7 @@ describe("a design with a mesh import, saved and opened", () => {
   // keep the STL (deflated: a binary STL repeats its corners), Open rebuilds the body, and a bare log opens with a
   // mesh-specific E_ASSET_MISSING warning and no body; fails_when=missingAssets ignores the mesh import steps, the warning
   // calls it a canvas's image, the view gives a mesh face a step reference, or an STL is stored uncompressed;
-  // why_new=the mesh tests replay through PilotCadOps, never through the runtime and the project file; seam=none;
+  // why_new=the mesh tests replay through DesignOps, never through the runtime and the project file; seam=none;
   // no_claim=the browser's file picker (src/ui/meshImport.ts insertMesh).
   it("keeps the STL in the project file, opens it again, and warns of it missing from a bare log", () => {
     const rt = new CadRuntime(kernel, solver);
@@ -402,7 +380,7 @@ describe("mesh.convert", () => {
   // Value: protects=decision 44: a closed mesh body becomes a solid of flat faces under its name, which booleans then
   // take; it is refused outside the mesh's component, for upstream's reconstruct, and on a body that is no longer a
   // mesh; fails_when=the solid gets another name or face count, a cut still refuses the converted body, or a second
-  // convert lands; why_new=mesh.convert is new; seam=cadops mesh.convert, ReplicadKernel.meshToSolid; no_claim=a rename
+  // convert lands; why_new=mesh.convert is new; seam=cadops mesh.convert, GeometryKernel.meshToSolid; no_claim=a rename
   // of the mesh before its conversion (convertBinding).
   it("rebuilds a closed mesh body as a solid that a cut then takes", () => {
     const { ops, asset } = withAsset(cubeStl(10, [5, 5, 5]));
@@ -449,7 +427,7 @@ describe("mesh.convert", () => {
   // Value: protects=an amend of a mesh.convert's `body` binds the step to the other mesh body's maker (cadops amend
   // decision, replay convertBinding): the body named becomes the solid and the one it converted before is a mesh body
   // again; fails_when=the amend keeps the old recorded binding, so the first body stays the solid, or both convert;
-  // why_new=the existing convert test never amends the step; seam=PilotCadOps.amend, Replayer mesh.convert.
+  // why_new=the existing convert test never amends the step; seam=DesignOps.amend, Replayer mesh.convert.
   it("converts the other mesh body when an amend names it", () => {
     const { ops, asset } = withAsset(write3mf([{ name: "Lid", mesh: cube(10) }, { name: "Base", mesh: cube(20, [30, 0, 0]) }], "mm").bytes);
     const r = must(ops.execute("file.insert_mesh", { path: asset, gap: 0 }, meta(ops, "the box")));
@@ -485,7 +463,7 @@ describe("mesh.convert", () => {
   // the import's file builds no mesh, and the convert is skipped naming the import step (replay's stepSkipped for a
   // binding on the path that built nothing); fails_when=the convert keeps a stale solid from the cache, fails instead
   // of being skipped, or the replay throws on the missing maker; why_new=the existing tests never take a converted
-  // mesh's import away; seam=PilotCadOps.retract, PilotCadOps.fromEntries, Replayer mesh.convert.
+  // mesh's import away; seam=DesignOps.retract, DesignOps.fromEntries, Replayer mesh.convert.
   it("leaves no body when the convert's mesh import is retracted or builds nothing", () => {
     const { ops, asset } = withAsset(cubeStl());
     const r = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
@@ -496,7 +474,7 @@ describe("mesh.convert", () => {
     const entries = ops.entries().map((e) => e.entry);
 
     // Replayed without the STL: the import builds no mesh, so the convert has nothing to convert.
-    const bare = PilotCadOps.fromEntries(kernel, solver, entries);
+    const bare = DesignOps.fromEntries(kernel, solver, entries);
     expect(bare.getState().bodies).toEqual([]);
     expect(bare.getState().steps.find((s) => s.stepId === conv.feature)).toMatchObject({ status: "skipped", error: `producer step ${importStep} did not build body Scan` });
 
@@ -523,7 +501,7 @@ describe("mesh.convert", () => {
       `<build><item objectid="2"/><item objectid="9"/></build></model>`;
     return zipSync({ "3D/3dmodel.model": new TextEncoder().encode(xml) });
   };
-  const convertIn = (ops: PilotCadOps, component: string, body: string) => {
+  const convertIn = (ops: DesignOps, component: string, body: string) => {
     must(ops.execute("component.activate", { component }, meta(ops, "work in the import")));
     return ops.execute("mesh.convert", { body }, meta(ops, "make it a solid"));
   };
@@ -589,7 +567,7 @@ describe("mesh bodies in STEP files", () => {
   // Value: protects=step M5: a mesh body goes out in a STEP file as AP242 tessellated geometry beside the exact solids,
   // and a STEP file's tessellated solid comes back in as a mesh body (not as a solid of OCCT's surface-less faces);
   // fails_when=a mesh body is left out of the export, written as a B-rep, or read back as a solid or with another volume;
-  // why_new=step M5; seam=ReplicadKernel.writeStep and readStep through file.export_step and file.insert_step.
+  // why_new=step M5; seam=GeometryKernel.writeStep and readStep through file.export_step and file.insert_step.
   it("writes a mesh body as a tessellated solid and reads it back as one", () => {
     const { ops, asset } = withAsset(cubeStl(10, [20, 0, 0]));
     must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));

@@ -7,43 +7,43 @@
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../src/kernel/types.js";
 import type { EntityRef } from "../src/log/document.js";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { kernel, meta, must, reopened, solver } from "./support.js";
 
 type P = Record<string, unknown>;
 const RECT = "solid.pattern.rectangular", RING = "solid.pattern.circular";
-const run = (ops: PilotCadOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
-const tried = (ops: PilotCadOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
-const amended = (ops: PilotCadOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
+const run = (ops: DesignOps, id: string, p: P): OpResult => must(ops.execute(id, p, meta(ops, id)));
+const tried = (ops: DesignOps, id: string, p: P) => ops.execute(id, p, meta(ops, id));
+const amended = (ops: DesignOps, step: string, p: P): OpResult => must(ops.amend(step, p, meta(ops, "change it")));
 const message = (r: ReturnType<typeof tried>): string => (r.ok ? "it landed" : JSON.stringify(r.error));
-const body = (ops: PilotCadOps, name = "Plate") => ops.getState().bodies.find((b) => b.name === name)!;
-const volume = (ops: PilotCadOps, name = "Plate") => body(ops, name).measures.volume_mm3!;
-const faceCount = (ops: PilotCadOps, name = "Plate") => body(ops, name).measures.faces;
-const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
-const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name);
+const body = (ops: DesignOps, name = "Plate") => ops.getState().bodies.find((b) => b.name === name)!;
+const volume = (ops: DesignOps, name = "Plate") => body(ops, name).measures.volume_mm3!;
+const faceCount = (ops: DesignOps, name = "Plate") => body(ops, name).measures.faces;
+const stepOf = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+const names = (ops: DesignOps) => ops.getState().bodies.map((b) => b.name);
 
-const box = (ops: PilotCadOps, length: number, width: number, height: number, corner: Vec3, more: P): string => run(ops, "solid.box", { length, width, height, corner, ...more }).feature!;
-const cylinder = (ops: PilotCadOps, radius: number, height: number, base: Vec3, more: P): string => run(ops, "solid.cylinder", { radius, height, base, ...more }).feature!;
+const box = (ops: DesignOps, length: number, width: number, height: number, corner: Vec3, more: P): string => run(ops, "solid.box", { length, width, height, corner, ...more }).feature!;
+const cylinder = (ops: DesignOps, radius: number, height: number, base: Vec3, more: P): string => run(ops, "solid.cylinder", { radius, height, base, ...more }).feature!;
 
 /** The plate of the tests, 120 x 60 x 10 (72000 mm³), centred on the origin. */
-function plate(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function plate(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops, 120, 60, 10, [-60, -30, 0], { name: "Plate" });
   return ops;
 }
 /** Two plates of 60 x 60 x 10 side by side, meeting at x = 0. */
-function twoPlates(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function twoPlates(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   box(ops, 60, 60, 10, [-60, -30, 0], { name: "A" });
   box(ops, 60, 60, 10, [0, -30, 0], { name: "B" });
   return ops;
 }
-const hole = (ops: PilotCadOps, more: P = {}) => cylinder(ops, 3, 10, [-40, 0, 0], { operation: "cut", ...more });
-const boss = (ops: PilotCadOps) => cylinder(ops, 5, 8, [-40, 0, 10], { operation: "join" });
-const row = (ops: PilotCadOps, features: string[], more: P = {}): OpResult => run(ops, RECT, { features, dir1: [1, 0, 0], count1: 3, spacing1: 30, ...more });
+const hole = (ops: DesignOps, more: P = {}) => cylinder(ops, 3, 10, [-40, 0, 0], { operation: "cut", ...more });
+const boss = (ops: DesignOps) => cylinder(ops, 5, 8, [-40, 0, 10], { operation: "join" });
+const row = (ops: DesignOps, features: string[], more: P = {}): OpResult => run(ops, RECT, { features, dir1: [1, 0, 0], count1: 3, spacing1: 30, ...more });
 
 /** The edge of step `step` with its middle at `at`, or the circle of radius `r` round it. */
-function edge(ops: PilotCadOps, step: string, at: Vec3, r = 0): EntityRef {
+function edge(ops: DesignOps, step: string, at: Vec3, r = 0): EntityRef {
   const found = stepOf(ops, step).topology!.edges.filter((e) => Math.abs(Math.hypot(e.midpoint[0] - at[0], e.midpoint[1] - at[1]) - r) < 1e-6 && Math.abs(e.midpoint[2] - at[2]) < 1e-6);
   expect(found.length, JSON.stringify(at)).toBe(1);
   return { step, role: found[0]!.role };
@@ -76,7 +76,7 @@ describe("a pattern of cuts and holes", () => {
   // is there; fails_when=a copy keeps the original's direction and drills into the air; why_new=the holes above are cylinders
   // and holes with a direction of their own; seam=none; no_claim=a sketch turned by the copy.
   it("drills a hole at a sketch's point into the material on either side of the sketch, at each copy", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, 60, 60, 10, [-60, -30, 0], { name: "Above" });
     box(ops, 60, 60, 10, [0, -30, -10], { name: "Below" });
     const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
@@ -90,7 +90,7 @@ describe("a pattern of cuts and holes", () => {
   });
 
   it("cuts every body a copy meets, or the bodies the cut names", () => {
-    const at = (ops: PilotCadOps, more: P = {}) => cylinder(ops, 3, 10, [-10, 0, 0], { operation: "cut", ...more });
+    const at = (ops: DesignOps, more: P = {}) => cylinder(ops, 3, 10, [-10, 0, 0], { operation: "cut", ...more });
     const free = twoPlates();
     expect(row(free, [at(free)], { count1: 2, spacing1: 20 }).warnings).toEqual([]);
     expect([volume(free, "A"), volume(free, "B")]).toEqual([expect.closeTo(35717.257, 2), expect.closeTo(35717.257, 2)]);
@@ -131,7 +131,7 @@ describe("a pattern of cuts and holes", () => {
 
   it("turns holes and cuts in the rim of a disc round its axis", () => {
     const disc = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       cylinder(ops, 20, 10, [0, 0, 0], { name: "Disc" });
       return ops;
     };
@@ -158,7 +158,7 @@ describe("a pattern of cuts and holes", () => {
 
   it("drills into every body the hole names, one the copies share and one copied with it", () => {
     // Upstream: Base 38869.027 mm³ and 10 faces, each block 3717.257 and 7.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, 200, 20, 10, [0, 0, 0], { name: "Base" });
     const top = box(ops, 20, 20, 10, [0, 0, 10], { name: "Top" });
     const h = run(ops, "solid.hole", { position: [10, 10, 20], direction: [0, 0, -1], diameter: 6, targets: ["Base", "Top"] }).feature!;
@@ -169,7 +169,7 @@ describe("a pattern of cuts and holes", () => {
 
   it("records the thread of each copy once, on the body that has it", () => {
     const threads = (features: "both" | "block", more: P) => {
-      const ops = new PilotCadOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
+      const ops = new DesignOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
       const t = run(ops, "solid.hole", { position: [10, 10, 10], direction: [0, 0, -1], thread: "M6x1" }).feature!;
       row(ops, features === "both" ? [b, t] : [b], more);
       return (ops.getState().threads ?? []).map((x) => [x.body, x.axis_point.map(Math.round)[0]]);
@@ -223,7 +223,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
   });
 
   it("cuts out again only what a copied boss put back, not what a later boss added to the cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, 100, 60, 10, [-50, -30, 0], { name: "Plate" });
     const first = box(ops, 4, 5.5, 11.75, [-37.5, 0.25, 9.5], { operation: "join" });
     const pocket = cylinder(ops, 3.25, 5.25, [-34.25, 2.5, 5.5], { operation: "cut" });
@@ -250,7 +250,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
     const about = { axis: { origin: [-40, 0, 0], dir: [0, 0, 1] }, count: 3 };
     for (const named of [{}, { targets: ["Pin"] }]) {
       const pin = () => {
-        const ops = new PilotCadOps(kernel, solver);
+        const ops = new DesignOps(kernel, solver);
         return { ops, features: [cylinder(ops, 6, 20, [-40, 0, 20], { name: "Pin" }), box(ops, 20, 3, 8, [-40, -1.5, 32], { operation: "cut", ...named })] };
       };
       const ring = pin(), line = pin(), bare = pin();
@@ -291,7 +291,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
     expect(message(tried(ops, RECT, { features: [h, c], dir1: [1, 0, 0], count1: 3, spacing1: 60 }))).toContain("has no edge at");
     row(ops, [h, c]);
     expect([volume(ops), faceCount(ops)]).toEqual([expect.closeTo(71120.354, 2), 12]);
-    const ring = new PilotCadOps(kernel, solver);
+    const ring = new DesignOps(kernel, solver);
     box(ring, 120, 120, 10, [-60, -60, 0], { name: "Plate" });
     const rh = hole(ring), rc = run(ring, "solid.chamfer", { edges: [edge(ring, rh, [-40, 0, 10], 3)], distance: 1 }).feature!;
     run(ring, RING, { features: [rh, rc], axis: "Z", count: 4 });
@@ -302,7 +302,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
   // feature; fails_when=the copies come out sharp, or the round goes to the original again; why_new=the test above has named
   // edges only; seam=none; no_claim=none beyond protects.
   it("rounds every edge of each copy of a body, and refuses to without the body's feature", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const b = box(ops, 10, 10, 10, [0, 0, 0], { name: "Cube" }), round = run(ops, "solid.fillet", { edges: { all: b }, radius: 2 }).feature!;
     // A cube with every edge rounded: 6³ within, six slabs, twelve quarter rounds and a ball in the corners.
     const rounded = 216 + 6 * 72 + 12 * 6 * Math.PI + (32 * Math.PI) / 3;
@@ -316,7 +316,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
 
   it("copies a body as its step made it, and what other features do to it", () => {
     const pin = () => {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       const p = cylinder(ops, 5, 8, [-40, 0, 20], { name: "Pin" });
       return { ops, p, bore: cylinder(ops, 2, 8, [-40, 0, 20], { operation: "cut" }) };
     };
@@ -331,7 +331,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
   });
 
   it("cuts of a copied body stay on that copy when they name it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = box(ops, 10, 10, 10, [0, 0, 0], { name: "Cube" }), c = box(ops, 30, 4, 10, [0, 3, 0], { operation: "cut", targets: ["Cube"] });
     row(ops, [p, c], { count1: 2, spacing1: 20 });
     expect(volume(ops, "Cube")).toBeCloseTo(600, 6);
@@ -340,7 +340,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
 
   it("gives a copy its body's look, joined ones that stay apart too", () => {
     for (const join of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
+      const ops = new DesignOps(kernel, solver), b = box(ops, 20, 20, 10, [0, 0, 0], { name: "Block" });
       run(ops, "appearance.assign", { bodies: ["Block"], color: "#ff0000" });
       row(ops, [b], { count1: 2, spacing1: 40, join });
       const looks = names(ops).map((name) => (must(ops.appearance.chain({ target: { body: name } })) as { steps: { look: { color?: string } | null }[] }).steps.map((x) => x.look?.color));
@@ -350,7 +350,7 @@ describe("a pattern of bosses, roundings and bodies", () => {
   });
 
   it("joins the copies of a body where they touch", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const p = box(ops, 10, 10, 10, [0, 0, 0], { name: "Cube" });
     row(ops, [p], { count1: 4, spacing1: 10, join: true });
     expect(names(ops)).toEqual(["Cube"]);
@@ -410,7 +410,7 @@ describe("references, edits and refusals", () => {
   });
 
   it("goes along with its component, also into a pasted one of its own", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const arm = run(ops, "component.create", { name: "Arm", activate: true }).feature!;
     box(ops, 120, 60, 10, [-60, -30, 0], { name: "Plate" });
     const h = hole(ops);

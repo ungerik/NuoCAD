@@ -73,10 +73,10 @@ export function sourceOffer(tag: string, module: string): string {
     "",
     "Erik Unger, who operates nuocad.com, offers any person who received NuoCAD from nuocad.com the complete",
     "corresponding machine-readable source code of the LGPL library in that copy: Open CASCADE Technology (in NuoCAD's",
-    "kernel module, and through replicad-opencascadejs and opencascade.js), as the archives above hold it, including any",
-    "changes made to them for NuoCAD and the scripts that build it. The charge is no more than the cost of performing",
-    "this distribution, such as a storage medium and postage; as a download it is free. The offer is valid for at least",
-    "three years after the last day nuocad.com serves NuoCAD with this version of the library. To ask, write to",
+    "kernel module), as the archives above hold it, including any changes made to it for NuoCAD and the scripts that build",
+    "it. The charge is no more than the cost of performing this distribution, such as a storage medium and postage; as a",
+    "download it is free. The offer is valid for at least three years after the last day nuocad.com serves NuoCAD with",
+    "this version of the library. To ask, write to",
     `contact@unger.software and name the source releases kernel-${module} and ${tag}.`,
     "NuoCAD's own source code, which uses this library, is public at https://github.com/ungerik/NuoCAD.",
   ].join("\n");
@@ -195,13 +195,9 @@ export default defineConfig({
   root: "src/ui",
   plugins: [versionFile(), wasmFiles("app"), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss, firstPaint],
   worker: { format: "es" },
-  // For ?kernel=replicad (src/runtime/worker-replicad.ts): OCCT's package locates its .wasm through the URL the worker
-  // passes; pre-bundling would move it. replicad is named because that worker imports it late, where the dev server's scan
-  // does not look: found only then, it would be bundled while the page loads, and every library the page is loading
-  // answers 504.
   // What the worker alone loads, and later (the readers of packed and compressed model files), is named here: found only as
   // a file is inserted, the dev server would bundle it then and reload the page under the user.
-  optimizeDeps: { include: ["replicad", "fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"], exclude: ["replicad-opencascadejs"] },
+  optimizeDeps: { include: ["fzstd", "meshoptimizer/decoder", "three/examples/jsm/loaders/EXRLoader.js", "three/examples/jsm/loaders/TGALoader.js", "three/examples/jsm/loaders/TIFFLoader.js"] },
   build: { outDir: "../../dist/app", emptyOutDir: true, target: "es2022" },
   server: { port: 5173, strictPort: false },
 });

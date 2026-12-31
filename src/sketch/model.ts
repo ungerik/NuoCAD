@@ -74,7 +74,7 @@ export interface SketchSpline {
   readonly degree: number;
   readonly periodic: boolean;
   construction: boolean;
-  /** The link whose reference geometry the spline is (link.ts); never set yet, Project refuses a spline (links.ts NotPorted). */
+  /** The link whose reference geometry the spline is (link.ts); never set yet, Project refuses a spline (projectedGeometry.ts NotPorted). */
   readonly link?: string;
 }
 
@@ -87,7 +87,7 @@ export interface SketchEllipse {
   readonly major: string;
   r: number;
   construction: boolean;
-  /** The link whose reference geometry the ellipse is (link.ts); never set yet, Project refuses an ellipse (links.ts NotPorted). */
+  /** The link whose reference geometry the ellipse is (link.ts); never set yet, Project refuses an ellipse (projectedGeometry.ts NotPorted). */
   readonly link?: string;
 }
 
@@ -240,7 +240,7 @@ export interface SketchConstraint {
 }
 
 /** Linked reference geometry's record (upstream Link): what made it, from which reference of the step's params. Its curves
- *  and points carry its id (`link`). `source` is the reference as the step resolved it (sketch/link.ts, ops/links.ts). */
+ *  and points carry its id (`link`). `source` is the reference as the step resolved it (sketch/link.ts, ops/projectedGeometry.ts). */
 export interface SketchLink {
   readonly id: string;
   readonly kind: "project" | "include" | "intersect";

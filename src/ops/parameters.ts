@@ -23,7 +23,7 @@
 // - No configurations: parameters.change switches no features (`switched` is always empty).
 
 import { clip } from "./errors.js";
-import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, typedProblem, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
+import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, typedProblem, unitInfo, unitProblem, valueInUnit, type Lookup, type ParamDef, type Value } from "./expr.js";
 import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReferences, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
 
 /** Most parameters, and most groups, one design holds (upstream MAX_PARAMS). */
@@ -1269,10 +1269,4 @@ export function parametersJson(t: ParamTable): string {
 /** A parameter's value in its kind's reply unit (mm, degrees, g …), as replies give it. */
 export function reported(v: Value | undefined): number | null {
   return v ? roundReported(v.value) : null;
-}
-
-/** The kind a parameter's unit names (text: null). */
-export function kindOfUnit(unit: string): Kind | null {
-  if (isTextUnit(unit)) return null;
-  return unitInfo(unit)?.kind ?? null;
 }

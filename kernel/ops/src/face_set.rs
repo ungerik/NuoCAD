@@ -1,6 +1,4 @@
-//! The pocket, hole or boss that picked faces of a solid stand for. Translated from src/kernel/replicad.ts: `pickedTool`,
-//! `faceNet`, `withSameSurface`, `joinedFaces`, `openingsRound`, `grownFaces` and `cellFeature`; where it follows upstream
-//! is written there.
+//! The pocket, hole or boss that picked faces of a solid stand for.
 
 use crate::body::Body;
 use crate::boolean::{Operand, all_named, run};

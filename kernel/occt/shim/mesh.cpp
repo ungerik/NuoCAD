@@ -58,7 +58,7 @@ void add_face(const TopoDS_Face& face, nk_mesh& mesh, bool with_normals) {
     for (int i = 1; i <= t->NbTriangles(); i++) {
       int a, b, c;
       t->Triangle(i).Get(a, b, c);
-      if (back) std::swap(b, c); // from the corner OCCT starts with, as today's adapter
+      if (back) std::swap(b, c); // from the corner OCCT starts with
       for (int n : {a, b, c}) mesh.triangles.push_back(base + n);
     }
   }
@@ -67,7 +67,7 @@ void add_face(const TopoDS_Face& face, nk_mesh& mesh, bool with_normals) {
 }
 
 /// An edge's points as pairs: read off the triangles of a face it bounds, so that lines and faces meet exactly.
-/// Not every face the mesher cut into triangles has them for each of its edges (tests/kernel-module/carried.check.ts has a
+/// Not every face the mesher cut into triangles has them for each of its edges (tests/kernel-module/reads.check.ts has a
 /// pipe of which five edges lack them on one side), so the next face is asked, then the edge's own polygon and its curve.
 void add_edge(const TopoDS_Edge& edge, const NCollection_List<TopoDS_Shape>* faces, const IMeshTools_Parameters& how, nk_mesh& mesh) {
   const uint32_t start = static_cast<uint32_t>(mesh.lines.size() / 3);

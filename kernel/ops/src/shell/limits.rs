@@ -1,5 +1,4 @@
-//! What of a body the kernel cannot give walls, told from the body itself. Translated from src/kernel/replicad.ts:
-//! `crowdedHoles`, `wallsTouch`, `isDrilledTip` and `pinchedCone`.
+//! What of a body the kernel cannot give walls, told from the body itself.
 
 use super::SHELL_TOL;
 use super::source::{Joint, Source, has_tip, round_radius};

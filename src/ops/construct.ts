@@ -171,7 +171,7 @@ function geoRefs(p: Readonly<Record<string, unknown>>): { readonly at: string; r
   return out;
 }
 
-/** What a reference names; `construct_point` is a construction point (a sketch's points are links.ts's `point`). */
+/** What a reference names; `construct_point` is a construction point (a sketch's points are projectedGeometry.ts's `point`). */
 export type ConstructRefKind = "plane" | "axis" | "construct_point" | "face" | "edge" | "vertex";
 /** The role each kind's step exposes. */
 export const DATUM_ROLE = { plane: PLANE_ROLE, axis: AXIS_ROLE, point: POINT_ROLE } as const;

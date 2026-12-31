@@ -116,13 +116,11 @@ const PLACED = {
 const POSITION = { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" }, INDEX = { bufferView: 1, componentType: 5125, count: 12, type: "SCALAR" };
 
 describe("a glTF's looks and poses", () => {
-  // The first reading took normalized positions as the whole numbers they are; a design made with it keeps its size.
-  it("read normalized positions as fractions, but for designs made before", () => {
+  it("read normalized positions as fractions", () => {
     const shorts = new Int16Array(16);
     [0, 0, 0, 32767, 0, 0, 0, 32767, 0, 0, 0, 32767].forEach((v, i) => (shorts[4 * Math.floor(i / 3) + (i % 3)] = v));
     const file = gltf({ accessors: [{ bufferView: 2, componentType: 5122, normalized: true, count: 4, type: "VEC3" }, INDEX], bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 48 }, { buffer: 0, byteOffset: 96, byteLength: 32, byteStride: 8 }] }, new Uint8Array(shorts.buffer));
-    const reach = (reading?: 1 | 2) => Math.max(...readMeshFile(file, "gltf", "x", reading).meshes[0]!.positions);
-    expect([reach(1), reach(2), reach()]).toEqual([32767, 1, 1]);
+    expect(Math.max(...readMeshFile(file, "gltf", "x").meshes[0]!.positions)).toBe(1);
   });
 
   it("cost a mesh with unreadable colours its colours alone", () => {

@@ -1,16 +1,13 @@
-// The comparison's rules for every method (tests/kernel-gate/families/) and the bodies one adapter hands to the other
-// (tests/kernel-gate/carried.ts), with replicad's adapter as both. tests/kernel-gate.test.ts has the harness itself and the
-// slice's methods, one fault at a time.
+// The comparison's rules for every method (tests/kernel-gate/families/), with the kernel module as both adapters.
+// tests/kernel-gate.test.ts has the harness itself and the slice's methods, one fault at a time.
 
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FAMILIES } from "../src/kernel/generated/api.js";
-import { initReplicadKernel } from "../src/kernel/replicad.js";
-import type { Method } from "../src/kernel/requests.js";
-import type { Body, Frame, GeometryKernel, NamedBody, RoledBody } from "../src/kernel/types.js";
-import type { SecondAdapter } from "./kernel-gate/adapter.js";
-import { bytesOf, partsIn, partsOf } from "./kernel-gate/carried.js";
+import { initKernel } from "../src/kernel/load-module.js";
+import type { ModuleKernel } from "../src/kernel/module.js";
+import type { Body, Frame } from "../src/kernel/types.js";
 import { Comparison } from "./kernel-gate/compare.js";
 import { everyCall, type Call } from "./kernel-gate/every.js";
 import { EXCHANGE } from "./kernel-gate/families/exchange.js";
@@ -20,18 +17,17 @@ import { SECTIONS } from "./kernel-gate/families/sections.js";
 import { SOLIDS } from "./kernel-gate/families/solids.js";
 import { SURFACES } from "./kernel-gate/families/surfaces.js";
 import { SWEEPS } from "./kernel-gate/families/sweeps.js";
+import { behindHandles } from "./kernel-gate/handles.js";
 import { METHODS } from "./kernel-gate/methods.js";
 import { pair, Watch } from "./kernel-gate/pair.js";
-import { handled } from "./kernel-gate/today.js";
 
 const STEP = path.resolve(import.meta.dirname, "fixtures/step/cylinder_twice.step");
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
-const roled = (x: NamedBody): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
 
 const stepFile = () => new Uint8Array(fs.readFileSync(STEP));
-let kernel: GeometryKernel, steps: Call[] = [];
+let kernel: ModuleKernel, steps: Call[] = [];
 beforeAll(async () => {
-  kernel = await initReplicadKernel();
+  kernel = await initKernel();
   steps = everyCall(kernel, stepFile());
 });
 
@@ -60,7 +56,7 @@ describe("the rules", () => {
   it("are one for each method, in the file of its family", () => {
     const files = { solids: SOLIDS, rounds: ROUNDS, sweeps: SWEEPS, surfaces: SURFACES, exchange: EXCHANGE, sections: SECTIONS };
     for (const [family, rules] of Object.entries(files)) expect(Object.keys(rules).sort(), family).toEqual([...FAMILIES[family as keyof typeof files]].sort());
-    expect(Object.keys(RULES).sort()).toEqual(METHODS.filter((m) => m !== "memoryBytes").sort());
+    expect(Object.keys(RULES).sort()).toEqual([...METHODS].sort());
   });
 
   it("find no difference between a result and itself", () => {
@@ -103,7 +99,7 @@ describe("the rules", () => {
 });
 
 describe("the colours of an assembly's STEP file", () => {
-  /** An assembly of three coloured parts, one with a face of its own colour, as today's adapter writes it. */
+  /** An assembly of three coloured parts, one with a face of its own colour, as the kernel writes it. */
   const file = (() => {
     let text = "";
     return () =>
@@ -185,115 +181,11 @@ describe("triangles in double precision", () => {
   });
 });
 
-describe("bodies handed over", () => {
-  /** Today's adapter as a second one that has only some of the methods. */
-  const some = (methods: readonly Method[], change: Partial<SecondAdapter["carrying"]> = {}): SecondAdapter => {
-    const { kernel: theirs, carrying } = handled(kernel, methods);
-    return { name: "a second adapter with some methods", methods, kernel: theirs, carrying: { ...carrying, ...change } };
-  };
-  const families = Object.entries(FAMILIES).filter(([f]) => f !== "session") as [string, readonly Method[]][];
-
-  // The bodies the methods make are compared by these three, which the module had first.
-  const READS: readonly Method[] = ["measure", "topology", "faceSurfaces"];
-  it.each(families)("let the methods of one family alone be compared: %s", (_, family) => {
-    const watch = new Watch(), methods = [...new Set([...family, ...READS])];
-    everyCall(pair(kernel, some(methods), watch, { carry: true }) as GeometryKernel, stepFile());
+describe("a call of every method on two adapters", () => {
+  it("gives no difference where both are the kernel module", () => {
+    const watch = new Watch();
+    everyCall(pair(kernel, { name: "the module once more", methods: METHODS, kernel: behindHandles(kernel, METHODS) }, watch), stepFile());
     expect(watch.take()).toBeNull();
-    for (const m of METHODS) {
-      const t = watch.tallies[m];
-      if (m === "memoryBytes") expect(t).toBeUndefined();
-      else expect([t!.calls > 0, t!.left > 0], m).toEqual(methods.includes(m) ? [true, false] : [false, true]);
-    }
-  });
-
-  it("go over once, and with their parts shared", () => {
-    const watch = new Watch(), second = some(["facesShare"]), k = pair(kernel, second, watch, { carry: true });
-    const box = k.primitive({ kind: "box", size: [30, 20, 10] }, XY), pin = k.primitive({ kind: "cylinder", radius: 4, height: 30 }, { ...XY, origin: [15, 10, -5] });
-    const cut = k.boolean("cut", roled(box), [roled(pin)]), left = cut.topology.faces.find((f) => f.role === "-x")!.index, was = box.topology.faces.find((f) => f.role === "-x")!.index;
-    const answer = k.facesShare(cut.body!, left, box.body, was);
-    expect(answer).toBe(kernel.facesShare(cut.body!, left, box.body, was));
-    k.facesShare(cut.body!, left, box.body, was);
-    expect(watch.take()).toBeNull();
-    expect(watch.tallies.facesShare).toMatchObject({ calls: 2, carried: 2 });
-  });
-
-  it("go over again where one of them went before the other", () => {
-    // A second adapter that makes a body of its own of every stream, as the module does: `parts` counts across streams.
-    const streams: Body[][] = [];
-    const second = some(["measure", "distance"]), { take } = second.carrying!, watch = new Watch();
-    const apart: SecondAdapter = {
-      ...second,
-      carrying: {
-        take: (bodies, bytes) => {
-          const own = take(bodies, bytes);
-          streams.push(own);
-          return own;
-        },
-        parts: (bodies) => streams.reduce((n, s) => { const of = bodies.filter((b) => s.includes(b)); return of.length ? n + second.carrying!.parts(of) : n; }, 0),
-      },
-    };
-    const k = pair(kernel, apart, watch, { carry: true });
-    const box = k.primitive({ kind: "box", size: [30, 20, 10] }, XY), pin = k.primitive({ kind: "cylinder", radius: 4, height: 30 }, { ...XY, origin: [15, 10, -5] });
-    const cut = k.boolean("cut", roled(box), [roled(pin)]);
-    k.measure(box.body);
-    k.measure(cut.body!);
-    k.distance(cut.body!, box.body);
-    expect(watch.take()).toBeNull();
-    expect(streams.map((s) => s.length)).toEqual([1, 1, 2]);
-    expect(watch.tallies.distance).toMatchObject({ calls: 1, carried: 2 });
-  });
-
-  it("that share other parts than they do, or do not arrive, are a difference and not a wrong answer", () => {
-    const box = kernel.primitive({ kind: "box", size: [3, 3, 3] }, XY), next = kernel.primitive({ kind: "box", size: [3, 3, 3] }, { ...XY, origin: [9, 0, 0] });
-    const say = (second: SecondAdapter) => {
-      const watch = new Watch();
-      expect(pair(kernel, second, watch, { carry: true }).distance(box.body, next.body)).toEqual(kernel.distance(box.body, next.body));
-      return watch.take();
-    };
-    expect(say(some(["distance"]))).toBeNull();
-    expect(say(some(["distance"], { parts: () => 1 }))).toContain("do not share the parts");
-    expect(say(some(["distance"], { take: () => [] }))).toContain("took 2 bodies over and has 0");
-  });
-
-  it("leave a call to today's adapter that the second says it does not have yet, and no other refusal", () => {
-    const second = some(["measure"]), lacks = (e: unknown) => e instanceof Error && e.message === "not yet";
-    const box = kernel.primitive({ kind: "box", size: [3, 3, 3] }, XY);
-    const run = (message: string) => {
-      const watch = new Watch(), measure = () => { throw new Error(message); };
-      const k = pair(kernel, { ...second, kernel: { measure }, carrying: { ...second.carrying!, lacks } }, watch, { carry: true });
-      expect(k.measure(box.body)).toEqual(kernel.measure(box.body));
-      return [watch.take(), watch.tallies.measure!.calls, watch.tallies.measure!.left];
-    };
-    expect(run("not yet")).toEqual([null, 0, 1]);
-    expect(run("no")).toEqual([expect.stringContaining('refused with "Error: no"'), 1, 0]);
-  });
-
-  it("compare a result as far as the second adapter can read it yet, and count the rest", () => {
-    const second = some(["transform", "measure", "topology", "faceSurfaces"]), lacks = (e: unknown) => e instanceof Error && e.message === "not yet";
-    const box = kernel.primitive({ kind: "box", size: [3, 3, 3] }, XY);
-    const run = (message: string) => {
-      const watch = new Watch(), theirs = Object.assign(Object.create(second.kernel) as object, { measure: () => { throw new Error(message); } });
-      const k = pair(kernel, { ...second, kernel: theirs, carrying: { ...second.carrying!, lacks } }, watch, { carry: true });
-      k.transform(box.body, [1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0]);
-      const { calls, bodies, unread } = watch.tallies.transform!;
-      return [watch.take(), calls, bodies, unread];
-    };
-    expect(run("not yet")).toEqual([null, 1, 1, 1]);
-    expect(run("no")).toEqual([expect.stringContaining("the body's measures"), 1, 1, 0]);
-  });
-
-  it("are counted by their distinct parts", () => {
-    const box = kernel.primitive({ kind: "box", size: [3, 3, 3] }, XY), next = kernel.primitive({ kind: "box", size: [3, 3, 3] }, XY);
-    // A solid, its shell, 6 faces, 6 loops, 12 edges and 8 corners.
-    expect(partsOf([box.body])).toBe(34);
-    expect(partsOf([box.body, box.body])).toBe(34);
-    expect(partsOf([box.body, next.body])).toBe(68);
-    expect(() => partsIn(new Uint8Array(20))).toThrow("not OCCT's binary format");
-    expect(bytesOf([box.body]).length).toBeGreaterThan(1000);
-  });
-
-  it("are asked for only of an adapter that takes them", () => {
-    const { carrying: _, ...without } = some(["measure"]);
-    expect(() => pair(kernel, without, new Watch(), { carry: true })).toThrow("takes no bodies over");
+    for (const m of METHODS) expect(watch.of(m).calls, m).toBeGreaterThan(0);
   });
 });

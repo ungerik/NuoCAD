@@ -69,7 +69,7 @@ class Reader {
   /** What the Array modifiers of the whole file may compare. */
   private readonly joining: Pairs = { pairs: MAX_PAIRS };
 
-  constructor(private readonly file: BlendFile, private readonly input: ImportInput) {
+  constructor(private readonly file: BlendFile, input: ImportInput) {
     this.images = new ImageBook((path) => input.file(path), (w) => this.warn(w));
     this.reader = new MaterialReader(this.images, (w) => this.warn(w));
   }

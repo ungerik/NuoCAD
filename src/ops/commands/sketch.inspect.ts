@@ -1,6 +1,6 @@
 // sketch.inspect (upstream solidcraft 578451de, crates/engine/src/schema/inspect.rs SketchInspected): a sketch read whole,
 // its points, curves, constraints and profiles with their positions. The report is PR #23's (src/sketch/inspect.ts,
-// answered by PilotCadOps with #23's checks: ownChecks); this definition gives it its schemas, and stage 1 of
+// answered by DesignOps with #23's checks: ownChecks); this definition gives it its schemas, and stage 1 of
 // docs/plans/2026-11-21-agent-interface.md adds fields on top (withReadFields): which coordinates are still free (within
 // replay.ts FREEDOM_PROBES), the loose ends the sketch view marks, each profile's material and naming pick, each
 // constraint's redundant flag, whether the sketch is finished, and why it has no profiles. Links (a curve's and a
@@ -56,7 +56,7 @@ const profileSchema = object({
 });
 const end = object({ point: text(), curve: text() });
 const stepEntity = object({ step: text(), role: optional(text()), index: optional(integer()) });
-/** What a link refers to, as the step that made it names it (src/ops/links.ts refJson). */
+/** What a link refers to, as the step that made it names it (src/ops/projectedGeometry.ts refJson). */
 const linkSource = union(
   [
     literal("origin"),

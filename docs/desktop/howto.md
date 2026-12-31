@@ -190,7 +190,7 @@ Build installable desktop packages or an unpacked app bundle in `dist/desktop/`,
 
 ### Troubleshooting
 
-- **`electron-package` fails with `package.json`, missing WebAssembly, or LGPL check errors:** Run `bash scripts/lgpl-sources.sh installed` to confirm the installed `replicad-opencascadejs` version matches `licenses/sources.txt`, `scripts/kernel/sketch-file.sh` for the sketch solver, and `scripts/kernel/fetch.sh` (or `scripts/kernel/dev.sh release` with Docker where no module is published) for the kernel module of the checkout.
+- **`electron-package` fails with `package.json`, missing WebAssembly, or LGPL check errors:** Run `scripts/kernel/sketch-file.sh` for the sketch solver, and `scripts/kernel/fetch.sh` (or `scripts/kernel/dev.sh release` with Docker where no module is published) for the kernel module of the checkout.
 - **Removing the macOS local signing identity:** Run `scripts/macos-local-signing.sh --remove` to revert local macOS builds to ad hoc signing.
 - **Why local builds show developer wording and disable auto-updates:** Only `--release` sets `VITE_DESKTOP_RELEASE=github` and writes `"updates": "install"` (or `"notify"`) into `electron/build.json`.
 

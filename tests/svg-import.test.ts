@@ -2,10 +2,10 @@
 // solidcraft crates/io/src/svg.rs (at 0d753a903ace19a2d8c0ddee6f98d845df70b223) and crates/engine/src/cmd/sketch_import.rs
 // (at 54dafd856a4ca349dfce7ece7446447405a3a761).
 // The reader's cases are upstream's svg.rs tests, the commands' are sketch_import.rs's tests (names cited), called
-// through PilotCadOps as an agent would; the values are upstream's, with the tolerances named.
+// through DesignOps as an agent would; the values are upstream's, with the tolerances named.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type SketchView } from "../src/ops/cadops.js";
 import { addArc, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
 import { boundsOf, douglasPeucker, simplifyLines, SOLVER_MAX_GROUP_UNKNOWNS } from "../src/sketch/drawing.js";
 import { DrawingError, MAX_DRAWING_CHARS, MAX_USE_CHARS, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
@@ -27,14 +27,14 @@ const refusal = (text: string): string | null => {
   }
 };
 
-function open(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+function open(): DesignOps {
+  const ops = new DesignOps(kernel, solver);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   return ops;
 }
-const view = (ops: PilotCadOps): SketchView => ops.sketches().at(-1)!;
-const insert = (ops: PilotCadOps, params: Record<string, unknown>) => ops.execute("sketch.insert_svg", params, meta(ops, "insert a drawing"));
-const bounds = (ops: PilotCadOps, params: Record<string, unknown>) => agentCall(ops, "sketch.drawing_bounds", params, meta(ops, "how big"));
+const view = (ops: DesignOps): SketchView => ops.sketches().at(-1)!;
+const insert = (ops: DesignOps, params: Record<string, unknown>) => ops.execute("sketch.insert_svg", params, meta(ops, "insert a drawing"));
+const bounds = (ops: DesignOps, params: Record<string, unknown>) => agentCall(ops, "sketch.drawing_bounds", params, meta(ops, "how big"));
 
 /** The box round the sketch's curves (upstream `span`): lines and arcs by their ends, circles whole. */
 function span(v: SketchView): [number, number, number, number] {
@@ -850,10 +850,10 @@ describe("sketch.insert_svg", () => {
   // named `name`, and replies `created_sketch`; dxf_and_svg_round_trip_into_sketches) as one undo step that replays and
   // amends, and a refused insert leaving no empty sketch behind (a_drawing_with_too_many_entities_names_the_sketch_cap);
   // fails_when=the new sketch lands as a step of its own undo, survives a refusal, or an amend moves it; why_new=port of
-  // upstream's plane and name (NuoCAD refused both before); seam=PilotCadOps.fromEntries; no_claim=a face plane's
+  // upstream's plane and name (NuoCAD refused both before); seam=DesignOps.fromEntries; no_claim=a face plane's
   // geometry (sketch.create's own tests).
   it("makes a new sketch on plane, named name, when none is open: one undo step", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const before = ops.getState().revision;
     const r = must(insert(ops, { text: PLATE, plane: "XZ", name: "Plate", at: [10, 0] }));
     expect(r.created_sketch).toBeTruthy();
@@ -871,7 +871,7 @@ describe("sketch.insert_svg", () => {
     expect(ops.getState().activeSketch).toBe(r.created_sketch);
     expect(ops.sketches().at(-1)!.frame.normal.map(Math.abs)).toEqual([0, 1, 0]);
     // Replayed from the log, the same sketch.
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points).toEqual(view(ops).points);
     // An amend moves the drawing; the sketch's plane and name are its create step's, not the insert's.
     must(ops.amend(r.feature, { at: [20, 0] }, meta(ops, "move the plate")));
@@ -887,7 +887,7 @@ describe("sketch.insert_svg", () => {
     expect(ops.sketches().length).toBe(1);
     expect(view(ops).curves.length).toBe(4);
     // A refused insert leaves no sketch behind and nothing in the log.
-    const fresh = new PilotCadOps(kernel, solver);
+    const fresh = new DesignOps(kernel, solver);
     expect(refused(insert(fresh, { text: "<svg></svg>", plane: "XY" }), "BadParams").what).toContain("no shapes");
     expect(fresh.sketches()).toEqual([]);
     expect(fresh.getState().revision).toBe(before);
@@ -907,13 +907,13 @@ describe("sketch.insert_svg", () => {
 
   // Value: protects=the step replays from its log as it landed, an amend re-reads the file and keeps the ids, and undo
   // takes it away whole; fails_when=replay re-reads differently, an amend mints new ids, or a later step loses what it
-  // named; why_new=guide §10 (amend and replay); seam=PilotCadOps.fromEntries; no_claim=none.
+  // named; why_new=guide §10 (amend and replay); seam=DesignOps.fromEntries; no_claim=none.
   it("replays as it landed, and amends in place", () => {
     const ops = open();
     const r = must(insert(ops, { text: PLATE, fixed: true }));
     must(ops.sketch.line({ points: ["p3", [40, 40]] }, meta(ops, "a line from the plate's corner")));
     const before = view(ops);
-    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const again = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points).toEqual(before.points);
     expect(again.sketches().at(-1)!.curves).toEqual(before.curves);
     must(ops.amend(r.feature, { at: [5, 5] }, meta(ops, "move the plate")));
@@ -922,7 +922,7 @@ describe("sketch.insert_svg", () => {
     expectClose(moved.points.find((p) => p.id === "p1")!.pos, [5, 5]);
     expect(moved.points.find((p) => p.id === "p3")!.pos).toEqual([25, -5]);
     // The amended params open again.
-    const reopened = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const reopened = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(reopened.sketches().at(-1)!.points).toEqual(moved.points);
     expect(refused(ops.amend(r.feature, { dpi: 0 }, meta(ops, "a bad dpi")), "BadParams").what).toContain("dpi");
     must(ops.undo(meta(ops, "no line")));
@@ -937,7 +937,7 @@ describe("sketch.drawing_bounds", () => {
   // an_svg_can_be_sized_by_its_sheet, an_svg_is_read_at_the_dpi_it_was_drawn_at); fails_when=the box or the sheet is
   // read in other units than the insert; why_new=port; seam=agentCall (a registry read); no_claim=DXF (tests/dxf-import.test.ts reads it).
   it("reads a drawing's box, its sheet and its edges", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     expect(must(bounds(ops, { text: PLATE, format: "svg" }))).toEqual({ min: [0, -10], max: [20, 0], width: 20, height: 10, sheet: { min: [0, -10], max: [20, 0], width: 20, height: 10 }, edges: 4 });
     const sheet = must(bounds(ops, { text: ON_SHEET })) as { width: number; sheet: { width: number; height: number } };
     expect([sheet.width, sheet.sheet.width, sheet.sheet.height]).toEqual([20, 100, 50]);
@@ -979,7 +979,7 @@ describe("sketch.drawing_bounds", () => {
   // leaves as drawn (bounds_fit_finds_the_smallest_distance_that_fits); fails_when=the bisection or the count drifts
   // from the insert's; why_new=port (NuoCAD's cap: MAX_ENTITIES); seam=none; no_claim=a run of arcs past the solver's limit.
   it("finds the smallest Simplify distance that fits", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const square = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
     expect(must(bounds(ops, { text: square, fit: true }))).toMatchObject({ auto_simplify: 0 });
     const dense = `<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="-10 0 20 10"><path d="${arcPath(40_000, 10, Math.PI)}"/></svg>`;

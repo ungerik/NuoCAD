@@ -1,5 +1,4 @@
-//! A surface body's face rebuilt to meet another body's edges. Translated from `matchSurfaceShapes`, `surfaceFoot`,
-//! `faceCuts` and `cutAgain` of src/kernel/replicad.ts.
+//! A surface body's face rebuilt to meet another body's edges.
 
 use super::blend::{End, blend, continuity_word};
 use super::cut::split_by;
@@ -67,8 +66,7 @@ fn chain_distance(chain: &[Beside], p: Vec3) -> f64 {
     least
 }
 
-/// `as_saved`: built as before upstream's changes, on the side nearest the picked edges and without the face's cuts.
-pub fn match_surface(source: Source, face: usize, target: Source, edges: &[Vec3], order: PatchContinuity, as_saved: bool) -> Result<Named> {
+pub fn match_surface(source: Source, face: usize, target: Source, edges: &[Vec3], order: PatchContinuity) -> Result<Named> {
     let word = continuity_word(order);
     let summary = format!("face {face}, {} target edge(s), {word}", edges.len());
     let op = Op { name: "match", input: &summary };
@@ -81,36 +79,26 @@ pub fn match_surface(source: Source, face: usize, target: Source, edges: &[Vec3]
         }
         let faces = source.shape.explore(Kind::Face)?;
         let own = faces.get(face).ok_or_else(|| op.refused(format!("the body has no face {face}")))?;
-        matched(source, &Own { face: own, range: own.range()? }, source.role(face), target, edges, (order, word), as_saved, op)
+        matched(source, &Own { face: own, range: own.range()? }, source.role(face), target, edges, (order, word), op)
     };
     made().explain("match", || summary.clone())
 }
 
-#[expect(clippy::too_many_arguments, reason = "a match is what each of them says")]
-fn matched(
-    source: Source,
-    own: &Own,
-    role: String,
-    target: Source,
-    edges: &[Vec3],
-    (order, word): (PatchContinuity, &str),
-    as_saved: bool,
-    op: Op,
-) -> Result<Named> {
+fn matched(source: Source, own: &Own, role: String, target: Source, edges: &[Vec3], (order, word): (PatchContinuity, &str), op: Op) -> Result<Named> {
     let size = size_of(source.shape)?.max(size_of(target.shape)?);
     let near_by = (size * 1e-6).max(1e-6);
     let mut chain = Vec::new();
     for at in edges {
         chain.push(edge_with_face(target, *at)?.ok_or_else(|| op.refused(format!("no edge of the target at {}", point_word(*at))))?);
     }
-    let near = if as_saved { nearest_side(own, &chain)? } else { side_along(own, &chain, size, op)? };
+    let near = side_along(own, &chain, size, op)?;
     let far = near ^ 1;
     let kept = far_middles(own, far, near_by)?;
     if kept.is_empty() {
         return Err(op.refused("the face has no edges along the boundary a match would keep"));
     }
     let far_mid = own.on_side(far, 0.5)?;
-    // No picked edge is no chain at all: today's code ends there with an error of the language.
+    // No picked edge is no chain at all.
     let chain_mid = chain.get(chain.len() / 2).ok_or_else(|| op.refused("no target edge picked"))?.mid;
     if chain_distance(&chain, far_mid) <= near_by || dist(far_mid, chain_mid) <= near_by {
         return Err(op.refused("the far boundary sits on the picked chain: there is nothing to match"));
@@ -120,32 +108,30 @@ fn matched(
     let far_end = End { source, edges: &kept, continuity: PatchContinuity::G1, seam: None };
     let mut out = trace::stage("fill", || best_crown(near_end, far_end, own.face, op))?;
     let mut named = Vec::new();
-    if !as_saved {
-        let (_, periods) = own.face.surface_bounds()?;
-        // The sides a point drops onto within a reach.
-        let sides_at = |p: Vec3, reach: f64| -> Result<Vec<usize>> {
-            let Some(foot) = own.face.foot(p)? else { return Ok(Vec::new()) };
-            // A closed direction's parameter counted from where the face starts.
-            let from = |x: f64, lo: f64, period: Option<f64>| period.map_or(x, |t| lo + (((x - lo) % t) + t) % t);
-            let u = from(foot.uv[0], own.range.u[0] - 1e-9, periods[0]);
-            let v = from(foot.uv[1], own.range.v[0] - 1e-9, periods[1]);
-            let q = own.point(u, v)?;
-            let mut on = Vec::new();
-            for side in SIDES {
-                let at = if side < 2 { own.point(own.fixed(side), v)? } else { own.point(u, own.fixed(side))? };
-                if dist(q, at) <= reach {
-                    on.push(side);
-                }
+    let (_, periods) = own.face.surface_bounds()?;
+    // The sides a point drops onto within a reach.
+    let sides_at = |p: Vec3, reach: f64| -> Result<Vec<usize>> {
+        let Some(foot) = own.face.foot(p)? else { return Ok(Vec::new()) };
+        // A closed direction's parameter counted from where the face starts.
+        let from = |x: f64, lo: f64, period: Option<f64>| period.map_or(x, |t| lo + (((x - lo) % t) + t) % t);
+        let u = from(foot.uv[0], own.range.u[0] - 1e-9, periods[0]);
+        let v = from(foot.uv[1], own.range.v[0] - 1e-9, periods[1]);
+        let q = own.point(u, v)?;
+        let mut on = Vec::new();
+        for side in SIDES {
+            let at = if side < 2 { own.point(own.fixed(side), v)? } else { own.point(u, own.fixed(side))? };
+            if dist(q, at) <= reach {
+                on.push(side);
             }
-            Ok(on)
-        };
-        let cuts = face_cuts(own.face, &kept, sides_at, [near, far], size * 1e-6 + 1e-9)?;
-        if !cuts.holes.is_empty() || !cuts.sides.is_empty() {
-            let seam: Vec<Vec3> = chain.iter().map(|c| c.mid).collect();
-            let whole = first_face(&out)?;
-            let cut = trace::stage("cut again", || Again { kept: &kept, tol: (size * 1e-6).max(1e-5), op }.cut(&whole, &cuts, &seam, source, &mut named))?;
-            out = shell_of(&[cut])?;
         }
+        Ok(on)
+    };
+    let cuts = face_cuts(own.face, &kept, sides_at, [near, far], size * 1e-6 + 1e-9)?;
+    if !cuts.holes.is_empty() || !cuts.sides.is_empty() {
+        let seam: Vec<Vec3> = chain.iter().map(|c| c.mid).collect();
+        let whole = first_face(&out)?;
+        let cut = trace::stage("cut again", || Again { kept: &kept, tol: (size * 1e-6).max(1e-5), op }.cut(&whole, &cuts, &seam, source, &mut named))?;
+        out = shell_of(&[cut])?;
     }
     // The rebuilt face takes the target's own sense at the seam.
     let made = first_face(&out)?;
@@ -161,21 +147,6 @@ fn matched(
 fn first_face(sheet: &Shape) -> Result<Shape> {
     let first = sheet.explore(Kind::Face)?.into_iter().next();
     first.ok_or_else(|| Fault::Plain("the surface has no face".into()))
-}
-
-/// The side whose points lie nearest the chain on average.
-fn nearest_side(own: &Own, chain: &[Beside]) -> Result<usize> {
-    let (mut best, mut least) = (0, f64::INFINITY);
-    for side in SIDES {
-        let mut sum = 0.0;
-        for k in 0..SIDE_SAMPLES {
-            sum += chain_distance(chain, own.on_side(side, k as f64 / (SIDE_SAMPLES - 1) as f64)?);
-        }
-        if side == 0 || sum / (SIDE_SAMPLES as f64) < least {
-            (best, least) = (side, sum / SIDE_SAMPLES as f64);
-        }
-    }
-    Ok(best)
 }
 
 /// The side that runs along the chain.

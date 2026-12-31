@@ -559,7 +559,6 @@ describe("a circle touching a side that has a second line on it", () => {
       addArc(m, at([0, rise - r]), { pos: b.pos, ref: b.id }, { pos: a.pos, ref: a.id });
       const found = findProfiles(m);
       expect(found.profiles, `half ${half}`).toHaveLength(1);
-      expect(found.touches).toBeUndefined();
     }
   });
 });

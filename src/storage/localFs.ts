@@ -714,7 +714,8 @@ function pruneEmptyParents(dir: string, stopAt: string): void {
   }
 }
 
-function writeFileAtomic(target: string, bytes: Uint8Array): void {
+/** Writes `bytes` beside `target` and moves them over it, so a reader never finds half a file. */
+export function writeFileAtomic(target: string, bytes: Uint8Array): void {
   const tmp = path.join(path.dirname(target), `.${path.basename(target).slice(0, 48)}.${randomUUID()}.tmp`);
   try {
     fs.writeFileSync(tmp, bytes, { flag: "wx" });

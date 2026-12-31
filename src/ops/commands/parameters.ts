@@ -14,17 +14,8 @@ import { csvField, cycleNames, groupTree, hasParameter, isText, parameterEdges, 
 import { parameterValues } from "../replay.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { evaluateWords, isBuilt, isTextUnit, unquote, wordsReferences } from "../words.js";
-import { array, flag, integer, nullable, object, oneOf, optional, string, type Schema } from "../schema.js";
+import { anyObject, array, flag, integer, nullable, object, oneOf, optional, string } from "../schema.js";
 import { badParams, fail, ok } from "../errors.js";
-
-/** A JSON value of any shape (rows, users): described, checked as an object. */
-const anyObject = (description: string): Schema<Record<string, unknown>> => ({
-  kind: "object",
-  optional: false,
-  description,
-  check: (v, at) => (v !== null && typeof v === "object" && !Array.isArray(v) ? null : { pointer: at, expected: "an object", got: v }),
-  json: () => ({ type: "object", "x-kind": "object", description }),
-});
 
 /** Every row, with the values the sketches measure now. */
 function rows(doc: ReadContext): { rows: ParameterRow[]; ev: ReturnType<typeof parameterValues> } {

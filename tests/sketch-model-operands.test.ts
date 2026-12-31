@@ -1,6 +1,6 @@
 // Model geometry as constraint and dimension operands: an edge, a vertex or an origin axis named in a constraint's or
 // dimension's operands is projected into the sketch first, in the same step, and the constraint holds to the projection,
-// called through PilotCadOps as an agent would. Expectations are upstream's tests at solidcraft
+// called through DesignOps as an agent would. Expectations are upstream's tests at solidcraft
 // 578451de9388ba33580966cf0a486fdaa17e9eee: sketch_project_edge_tests.rs
 // (a_line_is_constrained_collinear_with_an_edge_of_a_mirrored_body, #6348), sketch_ux_tests.rs
 // (a_dimension_measures_a_model_edge, a_dimension_refuses_a_long_list_of_entities, #7912), sketch_constraints_tests.rs
@@ -9,10 +9,10 @@
 // origin (tests/support.ts box), its back top edge `side:l3|top` along y = 30.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { DesignOps, type SketchView } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const view = (ops: PilotCadOps): SketchView => ops.sketches().at(-1)!;
+const view = (ops: DesignOps): SketchView => ops.sketches().at(-1)!;
 
 function pt(v: SketchView, ref: string): [number, number] {
   const [cid, role] = ref.split(".");
@@ -24,13 +24,13 @@ function pt(v: SketchView, ref: string): [number, number] {
 }
 
 /** The links the steps of the log recorded, with their sources. */
-function links(ops: PilotCadOps): { id: string; source: unknown; ref: number }[] {
+function links(ops: DesignOps): { id: string; source: unknown; ref: number }[] {
   return ops.entries().flatMap(({ entry }) => (entry as { decided?: { sketch?: { links?: { id: string; source: unknown; ref: number }[] } } }).decided?.sketch?.links ?? []);
 }
 
 /** A plate, then a sketch on XY with a line across it near the back. */
-function plateAndLine(): { ops: PilotCadOps; plate: string; rect: string; line: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function plateAndLine(): { ops: DesignOps; plate: string; rect: string; line: string } {
+  const ops = new DesignOps(kernel, solver);
   const { extrude, rect } = box(ops);
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
   const line = must(ops.sketch.line({ points: [[5, 25], [35, 27]], connect: false }, meta(ops, "a line"))).created!.curves[0]!;
@@ -42,7 +42,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
   // undo), the edge recorded by its role; the line follows the edge when the plate is amended, live and on a fresh
   // replay (a_line_is_constrained_collinear_with_an_edge_of_a_mirrored_body, on a plain plate: NuoCAD has no mirror
   // feature); fails_when=the edge is not projected, needs a second step, or the line keeps its old place;
-  // why_new=the operands waited for the link model (#27); seam=cadops namedOperands → replay readRefs → links.ts
+  // why_new=the operands waited for the link model (#27); seam=cadops namedOperands → replay readRefs → projectedGeometry.ts
   // projectOperands; no_claim=mirrored or patterned bodies.
   it("holds a line collinear with a model edge, and follows it", () => {
     const { ops, plate, rect, line } = plateAndLine();
@@ -59,7 +59,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.amend(rect, { p1: [40, 50] }, meta(ops, "a deeper plate")));
     for (const end of ["start", "end"]) expectClose(pt(view(ops), `${line}.${end}`)[1], 50, 1e-6);
-    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     for (const end of ["start", "end"]) expectClose(pt(fresh.sketches().at(-1)!, `${line}.${end}`)[1], 50, 1e-6);
   });
 
@@ -97,7 +97,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
   // MidPoint constraint (coincident_takes_a_model_edge_midpoint, #17920); fails_when=the point goes anywhere on the edge;
   // why_new=port (3bab870ae); seam=projectOperands' midpoint → coincident's {midpoint}; no_claim=other commands.
   it("puts a point at a model edge's middle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     must(ops.sketch.create({ plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above the plate")));
     const p = must(ops.sketch.point({ point: [40, 80], connect: false }, meta(ops, "a point"))).created!.points[0]!;
@@ -129,7 +129,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
   // fails_when=cadops' built-topology check skips OPERAND_KEYS and the refusal says the role does not exist on the step;
   // why_new=only Project's gone refusal had a test; seam=none; no_claim=the replayed conflict (covered above).
   it("refuses an edge a later fillet took off the body as gone, not as missing", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l3|top" }], radius: 2 }, meta(ops, "round the back top edge")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -154,7 +154,7 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
   // the old place; why_new=the operand reads the design on replay like a projection; seam=replay producersOf/readRefs,
   // cadops.resolve; no_claim=none.
   it("conflicts when the edge's step goes, and a rebind answers it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const other = box(ops, { p0: [0, 0], p1: [10, 10], distance: 5, name: "Small" }).extrude;
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -195,7 +195,7 @@ describe("origin axes as operands (#10669)", () => {
   // fails_when=an axis object is refused or the point leaves it; why_new=port (b41c817b1); seam=projectOperands {axis};
   // no_claim=the UI's picks of the origin axes.
   it("puts points on the origin axes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const u = must(ops.sketch.point({ point: [7, 9], connect: false }, meta(ops, "u"))).created!.points[0]!;
     must(ops.sketch.constraintCoincident({ a: u, b: { axis: "X" } }, meta(ops, "u on X")));
@@ -215,7 +215,7 @@ describe("origin axes as operands (#10669)", () => {
   // distance; why_new=port; seam=dimension's keepParallel for {axis} links; no_claim=the reported measured value.
   it("keeps a line parallel to the origin axis it is dimensioned to, either pick order", () => {
     for (const axisFirst of [false, true]) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
       const l = must(ops.sketch.line({ points: [[-4, 7], [10, 7]] }, meta(ops, "a line"))).created!.curves[0]!;
       must(ops.sketch.dimension({ entities: axisFirst ? [{ axis: "X" }, l] : [l, { axis: "X" }], value: 12 }, meta(ops, "12 from X")));

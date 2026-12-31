@@ -1,28 +1,16 @@
 // The tests that call only the slice's methods and still cannot be compared between two adapters, each with its reason
-// (docs/kernel-gate-km0-measuring.md). Found by running today's adapter beside itself on an OCCT instance of its own:
-// what differs there differs through the test, not through an adapter. scripts/kernel/frozen-set.ts leaves out every test
+// (docs/kernel-gate-km0-measuring.md). Found by running one adapter beside itself on an OCCT instance of its own: what
+// differs there differs through the test, not through an adapter. scripts/kernel/frozen-set.ts leaves out every test
 // whose title starts with `name`.
 
-const HAND_MADE = "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read";
-
 export const LEFT_OUT: readonly { readonly file: string; readonly name: string; readonly reason: string }[] = [
-  { file: "tests/fillet-features.test.ts", name: "the kernel's memory after a solid.fillet > holds nothing it searched a face with", reason: "counts the OCCT objects today's adapter leaves in its own instance, which the harness's reads of a body change" },
-  { file: "tests/fillet-features.test.ts", name: "a solid.fillet the kernel cannot measure > fails when the kernel finds no distance, rather than take it for clear", reason: "makes OCCT fail by replacing its functions in today's instance, which no other adapter runs on" },
-  { file: "tests/stl-export.test.ts", name: "file.save_mesh > refuses a body whose mesh is not closed, with upstream's reason", reason: HAND_MADE },
-  { file: "tests/tessellation.test.ts", name: "tessellate for print > refuses an open shape, and one whose faces meet four at an edge", reason: HAND_MADE },
-  { file: "tests/tessellation.test.ts", name: "tessellate for print > refuses a print mesh that welding leaves empty", reason: HAND_MADE },
-  { file: "tests/tessellation.test.ts", name: "tessellate for print > keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance", reason: HAND_MADE },
   { file: "tests/ui-datums.test.ts", name: "", reason: "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it" },
 ];
 
-/** Tests that a comparison on every test (scripts/kernel/compare.ts --every-test) skips: a call in them ends otherwise on
- *  two adapters for a reason that lies in the test. */
-export const NOT_COMPARED: typeof LEFT_OUT = LEFT_OUT.filter((x) => x.name);
-
 /** Tests that call only the slice's methods, too, but on a kernel they start themselves, as an embedding app or a server
- *  does (loadCadRuntime, loadParts), and not on the one of tests/support.ts that the harness replaces. They run on NuoCAD's
- *  module since step KM3 (the switch), on today's adapter before it, whatever KERNEL says. Found on 2026-12-27 by recording every kernel that starts in the tests' own process; what
- *  a test starts in a process of its own was not seen. One test of the set runs in part on such a kernel:
+ *  does (loadCadRuntime, loadParts), and not on the one of tests/support.ts that the harness replaces. They run on the
+ *  module that ships, whatever KERNEL says. Found on 2026-12-27 by recording every kernel that starts in the tests' own
+ *  process; what a test starts in a process of its own was not seen. One test of the set runs in part on such a kernel:
  *  tests/compare-designs.test.ts, "nuocad-mcp > reads design files by their paths below its folder, and keeps none of
  *  them". */
 export const OWN_KERNEL: Readonly<Record<string, readonly string[]>> = {

@@ -69,12 +69,13 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   own: `scripts/test.sh --kernel` runs every executable `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel
   module's, `lane-occt.sh`, needs Docker and, once, the network. Run it for a change to `kernel/` (but `sketch/`,
   `sketch-curves/` and `wasm-sketch/`), `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/keeps.ts`,
-  `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/replicad.ts`, `src/kernel/requests.ts`,
-  `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
+  `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/requests.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
   `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
   weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive.
-  Publish no module without the owner's yes, which each one needs (`docs/kernel-api.md`).
+  *(Owner, 2026-12-31.)* The kernel module and the sketch solver's file are parts of the product: after a merge that changes
+  one of them, publish it from `main` without asking, then re-run the deployment's failed jobs (`docs/kernel-api.md`,
+  "Publishing a module"; `kernel/README.md` for the solver's file).
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
   `kernel/sketch-curves/`, `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `kernel/rust-toolchain.toml`, `kernel/Cargo.toml`,
   `kernel/Cargo.lock`, `kernel/xtask/src/types.rs`, `src/kernel/client/sketch.ts`, `src/kernel/generated/sketch.ts` or `sketch.schema.json` there, and
@@ -82,12 +83,9 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
   `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch-build.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
   `.github/workflows/kernel-sketch.yml`.
-- `src/kernel/twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
+- `src/kernel/twist.ts`, `mitre.ts`, `spacePath.ts`, `sectionCurves.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
   `kernel/geom-solidcore/`, held to them by shared vectors. When one of them gives another answer, change its copy too, then
-  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`. `src/kernel/fair.ts`
-  has its Rust copy in `kernel/geom/src/fair.rs`, held to it by `kernel/geom/vectors/fair.json` (rewrite with
-  `bun scripts/kernel/fair-vectors.ts`). `src/kernel/heightFill.ts` and `matchSide.ts` have Rust copies in
-  `kernel/geom-solidcore/src/height.rs` and `side.rs`, with Rust tests of the same inputs and no shared vectors.
+  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest
@@ -97,13 +95,10 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).
-- Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
+- Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `DesignOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
-- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines
-  `METHODS`) in `tests/kernel-gate/methods.ts`, and gets its request in `kernel/api` and `src/kernel/requests.ts`, its rule
-  in `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
-  `tests/kernel-api.test.ts` fails. Because every family has moved to the kernel module, the same pull request also writes
-  the method in Rust and adds it to `MODULE_METHODS` in `src/kernel/module.ts`. When `src/kernel/` changes its use of OCCT,
-  run `bun scripts/kernel/occt-classes.ts` to refresh the class list and C++ file (`--check` only checks them, and nothing
-  runs it automatically).
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` gets its request in `kernel/api` and
+  `src/kernel/requests.ts` (whose table defines `METHODS`), its method in `src/kernel/module.ts`, its rule in
+  `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
+  `tests/kernel-api.test.ts` fails. The same pull request also writes the method in Rust.

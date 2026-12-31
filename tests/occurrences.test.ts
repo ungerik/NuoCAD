@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import type { ComponentListResult } from "../src/ops/commands/component.list.js";
 import type { OccurrencePropertiesResult } from "../src/ops/commands/occurrence.properties.js";
@@ -22,7 +22,7 @@ import { OCCURRENCE_KEYS } from "../src/ops/occurrences.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A 20 × 10 × 5 box at the origin of the active component. */
-function box(ops: PilotCadOps, name: string, size: [number, number, number] = [20, 10, 5]): OpResult {
+function box(ops: DesignOps, name: string, size: [number, number, number] = [20, 10, 5]): OpResult {
   must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch for the box")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [size[0], size[1]] }, meta(ops, "the outline")));
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -30,21 +30,21 @@ function box(ops: PilotCadOps, name: string, size: [number, number, number] = [2
 }
 
 /** A design with one component, Bracket, holding the box Block. */
-function bracket(): { ops: PilotCadOps; comp: string; extrude: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function bracket(): { ops: DesignOps; comp: string; extrude: string } {
+  const ops = new DesignOps(kernel, solver);
   const comp = must(ops.component.create({ name: "Bracket" }, meta(ops, "the bracket part"))).component!;
   const ex = box(ops, "Block");
   return { ops, comp, extrude: ex.feature };
 }
 
-const props = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("component.properties", params)) as ComponentPropertiesResult;
-const occProps = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("occurrence.properties", params)) as OccurrencePropertiesResult;
+const props = (ops: DesignOps, params: Record<string, unknown>) => must(ops.read("component.properties", params)) as ComponentPropertiesResult;
+const occProps = (ops: DesignOps, params: Record<string, unknown>) => must(ops.read("occurrence.properties", params)) as OccurrencePropertiesResult;
 
 /** A cold replay of the log as a file would hold it: serialised, parsed with the loader's checks, replayed. */
-function reopen(ops: PilotCadOps): PilotCadOps {
+function reopen(ops: DesignOps): DesignOps {
   const parsed = parseLog(serializeLog(ops.entries(), "2026-12-20T00:00:00.000Z"), loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(parsed.error.what);
-  return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
 }
 
 describe("occurrence.copy and placements (plan A1)", () => {
@@ -217,7 +217,7 @@ describe("occurrence.move, .ground and .reparent (plan A1)", () => {
   // component.create validates `transform`/`grounded` and then drops them; why_new=A1; seam=cadops reparentOccurrence,
   // createComponent; no_claim=parent_path on component.create.
   it("reparents back to the design keeping the world position, and records component.create's placement", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Frame" }, meta(ops, "a frame")));
     must(ops.occurrence.move({ occurrence: "Frame:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "move the frame")));
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket in the frame")));
@@ -337,7 +337,7 @@ describe("component.paste_new and component.mirror (plan A1)", () => {
   // the mirror image), naming opposite_hand; fails_when=the symmetry check passes every part; why_new=A1;
   // seam=Replayer.symmetricIn; no_claim=near-symmetric parts within tolerance.
   it("refuses an instance mirror of a part that is not symmetric", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Wedge" }, meta(ops, "a part")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.line({ points: [[0, 0], [20, 0], [0, 10]], closed: true }, meta(ops, "a right triangle")));
@@ -368,8 +368,8 @@ describe("moving geometry between placed components (plan A1)", () => {
 
 describe("checks between placed parts (plan A1)", () => {
   /** Two parts, A and B, each a 10 mm cube at its own origin: they overlap where both stand at the design's origin. */
-  function twoParts(): PilotCadOps {
-    const ops = new PilotCadOps(kernel, solver);
+  function twoParts(): DesignOps {
+    const ops = new DesignOps(kernel, solver);
     for (const n of ["A", "B"]) {
       must(ops.component.create({ name: n, parent: "root" }, meta(ops, `part ${n}`)));
       box(ops, `Box${n}`, [10, 10, 10]);
@@ -377,7 +377,7 @@ describe("checks between placed parts (plan A1)", () => {
     return ops;
   }
   type Hits = { count: number; interferences: { a: string; b: string; a_part: { component: string; path: string[] }; b_part: { component: string; path: string[] } }[] };
-  const hits = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.interference", params)) as Hits;
+  const hits = (ops: DesignOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.interference", params)) as Hits;
 
   // Value: protects=the overlap, clearance and gap checks see each part where its placement puts it and every placed
   // copy, as upstream's world state (doc eval.rs world_state: "Body1 (Occ:2)" for a further instance); fails_when=a
@@ -416,7 +416,7 @@ describe("checks between placed parts (plan A1)", () => {
   // the files and checks name it differently; why_new=the second review's red team; seam=placementLabel; no_claim=
   // upstream's id fallback for two placements with one label.
   it("names a body in a part placed twice by its whole path", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Hinge" }, meta(ops, "the hinge")));
     must(ops.component.create({ name: "Pin" }, meta(ops, "its pin")));
     box(ops, "Shaft", [4, 4, 20]);
@@ -462,7 +462,7 @@ describe("checks between placed parts (plan A1)", () => {
   // fit 0.1 mm wide fails against the copy 100 mm away; why_new=pre-landing review (pass 2); seam=worldBodies
   // sameCopy, requirements.ts; no_claim=bodies of two different parts (every pair, the test above).
   it("holds a fit between two bodies of one part within each of its copies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Hinge" }, meta(ops, "a part")));
     box(ops, "Pin", [10, 10, 10]);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch for the bushing")));
@@ -556,7 +556,7 @@ describe("a placement inside a component placed twice (plan A1)", () => {
   // ending at another occurrence is taken; why_new=the nested-assembly test reads world boxes only, no test sends
   // `path` or reaches the "give `path`" refusals; seam=none; no_claim=parent_path on occurrence.copy and .reparent.
   it("asks for `path`, then measures and activates the place it names and goes up to the same place", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const axle = must(ops.component.create({ name: "Axle" }, meta(ops, "the axle subassembly"))).component!;
     must(ops.component.create({ name: "Wheel", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1] }, meta(ops, "a wheel on it")));
     box(ops, "Tyre", [10, 10, 4]);
@@ -587,7 +587,7 @@ describe("a placement inside a component placed twice (plan A1)", () => {
   // why_new=pre-landing review: the key was checked for shape only and then dropped; seam=cadops createComponent;
   // no_claim=paths of components placed once (the default place is the only one).
   it("makes a part in the place of the parent `parent_path` names, and refuses a path of another component", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Axle" }, meta(ops, "the axle subassembly")));
     must(ops.component.activateParent({}, meta(ops, "back to the design")));
     const second = must(ops.occurrence.copy({ component: "Axle", transform: [1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0] }, meta(ops, "a second axle"))).occurrence!;
@@ -624,7 +624,7 @@ describe("deleting a placed component (plan A1)", () => {
   // occurrence.copy is left on the path; why_new=replay.ts runComponentStep's delete gained the occurrence sweep in A1
   // and no test or session deletes a placed component; seam=none; no_claim=deleting the parent a copy sits in (the next tests).
   it("deletes every placement with the component, and undo restores them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, "Base", [40, 40, 2]);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "the bracket part")));
     box(ops, "Block");
@@ -654,7 +654,7 @@ describe("deleting a placed component (plan A1)", () => {
   // takes a part the design still shows elsewhere; why_new=the second review's red team found the sweep took the
   // Bolt with the Frame; seam=none; no_claim=a part kept by a placement inside another kept part (the fixpoint).
   it("keeps a part made inside the deleted one that is also placed outside it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Frame" }, meta(ops, "the frame")));
     box(ops, "Rail");
     must(ops.component.create({ name: "Bolt" }, meta(ops, "a bolt made in the frame")));
@@ -681,7 +681,7 @@ describe("deleting a placed component (plan A1)", () => {
   // reads where the component was made and not where its placements are; why_new=reparent is the other way a
   // placement leaves the tree it was made in; seam=none; no_claim=none.
   it("keeps a part reparented out of the deleted one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Frame" }, meta(ops, "the frame")));
     box(ops, "Rail");
     must(ops.component.create({ name: "Bolt" }, meta(ops, "a bolt made in the frame")));
@@ -702,7 +702,7 @@ describe("deleting a placed component (plan A1)", () => {
   // keeps its copy in the design; fails_when=the delete reads the definition's parent and takes the copy and its bodies;
   // why_new=the second review's red team (its probe's second case); seam=none; no_claim=none.
   it("keeps a copy in the design of a part reparented into the deleted one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.component.create({ name: "Frame", parent: "root" }, meta(ops, "the frame")));
     must(ops.component.create({ name: "Bolt", parent: "root" }, meta(ops, "a bolt")));
     box(ops, "Shank", [4, 4, 20]);
@@ -785,7 +785,7 @@ describe("the app's command line and search box (plan A1)", () => {
 
 describe("mp:code-review fixes for occurrences (plan A1)", () => {
   it("accepts 4×4 and nested 3×4 transform matrices on component.create and occurrence.copy, and paste_new by occurrence alone", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const mat4x4 = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1];
     const nested3x4 = [[1, 0, 0, 40], [0, 1, 0, 0], [0, 0, 1, 0]];
     const c = must(ops.component.create({ name: "Bracket", transform: mat4x4 }, meta(ops, "4x4 create")));
@@ -800,7 +800,7 @@ describe("mp:code-review fixes for occurrences (plan A1)", () => {
   });
 
   it("refuses opposite_hand mirror of a subassembly, follows moved bodies in mirror.body, and mirrors pairwise-symmetric multi-body parts", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     // 1. Subassembly refused for opposite_hand.
     const sub = must(ops.component.create({ name: "Sub" }, meta(ops, "subassembly"))).component!;
     must(ops.component.create({ name: "Leaf", parent: sub }, meta(ops, "leaf")));
@@ -835,7 +835,7 @@ describe("mp:code-review fixes for occurrences (plan A1)", () => {
   });
 
   it("allows deleting a parent when a kept child had a body transferred out, requires path on multi-placed parents, and validates parent_path", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "frame"))).component!;
     const bolt = must(ops.component.create({ name: "Bolt", parent: frame }, meta(ops, "bolt"))).component!;
     box(ops, "Shank", [4, 4, 10]);
@@ -850,7 +850,7 @@ describe("mp:code-review fixes for occurrences (plan A1)", () => {
     expect(ops.getState().components!.some((c) => c.id === bolt)).toBe(true);
 
     // Multi-placed parent requires path for world move / in_place copy / reparent / mirror, and validates parent_path.
-    const ops2 = new PilotCadOps(kernel, solver);
+    const ops2 = new DesignOps(kernel, solver);
     const axle = must(ops2.component.create({ name: "Axle" }, meta(ops2, "axle"))).component!;
     const wheel = must(ops2.component.create({ name: "Wheel", parent: axle }, meta(ops2, "wheel"))).component!;
     box(ops2, "Rim", [10, 10, 5]);
@@ -863,7 +863,7 @@ describe("mp:code-review fixes for occurrences (plan A1)", () => {
   });
 
   it("clips long paste_new names, guards direct amend on occurrence.copy, and restores activePath on activate retry", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const longName = "A".repeat(126);
     const c = must(ops.component.create({ name: longName }, meta(ops, "long name"))).component!;
     box(ops, "B", [10, 10, 5]);

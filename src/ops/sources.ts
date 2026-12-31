@@ -16,7 +16,7 @@
 
 import type { EntityRef } from "../log/document.js";
 import { patternSource } from "./bodyPattern.js";
-import { makerStep } from "./roles.js";
+import { IMPORTED_FACE, makerStep } from "./roles.js";
 
 /** The `decided` key the sources are recorded under. */
 export const SOURCES = "sources";
@@ -37,8 +37,6 @@ export interface SourceLookup {
 }
 
 const ASSET = /^assets\/([0-9a-f]{64})\.step$/u;
-/** An imported face's role as the import names it (replicad.ts readStep). */
-const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
 /** How far a role is followed through the steps that kept it: deeper chains name no import. */
 const MAX_DEPTH = 32;
 

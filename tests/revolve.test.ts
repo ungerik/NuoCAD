@@ -4,17 +4,17 @@
 // axis turned by θ sweeps A·r·θ; a curve of length L sweeps L·r·θ.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
-const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
-const volume = (ops: PilotCadOps, name: string) => measures(ops, name).volume_mm3!;
-const area = (ops: PilotCadOps, name: string) => measures(ops, name).area_mm2;
-const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const measures = (ops: DesignOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const volume = (ops: DesignOps, name: string) => measures(ops, name).volume_mm3!;
+const area = (ops: DesignOps, name: string) => measures(ops, name).area_mm2;
+const topology = (ops: DesignOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
 const π = Math.PI;
 
 /** What a refused call says. */
@@ -26,7 +26,7 @@ function refusal(r: Result<unknown>): string {
 
 /** A sketch on XY with the rectangle `p0`–`p1` (its sides l1…l4 as the rectangle draws them) and, with `axis`, a
  *  construction line along y through x = `axis`. Returns the sketch's step id and the axis line's id. */
-function profile(ops: PilotCadOps, name: string, p0: P2, p1: P2, axis?: number): { sketch: string; line?: string } {
+function profile(ops: DesignOps, name: string, p0: P2, p1: P2, axis?: number): { sketch: string; line?: string } {
   const sketch = must(ops.sketch.create({ plane: "XY", name }, meta(ops, `${name}`))).feature;
   must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the profile")));
   const line = axis === undefined ? undefined : must(ops.sketch.line({ points: [[axis, -5], [axis, 15]], construction: true }, meta(ops, "the axis"))).created!.curves![0]!;
@@ -35,8 +35,8 @@ function profile(ops: PilotCadOps, name: string, p0: P2, p1: P2, axis?: number):
 }
 
 /** The ring x 5…10, y 0…10 on XY (area 50, centroid 7.5 from the y axis): 750π a full turn. */
-function ring(): { ops: PilotCadOps; sketch: string; line: string } {
-  const ops = new PilotCadOps(kernel, solver);
+function ring(): { ops: DesignOps; sketch: string; line: string } {
+  const ops = new DesignOps(kernel, solver);
   const { sketch, line } = profile(ops, "Ring", [5, 0], [10, 10], 0);
   return { ops, sketch, line: line! };
 }
@@ -68,7 +68,7 @@ describe("solid.revolve", () => {
 
   // Each profile is turned on its own and the rings are joined into one body: 750π and, x 20…25 on the same height, 2,250π.
   it("turns two profiles that do not touch into one body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { feature } = must(ops.sketch.create({ plane: "XY", name: "Rings" }, meta(ops, "two profiles")));
     for (const x of [5, 20]) must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 5, 10] }, meta(ops, "a profile")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -207,16 +207,16 @@ describe("a revolve's direction (upstream #35044)", () => {
 });
 
 describe("a profile past the revolve axis (upstream #36303)", () => {
-  const says = (draw: (ops: PilotCadOps) => void, axis: unknown = "y") => {
-    const ops = new PilotCadOps(kernel, solver);
+  const says = (draw: (ops: DesignOps) => void, axis: unknown = "y") => {
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch"))).feature;
     draw(ops);
     must(ops.sketch.finish({}, meta(ops, "done")));
     const r = ops.solid.revolve({ sketch, axis }, meta(ops, "about y"));
     return r.ok ? "built" : `${r.error.what} ${JSON.stringify(r.error.context)}`;
   };
-  const rect = (left: number, right: number) => (ops: PilotCadOps) => void must(ops.sketch.rectangleTwoPoint({ p0: [left, 0], p1: [right, 20] }, meta(ops, "a rectangle")));
-  const circle = (x: number) => (ops: PilotCadOps) => void must(ops.sketch.circleCenter({ center: [x, 5], radius: 5 }, meta(ops, "a circle")));
+  const rect = (left: number, right: number) => (ops: DesignOps) => void must(ops.sketch.rectangleTwoPoint({ p0: [left, 0], p1: [right, 20] }, meta(ops, "a rectangle")));
+  const circle = (x: number) => (ops: DesignOps) => void must(ops.sketch.circleCenter({ center: [x, 5], radius: 5 }, meta(ops, "a circle")));
 
   it("is refused with how far past it reaches and where, on the side it reaches less far", () => {
     expect(says(rect(-3, 10))).toMatch(/the profile crosses the revolve axis: it reaches 3 mm past it, near \(-3, (0|20)\)/);
@@ -245,7 +245,7 @@ describe("surface.revolve", () => {
   // a closed full turn stays a surface body unless stays_surface is false (upstream's default); fails_when=caps are
   // added, the faces lose their curve roles, or a closed turn becomes a solid unasked; why_new=T3; seam=revolveSheet.
   it("turns curves into a surface", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const sketch = must(ops.sketch.create({ plane: "XY", name: "Profile" }, meta(ops, "the profile"))).feature;
     const l = must(ops.sketch.line({ points: [[5, 0], [10, 0], [10, 10]] }, meta(ops, "an L"))).created!.curves!;
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [25, 10] }, meta(ops, "a box section")));

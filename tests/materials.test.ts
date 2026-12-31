@@ -5,7 +5,7 @@
 // centre of mass cases of crates/engine/src/tests.rs. tests/material-card.test.ts has the engineering card's checks.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { BUILT_IN, materialDecidedError } from "../src/ops/materials.js";
 import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
@@ -13,31 +13,31 @@ type Row = Record<string, unknown> & { definition: string; material: string; mas
 type Bom = { rows: Row[]; total_mass_g?: number | null; mass: boolean; text?: string };
 type Center = { center: number[]; volume: number; mass_g: number; bodies: { body: string; path?: string[]; center: number[]; volume: number; material: string; mass_g: number }[]; without_material: string[]; skipped: { body: string; reason: string }[] };
 
-const design = () => new PilotCadOps(kernel, solver);
-const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
-const no = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => {
+const design = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const no = (ops: DesignOps, id: string, params: Record<string, unknown>) => {
   const before = ops.revision, e = refused(ops.execute(id, params, meta(ops, id)), "BadParams");
   expect(ops.revision, `${id} ${JSON.stringify(params)}`).toBe(before);
   return e.what;
 };
-const read = <T>(ops: PilotCadOps, id: string, params: Record<string, unknown> = {}) => must(ops.read(id, params)) as T;
-const props = (ops: PilotCadOps, component: unknown = "root", more: Record<string, unknown> = {}) => must(ops.component.properties({ component, ...more } as never));
-const center = (ops: PilotCadOps, params: Record<string, unknown> = {}) => read<Center>(ops, "inspect.center_of_mass", params);
-const block = (ops: PilotCadOps, name: string, corner: [number, number, number], size: [number, number, number]) => run(ops, "solid.box", { length: size[0], width: size[1], height: size[2], corner, operation: "new", name });
-const cube = (ops: PilotCadOps, name: string, x = 0) => block(ops, name, [x, 0, 0], [10, 10, 10]);
-const part = (ops: PilotCadOps, name: string, parent = "root") => run(ops, "component.create", { name, parent }).component!;
+const read = <T>(ops: DesignOps, id: string, params: Record<string, unknown> = {}) => must(ops.read(id, params)) as T;
+const props = (ops: DesignOps, component: unknown = "root", more: Record<string, unknown> = {}) => must(ops.component.properties({ component, ...more } as never));
+const center = (ops: DesignOps, params: Record<string, unknown> = {}) => read<Center>(ops, "inspect.center_of_mass", params);
+const block = (ops: DesignOps, name: string, corner: [number, number, number], size: [number, number, number]) => run(ops, "solid.box", { length: size[0], width: size[1], height: size[2], corner, operation: "new", name });
+const cube = (ops: DesignOps, name: string, x = 0) => block(ops, name, [x, 0, 0], [10, 10, 10]);
+const part = (ops: DesignOps, name: string, parent = "root") => run(ops, "component.create", { name, parent }).component!;
 /** The one body `make` adds. */
-const added = (ops: PilotCadOps, make: () => unknown): string => {
+const added = (ops: DesignOps, make: () => unknown): string => {
   const names = () => ops.getState().bodies.map((b) => b.name), before = names();
   make();
   return names().find((n) => !before.includes(n))!;
 };
-const assign = (ops: PilotCadOps, material: string, ...bodies: string[]) => run(ops, "material.assign", { material, bodies });
+const assign = (ops: DesignOps, material: string, ...bodies: string[]) => run(ops, "material.assign", { material, bodies });
 /** What `body` shows in the view. */
-const shown = (ops: PilotCadOps, body: string) => ops.displayBodies().find((b) => b.name === body)?.looks?.body;
+const shown = (ops: DesignOps, body: string) => ops.displayBodies().find((b) => b.name === body)?.looks?.body;
 /** Gives the body a step made another name. */
-const rename = (ops: PilotCadOps, made: OpResult, name: string) => must(ops.amend(made.feature!, { name }, meta(ops, "a new name")));
-const materialsOf = (ops: PilotCadOps) => Object.fromEntries(props(ops).bodies.map((b) => [b.name, b.material]));
+const rename = (ops: DesignOps, made: OpResult, name: string) => must(ops.amend(made.feature!, { name }, meta(ops, "a new name")));
+const materialsOf = (ops: DesignOps) => Object.fromEntries(props(ops).bodies.map((b) => [b.name, b.material]));
 
 describe("material.list and material.inspect", () => {
   it("lists upstream's fourteen materials with their densities, then the design's", () => {
@@ -184,7 +184,7 @@ describe("material.assign", () => {
   });
 
   // Finishing the sketch builds the body and its copies after every material step logged before it.
-  it.each<[string, (ops: PilotCadOps, copied: () => string) => void]>([
+  it.each<[string, (ops: DesignOps, copied: () => string) => void]>([
     ["the body left out after it was copied", (ops, copied) => (copied(), run(ops, "body.mass", { body: "Bar", include: false }))],
     ["a copy of a body left out counted again", (ops, copied) => {
       run(ops, "body.mass", { body: "Bar", include: false });
@@ -205,8 +205,8 @@ describe("material.assign", () => {
     }],
   ])("stays as it is when the body's sketch is opened again: %s", (_, make) => {
     for (const copy of [
-      (ops: PilotCadOps) => run(ops, "solid.pattern.rectangular", { bodies: ["Bar"], dir1: [1, 0, 0], count1: 2, spacing1: 20 }),
-      (ops: PilotCadOps) => run(ops, "solid.move", { bodies: ["Bar"], translate: [20, 0, 0], copy: true }),
+      (ops: DesignOps) => run(ops, "solid.pattern.rectangular", { bodies: ["Bar"], dir1: [1, 0, 0], count1: 2, spacing1: 20 }),
+      (ops: DesignOps) => run(ops, "solid.move", { bodies: ["Bar"], translate: [20, 0, 0], copy: true }),
     ]) {
       const ops = design();
       const sketch = box(ops, { p1: [10, 10], distance: 10, name: "Bar" }).sketch.feature!;
@@ -268,7 +268,7 @@ describe("material steps of a file or of a changed history", () => {
     assign(ops, "Steel", "A");
     const entries = ops.entries().map((e) => structuredClone(e.entry));
     (entries.at(-1) as unknown as { decided: unknown }).decided = { material: 5 };
-    const state = PilotCadOps.fromEntries(kernel, solver, entries).getState();
+    const state = DesignOps.fromEntries(kernel, solver, entries).getState();
     expect(state.steps.filter((s) => s.status === "failed").map((s) => s.command)).toEqual(["material.assign"]);
     expect(state.requirements).toMatchObject({ pass: 1, unknown: 0 });
   });
@@ -383,7 +383,7 @@ describe("mass and centre of mass", () => {
     cube(ops, "Shaft", 20);
     const before = props(ops, component);
     expect(run(ops, "body.mass", { body: "Bearing", mass: 0.25 }).material).toEqual({ bodies: ["Bearing"], include: true, mass: 0.25 });
-    const check = (o: PilotCadOps, name: string) => {
+    const check = (o: DesignOps, name: string) => {
       const p = props(o, component), row = p.bodies.find((b) => b.name === name)!;
       expectClose([p.total.mass_g, row.mass_g!, p.total.center_of_mass![0]], [251.29, 250, (250 * 5 + 1.29 * 25) / 251.29]);
       // It keeps its material and its density, and its centre of mass is its shape's.
@@ -425,7 +425,7 @@ describe("mass and centre of mass", () => {
     run(ops, "solid.pattern.rectangular", { bodies: ["Bolt"], dir1: [0, 1, 0], count1: 2, spacing1: 20 });
     run(ops, "solid.move", { bodies: ["Bolt"], translate: [0, 40, 0], copy: true });
     run(ops, "solid.mirror", { bodies: ["Bolt"], plane: "YZ" });
-    const grams = (o: PilotCadOps, c = component) => props(o, c).bodies.map((b) => Number(b.mass_g!.toFixed(6)));
+    const grams = (o: DesignOps, c = component) => props(o, c).bodies.map((b) => Number(b.mass_g!.toFixed(6)));
     for (const o of [ops, reopened(ops)]) expect(grams(o)).toEqual([2930, 2930, 2930, 2930]);
     run(ops, "component.activate", { component: "root" });
     // The original's mass set anew is its own; an independent copy of the component has each body's as it is.
@@ -467,14 +467,6 @@ describe("mass and centre of mass", () => {
     run(ops, "solid.split_body", { body: "Cable", plane: { origin: [0, 0, 5], normal: [0, 0, 1] } });
     expect(left()).toHaveLength(3);
     expectClose(props(ops).total.mass_g, 1.29 * 1.5);
-    // A mirror saved before #39806 was ported says nothing of it: its copy counts, as it did.
-    const saved = (text: string) => {
-      expect(text).toContain('"left_out":true');
-      return text.replaceAll(',"left_out":true', "").replaceAll('"left_out":true,', "");
-    };
-    const old = reopened(ops, { edit: saved });
-    expect(old.entries()).not.toEqual(ops.entries());
-    expect(props(old).left_out).toHaveLength(2);
     expect(props(reopened(ops)).left_out).toHaveLength(3);
   });
 
@@ -497,7 +489,7 @@ describe("mass and centre of mass", () => {
     for (const o of [ops, reopened(ops)]) expect([...(props(o).left_out ?? [])].sort()).toEqual([direct, "Other"]);
   });
 
-  it("leaves the opposite hand of a body left out of the mass out too, but not in a design saved before", () => {
+  it("leaves the opposite hand of a body left out of the mass out too", () => {
     const ops = design();
     part(ops, "Arm");
     cube(ops, "Cable");
@@ -515,9 +507,6 @@ describe("mass and centre of mass", () => {
     expect(props(changed).left_out).toEqual(["Cable"]);
     must(changed.amend(other, { source }, meta(changed, "the cable again")));
     for (const o of [changed, reopened(changed)]) expect(props(o).left_out).toEqual(["Cable", "Renamed"]);
-    const old = reopened(ops, { edit: (text) => text.replaceAll('"decided":{"left_out":true},', "").replaceAll(',"decided":{"left_out":true}', "") });
-    expect(old.entries()).not.toEqual(ops.entries());
-    expect(props(old).left_out).toEqual(["Cable"]);
   });
 
   it("leaves out joined copies of one body left out, but not those of several joined, nor a pattern of features (upstream)", () => {
@@ -602,7 +591,7 @@ describe("mass and centre of mass", () => {
 /** A frame holding two steel blocks, 100 × 50 × 10 (392.5 g each), and a bracket: an aluminium plate, 40 × 20 × 3
  *  (6.48 g), and a steel cube of 10 (7.85 g); 799.33 g together. In the design also a second bracket, a spacer nobody
  *  gave a material (1.29 g) and grease, which has no bodies (upstream bom_tests.rs `frame`). */
-function frame(): PilotCadOps {
+function frame(): DesignOps {
   const ops = design();
   part(ops, "Frame");
   const b = part(ops, "Block", "Frame");

@@ -11,10 +11,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filterEdition, generateModule, parseCliArgs, renderMarkdown, resolveTutorialLink } from "../scripts/gen-mcp-tutorial.js";
 import { useAgent } from "../src/ui/agent/agent.js";
-import { closeMcpTutorial, configureMcpTutorial, detectMcpEdition, openMcpTutorial, renderMcpTutorialHtml, renderMcpTutorialView, useMcpTutorial } from "../src/ui/mcpTutorial.js";
+import { closeMcpTutorial, configureMcpTutorial, detectMcpEdition, openMcpTutorial, renderMcpTutorialView, useMcpTutorial } from "../src/ui/mcpTutorial.js";
 import { statusCards } from "../src/ui/mcpTutorialTemplate.js";
 import { DEFAULT_COMPUTE, setComputeEnv, setComputeSettings, useCompute } from "../src/ui/compute.js";
-import { ComputePage } from "../src/ui/dialogs/ComputePage.js";
 import { McpTutorialWindow } from "../src/ui/dialogs/McpTutorialWindow.js";
 import { version } from "../src/version.js";
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
@@ -175,7 +174,7 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
   // The web edition shows the bridge address the user set, the allowedOrigins caveat on a non-default origin, and
   // the tab's live pairing state.
   it("customizes the HTML tutorial to Web with live bridge settings and custom origin hint", () => {
-    const html = renderMcpTutorialHtml({
+    const { fullHtml: html } = renderMcpTutorialView({
       edition: "web",
       theme: "dark",
       bridgeUrl: "http://127.0.0.1:8766/",
@@ -201,7 +200,7 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
   it("customizes the HTML tutorial to Electron using live listener port and without web bridge pairing steps", () => {
     setComputeSettings({ agentAccess: true, agentPort: 8768 });
     useAgent.setState({ server: { state: "listening", port: 8770, linked: true, sessions: 1 }, link: { state: "linked" } });
-    const html = renderMcpTutorialHtml({
+    const { fullHtml: html } = renderMcpTutorialView({
       edition: "electron",
       theme: "light",
       appName: "Wingwright Studio",
@@ -242,7 +241,7 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
   it("keeps a configured endpoint URL one shell word in the copied commands", () => {
     const mcpUrl = "https://example.test/'team(1)'/mcp";
     for (const edition of ["web", "electron"] as const) {
-      const html = renderMcpTutorialView({ edition, mcpUrl }).fullHtml;
+      const { fullHtml: html } = renderMcpTutorialView({ edition, mcpUrl });
       const line = html.match(/codex mcp add nuocad --url (.*?) --bearer-token-env-var NUOCAD_MCP_TOKEN/)?.[1];
       expect(line).toBe(`'https://example.test/'\\''team(1)'\\''/mcp'`);
       // The shell reads it back as the one URL configured.

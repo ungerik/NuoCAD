@@ -1,5 +1,4 @@
-//! What a curve in space is, told from points along it. Translated from src/kernel/replicad.ts: `circumcenter`,
-//! `namedCurve`, `liftCurve` and the exact readings of `curveOf`.
+//! What a curve in space is, told from points along it.
 
 use crate::vec3::{along, cross, dist, dot, length, scale, sub, unit_or_zero};
 use nuocad_kernel_api::{EdgeCurve, Vec3};

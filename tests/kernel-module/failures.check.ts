@@ -3,14 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 import { KernelFailure, type Body, type Topology, type Vec3 } from "../../src/kernel/types.js";
-import { FLAT } from "./exercise.js";
+import { at, FLAT, roled } from "./exercise.js";
 import { failureOf, MODULE_FOLDER, openModule } from "./module.js";
 import { namedStackOf } from "../../scripts/kernel/symbols.js";
 
 const cube = { op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT } as const;
 
 describe("a failure", () => {
-  it("is a KernelFailure as today's adapter throws, with the module's record behind it", async () => {
+  it("is a KernelFailure with the module's record behind it", async () => {
     const kernel = await openModule(), { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
     const why = (() => {
       try {
@@ -25,9 +25,8 @@ describe("a failure", () => {
 
   // The boolean of tests/primitives.test.ts that "takes the whole body". A body with a ball's face is copied another way.
   it.each([["a cylinder", false], ["one with a ball's dent", true]])("of a boolean names the faces of %s that OCCT blames", async (_, dented) => {
-    const kernel = await openModule(), at = (origin: Vec3) => ({ ...FLAT, origin });
+    const kernel = await openModule();
     const box = (corner: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(corner));
-    const roled = ({ body, topology }: { body: Body; topology: Topology }) => ({ body, faceRoles: topology.faces.map((f) => f.role) });
     const cut = (target: { body: Body; topology: Topology }, tool: { body: Body; topology: Topology }) => {
       const { body, topology } = kernel.boolean("cut", roled(target), [roled(tool)]);
       return { body: body!, topology };

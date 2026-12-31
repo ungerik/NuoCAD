@@ -6,6 +6,9 @@
  *  step is amended, so a reference to it is refused (cadops.ts numberedRole). */
 export const POSITIONAL_ROLE = /(^|[:|(@+])(face|edge|vertex):\d+(?=$|[|)#@+])/;
 
+/** An imported face's role as the import names it (`readStep`). */
+export const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
+
 /** What a pattern writes between its step and the place of a copy (`<step>~3`, `<step>~3.2`; bodyPattern.ts patternMaker). */
 export const PLACE_MARK = "~";
 

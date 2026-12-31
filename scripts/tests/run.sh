@@ -386,7 +386,7 @@ make_file() { mkdir -p "$D/kernel/build/sketch"; printf 'wasm %s\n' "$1" > "$D/k
 make_file "$SOLVER"
 expect "sketch-file: --check finds the file" 0 "" -- "$FILE" --check
 expect "sketch-file: --pack uploads nothing" 0 "nothing was uploaded" -- "$FILE" --pack
-expect "sketch-file: --publish asks for the owner's word" 1 "the owner's to decide" -- "$FILE" --publish
+expect "sketch-file: --publish asks for the file's name" 1 "with NUOCAD_SKETCH_PUBLISH=$SOLVER" -- "$FILE" --publish
 mkdir -p "$TMP/releases"; cp -R "$D/kernel/build/sketch-release" "$TMP/releases/sketch-solver-$SOLVER"; rm -rf "$D/kernel/build/sketch"
 expect "sketch-file: fetches the release of its name" 0 "sketch solver $SOLVER in" -- "$FILE"
 expect "sketch-file: ... whole" 0 "" -- sh -c "grep -qx 'wasm $SOLVER' '$D/kernel/build/sketch/nuocad-sketch.wasm' && grep -q 'MIT License' '$D/kernel/build/sketch/LICENCES.txt'"
@@ -414,7 +414,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "bun $S/kernel/occt-classes.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1568,7 +1568,6 @@ expect "sources: verify refuses a file sources.txt does not name" 1 "does not na
 # an empty list; seam=none; no_claim=fetch over the network.
 mkdir -p "$TMP/lgpl-empty" && printf '\n' > "$TMP/lgpl-empty/sources.txt"
 expect "sources: verify refuses a sources.txt that names no archive" 1 "names no archive" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl-empty"
-expect "sources: node_modules holds the library versions sources.txt is for" 0 "" -- "$S/lgpl-sources.sh" installed
 expect "sources: an unknown command exits 2 with usage" 2 "usage: scripts/lgpl-sources.sh" -- "$S/lgpl-sources.sh" bogus
 
 elif part 10; then
@@ -1706,8 +1705,8 @@ export GH_ASKED="$TMP/gh.asked"; : > "$GH_ASKED"
 publish() { env PATH="$TMP/ghbin:$PATH" "$K/publish.sh" "$@"; }
 asked_nothing() { [ ! -s "$GH_ASKED" ]; }
 expect "publish: without --publish it packs and uploads nothing" 0 "nothing was uploaded" -- publish
-expect "publish: --publish alone is refused" 1 "the owner's to decide" -- publish --publish
-expect "publish: ... and with another module's name" 1 "set NUOCAD_KERNEL_PUBLISH=$KID" -- env NUOCAD_KERNEL_PUBLISH=0123456789abcdef PATH="$TMP/ghbin:$PATH" "$K/publish.sh" --publish
+expect "publish: --publish alone is refused" 1 "with NUOCAD_KERNEL_PUBLISH=$KID" -- publish --publish
+expect "publish: ... and with another module's name" 1 "with NUOCAD_KERNEL_PUBLISH=$KID" -- env NUOCAD_KERNEL_PUBLISH=0123456789abcdef PATH="$TMP/ghbin:$PATH" "$K/publish.sh" --publish
 export NUOCAD_KERNEL_PUBLISH="$KID"
 echo change > "$D/note.txt"
 expect "publish: refuses a checkout with changes" 1 "changes that are not committed" -- publish --publish
@@ -1715,7 +1714,7 @@ kg add -A && kg commit -q -m "fixture: not on main"
 expect "publish: refuses a commit that is not on main" 1 "not on origin/main" -- publish --publish
 kg reset -q --hard origin/main
 expect "publish: none of these asked GitHub for anything" 0 "" -- asked_nothing
-expect "publish: with the owner's word it makes the release" 0 "" -- publish --publish
+expect "publish: with the module's name it makes the release" 0 "" -- publish --publish
 made() { grep "^gh release create kernel-$KID " "$GH_ASKED" | grep "nuocad-kernel-$KID.tar.gz " | grep "nuocad-kernel-$KID-symbols.tar.gz " | grep "$A.tar.gz " | grep "SHA256SUMS " | grep -q -- "--latest=false"; }
 expect "publish: ... with its four files, and not as the latest" 0 "" -- made
 : > "$GH_ASKED"
@@ -1767,7 +1766,7 @@ for s in module-id fetch publish source-archive newest; do
   expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help
   expect "$s.sh: unknown flag exits 2 with usage" 2 "usage: scripts/kernel/$s.sh" -- "$K/$s.sh" --no-such-flag
 done
-# The first published module needs the owner's word, so nothing that runs by itself may name the script or its switch.
+# A module is published by hand from main, after the merge, so nothing that runs by itself may name the script or its switch.
 # (The kernel lane packs and checks the files, which uploads nothing.)
 expect "publish: no workflow and no lane makes a release with it" 1 "" -- grep -rlE 'publish\.sh.*--publish|NUOCAD_KERNEL_PUBLISH' "$ROOT/.github" "$ROOT/package.json" "$S/test.sh" "$S/kernel/lane-occt.sh" "$S/kernel/dev.sh" "$S/kernel/newest.sh" "$S/kernel/source-archive.sh"
 fi

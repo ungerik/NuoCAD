@@ -9,8 +9,8 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
 [kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
-module; replicad can still be chosen until step KM4 (removing replicad). The types cover every operation, and since step KM2
-(moving the operations) the module has all 75 methods (`MODULE_METHODS` in [`src/kernel/module.ts`](../src/kernel/module.ts))
+module, and step KM4 (removing replicad) took out the kernel before it. The types cover every operation, and since step KM2
+(moving the operations) the module has all 75 methods (`METHODS` in [`src/kernel/requests.ts`](../src/kernel/requests.ts))
 and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
 [rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
 [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). Where "built" and "planned" differ below, "planned" is
@@ -149,7 +149,7 @@ every session and id. Releasing and closing then do nothing. No body survives. A
 `initModuleKernel`, or `reload` given to `ModuleKernel`) starts again with `restart()`: a new instance and session, without
 bodies. `initKernel` keeps the compiled file for the restart; `initModuleKernel` loads its source again. `crashed` says how it ended, `restarted` how often it began again, and a body from
 before is refused as not of this kernel. Until then it refuses every call. Whoever keeps a design builds it anew:
-`CadRuntime.request` does all of it, `PilotCadOps.rebuild` the last part (`src/kernel/restarts.ts`).
+`CadRuntime.request` does all of it, `DesignOps.rebuild` the last part (`src/kernel/restarts.ts`).
 
 ## Exact bodies and mesh bodies
 
@@ -168,15 +168,15 @@ other. Mesh booleans are no part of the module.
 
 ## What JSON cannot carry
 
-A request crosses as JSON with buffers beside it, and so does the answer (`src/kernel/client/crossing.ts`,
+A request crosses as JSON with buffers beside it, and so does the answer (`src/kernel/client/jsonBuffers.ts`,
 `kernel/api/src/buffer.rs` and `json.rs`). Each case where JSON would lose something has an answer:
 
 | Case | On the way in | On the way out |
 |---|---|---|
-| A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/crossing.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
+| A number that is not finite, which JSON writes as `null` | The client refuses the request and names the place: "every number must be finite, and `profiles.0.outer.segments.2.to.1` is not". One exception: the lists of midpoints by which edges are picked (`edges` and `holes`, `PICKED` in `src/kernel/client/jsonBuffers.ts`), where the operation itself answers that no edge is there; they cross as `null`. A single point (`at` of `edgeCurve`, `edgePieces`, `edgesAt` and a patch's edge) is refused like any other number | The answer becomes a failure of kind `notBuilt`, "the kernel measured something that is not a finite number", with the place in its debug record, and the bodies it had made are freed. A `null` in an answer therefore always means what its type says |
 | Bulk numbers and files: `Float32Array`, `Float64Array`, `Uint32Array`, `Uint8Array` | Beside the text, which says `{"buffer": n}` where the n-th belongs. At any depth | The same. Every one is a copy that JavaScript owns: a view would end when the module's memory grows |
 | Integers of 64 bits | None is asked for | Ids, counts and sizes stay below 2⁵³ and are numbers |
-| The sign of zero | Kept by the client of the solids module: it writes `-0`, which `JSON.stringify` alone would write as `0`. Where a whole number belongs (`WHOLE` in `crossing.ts`) it writes `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360°. The sketch solver's client still writes `0` | Kept |
+| The sign of zero | Kept by the client of the solids module: it writes `-0`, which `JSON.stringify` alone would write as `0`. Where a whole number belongs (`WHOLE` in `jsonBuffers.ts`) it writes `0`. A revolve tells them apart: in a frame, it decides whether a whole round wall's angles run from −360° to 0° or from 0° to 360°. The sketch solver's client still writes `0` | Kept |
 | Half of a surrogate pair in a text, which is no Unicode | Replaced by U+FFFD. Only names of a STEP file can hold one | Cannot occur |
 | A value left out against one that is `null` | Left out means the caller did not say; `null` is a value where the type has it | Every field is there; "none" is `null`. Fields that `GeometryKernel` leaves out are left out here too, so that both have one type |
 | A set | As an array | As an array, in a defined order |
@@ -228,7 +228,7 @@ A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
 
-The owner allowed changes to the interface on 2026-12-27. These were made over replicad's adapter too, so both have one interface:
+The owner allowed changes to the interface on 2026-12-27:
 
 | Was | Is | Why |
 |---|---|---|
@@ -260,9 +260,10 @@ the solver answers in recorded sessions. In `api.schema.json`, `Request` is the 
 In the JSON Schema, `edges` and `holes` midpoints accept `null` for a number that is not finite, and `#/$defs/done` accepts
 any `value`.
 
-Until step KM4 (replicad goes), `src/kernel/types.ts` stays written by hand and `tests/kernel-api.test.ts` checks that each of
-its types and the generated one accept each other, a body counting as its id. Four differ, all around STEP, because a body of a
-file may be a mesh. The test also checks a call of every method against the types and the schemas.
+`src/kernel/types.ts` takes its types from the generated ones since step KM4 (removing replicad): `Held` puts a body where the
+interface has a body's id, and lets nothing be changed. Five are written by hand, which `tests/kernel-api.test.ts` names: four
+around STEP, because a body of a file may be a mesh, and the tessellation, because the app paints a body's triangles. The test
+also checks a call of every method against the types and the schemas.
 
 The generated files and the client in `src/kernel/client/` are under the kernel's licence, MIT or Apache-2.0 at your choice,
 and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `requests.ts` and `types.ts` connect them
@@ -306,10 +307,12 @@ No build links OCCT libraries that were built with a patch left out unless `NUOC
 
 ## Publishing a module
 
-The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30, on the owner's yes. Each new one needs it again,
-because it gives OpenCascade, linked with NuoCAD's kernel, to others. No workflow publishes with the publishing script (the
-kernel lane runs it without `--publish` to pack and check the release files, uploading nothing,
-`scripts/kernel/lane-occt.sh`), and a test holds that.
+*(Owner, 2026-12-31.)* The module is a part of the product, so each new one is published: whoever merges a pull request that
+changes it, agent or person, publishes it from `main` right after the merge, without asking. The same goes for the sketch
+solver's file (`kernel/README.md`). The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30.
+
+No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and check the release
+files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that.
 
 - **Where:** a GitHub release `kernel-<name>` of this repository, never marked as the latest (the plan's decision 2). It holds
   the module with `LICENCES.txt`, the symbols, the source archive, and `SHA256SUMS`.
@@ -328,8 +331,7 @@ The site has the source archive among its own too (`fetch.sh --source`). Tests n
 published module for a run or, where there is none, builds it once and hands it to the run's jobs in the cache.
 
 So a pull request that changes the module is checked without publishing anything. After its merge the deployment stops at
-"the kernel module of these sources is not published". Publish from `main` as above, with the owner's yes, then re-run the
-failed jobs.
+"the kernel module of these sources is not published". Publish from `main` as above, then re-run the failed jobs.
 
 The module has no line of its own in `licenses/sources.txt`. That file is in the source archive, so a line with the archive's
 hash would change the archive it names. The app names the module's release by the module's name instead.
@@ -352,12 +354,12 @@ skip them.
 ## OCCT's newest release
 
 `scripts/kernel/newest.sh` builds the module at OCCT's newest release, runs the module's own tests and the comparison with
-replicad's adapter, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
+the module at the pinned release, and writes `kernel/build/newest.md`. The pin does not move, and a patch that does not fit the newer source is
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
 
 On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
-pass. Beside replicad's adapter on 8.0.1, 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
+pass. Beside the kernel NuoCAD had then (replicad's, on 8.0.1), 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
 liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
 faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
 that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so

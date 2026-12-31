@@ -2,6 +2,8 @@
 // user-imported custom theme CSS can leak `:root` tokens, global utility classes (`.hidden`, `.container`, `.grid`),
 // or arbitrary selectors onto an embedding host's DOM outside `.nuocad-root`.
 
+import { decodeCssEscapes, isCssWhitespace, isIdentStart, isValidEscape, skipCssEscape, skipCssString, skipIdent, skipNumberOrDimension } from "./cssTokens.js";
+
 export interface ScopeCssOptions {
   /** Keep selectors that explicitly anchor on `.nuocad-root` (e.g. `.nuocad-root`, `.dark .nuocad-root`,
    *  `[data-theme="dark"] .nuocad-root`). Set to `false` for untrusted user-imported theme CSS so selectors like
@@ -28,93 +30,6 @@ const VERBATIM_AT_RULES = new Set([
   "font-feature-values",
 ]);
 
-const NAME_ESCAPES = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\f\r])?|([^]))/g;
-
-function decodeCssEscapes(text: string): string {
-  return text.replace(NAME_ESCAPES, (_, hex?: string, ch?: string) =>
-    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : (ch ?? ""),
-  );
-}
-
-function isCssNewline(ch: string | undefined): boolean {
-  return ch === "\n" || ch === "\r" || ch === "\f";
-}
-
-function isCssWhitespace(ch: string | undefined): boolean {
-  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
-}
-
-function isValidEscape(css: string, i: number): boolean {
-  return css[i] === "\\" && i + 1 < css.length && !isCssNewline(css[i + 1]);
-}
-
-function skipCssEscape(css: string, i: number): number {
-  let j = i + 1;
-  let hexCount = 0;
-  while (j < css.length && hexCount < 6 && /[0-9a-fA-F]/.test(css[j]!)) {
-    j += 1;
-    hexCount += 1;
-  }
-  if (hexCount > 0) {
-    if (css[j] === "\r" && css[j + 1] === "\n") return j + 2;
-    if (isCssWhitespace(css[j])) return j + 1;
-    return j;
-  }
-  return Math.min(i + 2, css.length);
-}
-
-function isIdentStartChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(ch);
-}
-
-function isIdentChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[-\w\u0080-\uffff]/.test(ch);
-}
-
-function isIdentStart(css: string, i: number): boolean {
-  const ch = css[i];
-  if (isIdentStartChar(ch)) return true;
-  if (ch === "-") {
-    const next = css[i + 1];
-    return next === "-" || isIdentStartChar(next) || isValidEscape(css, i + 1);
-  }
-  return isValidEscape(css, i);
-}
-
-function skipIdent(css: string, start: number): number {
-  let i = start;
-  while (i < css.length) {
-    if (isValidEscape(css, i)) {
-      i = skipCssEscape(css, i);
-      continue;
-    }
-    if (isIdentChar(css[i])) {
-      i += 1;
-      continue;
-    }
-    break;
-  }
-  return i;
-}
-
-/** Consumes a CSS `<number-token>` / `<dimension-token>` (digits plus optional unit ident) so `0url(...)` is not
- *  mistaken for an unquoted `<url-token>`. */
-function skipNumberOrDimension(css: string, start: number): number {
-  let i = start;
-  while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  if (css[i] === "." && /[0-9]/.test(css[i + 1] ?? "")) {
-    i += 1;
-    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  }
-  if ((css[i] === "e" || css[i] === "E") && /[+-]?[0-9]/.test(css.slice(i + 1, i + 3))) {
-    i += 1;
-    if (css[i] === "+" || css[i] === "-") i += 1;
-    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
-  }
-  if (isIdentStart(css, i)) return skipIdent(css, i);
-  return i;
-}
-
 /** Consumes a CSS ident token, and if it is an unquoted `url(...)` (including CSS-escaped `url(` such as `u\72l(`),
  *  consumes the entire `<url-token>` / `<bad-url-token>` through its closing `)` per CSS Syntax Level 3 §4.3.6/§4.3.14
  *  so comment delimiters, braces, brackets, or quotes inside an unquoted URL cannot desync parsing. */
@@ -138,26 +53,6 @@ function skipIdentOrUnquotedUrl(css: string, start: number): number {
   return identEnd;
 }
 
-function skipString(css: string, start: number): number {
-  const quote = css[start];
-  let i = start + 1;
-  while (i < css.length) {
-    const ch = css[i];
-    if (ch === "\\") {
-      if (css[i + 1] === "\r" && css[i + 2] === "\n") {
-        i += 3;
-        continue;
-      }
-      i += 2;
-      continue;
-    }
-    if (isCssNewline(ch)) return i;
-    if (ch === quote) return i + 1;
-    i += 1;
-  }
-  return css.length;
-}
-
 function skipComment(css: string, start: number): number {
   const end = css.indexOf("*/", start + 2);
   return end === -1 ? css.length : end + 2;
@@ -169,7 +64,7 @@ function findMatchingBrace(css: string, openBrace: number): number {
   while (i < css.length) {
     const ch = css[i];
     if (ch === '"' || ch === "'") {
-      i = skipString(css, i);
+      i = skipCssString(css, i).end;
       continue;
     }
     if (ch === "/" && css[i + 1] === "*") {
@@ -204,7 +99,7 @@ function splitSelectorList(selectorText: string): string[] {
   while (i < selectorText.length) {
     const ch = selectorText[i];
     if (ch === '"' || ch === "'") {
-      i = skipString(selectorText, i);
+      i = skipCssString(selectorText, i).end;
       continue;
     }
     if (ch === "/" && selectorText[i + 1] === "*") {
@@ -240,7 +135,7 @@ function stripComments(text: string): string {
   while (i < text.length) {
     const ch = text[i];
     if (ch === '"' || ch === "'") {
-      const next = skipString(text, i);
+      const next = skipCssString(text, i).end;
       out += text.slice(i, next);
       i = next;
       continue;
@@ -280,7 +175,7 @@ function splitFirstCompound(selector: string): {
   while (i < selector.length) {
     const ch = selector[i];
     if (ch === '"' || ch === "'") {
-      i = skipString(selector, i);
+      i = skipCssString(selector, i).end;
       continue;
     }
     if (ch !== undefined && /[0-9]/.test(ch)) {
@@ -435,7 +330,7 @@ function stripNestedBlocks(body: string): string {
   while (i < len) {
     const ch = body[i];
     if (ch === '"' || ch === "'") {
-      i = skipString(body, i);
+      i = skipCssString(body, i).end;
       continue;
     }
     if (ch === "/" && body[i + 1] === "*") {
@@ -509,7 +404,7 @@ export function scopeCssToRoot(
     while (i < len) {
       const ch = css[i];
       if (ch === '"' || ch === "'") {
-        i = skipString(css, i);
+        i = skipCssString(css, i).end;
         continue;
       }
       if (ch === "/" && css[i + 1] === "*") {

@@ -3,8 +3,7 @@
 // as ISO 10303-21 encodes them, the body names an export gives its solids, and the gates every export passes.
 
 import { describe, expect, it } from "vitest";
-import { joinWrappedStrings } from "../src/kernel/replicad.js";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { headerLine, MAX_IMPORTED_TEXT_BYTES, placeholderName, readStepString, readStepText, stepBodyNames, stepPartProperties, stepString, withProductData, withStepHeader } from "../src/ops/step.js";
 import { importName, stepExportBodies } from "../src/ui/stepFile.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
@@ -15,8 +14,8 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const AT = () => Date.UTC(2026, 11, 20, 9, 48, 18);
 
 /** A design of two boxes: Box (40 × 30 × 20) and Peg (10 × 10 × 20 beside it). */
-function twoBoxes(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver, { now: AT });
+function twoBoxes(): DesignOps {
+  const ops = new DesignOps(kernel, solver, { now: AT });
   box(ops);
   box(ops, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return ops;
@@ -91,7 +90,7 @@ describe("file.export_step", () => {
   // and the same design giving the same bytes; fails_when=OCCT's header (its time stamp, "Open CASCADE") stays, a name
   // reaches the file as UTF-8, the schema falls back to AP214, a body's name is lost, or the export's own clock time
   // makes two exports differ; why_new=the STEP port is new;
-  // seam=file.export_step over ReplicadKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
+  // seam=file.export_step over GeometryKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
   it("writes upstream's header and each body as a named solid", () => {
     const ops = twoBoxes();
     must(ops.execute("document.metadata.set", { values: { author: "Jörg Ünger", organization: "Acme", description: "A test\nbracket" } }, meta(ops, "the design's properties")));
@@ -129,7 +128,7 @@ describe("file.export_step", () => {
     expect(one.data).not.toContain("'Box'");
     expect(refused(ops.read("file.export_step", { path: "out.step" }), "BadParams").context).toMatchObject({ pointer: "/path" });
     refused(ops.read("file.export_step", { bodies: ["Nope"] }), "UnresolvedReference");
-    refused(new PilotCadOps(kernel, solver).read("file.export_step", {}), "Disabled");
+    refused(new DesignOps(kernel, solver).read("file.export_step", {}), "Disabled");
     // Value: protects=bodies asked out of order or twice go out once each in the design's order, and a name of white space
     // alone is refused at /name; fails_when=a body asked twice is written as two solids of one name, the asked order
     // replaces the design's, or the file is named " .step"; why_new=the checks above ask each body once, by a real
@@ -145,7 +144,7 @@ describe("file.export_step", () => {
   // port is new; seam=exportGateError in file.export_step; no_claim=requirements (tests/clearance-requirements tests
   // the shared gate).
   it("refuses to export while a step does not build", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const { extrude } = box(ops);
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     const corners = must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
@@ -161,10 +160,10 @@ describe("file.export_step", () => {
   // Value: protects=a body's name reaches the file whole when it is long (OCCT wraps lines inside strings, even inside
   // one UTF-8 character) and when the body's shape is a compound (a fillet's answer, on which OCCT writes no name);
   // fails_when=a long name reads back with a line break or U+FFFD in it, or a filleted body exports as an unnamed
-  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=ReplicadKernel.writeStep,
-  // joinWrappedStrings, readStepString; no_claim=names on the faces of a body.
+  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=GeometryKernel.writeStep,
+  // readStepString; no_claim=names on the faces of a body.
   it("keeps long names and the names of filleted bodies", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const wide = "部".repeat(60);
     const long = "A".repeat(150);
     box(ops, { name: wide });
@@ -175,11 +174,6 @@ describe("file.export_step", () => {
     expect(readStepText(bytes(ex.data)).solidNames).toEqual([wide, long, "Round"]);
     expect(ex.data).not.toContain("FFFD");
     expect(ex.data).not.toContain("MANIFOLD_SOLID_BREP('',");
-    // The joiner by itself: a break inside a string goes, even inside a UTF-8 character; one outside a string, or in a
-    // comment, stays.
-    const enc = bytes("#1=X('ab\n\r\ncd');\n/* it's */\n#2=Y('");
-    const split = new Uint8Array([...enc, 0xe9, 0x83, 0x0a, 0xa8, 0x27, 0x29, 0x3b]);
-    expect(new TextDecoder().decode(joinWrappedStrings(split))).toBe("#1=X('abcd');\n/* it's */\n#2=Y('部');");
     expect(readStepString("\\X2\\90E8\n90E8\\X0\\ a\r\nb")).toBe("部部 ab");
   });
 

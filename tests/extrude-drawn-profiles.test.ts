@@ -1,14 +1,14 @@
 // An extrude's default profiles are what was drawn (upstream select_profiles' All and default_extrude_profiles, already so
 // at 0d753a90), and a default join over a projected outline and its inward offset says how to pick the rim (upstream
 // append_extrude_advice and has_projected_rim, 1dd68b6210 and 4ad76b754d, #32645, at b01cd951), called through
-// PilotCadOps as an agent calls them. The volumes are upstream's
+// DesignOps as an agent calls them. The volumes are upstream's
 // a_default_join_explains_the_offset_inside_a_projected_outline and a_default_join_ignores_a_disjoint_projected_outline.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, PROJECTED_RIM_ADVICE } from "../src/ops/cadops.js";
+import { DesignOps, PROJECTED_RIM_ADVICE } from "../src/ops/cadops.js";
 import { kernel, meta, must, reopened, solver } from "./support.js";
 
-const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3 ?? NaN;
+const volumeOf = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3 ?? NaN;
 const close = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(1e-6 * Math.max(1, Math.abs(want)));
 const lifted = (z: number) => ({ origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 const sides = ["l1", "l2", "l3", "l4"];
@@ -16,7 +16,7 @@ const sides = ["l1", "l2", "l3", "l4"];
 /** Upstream's bracket: an 80 x 50 rectangle about the origin extruded 10 mm, and RimSketch 10 mm up holding that
  *  rectangle (projected from BaseSketch, or drawn again) and its offset 4 mm in. */
 function bracket(project: boolean, side: [number, number] = [0, 0]) {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new DesignOps(kernel, solver);
   const rectangle = { center: [0, 0], corner: [40, 25] };
   must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
   must(ops.execute("sketch.rectangle.center", rectangle, meta(ops, "the bracket's outline")));
@@ -37,7 +37,7 @@ describe("an extrude's default profiles are the drawn ones", () => {
   // the rim and says nothing; the same outline drawn instead nests the offset as its hole (the rim) and says nothing;
   // fails_when=the default takes the projected outline (NuoCAD before 2026-12-18 built the rim), the advice is lost, or
   // it fires on a drawn outline or a pick; why_new=the owner's decision to follow upstream's default_extrude_profiles,
-  // and the 1dd68b6210 port; seam=replay's selectProfiles, PilotCadOps's reply; no_claim=enclosed gaps (#19963).
+  // and the 1dd68b6210 port; seam=replay's selectProfiles, DesignOps's reply; no_claim=enclosed gaps (#19963).
   it("fills the centre of a projected rim, says how to pick the rim, and nests a drawn one (#32645)", () => {
     for (const [project, pickRim, expected] of [[true, false, 49_072], [true, true, 42_928], [false, false, 42_928]] as const) {
       const { ops, sketch } = bracket(project);
@@ -82,7 +82,7 @@ describe("an extrude's default profiles are the drawn ones", () => {
   // selectProfiles, views.ts defaultMaterial.
   it("joins only what was drawn beside a projected outline, by default and with \"all\"", () => {
     for (const profiles of [undefined, "all"] as const) {
-      const ops = new PilotCadOps(kernel, solver);
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY", name: "Floor" }, meta(ops, "the floor")));
       must(ops.execute("sketch.rectangle.two_point", { p0: [-40, -25], p1: [40, 25] }, meta(ops, "the bracket's outline")));
       must(ops.sketch.finish({}, meta(ops, "done")));
@@ -106,7 +106,7 @@ describe("an extrude's default profiles are the drawn ones", () => {
   // closes (upstream select_profiles' fallback); fails_when=the default refuses or builds nothing; why_new=the
   // default_extrude_profiles port.
   it("takes the projected outline when nothing drawn closes", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
     must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 10] }, meta(ops, "a rectangle")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -120,57 +120,22 @@ describe("an extrude's default profiles are the drawn ones", () => {
   });
 });
 
-// Upstream #38069 finds the disc of a circle that touches a side a second line runs along. A design saved before it was
-// found holds steps made without it: they keep the regions they were made of, and say that the sketch has another now.
-describe("a region that an earlier version did not find", () => {
-  /** A 40 x 20 rectangle, a second line on its top side from (10.0015, 20), and a circle of radius 4 touching it at x 10. */
-  function plate() {
-    const ops = new PilotCadOps(kernel, solver);
-    const sketch = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "the plate's sketch"))).feature;
-    must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 20] }, meta(ops, "the plate")));
-    must(ops.execute("sketch.line", { points: [[10.0015, 20], [40, 20]], connect: false }, meta(ops, "a second line on its top side")));
-    must(ops.execute("sketch.circle.center", { center: [10, 16], radius: 4, connect: false }, meta(ops, "a disc under the side")));
-    must(ops.sketch.finish({}, meta(ops, "done")));
-    return { ops, sketch };
-  }
-  /** The design as an older version saved it: its steps record nothing of the touch. */
-  const older = (ops: PilotCadOps) => reopened(ops, { edit: (text) => text.replaceAll(',"touches":true', "").replaceAll('"touches":true,', "").replaceAll('"decided":{"touches":true},', "") });
-  const stepOf = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+// Upstream #38069 finds the disc of a circle that touches a side a second line runs along.
+it("takes the disc of a circle that touches a side a second line runs along", () => {
+  // A 40 x 20 rectangle, a second line on its top side from (10.0015, 20), and a circle of radius 4 touching it at x 10.
+  const ops = new DesignOps(kernel, solver);
+  const sketch = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "the plate's sketch"))).feature;
+  must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 20] }, meta(ops, "the plate")));
+  must(ops.execute("sketch.line", { points: [[10.0015, 20], [40, 20]], connect: false }, meta(ops, "a second line on its top side")));
+  must(ops.execute("sketch.circle.center", { center: [10, 16], radius: 4, connect: false }, meta(ops, "a disc under the side")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
   const disc = 16 * Math.PI, near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThan(1e-3);
-
-  it("is taken by a new extrude, and not by one saved before", () => {
-    const { ops, sketch } = plate();
-    const made = must(ops.solid.extrude({ sketch, distance: 1, name: "Plate" }, meta(ops, "every region 1 mm thick"))).feature;
-    near(volumeOf(ops, "Plate"), 800);
-    const again = reopened(ops);
-    near(volumeOf(again, "Plate"), 800);
-    expect(stepOf(again, made).warning).toBeUndefined();
-
-    const old = older(ops);
-    near(volumeOf(old, "Plate"), 800 - disc);
-    expect(stepOf(old, made).warning).toContain("which this step was made without and leaves out");
-    // Another thickness, and a save, change nothing about it.
-    must(old.amend(made, { distance: 2 }, meta(old, "2 mm thick")));
-    near(volumeOf(old, "Plate"), 2 * (800 - disc));
-    near(volumeOf(reopened(old), "Plate"), 2 * (800 - disc));
-    // Its regions chosen again are those of the sketch as it is found now.
-    must(old.amend(made, { profiles: "all" }, meta(old, "every region")));
-    near(volumeOf(old, "Plate"), 1600);
-    expect(stepOf(old, made).warning).toBeUndefined();
-    must(old.amend(made, { distance: 1 }, meta(old, "1 mm again")));
-    near(volumeOf(old, "Plate"), 800);
-  });
-
-  it("does not renumber the picks of a step saved before, nor bother one it does not reach", () => {
-    const { ops, sketch } = plate();
-    const picked = must(ops.solid.extrude({ sketch, distance: 1, name: "Disc", profiles: [{ point: [10, 13] }] }, meta(ops, "the disc"))).feature;
-    near(volumeOf(ops, "Disc"), disc);
-    const round = must(ops.solid.extrude({ sketch, distance: 1, name: "Rest", profiles: [{ point: [30, 5] }] }, meta(ops, "the plate round it"))).feature;
-    near(volumeOf(ops, "Rest"), 800 - disc);
-    const old = older(ops);
-    near(volumeOf(old, "Rest"), 800 - disc);
-    expect(stepOf(old, round).warning).toBeUndefined();
-    // The disc was no region then, so no older version made this step.
-    expect(stepOf(old, picked).status).toBe("failed");
-  });
+  must(ops.solid.extrude({ sketch, distance: 1, name: "Plate" }, meta(ops, "every region 1 mm thick")));
+  must(ops.solid.extrude({ sketch, distance: 1, name: "Disc", profiles: [{ point: [10, 13] }], operation: "new" }, meta(ops, "the disc")));
+  must(ops.solid.extrude({ sketch, distance: 1, name: "Rest", profiles: [{ point: [30, 5] }], operation: "new" }, meta(ops, "the plate round it")));
+  for (const o of [ops, reopened(ops)]) {
+    near(volumeOf(o, "Plate"), 800);
+    near(volumeOf(o, "Disc"), disc);
+    near(volumeOf(o, "Rest"), 800 - disc);
+  }
 });

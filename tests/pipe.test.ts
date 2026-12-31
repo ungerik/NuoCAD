@@ -1,10 +1,10 @@
 // solid.pipe (upstream crates/engine/src/cmd/features.rs pipe and crates/doc/src/eval.rs at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e), step W9 of docs/plans/2026-12-18-3d-sketches.md: a round pipe along planar
-// curves and 3D wires, called through PilotCadOps as an agent would. Oracle values are upstream's tests' (sketch_ux_tests.rs,
+// curves and 3D wires, called through DesignOps as an agent would. Oracle values are upstream's tests' (sketch_ux_tests.rs,
 // tests.rs, sketch_3d_frame_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { DesignOps } from "../src/ops/cadops.js";
 import { pieceLength } from "../src/kernel/spacePath.js";
 import { pathCurves } from "../src/ops/spacePath.js";
 import { placeWire, type SketchWire } from "../src/sketch/wire.js";
@@ -13,10 +13,10 @@ import { controlBeziers, fitBeziers } from "../src/sketch/wireGeom.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
-const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const measured = (ops: DesignOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
 
-function sketch3d(ops: PilotCadOps, draw: () => void): string {
+function sketch3d(ops: DesignOps, draw: () => void): string {
   const s = must(ops.sketch.create3d({ name: "Route" }, meta(ops, "a 3D sketch")));
   draw();
   must(ops.sketch.finish({}, meta(ops, "done")));
@@ -25,7 +25,7 @@ function sketch3d(ops: PilotCadOps, draw: () => void): string {
 
 describe("solid.pipe along planar curves", () => {
   it("a hollow pipe along a line on a placed plane (sketch_ux_tests.rs:1621): 800π, its centre and its box", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: { origin: [12, 23, 34], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, name: "Path" }, meta(ops, "the path's plane")));
     const l = must(ops.sketch.line({ points: [[10, 20], [40, 60]] }, meta(ops, "the path")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -41,7 +41,7 @@ describe("solid.pipe along planar curves", () => {
   });
 
   it("a pipe round a line, a tangent arc and a line (tests.rs:5114): π·3·(60 + 5π)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const l1 = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "in")));
     const a = must(ops.sketch.arcCenterPoint({ center: [30, 10], start: [30, 0], end: [40, 10] }, meta(ops, "the bend")));
@@ -56,7 +56,7 @@ describe("solid.pipe along planar curves", () => {
   });
 
   it("cuts a half-round groove where the path runs on a plate's face (tests.rs:935): π·2·40 removed", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p1: [40, 20], distance: 10, name: "Plate" });
     must(ops.sketch.create({ plane: "XY", name: "Groove" }, meta(ops, "the groove's line")));
     const l = must(ops.sketch.line({ points: [[-5, 10], [45, 10]] }, meta(ops, "across")));
@@ -66,7 +66,7 @@ describe("solid.pipe along planar curves", () => {
   });
 
   it("refuses a wall as thick as the radius, a word for a wall, an unknown curve and curves that do not meet", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const a = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "one")));
     const b = must(ops.sketch.line({ points: [[40, 0], [60, 0]] }, meta(ops, "apart")));
@@ -87,7 +87,7 @@ describe("solid.pipe along planar curves", () => {
   // Value: protects=an amend of the path after a Break of it takes the pieces it names; fails_when=the amend records no
   // splits_seen, so replay follows the Break again and the pipe keeps every piece (volume unchanged).
   it("an amend of its path after a Break of the path takes only the piece it names", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const path = must(ops.sketch.create({ plane: "XZ", name: "Path" }, meta(ops, "the path"))).feature!;
     const l = must(ops.sketch.line({ points: [[0, 0], [0, -40]] }, meta(ops, "up"))).created!.curves![0]!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -103,7 +103,7 @@ describe("solid.pipe along planar curves", () => {
   });
 
   it("follows an amend of its diameter, and undo takes the pipe back", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ", name: "Path" }, meta(ops, "the path")));
     const l = must(ops.sketch.line({ points: [[0, 0], [0, -40]] }, meta(ops, "up")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -119,7 +119,7 @@ describe("solid.pipe along planar curves", () => {
 
 describe("solid.pipe along 3D wires", () => {
   it("a line of a 3D sketch (sketch_3d_frame_tests.rs:251): 40π about (17, 32, 50)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketch3d(ops, () => must(ops.sketch.line3d({ points: [[17, 32, 45], [17, 32, 55]] }, meta(ops, "a rail"))));
     must(ops.solid.pipe({ path_sketch: "Route", path: ["w1"], diameter: 4 }, meta(ops, "a rod")));
     const m = measured(ops, "Body1");
@@ -128,7 +128,7 @@ describe("solid.pipe along 3D wires", () => {
   });
 
   it("a 3D arc (sketch_3d_frame_tests.rs:495) and a half arc whose start cap is square to it (:512)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     const s = 10 * Math.SQRT2;
     sketch3d(ops, () => {
       must(ops.sketch.arc3d({ start: [20, 0, 0], through: [s, s, 0], end: [0, 20, 0] }, meta(ops, "a quarter")));
@@ -143,7 +143,7 @@ describe("solid.pipe along 3D wires", () => {
   });
 
   it("control point splines (sketch_3d_frame_tests.rs:512, :2828): the start cap square to the curve, a parabola's length", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketch3d(ops, () => {
       must(ops.sketch.spline3dControlPoint({ points: [[0, 0, 0], [0, 0, 4], [4, 0, 8], [10, 0, 8]] }, meta(ops, "a hook")));
       must(ops.sketch.spline3dControlPoint({ points: [[-20, 0, 20], [0, 0, -20], [20, 0, 20]] }, meta(ops, "a parabola")));
@@ -155,7 +155,7 @@ describe("solid.pipe along 3D wires", () => {
   });
 
   it("a bent line and a fit spline joined at a corner (sketch_ux_tests.rs:1647)", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketch3d(ops, () => {
       must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 30], [20, 0, 30]] }, meta(ops, "an L")));
       must(ops.sketch.spline3d({ points: [[20, 0, 30], [35, 10, 35], [50, 0, 50]] }, meta(ops, "on")));
@@ -169,7 +169,7 @@ describe("solid.pipe along 3D wires", () => {
   });
 
   it("chains a planar curve and a 3D wire of the same sketch end to end", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Route" }, meta(ops, "a sketch")));
     must(ops.execute("sketch.options", { sketch_3d: true }, meta(ops, "3D on")));
     const l = must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "along the floor")));
@@ -183,7 +183,7 @@ describe("solid.pipe along 3D wires", () => {
   // (cadops) and by replay (pathCurves, for a step recorded before the check). Without it the point has no pieces,
   // chainPath leaves it out, and the pipe lands along the line alone as if the point were not listed.
   it("refuses a 3D point in a pipe's or a sweep's path, naming it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     sketch3d(ops, () => {
       must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 30]] }, meta(ops, "a rail")));
       expect(must(ops.sketch.point3d({ point: [0, 0, 30] }, meta(ops, "a point at its end"))).created!.wires).toEqual(["q1"]);
@@ -205,7 +205,7 @@ describe("solid.pipe along 3D wires", () => {
   // nothing); why_new=W2 promotion and W9 paths were tested apart, no pipe or sweep followed a promoted curve; seam=none;
   // no_claim=promoted splines and ellipses (exact Bézier pieces).
   it("follows a circle stood up off its plane by a world move as its exact circle", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Route" }, meta(ops, "a flat sketch")));
     const c = must(ops.sketch.circleCenter({ center: [10, 10], radius: 10 }, meta(ops, "a ring"))).created!.curves![0]!;
     must(ops.execute("sketch.move", { entities: [c], spatial: { rotation: [90, 0, 0] } }, meta(ops, "stood up on XZ")));
@@ -225,7 +225,7 @@ describe("solid.pipe amends refused", () => {
   // fails_when=amendError's solid.pipe branch goes and the amend lands a pipe step that fails on replay (the body gone);
   // why_new=pipe amend tests send only good paths; seam=none; no_claim=the wording of the refusal beyond the curve id.
   it("refuses an amend of the path to an unknown curve or another sketch, leaving the pipe as it was", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -240,7 +240,7 @@ describe("solid.pipe amends refused", () => {
   // Protects the amend's check of Target Bodies, as Edit Extrude's: a body no one holds and a body made after the pipe
   // are refused with nothing changed. Without it the amend lands and the pipe step fails on replay, its body gone.
   it("refuses an amend of its targets to a body no one holds or one made after it", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -256,7 +256,7 @@ describe("solid.pipe amends refused", () => {
   // Protects the amend's check of the pipe's body name: a name another body holds, and no name for a new body, are
   // refused. Without it the amend lands and the pipe step fails on replay over the clash, its body gone.
   it("refuses an amend of its name to another body's name, or to no name for a new body", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     box(ops, { p0: [100, 0], p1: [110, 10], name: "Plate" });
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
@@ -294,7 +294,7 @@ describe("the exact pieces of 3D splines", () => {
 // OCCT builds a tube that passes through itself and calls it valid. Cutting the bore out of one crashed the kernel for
 // every later step (60 mm wide with a 1.5 mm wall on a bend of 15 mm), or left most of the bore's material in (32 mm).
 describe("solid.pipe refuses what crosses itself", () => {
-  type Bend = (ops: PilotCadOps) => string[];
+  type Bend = (ops: DesignOps) => string[];
   /** Up 40, a half circle of radius 15 and down 40: 80 + 15π long. */
   const arch: Bend = (ops) => {
     must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 40]] }, meta(ops, "up")));
@@ -303,13 +303,9 @@ describe("solid.pipe refuses what crosses itself", () => {
     return ["w1", "w2", "w3"];
   };
   const length = 80 + 15 * Math.PI;
-  const lines = (...points: [number, number, number][]): Bend => (ops) => {
-    must(ops.sketch.line3d({ points }, meta(ops, "the legs")));
-    return points.slice(1).map((_, i) => `w${i + 1}`);
-  };
   /** A route in a 3D sketch, and a pipe along it. */
-  const piped = (route: Bend, params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const piped = (route: Bend, params: Record<string, unknown>, before?: (ops: DesignOps) => unknown) => {
+    const ops = new DesignOps(kernel, solver);
     before?.(ops);
     let path: string[] = [];
     sketch3d(ops, () => (path = route(ops)));
@@ -321,7 +317,7 @@ describe("solid.pipe refuses what crosses itself", () => {
     must(ops.sketch.line3d({ points: [[0, -40, 0], [0, 0, 0]] }, meta(ops, "from the side")));
     return [`w${path.length + 1}`, ...path];
   };
-  const why = (route: Bend, params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
+  const why = (route: Bend, params: Record<string, unknown>, before?: (ops: DesignOps) => unknown) => {
     const { ops, r } = piped(route, params, before);
     expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
     return refused(r, "BadParams").what;
@@ -340,7 +336,7 @@ describe("solid.pipe refuses what crosses itself", () => {
   });
 
   it("says the same for a join, a cut and an intersect, and leaves the body as it was", () => {
-    const plate = (ops: PilotCadOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
+    const plate = (ops: DesignOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
     for (const operation of ["join", "cut", "intersect"]) {
       for (const wall of [1.5, undefined]) {
         const { ops, r } = piped(arch, { diameter: 60, wall, operation }, plate);
@@ -352,7 +348,7 @@ describe("solid.pipe refuses what crosses itself", () => {
 
   it("on a spline in the plane and in space", () => {
     // y = (x − 10)²/10 − 10, radius 5 at its lowest point.
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
     const c = must(ops.sketch.splineControlPoint({ points: [[0, 0], [10, -20], [20, 0]] } as never, meta(ops, "a parabola"))).created!.curves!;
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -388,7 +384,7 @@ describe("solid.pipe refuses what crosses itself", () => {
   // A bend that is tightened under a pipe folds it without an edit of the pipe, which then keeps its body with a warning,
   // also after an edit that asked for the same pipe was refused: the design is the one it opens as.
   it("not where a later change of the path folds it: the body stays with a warning, in the open design and the saved one", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY", name: "Route" }, meta(ops, "the route")));
     const [a, b] = must(ops.sketch.line({ points: [[0, 0], [100, 0], [100, 100]] }, meta(ops, "two legs"))).created!.curves! as [string, string];
     const bent = must(ops.sketch.fillet({ a, b, radius: 15 }, meta(ops, "a 15 mm bend")));
@@ -398,9 +394,9 @@ describe("solid.pipe refuses what crosses itself", () => {
     must(ops.amend(bent.feature!, { radius: 30 }, meta(ops, "a wider bend")));
     must(ops.amend(step, { diameter: 40 }, meta(ops, "now it fits")));
     must(ops.amend(bent.feature!, { radius: 15 }, meta(ops, "the bend as it was")));
-    const of = (o: PilotCadOps) => o.getState().steps.find((s) => s.stepId === step)!;
+    const of = (o: DesignOps) => o.getState().steps.find((s) => s.stepId === step)!;
     expect(of(ops)).toMatchObject({ status: "ok", warning: expect.stringContaining("the profile reaches too far into a bend in the path") });
-    const opened = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const opened = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(of(opened)).toMatchObject({ status: "ok", warning: of(ops).warning });
   });
 
@@ -410,7 +406,7 @@ describe("solid.pipe refuses what crosses itself", () => {
     must(ops.solid.pipe({ path_sketch: "Route", path: ["w1"], diameter: 4, name: "Rod" }, meta(ops, "a step after it")));
     const saved = (diameter: number, wall: number | undefined) => {
       const old = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === step ? { ...e, params: { ...e.params, diameter, wall } } : e));
-      const opened = PilotCadOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(old)));
+      const opened = DesignOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(old)));
       expectClose(measured(opened, "Rod").volume_mm3!, 160 * Math.PI, 1e-6);
       return { opened, pipe: opened.getState().steps.find((s) => s.stepId === step)! };
     };
@@ -437,18 +433,12 @@ describe("solid.pipe refuses what crosses itself", () => {
 describe("solid.pipe round sharp corners", () => {
   type P3 = [number, number, number];
   const zigzag: P3[] = [[0, 0, 0], [0, 0, 10], [22, 0, 4], [3, 0, 40]], crossing: P3[] = [[0, 0, 0], [0, 0, 40], [30, 0, 40], [30, 0, 20], [-20, 0, 20]];
-  const piped = (points: P3[], params: Record<string, unknown>, before?: (ops: PilotCadOps) => unknown) => {
-    const ops = new PilotCadOps(kernel, solver);
+  const piped = (points: P3[], params: Record<string, unknown>, before?: (ops: DesignOps) => unknown) => {
+    const ops = new DesignOps(kernel, solver);
     before?.(ops);
     sketch3d(ops, () => must(ops.sketch.line3d({ points }, meta(ops, "the legs"))));
     return { ops, r: ops.solid.pipe({ path_sketch: "Route", path: points.slice(1).map((_, i) => `w${i + 1}`), ...params } as never, meta(ops, "the pipe")) };
   };
-  /** The step of a design as a version before these corners saved it: without `mitred`. */
-  const asSaved = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry).map((e) => {
-    if (e.kind !== "op" || e.command !== "solid.pipe") return e;
-    const { mitred: _, ...decided } = e.decided as Record<string, unknown>;
-    return { ...e, decided };
-  }) as never);
 
   // The kernel's own mitres let a wall with less than nothing left run backwards: such pipes landed as solids it calls valid
   // with a volume that is off, a negative one now and then.
@@ -482,8 +472,8 @@ describe("solid.pipe round sharp corners", () => {
   });
 
   it("joins and cuts with the shape a new body has", () => {
-    const plate = (ops: PilotCadOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
-    const parts = new PilotCadOps(kernel, solver);
+    const plate = (ops: DesignOps) => box(ops, { p1: [60, 60], distance: 20, name: "Plate" });
+    const parts = new DesignOps(kernel, solver);
     plate(parts);
     sketch3d(parts, () => must(parts.sketch.line3d({ points: zigzag }, meta(parts, "the legs"))));
     must(parts.solid.pipe({ path_sketch: "Route", path: ["w1", "w2", "w3"], diameter: 24, name: "Tube" }, meta(parts, "the pipe")));
@@ -499,8 +489,8 @@ describe("solid.pipe round sharp corners", () => {
   });
 
   it("mitres the corners inside one curve: a drawing's spline of straight pieces, a spline that ends where it starts", () => {
-    const along = (draw: (ops: PilotCadOps) => { created?: { curves?: readonly string[] } }, diameter: number, wall: number) => {
-      const ops = new PilotCadOps(kernel, solver);
+    const along = (draw: (ops: DesignOps) => { created?: { curves?: readonly string[] } }, diameter: number, wall: number) => {
+      const ops = new DesignOps(kernel, solver);
       must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
       const path = draw(ops).created!.curves!;
       expect(path).toHaveLength(1);
@@ -526,35 +516,5 @@ describe("solid.pipe round sharp corners", () => {
     const { ops, r } = piped([[0, 0, 0], [0, 0, 40], [0.01, 0, 0]], { diameter: 6 });
     expect(refused(r, "BadParams").what).toContain("the path turns back on itself at a corner, at (0, 0, 40)");
     expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
-  });
-
-  it("a design saved before keeps its body with a warning, until the pipe is edited", () => {
-    const { ops, r } = piped(zigzag, { diameter: 24 });
-    const step = must(r).feature!, of = (o: PilotCadOps) => o.getState().steps.find((s) => s.stepId === step)!;
-    expect(of(ops).warning).toBeUndefined();
-    const saved = asSaved(ops), words = "this body is kept as it was saved: at the sharp corners of its path it has not the shape a new pipe gets, and its volume is off; edit the pipe to build it again";
-    expect(of(saved)).toMatchObject({ status: "ok", warning: words });
-    const mitres = (o: PilotCadOps) => of(o).topology!.faces.filter((f) => f.role === "mitre").length;
-    expect([mitres(ops), mitres(saved)]).toEqual([1, 0]);
-    // A new name is no reason to change the shape.
-    must(saved.amend(step, { name: "Old" }, meta(saved, "its name")));
-    expect(of(saved).warning).toBe(words);
-    must(saved.amend(step, { diameter: 23.9 }, meta(saved, "a new size")));
-    must(saved.amend(step, { diameter: 24 }, meta(saved, "and back")));
-    expect(of(saved).warning).toBeUndefined();
-    expect(rel(measured(saved, "Old").volume_mm3!, 33385.54)).toBeLessThan(2e-6);
-    // One whose corners were right has nothing to say.
-    const right = piped([[0, 0, 0], [0, 0, 40], [40, 0, 40]], { diameter: 20 });
-    must(right.r);
-    expect(asSaved(right.ops).getState().steps.at(-1)!.warning).toBeUndefined();
-  });
-
-  it("a cut saved before keeps what it took off, with the warning", () => {
-    // The route's first leg goes up through the plate, along its edge; the route crosses itself 10 mm above it.
-    const { ops, r } = piped(crossing, { diameter: 6, operation: "cut" }, (o) => box(o, { p1: [60, 60], distance: 10, name: "Plate" }));
-    const step = must(r).feature!, saved = asSaved(ops);
-    expect(saved.getState().steps.find((s) => s.stepId === step)).toMatchObject({ status: "ok", warning: expect.stringContaining("this body is kept as it was saved") });
-    // A quarter of a rod of radius 3 along the edge at the plate's corner, 10 mm long.
-    expect(rel(measured(saved, "Plate").volume_mm3!, 36000 - 22.5 * Math.PI)).toBeLessThan(1e-6);
   });
 });

@@ -64,6 +64,16 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
+describe("toolContext", () => {
+  // An endpoint is the host's own object: one method named as one of CadRuntime's does not make it a runtime in process.
+  it.each(["aside", "connect", "disconnect"])("takes a host's endpoint for one though it has a method %s", async (name) => {
+    const own = vi.fn(), ctx = toolContext({ ...endpointOf(await loadCadRuntime()), [name]: own });
+    expect(await ctx.state()).toMatchObject({ ok: true, value: { revision: 0 } });
+    ctx.dispose();
+    expect(own).not.toHaveBeenCalled();
+  });
+});
+
 describe("createServer: a host builds its server", () => {
   // Value: protects=the stage-4 acceptance line for hosts, as far as it is built: a host names its server, adds a tool,
   // a resource template and a prompt of its own beside NuoCAD's, and a client of the official SDK sees all of them, builds

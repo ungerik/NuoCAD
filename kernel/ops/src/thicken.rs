@@ -1,5 +1,4 @@
-//! A surface body grown into a solid. Translated from src/kernel/replicad.ts: `thicken`, `overlapError`, `selfCrossError`,
-//! `wallBetween`, `thickShell`, `hollowSolid`, `thickTopology` and `numberRepeats`.
+//! A surface body grown into a solid.
 
 use crate::boolean::{UNRESOLVED, merged};
 use crate::collapse::{Verb, collapses};

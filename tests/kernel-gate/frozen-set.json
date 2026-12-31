@@ -20,83 +20,6 @@
   "three-bodies-fillet.nuocad",
   "faces-lost.nuocad"
  ],
- "left_out": [
-  {
-   "file": "tests/fillet-features.test.ts",
-   "name": "the kernel's memory after a solid.fillet > holds nothing it searched a face with",
-   "reason": "counts the OCCT objects today's adapter leaves in its own instance, which the harness's reads of a body change"
-  },
-  {
-   "file": "tests/fillet-features.test.ts",
-   "name": "a solid.fillet the kernel cannot measure > fails when the kernel finds no distance, rather than take it for clear",
-   "reason": "makes OCCT fail by replacing its functions in today's instance, which no other adapter runs on"
-  },
-  {
-   "file": "tests/stl-export.test.ts",
-   "name": "file.save_mesh > refuses a body whose mesh is not closed, with upstream's reason",
-   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
-  },
-  {
-   "file": "tests/tessellation.test.ts",
-   "name": "tessellate for print > refuses an open shape, and one whose faces meet four at an edge",
-   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
-  },
-  {
-   "file": "tests/tessellation.test.ts",
-   "name": "tessellate for print > refuses a print mesh that welding leaves empty",
-   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
-  },
-  {
-   "file": "tests/tessellation.test.ts",
-   "name": "tessellate for print > keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance",
-   "reason": "hands the kernel a body it makes round a replicad shape by hand, which only today's adapter can read"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction dialog > takes origin planes, axes and the origin, sketches and other construction geometry, by step id",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction dialog > averages as many points as are clicked, a second click taking one out",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "Plane, Axis and Point > goes over to a method chosen in the Type row with its picks, and back",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction axis and point in the view and the lists > is picked on its line, a body in front hiding it but for a dialog that waits for one, and a point through bodies",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction axis and point in the view and the lists > is picked close up in perspective, where one end of it is behind the eye",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction axis and point in the view and the lists > goes into an open dialog by a click in the view, and a sketch's line and circle do",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction axis and point in the view and the lists > has a row with an eye under Construction, an own name in the timeline, and is renamed, hidden, found and deleted",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "a construction axis and point in the view and the lists > is drawn in a picture made without a browser",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  },
-  {
-   "file": "tests/ui-datums.test.ts",
-   "name": "what is selected when a construction dialog opens > gives Offset Plane a point to go through only where one is selected",
-   "reason": "the file's tests share a runtime whose memory hides that some need edgesAt, outside the slice: whichever of them runs first calls it"
-  }
- ],
  "tests": {
   "tests/agent-ask.test.ts": {
    "user.ask > previews a feature's value as it moves, and lands it on Done as one undo step": "primitive measure tessellate faceSurfaces",
@@ -597,7 +520,7 @@
    "preview > builds a draft without an entry": "extrude measure"
   },
   "tests/drag.test.ts": {
-   "sketch.drag of a circle or arc whose radius is held > is copied by Paste New as it landed, an older drag as well": "extrude measure tessellate"
+   "sketch.drag of a circle or arc whose radius is held > is copied by Paste New as it landed": "extrude measure tessellate"
   },
   "tests/dxf.test.ts": {
    "sketch.export_dxf > refuses a sketch's DXF while any step of the design does not build, naming the steps": "extrude measure fillet"
@@ -630,9 +553,7 @@
    "an extrude's default profiles are the drawn ones > fills the centre of a projected rim, says how to pick the rim, and nests a drawn one (#32645)": "extrude boolean measure meets",
    "an extrude's default profiles are the drawn ones > gives no rim advice for an outward offset, or for a new body over a rim": "extrude boolean measure meets",
    "an extrude's default profiles are the drawn ones > joins only what was drawn beside a projected outline, by default and with \"all\"": "extrude boolean measure meets",
-   "an extrude's default profiles are the drawn ones > takes the projected outline when nothing drawn closes": "extrude measure",
-   "a region that an earlier version did not find > is taken by a new extrude, and not by one saved before": "extrude measure",
-   "a region that an earlier version did not find > does not renumber the picks of a step saved before, nor bother one it does not reach": "extrude measure"
+   "an extrude's default profiles are the drawn ones > takes the projected outline when nothing drawn closes": "extrude measure"
   },
   "tests/extrude-extents.test.ts": {
    "solid.extrude taper > drafts the walls outward by a positive taper, at oracle 05's totals": "extrude measure",
@@ -793,11 +714,7 @@
    "a solid.fillet over a feature that is hard to measure > keeps a shallow pocket drawn from its corner 0": "extrude boolean measure meets fillet",
    "a solid.fillet over a feature that is hard to measure > keeps a shallow pocket drawn from its corner 1": "extrude boolean measure meets fillet",
    "a solid.fillet over a feature that is hard to measure > keeps a shallow pocket drawn from its corner 2": "extrude boolean measure meets fillet",
-   "a solid.fillet over a feature that is hard to measure > keeps a shallow pocket drawn from its corner 3": "extrude boolean measure meets fillet",
-   "a solid.fillet over a feature that is hard to measure > looks at a plate's edges and keeps handles in proportion to its holes that the round takes whole, not to their square": "extrude boolean measure meets fillet",
-   "a solid.fillet over a feature that is hard to measure > looks at a plate's edges and keeps handles in proportion to its holes half of which the round takes whole, not to their square": "extrude boolean measure meets fillet",
-   "the kernel's memory after a solid.fillet > holds no builder's result when the round runs over a hole": "extrude boolean measure meets fillet",
-   "the kernel's memory after a solid.fillet > holds no builder's result when the round is refused for a boss": "extrude boolean measure meets fillet"
+   "a solid.fillet over a feature that is hard to measure > keeps a shallow pocket drawn from its corner 3": "extrude boolean measure meets fillet"
   },
   "tests/handover.test.ts": {
    "a demo taken over > basic-solids.nuocad opens, cut at the first, middle and last step, to the design shown there": "primitive boolean measure tessellate faceSurfaces meets fillet",
@@ -1300,7 +1217,7 @@
   "tests/mesh-import.test.ts": {
    "file.insert_mesh > brings an STL in as a mesh body, scaled by its unit, in a component of its own": "measure topology",
    "file.insert_mesh > replays from the file and rebuilds on an amend of the unit": "measure topology",
-   "file.insert_mesh > keeps the notch of a concave face, and the old shape of a design saved before": "measure topology",
+   "file.insert_mesh > keeps the notch of a concave face": "measure topology",
    "file.insert_mesh > brings a 3MF's objects in by name, in the unit it states or the one given": "measure topology",
    "file.insert_mesh > brings an open mesh in as a mesh surface, and a gap closes a rounded one": "measure topology",
    "file.insert_mesh > refuses to cut a solid with a mesh body": "extrude measure topology",
@@ -1428,10 +1345,6 @@
    "the basic solids > solid.cylinder makes a body of its size at its place, the same after a cold replay": "primitive measure",
    "the basic solids > solid.sphere makes a body of its size at its place, the same after a cold replay": "primitive measure",
    "the basic solids > solid.torus makes a body of its size at its place, the same after a cold replay": "primitive measure",
-   "the basic solids > solid.box frees the kernel handle its body was copied from": "primitive measure",
-   "the basic solids > solid.cylinder frees the kernel handle its body was copied from": "primitive measure",
-   "the basic solids > solid.sphere frees the kernel handle its body was copied from": "primitive measure",
-   "the basic solids > solid.torus frees the kernel handle its body was copied from": "primitive measure",
    "the basic solids > names every face, edge and corner of the thinnest solids, and refuses thinner ones": "primitive measure",
    "the basic solids > a preview takes definitions that read one another in their order, as the call does": "primitive measure",
    "the basic solids > stand at the origin along Z when no place is given; a centred box lies about its centre": "primitive measure",
@@ -1571,7 +1484,7 @@
    "a step's own amend, resolutions and previews: the remaining core cells > a previewed retract and a previewed resolution land on a copy only": "extrude measure fillet",
    "a solver abort > closes the sketch and the document stays usable": "extrude measure"
   },
-  "tests/replicad-boolean.test.ts": {
+  "tests/kernel-boolean.test.ts": {
    "the kernel boolean > joins a grid of walls that cross at one height in one call, every edge named by its two faces": "extrude boolean measure",
    "the kernel boolean > joins as upstream's oracle case 13 measures, flush faces merged": "extrude boolean measure",
    "the kernel boolean > names each face after the operand face it came from": "extrude boolean",
@@ -1581,15 +1494,14 @@
    "the kernel boolean > refuses a boolean it cannot run with a KernelFailure": "extrude boolean",
    "the kernel boolean > keeps face and edge roles unique when splitting a face whose #2 sibling already exists": "extrude boolean"
   },
-  "tests/replicad.test.ts": {
+  "tests/kernel-guards.test.ts": {
    "inputs OCCT does not return on > refuses a vanishing or an infinite extent": "extrude",
    "inputs OCCT does not return on > turns a plane OCCT refuses into a KernelFailure": "extrude",
    "inputs OCCT does not return on > refuses a vanishing fillet radius": "extrude fillet",
    "builds OCCT gets silently wrong > refuses a collapsed extrusion": "extrude",
    "builds OCCT gets silently wrong > refuses an edge the body no longer has": "extrude measure fillet",
    "two faces of which one may be a part of the other > share an area on a plane and on a cylinder, and none where they only meet": "primitive facesShare",
-   "two faces of which one may be a part of the other > share one on a ring and a ball that a box cut, on whatever side": "primitive boolean facesShare",
-   "a WebAssembly trap > leaves the shared kernel alone": "extrude"
+   "two faces of which one may be a part of the other > share one on a ring and a ball that a box cut, on whatever side": "primitive boolean facesShare"
   },
   "tests/requirements.test.ts": {
    "requirements, at the edges > refuses a face whose step built the other body": "extrude measure",
@@ -1878,9 +1790,6 @@
    "file.insert_step of a STEP assembly > reads a placement whose relationship names the parent's representation first": "transform measure readStep",
    "file.insert_step of a STEP assembly > renames an assembly import in place and keeps a placement moved since": "transform measure readStep",
    "file.insert_step of a STEP assembly > keeps a part named like a reference to the import's own component": "measure readStep"
-  },
-  "tests/step-import.test.ts": {
-   "file.insert_step > names each solid an assembly places after its own entity": "extrude measure readStep"
   },
   "tests/stl-export.test.ts": {
    "file.save_mesh > writes a box as a 12-facet binary STL with its unit in the header, and lands nothing": "extrude measure tessellate",
@@ -2293,10 +2202,8 @@
    "Edit Sketch in the app > opens a finished sketch from Edit Feature, and rebuilds the body at Finish": "extrude measure tessellate faceSurfaces",
    "Edit Sketch in the app > opens the sketch a selected extrude was built from, not the last sketch": "extrude measure tessellate faceSurfaces fillet",
    "the Extrude dialog sends the default as the default > keeps a plate with a hole through Edit Extrude and Edit Sketch": "extrude measure tessellate faceSurfaces",
-   "Edit Extrude of an older extrude that recorded no default > selects every profile, as replay builds it": "extrude measure tessellate faceSurfaces",
    "Edit Feature keeps whole-sketch and whole-body selections > sends an 'all' extrude back as 'all' after a distance edit, and picks once the selection changes": "extrude measure tessellate faceSurfaces",
    "Edit Feature keeps whole-sketch and whole-body selections > edits an {all} fillet's radius and keeps it rounding every edge": "extrude measure tessellate faceSurfaces fillet",
-   "an amend that sends an older default extrude back as the default > records the default rule for profiles: null and keeps the old regions otherwise": "extrude measure",
    "the Extrude dialog on regions that share their curves > edits a half disc picked by a point and sends both halves as the default": "extrude measure tessellate faceSurfaces",
    "construction replay in the app > locks the design while it replays, and steps, plays and ends": "extrude measure tessellate faceSurfaces fillet",
    "construction replay in the app > drops an overtaken show, stops on pause and resumes at a changed pace": "extrude measure tessellate faceSurfaces",

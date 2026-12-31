@@ -35,34 +35,16 @@ import {
 } from "../storage";
 
 import { CloudAccount } from "./CloudAccount";
+import { storageTabs, type StorageTab } from "./storageTabs";
 
-type LoadTab =
-  | typeof OPFS_BACKEND_ID
-  | "local-file"
-  | "local-dir"
-  | typeof GITHUB_BACKEND_ID
-  | typeof DROPBOX_BACKEND_ID
-  | typeof GDRIVE_BACKEND_ID
-  | typeof ONEDRIVE_BACKEND_ID
-  | typeof S3_BACKEND_ID;
-
-const TABS: readonly { readonly id: LoadTab; readonly label: string }[] = [
-  { id: OPFS_BACKEND_ID, label: "Browser Workspace" },
-  { id: "local-file", label: "Local File" },
-  { id: "local-dir", label: "Local Folder" },
-  { id: GITHUB_BACKEND_ID, label: "GitHub" },
-  { id: DROPBOX_BACKEND_ID, label: "Dropbox" },
-  { id: GDRIVE_BACKEND_ID, label: "Google Drive" },
-  { id: ONEDRIVE_BACKEND_ID, label: "OneDrive" },
-  { id: S3_BACKEND_ID, label: "S3" },
-];
+const TABS = storageTabs("Local File");
 
 function locatorKey(locator: ProjectLocator): string {
   const unique = locator.params["fileId"] ?? locator.params["itemId"] ?? locator.displayPath;
   return `${locator.backend}:${String(unique)}`;
 }
 
-function cloudConfigured(tab: LoadTab): boolean {
+function cloudConfigured(tab: StorageTab): boolean {
   const s = useStorageUI.getState().settings;
   if (tab === DROPBOX_BACKEND_ID) return cloudConnected(s, "dropbox");
   if (tab === GDRIVE_BACKEND_ID) return cloudConnected(s, "gdrive");
@@ -80,7 +62,7 @@ export function LoadDialog() {
   const credentialsRead = useStorageUI((s) => s.credentialsRead);
   const secretsPlain = useStorageUI((s) => s.secretsPlain);
 
-  const [tab, setTab] = useState<LoadTab>(OPFS_BACKEND_ID);
+  const [tab, setTab] = useState<StorageTab>(OPFS_BACKEND_ID);
   const [projects, setProjects] = useState<readonly ProjectSummary[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -99,7 +81,7 @@ export function LoadDialog() {
     if (!open) return;
     setError(null);
     setGhInspection(null);
-    if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as LoadTab);
+    if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as StorageTab);
   }, [open, activeBackend]);
 
   useEffect(() => {
@@ -161,7 +143,7 @@ export function LoadDialog() {
   }, []);
 
   const refreshList = useCallback(
-    async (targetTab: LoadTab, explicit = false) => {
+    async (targetTab: StorageTab, explicit = false) => {
       const reqId = ++reqIdRef.current;
       setLoading(false);
       setError(null);

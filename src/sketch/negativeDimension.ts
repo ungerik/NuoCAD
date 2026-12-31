@@ -30,19 +30,12 @@ export function runBetween(kind: DimensionKind["kind"], [p, q, r]: readonly Vec2
   return [-dy * across, dx * across];
 }
 
-/** Moves the free side of `k` to the opposite side of its reference at `mag`; false when neither side can move (both
- *  fixed) or the kind does not flip. `zeroDrives: false` is how it was until 2026-12-24: a straight distance at zero, which
- *  the sketch then no longer needs a dimension for (SketchDecision.flipAnew). */
-export function flipForNegative(m: SketchModel, k: DimensionKind, mag: number, zeroDrives = true): boolean {
-  return placeFreeSide(m, k, mag, -1, [], zeroDrives);
-}
-
-/** Moves the free side of `k` to `mag` on the side of its reference it is on (`way` 1) or on the opposite one (-1); false as
- *  for flipForNegative. A solve that starts there does not take it past zero, as one may that starts from a much larger
- *  distance. A line whose middle it is by one of the constraints `along` goes with it, one held at an end turns about that,
+/** Moves the free side of `k` to `mag` on the side of its reference it is on (`way` 1) or on the opposite one (-1); false
+ *  when neither side can move (both fixed) or the kind has no sides. A solve that starts there does not take it past zero, as
+ *  one may that starts from a much larger distance. A line whose middle it is by one of the constraints `along` goes with it, one held at an end turns about that,
  *  one measured to its own end grows from the other point, and the middle of one held at both is as fixed: the solve pulls
  *  the middle back to a line that stays. */
-export function placeFreeSide(m: SketchModel, k: DimensionKind, mag: number, way: 1 | -1, along: readonly SketchConstraint[], zeroDrives = true): boolean {
+export function placeFreeSide(m: SketchModel, k: DimensionKind, mag: number, way: 1 | -1, along: readonly SketchConstraint[]): boolean {
   // Points tied by coincident constraints move together and are held together: NuoCAD ties a drawn end to the origin
   // where upstream shares the one point, so an end tied to a fixed point is as held as the point itself.
   const groups = coincidentGroups(m), root = (id: string) => groups.get(id) ?? id;
@@ -86,7 +79,7 @@ export function placeFreeSide(m: SketchModel, k: DimensionKind, mag: number, way
     case "distance": {
       // At zero both sides are one place, and put there before the solve the points would leave it no direction to move
       // them along.
-      if (mag === 0 && zeroDrives) return movable(k.b) || movable(k.a);
+      if (mag === 0) return movable(k.b) || movable(k.a);
       const p = at(k.a), q = at(k.b), d = [q[0] - p[0], q[1] - p[1]], l = Math.sqrt(d[0]! ** 2 + d[1]! ** 2);
       const u: Vec2 = l > 0 ? [d[0]! / l, d[1]! / l] : [1, 0];
       const to = way * mag;

@@ -1,4 +1,5 @@
-//! The answers of NuoCAD's TypeScript, which does the same with meshes: tests/kernel-vectors.test.ts writes them.
+//! The answers in meshes.json. The app's TypeScript has all but the flat faces as well: tests/kernel-vectors.test.ts
+//! checks and writes them.
 
 use nuocad_kernel_geom::facets::planar_facets;
 use nuocad_kernel_geom::mesh::edge_defects;
@@ -41,7 +42,7 @@ fn meshes_measure_as_in_typescript() {
 }
 
 #[test]
-fn flat_faces_are_those_of_typescript() {
+fn flat_faces_are_those_recorded() {
     let mut compared = 0;
     for c in cases() {
         let Some(wanted) = c["facets"].as_array() else { continue };

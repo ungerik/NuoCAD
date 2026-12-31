@@ -1,18 +1,18 @@
 // The arithmetic of sweeps, coils and tapers that the app's TypeScript and NuoCAD's kernel module (kernel/geom,
-// kernel/geom-solidcore) both have, held together by shared test vectors: kernel/geom-solidcore/tests/sweep_vectors.json holds
-// inputs and the answers of the TypeScript, which this file compares again and kernel/geom-solidcore/tests/sweep_vectors.rs
-// compares with the Rust. After a change to one of the files below that is meant to change an answer, change the Rust too
-// and write the vectors again:
+// kernel/geom-solidcore) both have, held together by shared test vectors: kernel/geom-solidcore/tests/sweep_vectors.json
+// holds inputs and answers, which this file compares with the TypeScript and kernel/geom-solidcore/tests/sweep_vectors.rs
+// with the Rust. The answers of what only Rust has (MODULE_ONLY) stand in the same file. After a change that is meant to
+// change an answer both have, change the Rust too and write the answers of the TypeScript again:
 //   WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Frame, Vec2, Vec3 } from "../src/geom/types.js";
-import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew } from "../src/kernel/helix.js";
-import { hasCorner, mitreCut, mitredPath, mitresHold } from "../src/kernel/mitre.js";
+import { hasCorner, mitredPath } from "../src/kernel/mitre.js";
+import { sectionCurves, sectionPolygon } from "../src/kernel/sectionCurves.js";
 import { pieceEnd, pieceLength, pieceNumbers, piecePoint, pieceStart, pieceTangent, splitPiece } from "../src/kernel/spacePath.js";
 import { builtPastClosing, closingWords, firstClosing } from "../src/kernel/taperclose.js";
-import { atPathStart, centreOf, foldingBend, outlinePoints, runsIntoItself, sectionReach, turnsOntoItself, twistCrosses, twistMotion, twistWallsError, twistedLoop } from "../src/kernel/twist.js";
+import { atPathStart, centreOf, foldingBend, outlinePoints, runsIntoItself, sectionReach, turnsOntoItself, twistMotion, twistWallsError } from "../src/kernel/twist.js";
 import type { Extent, Profile, ProfileLoop, ProfileSegment, SpacePiece, SweepOrientation } from "../src/kernel/types.js";
 
 const FILE = new URL("../kernel/geom-solidcore/tests/sweep_vectors.json", import.meta.url);
@@ -26,7 +26,10 @@ interface Case {
 
 /** Every so many numbers of a long list, with its length: enough to tell two lists apart, and short to keep. */
 const some = (xs: readonly number[]) => ({ count: xs.length, some: xs.filter((_, i) => i % 37 === 0) });
-const flat = (net: readonly (readonly Vec3[])[]) => some(net.flat(2));
+
+/** The parts of an answer that only the kernel module works out: whether OCCT's own mitres hold at a path's corners and the
+ *  cuts there otherwise, a twisted sweep's walls and whether they cross, and all of a coil but its section. */
+const MODULE_ONLY: Record<string, readonly string[]> = { path: ["cuts", "hold"], twist: ["crosses", "loops"], screw: ["frame", "coordinates", "point", "checked", "walls"] };
 
 const CALLS: Record<string, (a: any) => unknown> = {
   piece: ({ piece, t }: { piece: SpacePiece; t: number }) => ({
@@ -34,11 +37,9 @@ const CALLS: Record<string, (a: any) => unknown> = {
   }),
   path: ({ pieces, orientation, frame, loops }: PathCase) => {
     const start = atPathStart(pieces, orientation, frame, centreOf(loops[0]!, frame));
-    const path = mitredPath(pieces, orientation, frame, loops);
-    const cuts = path === null || typeof path === "string" ? null : path.runs.map((run, i) => ([["start", path.mitres[i]], ["end", path.mitres[i + 1]]] as const).map(([end, m]) => (m ? mitreCut(run, m, end, loops[0]!) : null)));
     const bend = foldingBend(pieces, orientation, frame, loops);
     return {
-      start, corner: hasCorner(pieces), mitred: path, cuts, hold: path === null || typeof path === "string" ? null : mitresHold(path, loops[0]!),
+      start, corner: hasCorner(pieces), mitred: mitredPath(pieces, orientation, frame, loops),
       bend: bend && { at: bend.at, radius: bend.radius, reach: bend.reach, allowed: bend.allowed }, into: runsIntoItself(pieces, orientation, frame, loops),
       points: loops.map((l) => some(outlinePoints([l]).flat(2))),
     };
@@ -49,25 +50,16 @@ const CALLS: Record<string, (a: any) => unknown> = {
     const reach = sectionReach(loops, start, pieceStart(pieces[0]!)), motion = twistMotion(pieces, orientation, twist, reach);
     const onto = loops.map((l) => turnsOntoItself(pieces, start, l));
     if (typeof motion === "string") return { start, reach, onto, motion };
-    return {
-      start, reach, onto, motion: { closed: motion.closed, spans: motion.pieces.map((p) => p.spans) }, crosses: twistCrosses(motion, start, loops[0]!),
-      loops: loops.map((l) => {
-        const made = twistedLoop(motion, start, l);
-        if (typeof made === "string") return made;
-        return { volume: made.volume, at: [made.at([1, 2], "start"), made.at([1, 2], "end")], walls: made.walls.map((w) => ({ curveId: w.curve.curveId, center: w.center, poles: flat(w.poles), knots: some(w.motion.knots), mults: some(w.motion.mults), degree: w.motion.degree })) };
-      }),
-    };
+    return { start, reach, onto, motion: { closed: motion.closed, spans: motion.pieces.map((p) => p.spans) } };
   },
   twistWalls: ({ loops, pieces, twist }: { loops: number[]; pieces: number; twist: number }) => twistWallsError(loops, pieces, twist, "solid.sweep"),
-  screw: ({ section, frame, axis, pitch, turns }: { section: ProfileLoop; frame: Frame; axis: { origin: Vec3; direction: Vec3 }; pitch: number; turns: number }) => {
-    const f = screwFrame(axis.origin, axis.direction);
-    if (!f) return null;
-    const place = (p: Vec2): Vec3 => [0, 1, 2].map((i) => frame.origin[i]! + frame.xDir[i]! * p[0] + frame.yDir[i]! * p[1]) as unknown as Vec3;
-    const curves = sectionCurves(section), polygon = sectionPolygon(curves), q = toScrew(f, place([1, 2]));
+  screw: ({ section, axis }: { section: ProfileLoop; axis: { origin: Vec3; direction: Vec3 } }) => {
+    // Without an axis there is no answer at all.
+    if (axis.direction.every((x) => x === 0)) return null;
+    const curves = sectionCurves(section);
     return {
-      frame: f, coordinates: q, point: screwPoint(f, q, pitch, 1.25), polygon: some(polygon.flat()), checked: screwCheck(f, polygon, place, frame.normal, pitch, turns),
+      polygon: some(sectionPolygon(curves).flat()),
       curves: curves.map((c) => ({ curveId: c.curveId, poles: c.poles, weights: c.weights ?? null, knots: c.knots, mults: c.mults, degree: c.degree })),
-      walls: screwWalls(f, curves, place, pitch, turns).map((w) => ({ role: w.role, poles: flat(w.poles), knots: some(w.motion.knots), mults: some(w.motion.mults), degree: w.motion.degree })),
     };
   },
   taper: ({ profiles, extent }: { profiles: Profile[]; extent: Extent }) => ({
@@ -161,15 +153,27 @@ function apart(a: unknown, b: unknown, at = ""): string | null {
   return null;
 }
 
+/** An answer in the file without what only the module works out. */
+const shared = ({ call, answer }: Case): unknown =>
+  answer === null || typeof answer !== "object" || Array.isArray(answer) ? answer : Object.fromEntries(Object.entries(answer).filter(([k]) => !MODULE_ONLY[call]?.includes(k)));
+
 describe("the arithmetic the app shares with NuoCAD's kernel module", () => {
-  if (process.env.WRITE_KERNEL_VECTORS) writeFileSync(FILE, `[\n${cases.map((c) => JSON.stringify(c)).join(",\n")}\n]\n`);
-  const kept = JSON.parse(readFileSync(FILE, "utf8")) as Case[];
+  let kept = JSON.parse(readFileSync(FILE, "utf8")) as Case[];
+  if (process.env.WRITE_KERNEL_VECTORS) {
+    // What only the module works out stays as it is; for a new input, the test in Rust says what is missing.
+    const before = new Map(kept.map((c) => [`${c.call}: ${c.name}`, c.answer]));
+    kept = cases.map((c) => {
+      const old = before.get(`${c.call}: ${c.name}`), both = [old, c.answer].every((x) => x !== null && typeof x === "object" && !Array.isArray(x));
+      return both ? { ...c, answer: { ...(old as object), ...(c.answer as object) } } : c;
+    });
+    writeFileSync(FILE, `[\n${kept.map((c) => JSON.stringify(c)).join(",\n")}\n]\n`);
+  }
 
   it("the file holds these inputs", () => {
     expect(kept.map((c) => `${c.call}: ${c.name}`)).toEqual(cases.map((c) => `${c.call}: ${c.name}`));
     for (const [i, c] of cases.entries()) expect(apart(c.args, kept[i]!.args), `${c.call}: ${c.name}`).toBeNull();
   });
   it("the TypeScript still gives the answers in the file", () => {
-    for (const [i, c] of cases.entries()) expect(apart(kept[i]!.answer, c.answer), `${c.call}: ${c.name}`).toBeNull();
+    for (const [i, c] of cases.entries()) expect(apart(shared(kept[i]!), c.answer), `${c.call}: ${c.name}`).toBeNull();
   });
 });

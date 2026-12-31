@@ -1,6 +1,4 @@
-// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on since step
-// KM3 (the switch) of docs/plans/2026-12-27-occt-kernel-module.md. The gate compares its methods with those of the kernel
-// before it (replicad.ts), until that one goes.
+// NuoCAD's own kernel module behind the GeometryKernel seam: the kernel the app, the package and the tests run on.
 // Which request a method is, and what it returns of the answer, is in requests.ts.
 //
 // The operations, their names, refusals and checks are in the module (kernel/ops). Here are only what JavaScript has and
@@ -13,7 +11,7 @@ import { applyPoint, determinant } from "../geom/placement.js";
 import { mapMesh, measureMesh, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
 import type { BodyId, Budget, Notice, Request } from "./generated/api.js";
-import { fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
+import { fairOptionsError } from "./fair.js";
 import { isMeshBody, meshBody, refuseMesh, tessellateMesh } from "./meshbody.js";
 import { REQUESTS, type Bodies, type Method } from "./requests.js";
 import { pieceNumbers } from "./spacePath.js";
@@ -23,32 +21,19 @@ import {
   type BlendSide, type Body, type BodyDistance, type BooleanOperation, type BooleanResult, type ChamferSize, type CornerShape, type CornerSide,
   type CornerTrim, type CylinderAxis, type EdgeAt, type EdgeCurve, type EdgeEnds, type EdgeTopology, type ExtendLimit, type ExtendMode,
   type ExtendOptions, type Extent, type FaceAmong, type FaceDescriptor, type FaceGeometry, type FaceSetRefusal, type FaceSetTool, type FaceSurface,
-  type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
+  type FairOptions, type FairReport, type FilletNames, type Frame, type GeometryKernel, type LoftSection, type Measures, type NamedBody, type NetworkCurve, type PatchContinuity,
   type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
   type RevolveSpan, type RoledBody, type RuledOptions, type SectionRegion, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath,
   type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp,
-  type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology,
+  type StitchOptions, type SweepOrientation, type SweepSection, type SweepSheetOptions, type TessellationFor, type TessellationPurpose, type Topology,
   type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
-
-/** The methods the module has. */
-export const MODULE_METHODS = [
-  "primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken",
-  "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
-  "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
-  "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
-  "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
-  "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
-  "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette",
-] as const satisfies readonly Method[];
-export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
 /** Most pieces of a path (MAX_PIECES in kernel/ops/src/sweeps/path.rs). */
 const MAX_PATH_PIECES = 1000;
 
-/** Whether a number can count a face: the module's own numbers go from 0 to 2³² − 1. */
+/** Whether a number can count a face or a product: the module's own numbers go from 0 to 2³² − 1. */
 const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 ** 32;
 /** Whether there is nothing to draw, or a chain of nothing. */
 const isEmpty = (chains: readonly SegmentChain[]): boolean => !chains.length || chains.some((c) => !c.length);
@@ -86,7 +71,7 @@ export interface ModuleKernelOptions {
   readonly reload?: () => Promise<KernelInstance>;
 }
 
-export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies, Restarts {
+export class ModuleKernel implements GeometryKernel, KeepsBodies, Restarts {
   private running!: KernelInstance;
   private session!: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
@@ -208,7 +193,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
     const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
     if (operation !== "join" && operation !== "cut" && operation !== "intersect") this.refuse("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
-    // Before anything is said of the target, as today's adapter does.
+    // Before anything is said of the target.
     if (!tools.length) this.refuse("boolean", "no tool body to combine with", summary);
     return this.run(this.ask("boolean", operation, target, tools), summary);
   }
@@ -399,7 +384,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   }
 
   holds(body: Body, at: Vec3): boolean {
-    // As today's adapter, which asks for the faces at the point first.
+    // The faces at the point are asked for first, so a mesh is refused in the words of that question.
     if (isMeshBody(body)) this.id("facesAt", body);
     return this.run(this.ask("holds", body, at), `a point at ${JSON.stringify(at)}`);
   }
@@ -459,7 +444,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     const summary = `${chains.length} chain(s), ${segments.length} curves`;
     this.alive("extrudeSheet");
     if (isEmpty(chains)) this.refuse("extrudeSheet", "no curves to extrude", summary);
-    // A sheet has no taper, and today's adapter takes no notice of one.
+    // A sheet has no taper: one that is given is left out.
     const untapered: Extent = extent.type === "span" ? { type: "span", low: extent.low, high: extent.high } : extent;
     const lengths = extent.type === "span" ? [extent.low, extent.high] : [extent.distance];
     this.finite([...lengths, ...frameNumbers(frame), ...segments.flatMap(segmentNumbers)], "extrudeSheet", "extent, origin and curves must be finite", input, {
@@ -475,7 +460,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
   }
 
-  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepSheetOptions): { body: Body; topology: Topology } {
     this.alive("sweepSheet");
     const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
     const toward = typeof options.orientation === "string" ? [] : options.orientation;
@@ -531,8 +516,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(asked, summary);
   }
 
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
-    const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology } {
+    const asked = this.ask("patchEdges", sources, edges, points, crown), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
     if (!edges.length) this.refuse("patchEdges", "no edge to patch", summary);
     if (!isCrown(crown)) this.refuse("patchEdges", CROWN_RANGE, summary);
     for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
@@ -573,10 +558,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(asked, summary);
   }
 
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology } {
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
     this.alive("match");
     const summary = `face ${face}, ${edges.length} target edge(s), ${order}`;
-    const asked = this.ask("matchSurface", source, face, target, edges, order, asSaved);
+    const asked = this.ask("matchSurface", source, face, target, edges, order);
     if (!isPlace(face)) this.refuse("match", `the body has no face ${face}`, summary);
     return this.run(asked, summary, "match");
   }
@@ -630,7 +615,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("sweep", section, path, binormal), summary);
   }
 
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology } {
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology } {
     const holes = section.holes.length ? ` with ${section.holes.length} hole(s)` : "";
     const summary = `a ${section.outer.segments.length}-piece section${holes} along a ${path.pieces.length}-piece path`;
     const loops = [section.outer, ...section.holes], drawn = loops.flatMap((l) => l.segments).flatMap(segmentNumbers), along = path.pieces.flatMap(pieceNumbers);
@@ -640,7 +625,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     };
     this.finite([...frameNumbers(section.frame), ...(typeof orientation === "string" ? [] : orientation.direction), ...along, ...drawn], "sweep", `the path and the section must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, before);
     if (twist !== undefined) this.finite([twist], "sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, () => (Object.values(before).some(Boolean) ? summary : `${twist} deg`), before);
-    return this.run(this.ask("sweepPath", section, path, orientation, twist, asSaved), summary, "sweep");
+    return this.run(this.ask("sweepPath", section, path, orientation, twist), summary, "sweep");
   }
 
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology } {
@@ -693,11 +678,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   writeStepAssembly(products: readonly StepProduct[], root: number): string {
     this.alive("writeStepAssembly");
     const summary = `an assembly of ${products.length} products`;
-    const place = (i: number) => Number.isInteger(i) && i >= 0 && i < 2 ** 32;
-    if (!place(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
+    if (!isPlace(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
     const placed = new Set([root]);
     for (const i of placed) for (const c of products[i]?.children ?? []) {
-      if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
+      if (!isPlace(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
       placed.add(c.product);
     }
     // What nothing places is not looked at: its bodies may be gone, or another kernel's.
@@ -745,12 +729,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.id("request", body);
   }
 
-  private ask<M extends ModuleMethod>(method: M, ...args: Parameters<GeometryKernel[M]>): Asked<M> {
+  private ask<M extends Method>(method: M, ...args: Parameters<GeometryKernel[M]>): Asked<M> {
     return { method, request: REQUESTS[method].request(this.bodies(method), ...args) };
   }
 
   /** `input` and `operation` are what a crash in the call names; the module names them itself in any other failure. */
-  private run<M extends ModuleMethod>({ method, request }: Asked<M>, input: string, operation: string = method): ReturnType<GeometryKernel[M]> {
+  private run<M extends Method>({ method, request }: Asked<M>, input: string, operation: string = method): ReturnType<GeometryKernel[M]> {
     // That the answer is this request's is what the table's own type says; it is lost where the method is a variable.
     const { value, notices } = this.done(request, input, operation);
     return REQUESTS[method].answer(this.bodies(method), value as never, notices);
@@ -836,7 +820,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     if (bad !== undefined) this.refuse(operation, `${whose} has no face ${bad}`, input);
   }
 
-  /** Refuses a number that is not finite, which no request can hold. `before`: what today's adapter refuses ahead of that,
+  /** Refuses a number that is not finite, which no request can hold. `before`: what is refused ahead of that,
    *  and whether it holds; where every number is finite, the module says it itself. */
   private finite(numbers: readonly unknown[], operation: string, detail: string, input: () => string, before: Readonly<Record<string, boolean>> = {}): void {
     this.alive(operation);
