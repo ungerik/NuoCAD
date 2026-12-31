@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the pin at solidcraft 0.77.0
+## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
 
 ### Ports from ca999a7d (2026-12-30)
 
