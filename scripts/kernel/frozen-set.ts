@@ -98,7 +98,6 @@ const set: FrozenSet = {
   commit: commit ?? "",
   slice: SLICE,
   added: ADDED,
-  left_out: left,
   tests: byFile,
   sessions: Object.fromEntries(chosen.map((c) => [c.name, c.methods.join(" ")])),
   checks: Object.fromEntries(chosen.map((c) => [c.name, checks.get(c.name)!])),

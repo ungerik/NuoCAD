@@ -46,7 +46,7 @@ const MIN_SPANS = 8;
 const MOTION_MM = 1e-6;
 /** The most spans the motion takes along one piece of the path. */
 const MAX_SPANS = 4096;
-/** Stations a span: where the motion is compared with its B-spline and the volume is summed (Simpson: an even number). */
+/** Stations a span: where the motion is compared with its B-spline. */
 const STATIONS = 4;
 /** How far the sections of two pieces of the path may be apart where the pieces meet (mm). */
 const JOINT_MM = 5e-6;
@@ -66,8 +66,6 @@ interface State {
 interface PieceMotion {
   readonly spans: number;
   readonly states: readonly State[];
-  /** The path's point and the frame without the twist, at places spread over the piece: where an untwisted wall lies. */
-  readonly plain: readonly { readonly p: Vec3; readonly e: readonly [Vec3, Vec3, Vec3] }[];
 }
 
 /** A twisted sweep's motion along its whole path. */
@@ -239,7 +237,6 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
     let made: PieceMotion & { r: Vec3 } | null = null;
     for (let spans = Math.max(MIN_SPANS, Math.ceil((turn / TAU) * SPANS_PER_TURN - 1e-9)); spans <= MAX_SPANS; spans *= 2) {
       const n = spans * STATIONS, states: State[] = [];
-      const plain: PieceMotion["plain"][number][] = [], every = Math.max(1, Math.floor(n / 32));
       let at = r, s = run;
       for (let i = 0; i <= n; i++) {
         const w = i / n, c = curveJets(piece, w);
@@ -264,9 +261,8 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
         const dd = (e: Vec3, de: Vec3, other: Vec3, dother: Vec3, sign: number): Vec3 =>
           add(add(add(scale(t[0], -(dot(de, t[1]) + dot(e, t[2]))), t[1], -dot(e, t[1])), other, sign * w2), dother, sign * w1);
         states.push({ p: [c.p, c.d1, c.d2], e: [t, [e1, d1, dd(e1, d1, e2, d2, 1)], [e2, d2, dd(e2, d2, e1, d1, -1)]] });
-        if (i % every === 0 || i === n) plain.push({ p: c.p, e: [t[0], axis, b] });
       }
-      made = { spans, states, plain, r: at };
+      made = { spans, states, r: at };
       if (motionError(made, reach) <= MOTION_MM) break;
       made = null;
     }

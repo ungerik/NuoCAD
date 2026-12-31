@@ -1,5 +1,6 @@
-// Rational Bézier evaluation shared by the sketch's free-form curves (profiles-freeform.ts) and the kernel's sampling of
-// the free-form profile segments it builds (the kernel module): one de Casteljau, so both read a curve the same to the bit.
+// Rational Bézier evaluation for all that reads a free-form profile segment: the sketch (profiles-freeform.ts), emboss and
+// engrave (src/ops/), and the polygons that a sweep's section is checked with (sectionCurves.ts). One de Casteljau, so they
+// read a curve the same to the bit.
 
 /** A control point in homogeneous form: (x·w, y·w, w). */
 export type Homogeneous = [number, number, number];

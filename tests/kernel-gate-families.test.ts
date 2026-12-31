@@ -56,7 +56,7 @@ describe("the rules", () => {
   it("are one for each method, in the file of its family", () => {
     const files = { solids: SOLIDS, rounds: ROUNDS, sweeps: SWEEPS, surfaces: SURFACES, exchange: EXCHANGE, sections: SECTIONS };
     for (const [family, rules] of Object.entries(files)) expect(Object.keys(rules).sort(), family).toEqual([...FAMILIES[family as keyof typeof files]].sort());
-    expect(Object.keys(RULES).sort()).toEqual(METHODS.filter((m) => m !== "memoryBytes").sort());
+    expect(Object.keys(RULES).sort()).toEqual([...METHODS].sort());
   });
 
   it("find no difference between a result and itself", () => {
@@ -183,9 +183,9 @@ describe("triangles in double precision", () => {
 
 describe("a call of every method on two adapters", () => {
   it("gives no difference where both are the kernel module", () => {
-    const watch = new Watch(), methods = METHODS.filter((m) => m !== "memoryBytes");
-    everyCall(pair(kernel, { name: "the module once more", methods, kernel: behindHandles(kernel, methods) }, watch), stepFile());
+    const watch = new Watch();
+    everyCall(pair(kernel, { name: "the module once more", methods: METHODS, kernel: behindHandles(kernel, METHODS) }, watch), stepFile());
     expect(watch.take()).toBeNull();
-    for (const m of methods) expect(watch.of(m).calls, m).toBeGreaterThan(0);
+    for (const m of METHODS) expect(watch.of(m).calls, m).toBeGreaterThan(0);
   });
 });

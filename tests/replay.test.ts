@@ -981,8 +981,8 @@ describe("recorded decisions", () => {
   // where the midpoint was (the midpoint constraint dropped like a tie), or the inferred perpendicular is recorded as
   // picked and the line drawn on from a retracted line fails with it (sketch.line's draw() leaves `inferred` out of
   // `incidental`); why_new=/ship re-run Red Team, D1 item 9; the inferred case added by the /ship coverage audit (dropping
-  // it from `incidental` passed the whole suite); seam=none; no_claim=a record written before `incidental` (every
-  // constraint but the primary goes) and an inferred tangent (the same list as the perpendicular).
+  // it from `incidental` passed the whole suite); seam=none; no_claim=an inferred tangent (the same list as the
+  // perpendicular).
   it("fails a step whose picked entity is gone, while a tie goes with what it held", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));

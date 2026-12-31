@@ -1,11 +1,9 @@
 // Bodies as bytes: what they share, and which bytes are refused.
 
 import { describe, expect, it } from "vitest";
-import { FLAT, at } from "./exercise.js";
+import { at, FLAT, roled } from "./exercise.js";
 import { openModule, partsIn } from "./module.js";
-import type { Body, NamedBody, RoledBody } from "../../src/kernel/types.js";
-
-const roled = (x: NamedBody): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
+import type { Body } from "../../src/kernel/types.js";
 
 describe("bodies written and read again", () => {
   it("share the parts they shared, a solid with the group it is in too", async () => {

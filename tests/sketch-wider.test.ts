@@ -667,7 +667,7 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   // Value: protects=a negative horizontal, vertical or plain distance puts the free point on the other side of its
   // reference at the magnitude, the dimension storing the magnitude; a length or radius stays refused; fails_when=the
   // point stays on its side, the stored value is negative, or a length takes a negative value; why_new=#17503 is new;
-  // seam=flipForNegative in the dimension edit; no_claim=the sketch axes as reference (not ported yet).
+  // seam=placeFreeSide in the dimension edit; no_claim=the sketch axes as reference (not ported yet).
   it("flips the free point (negative_distance_dimension_flips_to_the_opposite_side)", () => {
     const cases = [
       { type: "horizontal" as const, at: [15, 0] as [number, number], value: -10, want: [-10, 0] as [number, number], kind: "distance_x" },
@@ -829,9 +829,9 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
 
   // Value: protects=when the second entity is held, a negative distance moves the first across it instead (plain and
   // vertical), a held point moves the line across it, and with both sides held the edit is refused and changes nothing;
-  // fails_when=flipForNegative only ever moves `b` (the held point is moved or the edit is refused), the line stays on
+  // fails_when=placeFreeSide only ever moves `b` (the held point is moved or the edit is refused), the line stays on
   // the point's side, or the both-held case lands; why_new=the tests above always flip a free second point from the
-  // origin, so the `a`, line-shift and both-held branches of flipForNegative run in no test; seam=none (sketch.dimension
+  // origin, so the `a`, line-shift and both-held branches of placeFreeSide run in no test; seam=none (sketch.dimension
   // through DesignOps); no_claim=which side the solve would pick without the flip.
   it("moves the side that is free: the first point, or the line, and refuses when both are held", () => {
     for (const c of [
@@ -864,9 +864,9 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   });
 
   // Value: protects=a point tied to a held one by a coincident constraint counts as held when a negative distance picks
-  // the side to move (NuoCAD ties drawn ends to the origin where upstream shares the point); fails_when=flipForNegative
+  // the side to move (NuoCAD ties drawn ends to the origin where upstream shares the point); fails_when=placeFreeSide
   // moves the tied end, the solve pulls it back and the line it measures to rotates instead of moving across (the /ship
-  // adversarial finding); why_new=the tests above hold points with Fix only; seam=flipForNegative's movable check.
+  // adversarial finding); why_new=the tests above hold points with Fix only; seam=placeFreeSide's movable check.
   it("treats a point tied to the origin as held, and moves the free side", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[5, -10], [5, 10]], infer: false, connect: false }, meta(ops, "a vertical line")));

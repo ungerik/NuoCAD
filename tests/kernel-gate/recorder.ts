@@ -8,7 +8,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { METHODS, type Method } from "./methods.js";
+import type { GeometryKernel } from "../../src/kernel/types.js";
+import type { Method } from "./methods.js";
+import { methodOf, wrapped } from "./wrapped.js";
 
 /** What one test file did with the shared kernel. */
 export interface FileCalls {
@@ -30,28 +32,20 @@ export const reportName = (file: string): string => `${file.replace(/[\\/]/g, "_
 
 type Counts = Partial<Record<Method, number>>;
 
-/** `kernel` with `before` called ahead of each call from outside. The adapter's own calls to itself stay its own, and
- *  what a test asks of it beside the methods (its class) is still there. */
-export function watched<K extends object>(kernel: K, before: (method: Method) => void): K {
-  const out = Object.create(kernel) as Record<string, unknown>;
-  for (const m of METHODS) {
-    const f = (kernel as Record<string, unknown>)[m];
-    if (typeof f !== "function") continue;
-    out[m] = (...args: unknown[]) => {
-      before(m);
-      return (f as (...a: unknown[]) => unknown).apply(kernel, args);
-    };
-  }
-  return out as K;
-}
-
 export class CallRecorder {
   private readonly hooks: Counts = {};
   private readonly tests: { name: string; calls: Counts }[] = [];
   private current: Counts = this.hooks;
 
-  watch<K extends object>(kernel: K): K {
-    return watched(kernel, (m) => (this.current[m] = (this.current[m] ?? 0) + 1));
+  /** `kernel` with each call from outside noted. The adapter's own calls to itself stay its own. */
+  watch<K extends GeometryKernel>(kernel: K): K {
+    return wrapped(kernel, (m) => {
+      const f = methodOf(kernel, m)!;
+      return (...args) => {
+        this.current[m] = (this.current[m] ?? 0) + 1;
+        return f(...args);
+      };
+    });
   }
 
   start(name: string): void {

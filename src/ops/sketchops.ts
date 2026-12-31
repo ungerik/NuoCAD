@@ -28,7 +28,7 @@ import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
-import { flipForNegative, flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
+import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
@@ -326,9 +326,8 @@ export interface SketchDecision {
    *  sketch origin: scale_about_origin asked for it, or the dimension measures from the origin. */
   readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
-   *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
-   *  the primary as incidental. */
-  readonly incidental?: readonly string[];
+   *  any other constraint on an entity that is gone fails the step. */
+  readonly incidental: readonly string[];
   /** The new points the step merged into existing points it landed on (connectPoints): a replay draws each as its own
    *  point, then merges it again when the point it joined is still there and a merge still allowed, ties it by a
    *  Coincident when not, and leaves it free when that point is gone (as a tie to it would go). */
@@ -523,8 +522,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   if (command === "sketch.constraint.polygon" && d.curves[0]) followCorners(m, d.curves[0].id, d.constraints);
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
-    // The step's `outline` as it is now: an amend of it alone keeps the record. A constraint's or dimension's links keep
-    // the mark they were recorded with: those recorded without one count as drawn, as they did.
+    // The step's `outline` as it is now: an amend of it alone keeps the record.
     if (command === "sketch.project") markReference(m, d.links.map((l) => l.id), p["outline"] === true);
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
@@ -546,11 +544,11 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   // A negative distance flips again from the sketch as it now stands (upstream #17503), before its dimension is placed.
   if (d.flip || d.placed) {
     const k = primaryOf(d)?.kind;
-    const put = !!k && isDimension(k) && (d.placed ? placeFreeSide(m, k, k.value, d.flip ? -1 : 1, [...m.constraints, ...d.constraints]) : flipForNegative(m, k, k.value));
+    const put = !!k && isDimension(k) && placeFreeSide(m, k, k.value, d.flip ? -1 : 1, d.placed ? [...m.constraints, ...d.constraints] : []);
     if (d.flip && !put) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
   }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
-  const incidental = d.incidental ? new Set(d.incidental) : null;
+  const incidental = new Set(d.incidental);
   if (command === "sketch.constraint.fix") {
     const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
     // What the step fixed when it landed, a point that an edit of an earlier step has linked since included: a later step
@@ -567,7 +565,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     for (const k of d.constraints) {
       const r = constraintRefs(k.kind);
       // A tie or an inferred constraint goes with what it held; placing any other fails on what is gone.
-      if (k.id !== d.primary && (incidental === null || incidental.has(k.id)) && ![...r.points, ...r.curves].every(exists)) continue;
+      if (k.id !== d.primary && incidental.has(k.id) && ![...r.points, ...r.curves].every(exists)) continue;
       placeConstraint(m, k);
     }
   }
@@ -666,7 +664,7 @@ export function isSketchDecision(d: unknown): d is SketchDecision {
     && (flip === undefined || flip === true)
     && (placed === undefined || placed === true)
     && (sideAt === undefined || (typeof sideAt === "number" && Number.isFinite(sideAt) && sideAt > 0))
-    && (incidental === undefined || (Array.isArray(incidental) && incidental.every((x) => typeof x === "string")));
+    && Array.isArray(incidental) && incidental.every((x) => typeof x === "string");
 }
 
 /** A step's (or a trial's) recorded sketch decision, when it has that shape. */
@@ -1385,7 +1383,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         typed = raw;
         if (!isAngle(c.kind) && flipsWhenNegative(c.kind)) {
           if (typed < 0) {
-            if (!flipForNegative(m, c.kind, -typed)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+            if (!placeFreeSide(m, c.kind, -typed, -1, [])) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
             typed = -typed;
           }
         } else if (!isAngle(c.kind) && !(typed > 0)) {

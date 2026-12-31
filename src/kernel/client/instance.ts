@@ -34,7 +34,6 @@ export type StartModule = (options?: object) => Promise<unknown>;
 
 /** Where the module's code comes from, when not from beside its JavaScript file. */
 export interface ModuleSource {
-  readonly locateFile?: (file: string) => string;
   /** Compiled already, or compiling. */
   readonly module?: Promise<WebAssembly.Module> | WebAssembly.Module;
 }
@@ -69,7 +68,7 @@ export class KernelInstance {
   }
 
   static async load(start: StartModule, source: ModuleSource = {}): Promise<KernelInstance> {
-    const { module: compiled, ...rest } = source;
+    const { module: compiled } = source;
     // Emscripten's instantiateWasm answers through a callback and hears of no failure, so the load is raced against one.
     let fail: (e: unknown) => void = () => undefined;
     const failed = new Promise<never>((_, reject) => (fail = reject));
@@ -80,7 +79,7 @@ export class KernelInstance {
       },
     };
     // The module writes nothing to standard output: where an agent's server runs, that is its protocol's stream.
-    const module = await Promise.race([failed, start({ ...rest, ...given, print: () => undefined })]);
+    const module = await Promise.race([failed, start({ ...given, print: () => undefined })]);
     return new KernelInstance(module as KernelModule);
   }
 

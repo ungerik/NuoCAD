@@ -199,3 +199,6 @@ export const REQUESTS: { readonly [M in Method]: Entry<M> } = {
   sectionRegions: { request: (b, body, plane) => ({ op: "sectionRegions", body: b.id(body), plane }), answer: own },
   silhouette: { request: (b, body, frame) => ({ op: "silhouette", body: b.id(body), frame }), answer: own },
 };
+
+/** Every method by name: the type of the table keeps it whole. */
+export const METHODS = Object.keys(REQUESTS) as readonly Method[];

@@ -280,16 +280,10 @@ EOF
 cat >"$HOST/vite.config.js" <<'EOF'
 export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad"] } };
 EOF
-# Bundles the page and checks which .wasm files that emitted: `$1`, an extended regular expression for each, in order.
-bundled() {
-  rm -rf "$HOST/dist"
-  npx --no-install vite build --logLevel error >/dev/null
-  local got want
-  got=$(find "$HOST/dist" -name '*.wasm' -exec basename {} \; | sed -E 's/-[A-Za-z0-9_-]{8}\.wasm$//' | sort | tr '\n' ' ')
-  want="$1 "
-  [ "$got" = "$want" ] || { echo "the host's bundle has the .wasm files ${got}and not $want" >&2; exit 1; }
-}
-bundled "nuocad-kernel sketch-solver"
+npx --no-install vite build --logLevel error >/dev/null
+WANT="nuocad-kernel sketch-solver "
+GOT=$(find "$HOST/dist" -name '*.wasm' -exec basename {} \; | sed -E 's/-[A-Za-z0-9_-]{8}\.wasm$//' | sort | tr '\n' ' ')
+[ "$GOT" = "$WANT" ] || { echo "the host's bundle has the .wasm files ${GOT}and not $WANT" >&2; exit 1; }
 ls "$HOST"/dist/assets/*.css >/dev/null 2>&1 || { echo "the host's bundle has no stylesheet" >&2; exit 1; }
 
 echo "package check passed: $(basename "$TARBALL")" >&2

@@ -13,7 +13,7 @@ import { kernel as ships, solver } from "../support.js";
 import { FLAT, plate } from "./exercise.js";
 import { openModule, stepFile } from "./module.js";
 import { isMeshBody } from "../../src/kernel/meshbody.js";
-import { MODULE_METHODS } from "../../src/kernel/module.js";
+import { METHODS } from "../../src/kernel/requests.js";
 import { KernelFailure, type Body, type GeometryKernel, type Profile, type Vec2, type Vec3 } from "../../src/kernel/types.js";
 import { replayLog } from "../../src/ops/player.js";
 
@@ -62,15 +62,15 @@ function readAll(k: GeometryKernel, body: Body): void {
 describe("every operation", () => {
   it("answers as in the module that ships", async () => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
-    everyCall(pair(ships, second, watch) as GeometryKernel, stepFile());
+    everyCall(pair(ships, second, watch), stepFile());
     expect(watch.take()).toBeNull();
-    for (const m of MODULE_METHODS) expect(watch.tallies[m]!.calls, m).toBeGreaterThan(0);
+    for (const m of METHODS) expect(watch.tallies[m]!.calls, m).toBeGreaterThan(0);
   });
 
   // A pipe with a branch: its mesh has edges that only one of the two faces beside them has points for.
   it("has a line for every edge of a mesh", { timeout: 600_000 }, async () => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
-    const k = pair(ships, second, watch) as GeometryKernel, ops = replayLog(k, solver, load(path.join(SESSIONS, "pipes.nuocad")).entries);
+    const k = pair(ships, second, watch), ops = replayLog(k, solver, load(path.join(SESSIONS, "pipes.nuocad")).entries);
     for (const b of ops.displayBodies()) for (const tolerance of [0.1, 0.01]) k.tessellate(b.body, "display", tolerance);
     expect(watch.take()).toBeNull();
     expect(watch.tallies.tessellate!.calls).toBeGreaterThan(1);
@@ -80,7 +80,7 @@ describe("every operation", () => {
 describe("what is read off the bodies of the recordings", () => {
   it.each(recordings)("%s", { timeout: 600_000 }, async (name) => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
-    const k = pair(ships, second, watch) as GeometryKernel, bodies = replayLog(k, solver, load(path.join(SESSIONS, name)).entries).displayBodies().map((b) => b.body).filter((b) => !isMeshBody(b));
+    const k = pair(ships, second, watch), bodies = replayLog(k, solver, load(path.join(SESSIONS, name)).entries).displayBodies().map((b) => b.body).filter((b) => !isMeshBody(b));
     for (const b of some(bodies, 8)) readAll(k, b);
     for (const b of some(bodies.slice(1), 3)) ask(() => k.distance(bodies[0]!, b));
     expect(watch.take()).toBeNull();
@@ -89,7 +89,7 @@ describe("what is read off the bodies of the recordings", () => {
 
 describe("a slab of a face", () => {
   it("is the same whichever way the face looks", { timeout: 600_000 }, async () => {
-    const watch = new Watch(), k = pair(ships, await openSecond("tests/kernel-gate/module.ts"), watch) as GeometryKernel;
+    const watch = new Watch(), k = pair(ships, await openSecond("tests/kernel-gate/module.ts"), watch);
     for (let i = 1; i <= 40; i++) {
       const [a, b] = [2.4 * i, Math.acos(1 - (2 * i) / 41)], normal: Vec3 = [Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a), Math.cos(b)], xDir: Vec3 = [-Math.sin(a), Math.cos(a), 0];
       const yDir: Vec3 = [normal[1] * xDir[2] - normal[2] * xDir[1], normal[2] * xDir[0] - normal[0] * xDir[2], normal[0] * xDir[1] - normal[1] * xDir[0]];

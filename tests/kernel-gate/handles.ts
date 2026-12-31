@@ -3,11 +3,13 @@
 
 import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
+import type { AdapterKernel } from "./adapter.js";
 import { exchangeBodies } from "./bodies.js";
 import { SLICE, type Method } from "./methods.js";
+import { methodOf } from "./wrapped.js";
 
 /** `kernel` with its bodies behind handles. */
-export function behindHandles(kernel: GeometryKernel, methods: readonly Method[] = SLICE): Partial<GeometryKernel> {
+export function behindHandles(kernel: GeometryKernel, methods: readonly Method[] = SLICE): AdapterKernel {
   const real = new WeakMap<Body, Body>();
   const handle = (body: Body): Body => {
     // A mesh body is plain data that the app reads as such (src/kernel/meshbody.ts).
@@ -21,6 +23,6 @@ export function behindHandles(kernel: GeometryKernel, methods: readonly Method[]
     if (!r) throw new Error("a body this adapter did not make");
     return r;
   };
-  const f = kernel as unknown as Record<Method, (...args: unknown[]) => unknown>;
-  return Object.fromEntries(methods.map((m) => [m, (...args: unknown[]) => exchangeBodies(f[m].apply(kernel, exchangeBodies(args, opened)), handle)]));
+  const behind = Object.fromEntries(methods.map((m) => [m, (...args: unknown[]) => exchangeBodies(methodOf(kernel, m)!(...exchangeBodies(args, opened)), handle)]));
+  return { ...behind, memoryBytes: () => kernel.memoryBytes() };
 }

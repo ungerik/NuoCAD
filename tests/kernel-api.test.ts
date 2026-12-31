@@ -49,7 +49,7 @@ describe("the generated types", () => {
   it("have every method as an operation, in one family each", () => {
     const { session, ...families } = FAMILIES, ops = Object.values(families).flat();
     expect(new Set(ops).size).toBe(ops.length);
-    expect([...ops].sort()).toEqual(METHODS.filter((m) => m !== "memoryBytes").sort());
+    expect([...ops].sort()).toEqual([...METHODS].sort());
     expect(Object.keys(REQUESTS).sort()).toEqual([...ops].sort());
     expect(session).toEqual(["writeBodies", "readBodies", "fail"]);
   });
@@ -71,7 +71,7 @@ describe("the generated schemas", () => {
 });
 
 describe("one call of every method", () => {
-  it("is there", () => expect(new Set(steps.map((s) => s.method))).toEqual(new Set(METHODS.filter((m) => m !== "memoryBytes"))));
+  it("is there", () => expect(new Set(steps.map((s) => s.method))).toEqual(new Set(METHODS)));
 
   it("is a request of the generated types and schemas", () => {
     const b = numbered();

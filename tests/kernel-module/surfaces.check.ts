@@ -3,12 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 import type { NamedBody, Request } from "../../src/kernel/generated/api.js";
-import type { ModuleMethod } from "../../src/kernel/module.js";
+import type { Method } from "../../src/kernel/requests.js";
 import type { Body, Frame, GeometryKernel, Profile, SegmentChain, Topology, Vec2, Vec3 } from "../../src/kernel/types.js";
 import { at, everyOperation, FLAT, plate } from "./exercise.js";
 import { failureOf, openModule, refusalOf, savedBody, stepFile } from "./module.js";
 
-type Slice = Pick<GeometryKernel, ModuleMethod>;
+type Slice = Pick<GeometryKernel, Method>;
 interface Part { readonly body: Body; readonly topology: Topology }
 const line = (from: Vec2, to: Vec2, curveId = "l"): SegmentChain => [{ kind: "line", from, to, curveId }];
 const up = (distance: number) => ({ type: "distance", distance, direction: "positive" }) as const;

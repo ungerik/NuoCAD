@@ -10,7 +10,7 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
 [kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
 module, and step KM4 (removing replicad) took out the kernel before it. The types cover every operation, and since step KM2
-(moving the operations) the module has all 75 methods (`MODULE_METHODS` in [`src/kernel/module.ts`](../src/kernel/module.ts))
+(moving the operations) the module has all 75 methods (`METHODS` in [`src/kernel/requests.ts`](../src/kernel/requests.ts))
 and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
 [rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
 [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). Where "built" and "planned" differ below, "planned" is

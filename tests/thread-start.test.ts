@@ -1,7 +1,7 @@
 // Where the groove of solid.thread starts (tests/thread.test.ts holds its other tests). A file of its own, since vitest runs a
 // file's tests one after another and these are the longest of them (tests/shards.ts).
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { ThreadParams } from "../src/ops/threadcut.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -37,28 +37,32 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
   const threaded = (made: Parameters<typeof rod>[1], turn?: { by: Turn; first: boolean }, extra: Partial<ThreadParams> = {}, axis?: readonly number[]) => {
     const ops = new DesignOps(kernel, solver);
     const face = rod(ops, made, axis);
-    const turned = () => run(ops, "solid.move", { bodies: ["Body1"], axis: turn!.by[0], angle: turn!.by[1] }).feature;
+    const turned = () => run(ops, "solid.move", { bodies: ["Body1"], axis: turn!.by[0], angle: turn!.by[1] }).feature!;
     if (turn?.first) turned();
     const step = must(thread(ops, { face, designation: "M10", modeled: true, ...extra })).feature!;
-    if (turn && !turn.first) turned();
-    const m = measured(ops);
-    return { ops, step, volume: m.volume_mm3!, centre: m.center_of_mass! };
+    const move = turn && !turn.first ? turned() : undefined;
+    return { ops, step, move, ...weighed(ops) };
   };
-  const same = (a: ReturnType<typeof threaded>, b: ReturnType<typeof threaded>) => {
+  const weighed = (ops: DesignOps) => ({ volume: measured(ops).volume_mm3!, centre: measured(ops).center_of_mass! });
+  const same = (a: ReturnType<typeof weighed>, b: ReturnType<typeof weighed>) => {
     expect(rel(a.volume, b.volume)).toBeLessThan(1e-7);
     expectClose(a.centre, b.centre, 1e-6);
   };
-  for (const made of ["cylinder", "circle"] as const)
-    it(`turns with the part, on ${made === "cylinder" ? "a Cylinder" : "an extruded circle"}: threaded and then turned, or turned and then threaded`, () => {
-      for (const by of [[[0, 0, 1], 90], [[1, 0, 0], 180], [[0, 0, 1], 30]] as Turn[]) {
-        const after = threaded(made, { by, first: false }), before = threaded(made, { by, first: true });
-        expect(Math.hypot(after.centre[0], after.centre[1])).toBeGreaterThan(1e-3);
-        same(before, after);
-      }
-    });
+  describe.each([["a Cylinder", "cylinder"], ["an extruded circle", "circle"]] as const)("turns with the part, on %s", (_, made) => {
+    // Threaded once, for a thread takes the kernel a second: each test then turns it its own way.
+    let rod: ReturnType<typeof threaded>;
+    beforeAll(() => void (rod = threaded(made, { by: [[0, 1, 0], 45], first: false })));
 
-  it("lies where it did on a rod along a world axis", () => {
-    for (const axis of [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, -1]]) same(threaded("cylinder", undefined, {}, axis), threaded("cylinder", undefined, { start_on_face: false }, axis));
+    it.each<Turn>([[[0, 0, 1], 90], [[1, 0, 0], 180], [[0, 0, 1], 30]])("threaded and then turned, or turned and then threaded: about %j by %d°", (axis, angle) => {
+      must(rod.ops.amend(rod.move!, { axis, angle }, meta(rod.ops, "another turn")));
+      const after = weighed(rod.ops);
+      expect(Math.hypot(after.centre[0], after.centre[1])).toBeGreaterThan(1e-3);
+      same(threaded(made, { by: [axis, angle], first: true }), after);
+    });
+  });
+
+  it.each([[[0, 0, 1]], [[1, 0, 0]], [[0, 1, 0]], [[0, 0, -1]]])("lies where it did on a rod along the world axis %j", (axis) => {
+    same(threaded("cylinder", undefined, {}, axis), threaded("cylinder", undefined, { start_on_face: false }, axis));
   });
 
   it("stays on the world axes with start_on_face false, and on a wall whose making says nothing of it", () => {

@@ -9,7 +9,7 @@ import { everyOperation, FLAT } from "./exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
 import { KernelInstance } from "../../src/kernel/client/instance.js";
 import { FAMILIES, type Failure } from "../../src/kernel/generated/api.js";
-import { MODULE_METHODS } from "../../src/kernel/module.js";
+import { METHODS } from "../../src/kernel/requests.js";
 
 const kernel = await openModule();
 
@@ -25,11 +25,11 @@ describe("the module's interface", () => {
       const { ok: _, ...done } = result;
       expect(misfitOf(done, `Done<${answerTo(op)}>`), op).toBeNull();
     }
-    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...MODULE_METHODS, ...FAMILIES.session]));
+    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...METHODS, ...FAMILIES.session]));
   });
 
   it("has every method, and its request can be read", () => {
-    expect(new Set<string>(MODULE_METHODS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
+    expect(new Set<string>(METHODS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
     const b = numbered();
     // On numbers of bodies it has not: one it can't read is refused as such, for its types would not be the client's.
     for (const c of everyCall(ships, stepFile())) {

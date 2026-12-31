@@ -12,7 +12,8 @@ import type { SecondAdapter } from "./adapter.js";
 import { bodiesIn, exchangeBodies } from "./bodies.js";
 import { compareBodies, Comparison, newTally, outcomeOf, sameEnd, type Outcome, type Reader, type Tally } from "./compare.js";
 import { RULES } from "./families/index.js";
-import { METHODS, type Method } from "./methods.js";
+import type { Method } from "./methods.js";
+import { methodOf, wrapped } from "./wrapped.js";
 
 export interface MethodTally extends Tally {
   calls: number;
@@ -56,13 +57,6 @@ export class Watch {
   }
 }
 
-/** `base` with every method of GeometryKernel replaced by `method(name)`; what else a caller asks of it is still there. */
-function withMethods<K extends object>(base: K, method: (name: Method) => (...args: unknown[]) => unknown): K {
-  const out = Object.create(base) as Record<string, unknown>;
-  for (const m of METHODS) out[m] = method(m);
-  return out as K;
-}
-
 const outside = (watch: Watch, second: SecondAdapter, m: Method) => (): never => {
   // Kept as well as thrown: some callers take any failure of a read for "cannot be read" and go on.
   const e = new OutsideSlice(m, second.name);
@@ -70,20 +64,15 @@ const outside = (watch: Watch, second: SecondAdapter, m: Method) => (): never =>
   throw e;
 };
 
-type Call = (...args: readonly unknown[]) => unknown;
-const calling = (k: object, m: Method) => (k as Record<Method, Call | undefined>)[m];
-
 /** The second adapter on its own, in the first's place. */
 export function alone(second: SecondAdapter, watch: Watch, disturb = false): GeometryKernel {
-  return withMethods(second.kernel, (m) => {
-    // Said beside the module's methods, as no operation of it.
-    if (m === "memoryBytes" && second.kernel.memoryBytes) return () => second.kernel.memoryBytes!();
-    const f = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
+  return wrapped(second.kernel, (m) => {
+    const f = second.methods.includes(m) ? methodOf(second.kernel, m) : undefined;
     if (!f) return outside(watch, second, m);
     return (...args) => {
       watch.of(m).calls++;
       if (disturb) second.disturb?.();
-      return f.apply(second.kernel, args);
+      return f(...args);
     };
   }) as GeometryKernel;
 }
@@ -102,12 +91,10 @@ export function pair<K extends GeometryKernel>(first: K, second: SecondAdapter, 
     throw new Unpaired();
   };
 
-  return withMethods(first, (m) => {
-    // Said beside the module's methods, as no operation of it: each kernel takes the memory it takes (families/index.ts).
-    if (m === "memoryBytes") return () => first.memoryBytes();
-    const ours = calling(first, m), their = second.methods.includes(m) ? calling(second.kernel, m) : undefined;
+  return wrapped(first, (m) => {
+    const ours = methodOf(first, m), their = second.methods.includes(m) ? methodOf(second.kernel, m) : undefined;
     if (!ours || !their) return outside(watch, second, m);
-    const rule = RULES[m as keyof typeof RULES] as (c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void;
+    const rule = RULES[m] as (c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void;
     return (...args) => {
       const n = ++call, tally = watch.of(m), c = new Comparison(tally);
       tally.calls++;
@@ -118,7 +105,7 @@ export function pair<K extends GeometryKernel>(first: K, second: SecondAdapter, 
       // The second adapter's arguments ahead of the call: the first may not have made a body in them.
       const handed = outcomeOf(() => exchangeBodies(args, other));
       disturb?.();
-      const a = outcomeOf(() => ours.apply(first, args));
+      const a = outcomeOf(() => ours(...args));
       if ("thrown" in handed) {
         if (!(handed.thrown instanceof Unpaired)) throw handed.thrown;
         c.say("a body in its arguments was made by neither adapter, or by a call the second adapter refused: the call ran on the first adapter only");
@@ -126,7 +113,7 @@ export function pair<K extends GeometryKernel>(first: K, second: SecondAdapter, 
         return given(a);
       }
       disturb?.();
-      const b = outcomeOf(() => their.apply(second.kernel, handed.value as unknown[]));
+      const b = outcomeOf(() => their(...(handed.value as unknown[])));
       if (sameEnd(c, a, b)) {
         const x = (a as { value: unknown }).value;
         // A result of another form than the interface's must not throw into the command that asked: it is a difference.

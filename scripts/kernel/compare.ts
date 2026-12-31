@@ -32,13 +32,11 @@ if (every && isAlone) {
   process.exit(2);
 }
 
-if (!second || /^module/.test(path.basename(second))) {
-  try {
-    moduleIsCurrent();
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(1);
-  }
+try {
+  moduleIsCurrent();
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
 }
 
 const set = frozenSet();

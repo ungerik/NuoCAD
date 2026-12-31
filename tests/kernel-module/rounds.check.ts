@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../../src/kernel/types.js";
-import { at, FLAT, plate } from "./exercise.js";
+import { at, FLAT, plate, roled } from "./exercise.js";
 import { MODULE_FOLDER, openModule } from "./module.js";
 
 const kernel = await openModule();
@@ -25,8 +25,7 @@ describe("how often a fillet calls OCCT", () => {
       const circles = Array.from({ length: holes }, (_, k) => place(k) as unknown as readonly [number, number, number]);
       if (depth === 20) circles.push([30, 8, 2]);
       const pins = circles.map(([x, y, r]) => kernel.primitive({ kind: "cylinder", radius: r, height: depth + 1 }, at([x, y, 20 - depth])));
-      const roled = ({ body, topology }: (typeof pins)[number], name: string) => ({ body, faceRoles: topology.faces.map((f) => `${name}${f.role}`) });
-      const cut = kernel.boolean("cut", roled(block, ""), pins.map((p, k) => roled(p, `${k}:`)));
+      const cut = kernel.boolean("cut", roled(block), pins.map((p, k) => roled(p, `${k}:`)));
       const front: Vec3 = [30, 0, 20];
       kernel.fillet(cut.body!, [front], 12);
       return calls();

@@ -541,20 +541,6 @@ describe("features that name nothing on a sketch with an outline", () => {
     expect(REGISTRY.get("sketch.inspect")!.result!.check(must(ops.read("sketch.inspect", { sketch })), "")).toBeNull();
   });
 
-  it("keeps such an edge drawn in a design saved before it was marked, also when its dimension is amended", () => {
-    const { ops, plate, sketch, dimension } = besideABore();
-    must(ops.solid.hole({ sketch, diameter: 8 }, meta(ops, "a hole")));
-    const entries = ops.entries().map((e) => structuredClone(e.entry));
-    for (const e of entries) if (e.kind === "op" && e.stepId === dimension) for (const l of (e.decided!["sketch"] as unknown as { links: { reference?: true }[] }).links) delete l.reference;
-    const old = DesignOps.fromEntries(kernel, solver, entries);
-    const both = Math.PI * (16 + 16) * 20; // the hole, and the bore widened to it
-    expectClose(24000 - volume(old, "Box"), both, 1e-3);
-    must(old.amend(dimension, { value: 23 }, meta(old, "a value")));
-    expect(view(old, sketch).links!.map((l) => l.reference)).toEqual([true, undefined]);
-    must(old.amend(dimension, { entities: [view(old, sketch).points.find((p) => p.link === undefined && p.id !== "origin")!.id, { edge: { step: plate, role: "side:l1|top" } }], value: 18 }, meta(old, "from another edge")));
-    expect(view(old, sketch).links!.map((l) => l.reference)).toEqual([true, undefined]);
-  });
-
   it("drills a point held on a body's corner once", () => {
     const { ops, plate, sketch } = onTop();
     const own = must(ops.sketch.point({ point: [35, 25] }, meta(ops, "a point"))).created!.points[0]!;

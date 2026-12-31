@@ -112,7 +112,7 @@ export type SectionRegion = Held<api.SectionRegion>;
  *    has vertices of its own, so a sharp edge stays sharp in the shading.
  *  - `print`: a closed triangle mesh for 3D print output, checked before it is returned: every point once, shared by
  *    the faces that meet there, every triangle facing out, none collapsed. */
-export type TessellationPurpose = "display" | "print";
+export type TessellationPurpose = api.Purpose;
 
 /** What every tessellation carries. `faces[k]` follows the body's own face order (the order `topology(body)`
  *  indexes); `center` is computed as the topology computes it, so a caller can map a picked triangle to a role. */
@@ -381,10 +381,7 @@ export type RevolveSpan = Held<api.RevolveSpan>;
 /** How a sweep carries its profile along the path (upstream SweepOrientation): square to the path and turning with it,
  *  parallel as drawn (moving without turning), or square to it with its turn about the path fixed by a direction; `scale`
  *  the profile's scale at the path's end, linear along it (1 by default). */
-export interface SweepOptions {
-  readonly orientation: "perpendicular" | "parallel" | Vec3;
-  readonly scale?: number;
-}
+export type SweepSheetOptions = Held<api.SweepSheetOptions>;
 
 /** A section of a loft: a profile on a frame, or a point it closes at (an apex, first or last). */
 export type LoftSection = Held<api.LoftSection>;
@@ -791,7 +788,7 @@ export interface GeometryKernel {
   /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), carried along
    *  the path as `options` says, sharp corners mitred; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
    *  `|rim`; a closed chain's seams `seam:<face>`. */
-  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepSheetOptions): { body: Body; topology: Topology };
   /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
    *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
    *  the first section's curves), `start`, `end`. `crosses`: a smooth loft's flat walls pass through each other between

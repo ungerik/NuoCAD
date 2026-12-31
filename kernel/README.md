@@ -5,7 +5,7 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 builds its solids and solves its sketches with it. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)). `MODULE_METHODS` in `src/kernel/module.ts` lists the operations. How each
+  ([docs/kernel-api.md](../docs/kernel-api.md)). `METHODS` in `src/kernel/requests.ts` lists the operations. How each
   was carried over from the TypeScript kernel before it: the first ones
   ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), those for solids and for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
   ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts
@@ -58,7 +58,7 @@ scripts/kernel/newest.sh                                               # the sam
 the build for tests beside it, is built and checked. The release lane runs the frozen comparison set twice: with unrelated
 memory allocated before each call (`--disturb`), and with `NUOCAD_KERNEL_INPUTS=1` through
 `tests/kernel-gate/module-through-bytes.ts` to check that no operation changes the bodies it is given
-(`module-through-bytes.ts` wraps every method in `MODULE_METHODS`, so adding `--every-test` checks all operations across the
+(`module-through-bytes.ts` wraps every method in `METHODS`, so adding `--every-test` checks all operations across the
 suite; direct cases sit in `tests/kernel-module/inputs.check.ts`). The three checked builds (assertions, address sanitizer and undefined behaviour
 sanitizer) run with `scripts/kernel/lane-occt.sh --checked assert|asan|ubsan` and in CI
 (`.github/workflows/kernel-occt.yml`); the builds with assertions and for undefined behaviour also run that unchanged-inputs

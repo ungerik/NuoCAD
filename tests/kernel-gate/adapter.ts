@@ -7,14 +7,17 @@ import { pathToFileURL } from "node:url";
 import type { GeometryKernel } from "../../src/kernel/types.js";
 import type { Method } from "./methods.js";
 
+export type AdapterKernel = Partial<GeometryKernel> & Pick<GeometryKernel, "memoryBytes">;
+
 export interface SecondAdapter {
   /** What the reports call it. */
   readonly name: string;
   /** The methods it implements. A call of any other is stopped by the harness, whatever `kernel` would do with it. */
   readonly methods: readonly Method[];
   /** It refuses with KernelFailure of src/kernel/types.ts: the app asks for that class. Its bodies are objects of its own
-   *  with `__brand: "Body"`, by which the harness finds them in arguments and results. */
-  readonly kernel: Partial<GeometryKernel>;
+   *  with `__brand: "Body"`, by which the harness finds them in arguments and results. `memoryBytes` is no operation: it
+   *  is asked of the adapter alone and compared with nothing. */
+  readonly kernel: AdapterKernel;
   /** Allocates memory that has nothing to do with the next call and keeps some of it, so that the call finds its instance's
    *  heap in another state: KERNEL_DISTURB=1 runs it before every call. OCCT orders some results by memory address. */
   readonly disturb?: () => void;

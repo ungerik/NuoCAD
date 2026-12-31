@@ -5,22 +5,13 @@
 
 import { describe, expect, it } from "vitest";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
-import { kernel } from "./support.js";
+import { kernelFailure, kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
 /** A w × h rectangle from the origin as the one profile of an extrude, sides l1…l4 counter-clockwise from the bottom. */
 const rect = (w: number, h: number): Profile[] => {
   const c: Vec2[] = [[0, 0], [w, 0], [w, h], [0, h]];
   return [{ outer: { segments: c.map((from, i) => ({ kind: "line" as const, from, to: c[(i + 1) % 4]!, curveId: `l${i + 1}` })) }, holes: [], area: w * h }];
-};
-const failure = (f: () => unknown): KernelFailure => {
-  try {
-    f();
-  } catch (e) {
-    expect(e).toBeInstanceOf(KernelFailure);
-    return e as KernelFailure;
-  }
-  throw new Error("expected a KernelFailure");
 };
 
 describe("inputs OCCT does not return on", () => {
@@ -34,11 +25,11 @@ describe("inputs OCCT does not return on", () => {
       { type: "distance", distance: 1e-200, direction: "positive" },
       { type: "symmetric", distance: 1e-200 },
       { type: "distance", distance: MIN_LENGTH_MM / 2, direction: "negative" },
-    ] as const) expect(failure(() => kernel.extrude(rect(10, 10), XY, extent)).detail).toContain("at least");
-    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "distance", distance: Number.POSITIVE_INFINITY, direction: "positive" })).detail).toContain("finite");
-    expect(failure(() => kernel.extrude(rect(10, 10), { ...XY, origin: [0, 0, -1.5e308] }, { type: "distance", distance: 1e308, direction: "negative" })).detail).toContain("finite");
+    ] as const) expect(kernelFailure(() => kernel.extrude(rect(10, 10), XY, extent)).detail).toContain("at least");
+    expect(kernelFailure(() => kernel.extrude(rect(10, 10), XY, { type: "distance", distance: Number.POSITIVE_INFINITY, direction: "positive" })).detail).toContain("finite");
+    expect(kernelFailure(() => kernel.extrude(rect(10, 10), { ...XY, origin: [0, 0, -1.5e308] }, { type: "distance", distance: 1e308, direction: "negative" })).detail).toContain("finite");
     // A symmetric distance is the total, so 1e308 no longer overflows; it is past the modelling range.
-    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).detail).toContain("within");
+    expect(kernelFailure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).detail).toContain("within");
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: MIN_LENGTH_MM * 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
 
@@ -50,13 +41,13 @@ describe("inputs OCCT does not return on", () => {
   // from edges; seam=the kernel itself; no_claim=planes the API can produce (resolveFrame refuses a zero normal).
   it("turns a plane OCCT refuses into a KernelFailure", () => {
     const flat: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 0] };
-    expect(failure(() => kernel.extrude(rect(10, 10), flat, { type: "distance", distance: 10, direction: "positive" })).operation).toBe("extrude");
+    expect(kernelFailure(() => kernel.extrude(rect(10, 10), flat, { type: "distance", distance: 10, direction: "positive" })).operation).toBe("extrude");
   });
 
   it("refuses a vanishing fillet radius", () => {
     const { body } = kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" });
-    expect(failure(() => kernel.fillet(body, "all", 1e-7)).detail).toContain("at least");
-    expect(failure(() => kernel.fillet(body, "all", Number.NaN)).detail).toContain("finite");
+    expect(kernelFailure(() => kernel.fillet(body, "all", 1e-7)).detail).toContain("at least");
+    expect(kernelFailure(() => kernel.fillet(body, "all", Number.NaN)).detail).toContain("finite");
   });
 });
 
@@ -66,7 +57,7 @@ describe("builds OCCT gets silently wrong", () => {
   // why_new=pass-3 red team built a 1e-8 mm wide box whose faces were [side:l1, side:l2, side:l1, side:l4, bottom,
   // top]; seam=the kernel itself; no_claim=profiles other than rectangles.
   it("refuses a collapsed extrusion", () => {
-    for (const w of [1e-7, 1e-8]) expect(failure(() => kernel.extrude(rect(w, 30), XY, { type: "distance", distance: 20, direction: "positive" })).detail).toContain("walls and two caps");
+    for (const w of [1e-7, 1e-8]) expect(kernelFailure(() => kernel.extrude(rect(w, 30), XY, { type: "distance", distance: 20, direction: "positive" })).detail).toContain("walls and two caps");
   });
 
   // Value: protects=a fillet reference whose edge an earlier fillet rounded away fails loudly instead of rounding the
@@ -77,7 +68,7 @@ describe("builds OCCT gets silently wrong", () => {
     const { body, topology } = kernel.extrude(rect(40, 30), XY, { type: "distance", distance: 20, direction: "positive" });
     const mid = (role: string) => topology.edges.find((e) => e.role === role)!.midpoint;
     const once = kernel.fillet(body, [mid("side:l1|side:l2")], 5).body;
-    const twice = failure(() => kernel.fillet(once, [mid("side:l3|side:l4"), mid("side:l1|side:l2")], 2));
+    const twice = kernelFailure(() => kernel.fillet(once, [mid("side:l3|side:l4"), mid("side:l1|side:l2")], 2));
     expect(twice.detail).toContain("reference 2 of 2");
     expect(kernel.measure(kernel.fillet(once, [mid("side:l3|side:l4")], 2).body).faces).toBe(8);
   });

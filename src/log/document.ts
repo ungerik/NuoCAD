@@ -377,11 +377,11 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
           const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
           for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-          // A step's decision that holds only the files its references were picked on, or how a drag moves a round
-          // curve, decides nothing a later amend would keep as `prior`: the earlier prior stays.
+          // A step's decision that holds only the files its references were picked on decides nothing a later amend would
+          // keep as `prior`: the earlier prior stays.
           const was = decided && decidesStep(decided) ? decided : prior;
-          // An amend that records only those (src/ops/sources.ts, cadops.ts withWhole) decides nothing else: the step
-          // decides again, as after an amend without `decided`.
+          // An amend that records only those (src/ops/sources.ts) decides nothing else: the step decides again, as after an
+          // amend without `decided`.
           const decides = e.decided !== undefined && decidesStep(e.decided);
           // `edges_now` says something of this amend alone: a later one that carries the decision on (a parameter's rename)
           // must not drop the answers given in between.

@@ -471,7 +471,7 @@ describe("sketch.toggle_driven", () => {
   // it (the point lands on its reference), while a size at zero is still refused; fails_when=the length-above-zero check
   // this branch narrowed to sizes applies to distances again, or the sided branch lets a zero diameter through;
   // why_new=the tests above type negative values only (the refusal test's no_claim); seam=none; no_claim=which side a
-  // later negative value takes from zero (flipForNegative's default side).
+  // later negative value takes from zero (placeFreeSide's default side).
   it("takes zero for a sided distance, and refuses it for a size", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));

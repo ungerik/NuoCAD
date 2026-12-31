@@ -3,7 +3,7 @@
 
 import { beforeAll, expect } from "vitest";
 import { initKernel } from "../src/kernel/load-module.js";
-import type { GeometryKernel } from "../src/kernel/types.js";
+import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError, type Meta, type OpResult } from "../src/ops/cadops.js";
@@ -57,6 +57,17 @@ export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
   expect(r.error.code).toBe(code);
   expect(r.error.sideEffects).toBe("none");
   return r.error;
+}
+
+/** The KernelFailure that `f` ends with. */
+export function kernelFailure(f: () => unknown): KernelFailure {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof KernelFailure) return e;
+    throw e;
+  }
+  throw new Error("expected a KernelFailure");
 }
 
 /** The design as it opens from its saved log: with other `entries` than it holds, or its text changed by `edit`, as an

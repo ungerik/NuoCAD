@@ -55,7 +55,7 @@ import { bodyDatum, changesInPlace, copiedNames, handedOn, mirrorMotion, mirrorP
 import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternSketch, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { featureCurves, freedAt, freedBy, isFreed, markReference, OUTLINE_BEFORE, placeFreed, type LinkGeom } from "../sketch/link.js";
+import { featureCurves, freedAt, freedBy, isFreed, OUTLINE_BEFORE, placeFreed, type LinkGeom } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefOf, sketchAxis, sketchCentrePlane, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
@@ -3590,7 +3590,7 @@ export class Replayer {
         // "nested": the default rule runs on the sketch as it stands (a loop Edit Sketch draws inside a region is its hole,
         // and an outline it rounds keeps its body). Its regions follow from the sketch's content, which the sketch's hash
         // already keys, so the profile search runs only when the memo misses.
-        const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
+        const recorded = givenProfiles(step);
         // Upstream extrude_from: a join, cut or intersect applies the extruded tool to the bodies it targets.
         const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
         if (scope && "result" in scope) return scope;
@@ -3603,7 +3603,7 @@ export class Replayer {
         const spanned = this.extrudeSpanOf(step, folded, ctx, frame, operation, scope);
         if ("result" in spanned) return spanned;
         const extent = spanned.span;
-        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), frame, extent);
+        const tool = () => this.kernel.extrude(this.pickedProfiles(target, recorded), frame, extent);
         const shape = [step.stepId, extent, recorded, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])];
         // Upstream crossing_loop_notes (f29a1ae335, #29849): an extrude of every profile says when an outline of its sketch
         // crosses itself. Read from the sketch as it stands on every replay, outside the memo, so it comes and goes with
@@ -3611,12 +3611,12 @@ export class Replayer {
         const noted = (built: { result: StepResult }): { result: StepResult } => {
           if (built.result.status !== "ok") return built;
           // Upstream append_extrude_advice (#34705): a profile whose sides lie almost on a line makes only a sliver.
-          const flat = this.profiles(target).profiles.some(isFlatProfile) && selectProfiles(target.model, recorded).some(isFlatProfile);
+          const flat = this.profiles(target).profiles.some(isFlatProfile) && this.pickedProfiles(target, recorded).some(isFlatProfile);
           const loops = this.crossings(target);
           // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
           const all = loops.length > 0 && (recorded === "all" || (recorded === NESTED && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
           // OCCT runs a tapered circle on through its tip: a new step or an edit is refused, a saved design keeps its body.
-          const past = extent.type === "span" && extent.taper ? builtPastClosing(selectProfiles(target.model, recorded), extent) : null;
+          const past = extent.type === "span" && extent.taper ? builtPastClosing(this.pickedProfiles(target, recorded), extent) : null;
           const notes = [...(past ? [past] : []), ...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
           if (!notes.length) return built;
           return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; "), ...(past ? { landRefusal: built.result.landRefusal ?? past } : {}) } };
@@ -3635,7 +3635,7 @@ export class Replayer {
           const outcome = this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope);
           if (!readsModel(p) || !outcome.applied) return outcome;
           // Through All reaches as far as the bodies at a copy's place do; To Object keeps its distance from the sketch.
-          const profiles = selectProfiles(target.model, recorded);
+          const profiles = this.pickedProfiles(target, recorded);
           const toLevel = spanned.toLevel === undefined ? {} : { toLevel: spanned.toLevel };
           const again: AppliedTool["again"] = (m, bodies) => {
             const at = placeFrame(m, frame);
@@ -3894,7 +3894,7 @@ export class Replayer {
         const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
         const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])]);
         return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-          const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
+          const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, this.profiles(target), recorded, curves.length > 0));
           return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), frame, extent);
         }));
       }
@@ -4224,9 +4224,9 @@ export class Replayer {
           if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
           const name = newName();
           if (typeof name !== "string") return name;
-          const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? "all";
+          const recorded = givenProfiles(step);
           const key = hash([step.stepId, recorded, name, ctx.stepHash.get(target.stepId) ?? ""]);
-          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchRegions(selectProfiles(target.model, recorded), target.frame));
+          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchRegions(this.pickedProfiles(target, recorded), target.frame));
         }
         const refs = surfaceToolRefs(step)?.refs;
         if (!refs) return fail("edges must be a non-empty list of {step, role} references");
@@ -4711,16 +4711,16 @@ export class Replayer {
       const options = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       const key = hash([step.stepId, axis.axis, span.span, options, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
       return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-        const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
+        const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, this.profiles(target), recorded, curves.length > 0));
         return this.kernel.revolveSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, axis.axis, span.span, options);
       }));
     }
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return fail(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
-    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
+    const recorded = givenProfiles(step);
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return scope;
-    const tool = () => this.kernel.revolveProfiles(selectProfiles(target.model, recorded), target.frame, axis.axis, span.span);
+    const tool = () => this.kernel.revolveProfiles(this.pickedProfiles(target, recorded), target.frame, axis.axis, span.span);
     const shape = [step.stepId, axis.axis, span.span, recorded, ctx.stepHash.get(target.stepId) ?? ""];
     // A join with nothing to join makes a new body, as a new revolve does.
     if (!scope || (operation === "join" && !scope.targets.length)) {
@@ -4779,7 +4779,7 @@ export class Replayer {
     const sheet = { faced: true, solid: p["stays_surface"] === false };
     const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
     return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-      const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
+      const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, this.profiles(target), recorded, curves.length > 0));
       const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
       const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
       tooTight(along, chains, target.frame, options.orientation);
@@ -4816,7 +4816,7 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       const sheet = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       return this.buildBody(step, ctx, hash([step.stepId, ...reads, sheet]), name, step.stepId, () =>
-        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i, sketchNameOf(ctx, folded, s.sketch.stepId)) })), sheet),
+        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, this.profiles(s.sketch), s.param, i, sketchNameOf(ctx, folded, s.sketch.stepId)) })), sheet),
       );
     }
     const operation = p["operation"] ?? "new";
@@ -4826,7 +4826,7 @@ export class Replayer {
       const { crosses, ...made } = this.kernel.loftProfiles(
         sections.map(({ sketch, param }, i): LoftSection => {
           if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
-          const picked = selectProfiles(sketch.model, param.profiles ?? NESTED);
+          const picked = this.pickedProfiles(sketch, param.profiles ?? NESTED);
           if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
           return { frame: sketch.frame, profile: picked[0]! };
         }),
@@ -5183,9 +5183,6 @@ export class Replayer {
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
-      // An amended constraint's or dimension's links count as they did when it landed. A sketch.project says it in its
-      // params.
-      if (command !== "sketch.project") for (const l of prior?.links ?? []) markReference(target.model, [l.id], l.reference === true);
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
@@ -6166,6 +6163,11 @@ export class Replayer {
     return found;
   }
 
+  /** The profiles of a sketch that `sel` picks. */
+  private pickedProfiles(sk: Readonly<SketchState>, sel: unknown): Profile[] {
+    return selectProfiles(sk.model, this.profiles(sk), sel);
+  }
+
   /** What a step says of the picked regions it builds from pieces, their outlines being cut now (upstream
    *  profile_fallback_notes). Read from the sketch as it stands on every replay, outside the memo. */
   private pieceNotes(step: FoldedStep, folded: Folded, ctx: Ctx): string[] {
@@ -6177,7 +6179,7 @@ export class Replayer {
       if (!given.some((x) => isKeptPick(x) && "missing" in profileByCurves(outers, x.curves))) return [];
       const notes: ((sketch: string) => string)[] = [];
       try {
-        selectProfiles(sk.model, given, notes);
+        selectProfiles(sk.model, this.profiles(sk), given, notes);
       } catch {
         return [];
       }
@@ -6705,8 +6707,8 @@ export class Replayer {
     }
     const [dx, dy, angle] = place as [number, number, number];
     const deboss = mode === "deboss";
-    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
-    const profiles = () => placeProfiles(selectProfiles(target.model, recorded), dx, dy, angle);
+    const recorded = givenProfiles(step);
+    const profiles = () => placeProfiles(this.pickedProfiles(target, recorded), dx, dy, angle);
     const shape = [step.stepId, depth, mode, dx, dy, angle, recorded, ctx.stepHash.get(target.stepId) ?? ""];
     const face = parseFaceRef(p["face"]);
     if (p["face"] !== undefined && !face) return failed("face must be {step, role} or {step, index}");
@@ -6941,11 +6943,11 @@ export class Replayer {
       const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
       const rel = this.readFrames(step, ctx, ownComp, [target.component])(target.component);
       const frame = rel ? placeFrame(rel, target.frame) : target.frame;
-      const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
+      const recorded = givenProfiles(step);
       const { axis, pitch, turns } = coilMotion(p);
       shape = [step.stepId, recorded, ctx.stepHash.get(target.stepId) ?? "", frame, axis, pitch, turns];
       tool = (use) => {
-        const profiles = selectProfiles(target.model, recorded);
+        const profiles = this.pickedProfiles(target, recorded);
         if (profiles.length !== 1) throw new RangeError(`a coil from a sketch takes one closed profile, and this names ${profiles.length}: pick one with profiles`);
         const { outer, holes } = profiles[0]!;
         if (holes.length) throw new RangeError("a coil from a sketch takes a profile without holes: wind the outline, then cut a coil of the hole's profile from it");
@@ -7693,11 +7695,11 @@ export class Replayer {
       if (typeof resolved === "string") return failed(resolved);
       curves.push(...curvesInFrame(resolved, sk.model, frames(sk.component), worldBack));
     }
-    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
+    const recorded = givenProfiles(step);
     const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
     const shape = [step.stepId, recorded, ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : [])];
     const tool = (): SweptTool => {
-      const profiles = selectProfiles(target.model, recorded);
+      const profiles = this.pickedProfiles(target, recorded);
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
       const start = toWorld(profileFrame, regionCentroid(profiles[0]!));
       const chained = chainPath(curves, start);
@@ -10511,21 +10513,21 @@ export function onPathOf(folded: Folded): Set<string> {
 
 /** Why a surface cannot be built from every profile of a sketch that has none, or null where it has one: the open curves
  *  it does have can be listed instead (upstream or_open_curves, #36838; a solid cannot use them). */
-export function noSheetProfile(model: SketchModel, found: ProfileResult = findProfiles(model)): string | null {
+export function noSheetProfile(model: SketchModel, found: ProfileResult): string | null {
   if (found.profiles.length) return null;
   const why = found.error ?? "the sketch has no closed profile";
   return model.curves.some((c) => !c.construction) ? `${why}; to build the surface from the sketch's open curves, list their ids in \`curves\`` : why;
 }
 
 /** The profiles a surface is built from: selectProfiles, saying what noSheetProfile says where the step lists no curves. */
-function sheetProfiles(model: SketchModel, sel: unknown, listsCurves: boolean): Profile[] {
-  const none = listsCurves ? null : noSheetProfile(model);
+function sheetProfiles(model: SketchModel, found: ProfileResult, sel: unknown, listsCurves: boolean): Profile[] {
+  const none = listsCurves ? null : noSheetProfile(model, found);
   if (none) throw new RangeError(none);
-  return selectProfiles(model, sel);
+  return selectProfiles(model, found, sel);
 }
 
 /**
- * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
+ * The profiles of `found` (findProfiles) that a step builds from (upstream ProfileSel): "all" of them, NESTED (upstream
  * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
  * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), both over the
  * drawn geometry only (profiles.ts takenProfiles: a projected outline counts when nothing drawn closes), or `profiles` as indices into
@@ -10534,12 +10536,11 @@ function sheetProfiles(model: SketchModel, sel: unknown, listsCurves: boolean): 
  * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. A recorded pick
  * whose outline is cut now takes the pieces of its region (sketch/profileFallback.ts), each once; `notes` gets what to say of it.
  */
-export function selectProfiles(model: SketchModel, sel: unknown, notes?: ((sketch: string) => string)[]): Profile[] {
-  const found = findProfiles(model);
+export function selectProfiles(model: SketchModel, found: ProfileResult, sel: unknown, notes?: ((sketch: string) => string)[]): Profile[] {
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
   // only when the drawn curves alone make no profile.
-  if (sel === undefined || sel === "all") return [...takenProfiles(model, found)];
+  if (sel === "all") return [...takenProfiles(model, found)];
   if (sel === NESTED) {
     const taken = takenProfiles(model, found);
     return nestedMaterial(taken) ?? [...taken];
@@ -10734,7 +10735,7 @@ export function pointPick(x: unknown): Vec2 | null {
 }
 
 /** The commands that build from a sketch's profiles, by default or picked. */
-export const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
+const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
 
 /** The sketches whose profiles a step of these params builds from: its `sketch`, a loft's sections'. */
 function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
@@ -10743,9 +10744,11 @@ function profileSketches(command: string, params: Readonly<Record<string, unknow
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");
 }
 
-/** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named. */
-function givenProfiles(step: FoldedStep, i: number): unknown {
-  if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"];
+/** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named, else a
+ *  patch every one and any other step the default rule. (A surface that is extruded, revolved or swept takes curves too, and
+ *  its default hangs on them.) */
+function givenProfiles(step: FoldedStep, i = 0): unknown {
+  if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"] ?? (step.command === "surface.patch" ? "all" : NESTED);
   const sections = step.decided?.["section_profiles"];
   return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
 }
@@ -10764,8 +10767,7 @@ export const NESTED = "nested";
 export function profileDecision(model: SketchModel, sel: unknown, was?: unknown): KeptPick[] | undefined {
   if (!Array.isArray(sel) || !sel.length) return undefined;
   try {
-    const found = findProfiles(model).profiles;
-    const outers = found.map(outerCurves);
+    const found = findProfiles(model), outers = found.profiles.map(outerCurves);
     // A pick the step had already, sent back while its outline is cut (Edit Extrude's OK), stays what the step recorded.
     const held = sel.map((x) => {
       const curves = (x as { curves?: unknown } | null)?.curves;
@@ -10773,14 +10775,9 @@ export function profileDecision(model: SketchModel, sel: unknown, was?: unknown)
       return was.find((w): w is KeptPick => isKeptPick(w) && canonical(w.curves) === canonical(curves));
     });
     const anew = sel.filter((_, i) => !held[i]);
-    // selectProfiles traces the sketch again: its regions are found among these by their curves and area.
-    const key = (p: Profile) => `${outerCurves(p).join(",")}|${p.area.toFixed(9)}`;
-    const at = new Map(found.map((p) => [key(p), p]));
-    const picked = anew.length ? selectProfiles(model, anew).map((p) => at.get(key(p))) : [];
-    if (!picked.every((p) => p !== undefined)) return undefined;
-    const kept = keptPicks(model, found, picked);
+    const kept = keptPicks(model, found.profiles, anew.length ? selectProfiles(model, found, anew) : []);
     const picks = held.map((h) => h ?? kept.shift()!);
-    selectProfiles(model, picks);
+    selectProfiles(model, found, picks);
     return picks;
   } catch {
     return undefined;
@@ -11071,14 +11068,14 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
  *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */
-function loftChain(model: SketchModel, param: LoftSectionParam, i: number, sketch: string): SegmentChain {
+function loftChain(model: SketchModel, found: ProfileResult, param: LoftSectionParam, i: number, sketch: string): SegmentChain {
   const curves = "curves" in param ? param.curves : undefined;
   const profiles = "profiles" in param ? param.profiles : undefined;
   // Upstream in_loft_section (#36306): the section by its place in the list, from 1, and its sketch.
   const refused = (why: string) => new RangeError(`loft section ${i + 1} (sketch \`${sketch}\`): ${why}`);
   let picked: readonly Profile[] = [], chains: SegmentChain[];
   try {
-    picked = curves ? [] : sheetProfiles(model, profiles ?? NESTED, false);
+    picked = curves ? [] : sheetProfiles(model, found, profiles ?? NESTED, false);
     chains = curves ? curveChains(model, curves).map(counterClockwise) : profileChains(picked);
   } catch (e) {
     throw e instanceof RangeError ? refused(e.message) : e;

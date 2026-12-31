@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { isMeshBody, meshBody } from "../src/kernel/meshbody.js";
 import { KernelFailure } from "../src/kernel/types.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
-import { kernel } from "./support.js";
+import { kernelFailure, kernel } from "./support.js";
 
 function cube(s = 10, o: readonly [number, number, number] = [0, 0, 0]): TriMesh {
   const c = (i: number): number[] => [o[0] + (i & 1 ? s : 0), o[1] + (i & 2 ? s : 0), o[2] + (i & 4 ? s : 0)];
@@ -75,19 +75,10 @@ describe("a mesh body in the kernel", () => {
   // fails_when=a mesh reaches OCCT as a missing shape and fails with a TypeError; why_new=no mesh body before M2.
   it("refuses fillets, booleans, faces and distances with upstream's words", () => {
     const solid = kernel.meshToSolid(meshBody(cube(5, [20, 0, 0])), 0.05);
-    const failure = (f: () => unknown): KernelFailure => {
-      try {
-        f();
-      } catch (e) {
-        if (e instanceof KernelFailure) return e;
-        throw e;
-      }
-      throw new Error("expected a KernelFailure");
-    };
-    expect(failure(() => kernel.fillet(body, "all", 1)).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
-    expect(failure(() => kernel.boolean("join", { body: solid.body, faceRoles: [] }, [{ body, faceRoles: [] }])).detail).toMatch(/mesh bodies can only be moved/);
-    expect(failure(() => kernel.faceSurfaces(body)).operation).toBe("faceSurfaces");
-    expect(failure(() => kernel.distance(body, solid.body)).detail).toMatch(/mesh bodies/);
+    expect(kernelFailure(() => kernel.fillet(body, "all", 1)).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
+    expect(kernelFailure(() => kernel.boolean("join", { body: solid.body, faceRoles: [] }, [{ body, faceRoles: [] }])).detail).toMatch(/mesh bodies can only be moved/);
+    expect(kernelFailure(() => kernel.faceSurfaces(body)).operation).toBe("faceSurfaces");
+    expect(kernelFailure(() => kernel.distance(body, solid.body)).detail).toMatch(/mesh bodies/);
   });
 });
 

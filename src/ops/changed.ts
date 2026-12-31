@@ -230,7 +230,7 @@ function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry:
     if (omitted) row.deleted_omitted = omitted;
   }
   const decision = entry.kind === "op" && entry.params["sketch"] === a.stepId ? entry.decided?.["sketch"] : undefined;
-  if (isSketchDecision(decision) && decision.incidental?.length) {
+  if (isSketchDecision(decision) && decision.incidental.length) {
     const inferred = constraintRows(a.model.constraints, decision.incidental, a.report.redundant, CHANGED_LIMIT);
     if (inferred.length) row.inferred = inferred;
   }

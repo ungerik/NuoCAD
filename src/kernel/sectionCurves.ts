@@ -5,6 +5,7 @@
 // (src/ops/replay.ts), and how far its section reaches from the path (twist.ts).
 
 import type { Vec2 } from "../geom/types.js";
+import { homogeneous, homogeneousAt } from "./bezier.js";
 import type { ProfileLoop } from "./types.js";
 
 const TAU = 2 * Math.PI;
@@ -55,12 +56,10 @@ function sampled(c: SectionCurve, perSpan: number): Vec2[] {
   if (c.degree === 1) return [c.poles[0]!];
   const out: Vec2[] = [];
   for (let span = 0; span + 1 < c.knots.length; span++) {
-    const at = span * c.degree;
+    const at = span * c.degree, h = homogeneous(c.poles.slice(at, at + c.degree + 1), c.weights?.slice(at, at + c.degree + 1));
     for (let i = 0; i < perSpan; i++) {
-      const t = i / perSpan;
-      let q = c.poles.slice(at, at + c.degree + 1).map((p, j) => { const w = c.weights?.[at + j] ?? 1; return [p[0] * w, p[1] * w, w]; });
-      while (q.length > 1) q = q.slice(0, -1).map((a, j) => a.map((v, m) => v * (1 - t) + q[j + 1]![m]! * t));
-      out.push([q[0]![0]! / q[0]![2]!, q[0]![1]! / q[0]![2]!]);
+      const [x, y, w] = homogeneousAt(h, i / perSpan);
+      out.push([x / w, y / w]);
     }
   }
   return out;

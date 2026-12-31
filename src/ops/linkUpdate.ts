@@ -13,6 +13,7 @@ import { isMeshBody } from "../kernel/meshbody.js";
 import { triangleCount } from "../mesh/trimesh.js";
 import type { StepFileRead } from "./replay.js";
 import type { StepPlan } from "./stepAssembly.js";
+import { IMPORTED_FACE } from "./roles.js";
 import { importPlan, localMaps, type InsertStepParams, type LocalMaps } from "./commands/file.insert_step.js";
 import { MATCH, matchBodies, matchFaces, matchParts, matchUses, type BodyDesc, type FaceDesc, type FaceMatch, type PartDesc, type UseDesc } from "./linkMatch.js";
 
@@ -355,9 +356,6 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
   out.next = next;
   return { values: out, bodies: { kept, added: addedBodies, gone: goneBodies }, parts, placements };
 }
-
-/** An imported face's role as the import names it (`readStep`). */
-const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
 
 /**
  * A reference's role in the new files: each imported face it names (`f7`, an operand's `<import>:f7`, an edge's or a

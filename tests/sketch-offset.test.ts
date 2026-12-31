@@ -8,7 +8,7 @@ import { DesignOps, type OpResult, type SketchView } from "../src/ops/cadops.js"
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 // offsetValueEdit as it is, watched: an amend that reaches it is a value edit (cadops amendDecision), one that does not
 // runs the step again.
@@ -1050,7 +1050,6 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
       return [out.start, out.end].map((p) => Math.abs((b[0] - a[0]) * (at(v, p)[1] - a[1]) - (b[1] - a[1]) * (at(v, p)[0] - a[0])) / dist(a, b));
     });
   };
-  const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof DesignOps.fromEntries>[2]);
 
   it("takes the drag that makes the corner, a new distance after it, undo and a reopened log", () => {
     const { ops, made, offset } = dragged();
@@ -1796,7 +1795,6 @@ describe("an offset turns a fillet it uses up into a corner (offset_turns_a_fill
       return (c.type === "line" || c.type === "arc") && [c.start, c.end].some((p) => dist(at(v, p), q) < 1e-9);
     }).length;
   };
-  const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof DesignOps.fromEntries>[2]);
 
   // The last pick is the round itself, the curve that is left out.
   for (const [d, pick] of [[3, "l1"], [4, "l1"], [6, "l1"], [6, "a1"]] as const) {

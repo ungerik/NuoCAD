@@ -25,28 +25,15 @@ import {
   type PatchEdge, type PlanarAxis, type PlanarPath, type PointToSkin, type PrimitiveSolid, type Profile, type ProfileLoop, type ProfileSegment,
   type RevolveSpan, type RoledBody, type RuledOptions, type SectionRegion, type SegmentChain, type ShellNames, type ShellOptions, type SpacePath,
   type SpacePiece, type SplitCut, type SplitEdges, type SplitLumps, type StepBody, type StepFrame, type StepProduct, type StepRead, type StepUp,
-  type StitchOptions, type SweepOptions, type SweepOrientation, type SweepSection, type TessellationFor, type TessellationPurpose, type Topology,
+  type StitchOptions, type SweepOrientation, type SweepSection, type SweepSheetOptions, type TessellationFor, type TessellationPurpose, type Topology,
   type TrimKeep, type TrimTool, type Vec3,
 } from "./types.js";
-
-/** The methods the module has. */
-export const MODULE_METHODS = [
-  "primitive", "extrude", "boolean", "fillet", "chamfer", "fullRound", "shell", "draftFaces", "offsetFaces", "thicken",
-  "tessellate", "measure", "topology", "faceSurfaces", "meets", "transform", "facesShare", "faceStays", "readStep",
-  "extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend",
-  "ruled", "blend", "matchSurface", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "fairFaces",
-  "lumps", "faceSetTool", "faceSlab", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceDescriptors", "facesAt", "facesAmong", "faceInside",
-  "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "distance", "signedDistances", "openEdges",
-  "sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap",
-  "writeStep", "writeStepAssembly", "meshToSolid", "section", "sectionRegions", "silhouette",
-] as const satisfies readonly Method[];
-export type ModuleMethod = (typeof MODULE_METHODS)[number];
 
 const MODELLING_RANGE_MM = 1e7;
 /** Most pieces of a path (MAX_PIECES in kernel/ops/src/sweeps/path.rs). */
 const MAX_PATH_PIECES = 1000;
 
-/** Whether a number can count a face: the module's own numbers go from 0 to 2³² − 1. */
+/** Whether a number can count a face or a product: the module's own numbers go from 0 to 2³² − 1. */
 const isPlace = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < 2 ** 32;
 /** Whether there is nothing to draw, or a chain of nothing. */
 const isEmpty = (chains: readonly SegmentChain[]): boolean => !chains.length || chains.some((c) => !c.length);
@@ -84,7 +71,7 @@ export interface ModuleKernelOptions {
   readonly reload?: () => Promise<KernelInstance>;
 }
 
-export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memoryBytes">, KeepsBodies, Restarts {
+export class ModuleKernel implements GeometryKernel, KeepsBodies, Restarts {
   private running!: KernelInstance;
   private session!: KernelSession;
   /** What the module calls each body. The body itself says nothing of it. */
@@ -473,7 +460,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("revolveSheet", chains, frame, axis, span, options), summary, "revolve");
   }
 
-  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepSheetOptions): { body: Body; topology: Topology } {
     this.alive("sweepSheet");
     const segments = chains.flat(), summary = `${chains.length} chain(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
     const toward = typeof options.orientation === "string" ? [] : options.orientation;
@@ -691,11 +678,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
   writeStepAssembly(products: readonly StepProduct[], root: number): string {
     this.alive("writeStepAssembly");
     const summary = `an assembly of ${products.length} products`;
-    const place = (i: number) => Number.isInteger(i) && i >= 0 && i < 2 ** 32;
-    if (!place(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
+    if (!isPlace(root)) this.refuse("writeStepAssembly", `no product ${root} to write`, summary);
     const placed = new Set([root]);
     for (const i of placed) for (const c of products[i]?.children ?? []) {
-      if (!place(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
+      if (!isPlace(c.product)) this.refuse("writeStepAssembly", `a product is placed that is not in the list (${c.product})`, summary);
       placed.add(c.product);
     }
     // What nothing places is not looked at: its bodies may be gone, or another kernel's.
@@ -743,12 +729,12 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.id("request", body);
   }
 
-  private ask<M extends ModuleMethod>(method: M, ...args: Parameters<GeometryKernel[M]>): Asked<M> {
+  private ask<M extends Method>(method: M, ...args: Parameters<GeometryKernel[M]>): Asked<M> {
     return { method, request: REQUESTS[method].request(this.bodies(method), ...args) };
   }
 
   /** `input` and `operation` are what a crash in the call names; the module names them itself in any other failure. */
-  private run<M extends ModuleMethod>({ method, request }: Asked<M>, input: string, operation: string = method): ReturnType<GeometryKernel[M]> {
+  private run<M extends Method>({ method, request }: Asked<M>, input: string, operation: string = method): ReturnType<GeometryKernel[M]> {
     // That the answer is this request's is what the table's own type says; it is lost where the method is a variable.
     const { value, notices } = this.done(request, input, operation);
     return REQUESTS[method].answer(this.bodies(method), value as never, notices);

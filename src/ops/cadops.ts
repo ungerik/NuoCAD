@@ -46,7 +46,7 @@ import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type Sket
 import type { Dragged } from "../sketch/drag.js";
 import { featureCurves, OUTLINE_BEFORE } from "../sketch/link.js";
 import type { SketchPattern } from "../sketch/pattern.js";
-import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
+import { findProfiles, hasProjectedRim, namingPicks, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
@@ -13227,17 +13227,12 @@ function isCurvesPick(x: unknown): boolean {
 function acrossReferences(model: SketchModel, sel: unknown): ProfilePick[] | undefined {
   if (!Array.isArray(sel) || !model.curves.some((c) => c.link !== undefined)) return undefined;
   try {
-    const found = findProfiles(model).profiles;
-    // selectProfiles traces the sketch again: its regions are found among these by their curves and area.
-    const key = (p: Profile) => `${outerCurves(p).join(",")}|${p.area.toFixed(9)}`;
-    const keys = found.map(key);
-    const picked = selectProfiles(model, sel).map((p) => keys.indexOf(key(p)));
-    if (picked.some((i) => i < 0)) return undefined;
-    const wide = drawnProfileRegions(model, found, picked);
+    const found = findProfiles(model), picked = selectProfiles(model, found, sel).map((p) => found.profiles.indexOf(p));
+    const wide = drawnProfileRegions(model, found.profiles, picked);
     if (wide.length === new Set(picked).size) return undefined;
-    const names = namingPicks(found);
+    const names = namingPicks(found.profiles);
     const picks = wide.map((i) => names[i]!);
-    selectProfiles(model, picks);
+    selectProfiles(model, found, picks);
     return picks;
   } catch {
     return undefined;
@@ -13256,7 +13251,7 @@ function dimensionedRoles(step: FoldedStep): Map<string, SketchConstraint> | nul
   const dims = step.params["dimensions"];
   if (!d || dims === null || typeof dims !== "object" || Array.isArray(dims)) return null;
   const roles = Object.keys(dims).filter((r) => r !== "sweep");
-  const placed = d.constraints.filter((c) => isDimension(c.kind) && !(d.incidental ?? []).includes(c.id));
+  const placed = d.constraints.filter((c) => isDimension(c.kind) && !d.incidental.includes(c.id));
   return placed.length === roles.length ? new Map(roles.map((r, i) => [r, placed[i]!])) : null;
 }
 

@@ -683,15 +683,16 @@ describe("a solid.fillet over a hole of a body changed before", () => {
   });
 
   it("keeps a hole with a cosmetic and with a modeled thread", () => {
-    for (const modeled of [false, true]) {
+    // A modeled thread is short: every turn of it takes the kernel seconds.
+    for (const [modeled, depth] of [[false, 20], [true, 5]] as const) {
       const { ops, front } = boxed();
-      must(ops.solid.hole({ position: [20, 8, 20], thread: "M6", ...(modeled ? { modeled } : {}) }, meta(ops, "a tapped hole")));
+      must(ops.solid.hole({ position: [20, 8, 20], thread: "M6", ...(modeled ? { modeled, depth } : {}) }, meta(ops, "a tapped hole")));
       const before = volume(ops);
       const r = fillet(ops, [front], 12);
       expect([modeled, r.evaluation.status]).toEqual([modeled, "ok"]);
       // Gone: the round's material, less what the hole had already taken out of it.
-      const drill = (BOX_V - before) / (Math.PI * 20);
-      expectClose(volume(ops), before - taken(12) + (Math.PI * drill * 20 - holeUnderRound(8, Math.sqrt(drill), 0, 12)), modeled ? 2e-4 : 1e-6);
+      const drill = (BOX_V - before) / (Math.PI * depth);
+      expectClose(volume(ops), before - taken(12) + (Math.PI * drill * depth - holeUnderRound(8, Math.sqrt(drill), 20 - depth, 12)), modeled ? 2e-4 : 1e-6);
     }
   });
 

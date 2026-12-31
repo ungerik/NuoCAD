@@ -10,7 +10,7 @@ import { KernelFailure, type Body, type BooleanResult, type DisplayTessellation,
 import { meshBody } from "../src/kernel/meshbody.js";
 import { initKernel } from "../src/kernel/load-module.js";
 import type { ModuleKernel } from "../src/kernel/module.js";
-import type { SecondAdapter } from "./kernel-gate/adapter.js";
+import type { AdapterKernel, SecondAdapter } from "./kernel-gate/adapter.js";
 import { bodiesIn, exchangeBodies } from "./kernel-gate/bodies.js";
 import { Comparison } from "./kernel-gate/compare.js";
 import { frozenSet, inFrozenSet, recordingOf, type FrozenSet } from "./kernel-gate/frozen.js";
@@ -22,6 +22,7 @@ import { alone, newMethodTally, pair, Watch } from "./kernel-gate/pair.js";
 import { CallRecorder } from "./kernel-gate/recorder.js";
 import { gateFromEnvironment, type GateReport } from "./kernel-gate/switch.js";
 import { verdictOf, type VitestResult } from "./kernel-gate/verdict.js";
+import { methodOf } from "./kernel-gate/wrapped.js";
 import { meta, must, solver } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -38,8 +39,8 @@ type Faults = { readonly [M in SliceMethod]?: (result: Results[M], ...args: Para
 
 /** The kernel module as the second adapter, with the results of some methods changed. */
 function wrong(faults: Faults, methods: readonly Method[] = SLICE): SecondAdapter {
-  const right = behindHandles(kernel) as Record<string, (...args: unknown[]) => unknown>;
-  const changed = Object.entries(faults).map(([m, change]) => [m, (...args: unknown[]) => (change as (...a: unknown[]) => unknown)(right[m]!(...args), ...args)]);
+  const right = behindHandles(kernel);
+  const changed = Object.entries(faults).map(([m, change]) => [m, (...args: unknown[]) => (change as (...a: unknown[]) => unknown)(methodOf(right, m as Method)!(...args), ...args)]);
   return { name: "a faulty adapter", methods, kernel: { ...right, ...Object.fromEntries(changed) } };
 }
 
@@ -231,8 +232,8 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(found(wrong({ tessellate: (m) => ({ ...m, positions: m.positions.map(() => NaN) }) }), mesh)).toContain("its points are no numbers");
     for (const gone of [{ positions: new Float32Array() }, { positions: undefined }]) expect(found(wrong({ tessellate: (m) => ({ ...m, ...gone }) }), mesh)).not.toBeNull();
     expect(found(wrong({ tessellate: (m) => ({ ...m, indices: m.indices.map((v) => v + 100_000) }) }), mesh)).toContain("a point that is not there");
-    const right = behindHandles(kernel) as GeometryKernel, coarse = { ...right, tessellate: (b: Body, p: "display", t: number) => right.tessellate(b, p, 5 * t) };
-    expect(found({ name: "coarse", methods: SLICE, kernel: coarse as Partial<GeometryKernel> }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
+    const right = behindHandles(kernel) as GeometryKernel, coarse: AdapterKernel = { ...right, tessellate: (b, p, t = 0.01) => right.tessellate(b, p, 5 * t) };
+    expect(found({ name: "coarse", methods: SLICE, kernel: coarse }, mesh)).toMatch(/\d+ triangles, the second adapter \d+/);
   });
 
   // Each keeps every face's box, area and facing, or the whole's volume: what tells is how the triangles hang together.

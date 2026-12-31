@@ -1,9 +1,9 @@
 // Cases that no recorded part holds: the names, the numbers and the words of the refusals, written down here.
 
 import { describe, expect, it } from "vitest";
-import type { Body, FaceSetTool, ProfileLoop, RoledBody, Topology, Vec2, Vec3 } from "../../src/kernel/types.js";
+import type { Body, FaceSetTool, ProfileLoop, Topology, Vec2, Vec3 } from "../../src/kernel/types.js";
 import { meshBody } from "../../src/kernel/meshbody.js";
-import { at, FLAT, plate } from "./exercise.js";
+import { at, FLAT, plate, roled } from "./exercise.js";
 import { DesignOps } from "../../src/ops/cadops.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import { meta, must, solver } from "../support.js";
@@ -11,7 +11,6 @@ import { openModule, refusalOf, savedBody } from "./module.js";
 
 const k = await openModule();
 
-const roled = ({ body, topology }: { body: RoledBody["body"]; topology: Topology }, prefix = ""): RoledBody => ({ body, faceRoles: topology.faces.map((f) => `${prefix}${f.role}`) });
 describe("answers and refusals", () => {
   it.each([
     ["join", { pieces: 1, names: ["a:face:4 and b:block:+z", "a:face:10 and b:block:+y", "a:face:7 and b:block:-z", "a:face:8 and b:block:+x", "a:face:1 and b:block:-y#3", "a:face:0 and b:side", "a:face:6 and b:block:-z#2", "a:face:5 and b:block:+z#2", "a:face:2 and b:block:-y#2", "a:face:3 and b:block:-y", "a:face:9 and b:block:-x"] }],

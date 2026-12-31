@@ -4,9 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { moduleFiles, openModule } from "../kernel-gate/module.js";
-import { FLAT, plate } from "./exercise.js";
+import { FLAT, plate, roled } from "./exercise.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
-import type { BodyId, Failure, Request, RoledBody } from "../../src/kernel/generated/api.js";
+import type { BodyId, Failure, Request } from "../../src/kernel/generated/api.js";
 import { KernelFailure, type Body } from "../../src/kernel/types.js";
 
 export { MODULE_FOLDER } from "../kernel-gate/module.js";
@@ -53,7 +53,6 @@ export function holedPlates(kernel: ModuleKernel, n: number): { readonly a: Body
     if (!r.ok) throw new Error(r.failure.detail);
     return r.value;
   });
-  const roled = (k: number): RoledBody => ({ body: made[k]!.body, faceRoles: made[k]!.topology.faces.map((f) => f.role) });
-  const a = roled(0), b = roled(1);
+  const a = roled(made[0]!), b = roled(made[1]!);
   return { a: a.body, b: b.body, join: { op: "boolean", operation: "join", target: a, tools: [b] } };
 }

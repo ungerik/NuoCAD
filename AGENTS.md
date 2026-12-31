@@ -96,8 +96,7 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `DesignOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
-- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` goes into `EVERY` (which defines
-  `METHODS`) in `tests/kernel-gate/methods.ts`, and gets its request in `kernel/api` and `src/kernel/requests.ts`, its rule
-  in `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
-  `tests/kernel-api.test.ts` fails. The same pull request also writes the method in Rust and adds it to
-  `MODULE_METHODS` in `src/kernel/module.ts`.
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` gets its request in `kernel/api` and
+  `src/kernel/requests.ts` (whose table defines `METHODS`), its method in `src/kernel/module.ts`, its rule in
+  `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
+  `tests/kernel-api.test.ts` fails. The same pull request also writes the method in Rust.
