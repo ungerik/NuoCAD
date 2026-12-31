@@ -101,7 +101,7 @@ export function everyCall(kernel: GeometryKernel, stepFile: Uint8Array): Call[] 
   const square = rectangle(-1, -1, 2, 2);
   call("sweep", square, { frame: XY, segments: [line([0, 0], [30, 0], "p")] }, [0, 0, 1]);
   call("sweepPath", { frame: at([0, 0, 0]), outer: circle(0, 0, 3, "side"), holes: [circle(0, 0, 2, "inner")], wallRole: { before: "", after: "" } }, { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }, { kind: "arc", center: [10, 0, 20], x: [-1, 0, 0], y: [0, 0, 1], radius: 10, start: 0, end: 90, curveId: "b" }] }, "perpendicular");
-  call("sweepPath", { frame: XY, outer: square, holes: [] }, { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }] }, { direction: [1, 0, 0] }, 45, false);
+  call("sweepPath", { frame: XY, outer: square, holes: [] }, { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }] }, { direction: [1, 0, 0] }, 45);
   call("screwSweep", circle(20, 0, 2), XZ, { origin: [0, 0, 0], direction: [0, 0, 1] }, 8, 1.5);
   const axis = { origin: [0, 0] as Vec2, direction: [0, 1] as Vec2 }, off = region(rectangle(5, 0, 4, 6), 24);
   call("revolve", off.outer, XZ, axis, 90);

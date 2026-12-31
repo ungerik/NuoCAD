@@ -11,7 +11,7 @@
 // by its creases, src/mesh/display.ts).
 
 import { beyondAFan } from "./polygon.js";
-import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MESH_READING, MeshReadError, type FileMesh } from "./types.js";
+import { MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh } from "./types.js";
 
 function index(token: string, len: number): number | null {
   if (!/^-?\d+$/.test(token)) return null;
@@ -23,14 +23,10 @@ function index(token: string, len: number): number | null {
 /** The file's lines, a data line (a vertex, normal, texture coordinate or element) that ends in a backslash joined with
  *  the lines it continues on, one space where each backslash was. A backslash in a comment continues nothing, and a name
  *  may end in one. */
-function* linesOf(text: string, joined: boolean): Generator<string> {
+function* linesOf(text: string): Generator<string> {
   const bare = (line: string) => (line.split("#")[0] ?? "").trimEnd();
   let open: string | null = null;
   for (const raw of text.split(/\r?\n|\r/)) {
-    if (!joined) {
-      yield raw;
-      continue;
-    }
     if (open === null && !raw.includes("\\")) {
       yield raw;
       continue;
@@ -46,7 +42,7 @@ function* linesOf(text: string, joined: boolean): Generator<string> {
   if (open !== null) yield open;
 }
 
-export function readObj(bytes: Uint8Array, defaultName: string, reading = MESH_READING): { meshes: FileMesh[]; warnings: string[] } {
+export function readObj(bytes: Uint8Array, defaultName: string): { meshes: FileMesh[]; warnings: string[] } {
   const text = new TextDecoder().decode(bytes);
   const points: number[] = [];
   const objects: { name: string; polygons: { corners: number[]; split: [number, number, number][] | null }[] }[] = [{ name: defaultName, polygons: [] }];
@@ -54,7 +50,7 @@ export function readObj(bytes: Uint8Array, defaultName: string, reading = MESH_R
   // The elements that are no faces.
   let polylines = 0, dots = 0, freeForm = 0;
   const at3 = (v: number) => [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!] as const;
-  for (const raw of linesOf(text, reading >= 2)) {
+  for (const raw of linesOf(text)) {
     const line = (raw.split("#")[0] ?? "").trim();
     const words = line.split(/\s+/);
     switch (words[0]) {
@@ -87,7 +83,7 @@ export function readObj(bytes: Uint8Array, defaultName: string, reading = MESH_R
         if (corners.length >= 3 && corners.every((c) => c !== null && Number.isFinite(points[3 * c]!))) {
           triangles += corners.length - 2;
           if (triangles > MAX_FILE_TRIANGLES) throw new MeshReadError(`OBJ with more than ${MAX_FILE_TRIANGLES} triangles`);
-          const split = reading >= 2 && corners.length > 3 ? beyondAFan((corners as number[]).map(at3)) : null;
+          const split = corners.length > 3 ? beyondAFan((corners as number[]).map(at3)) : null;
           objects[objects.length - 1]!.polygons.push({ corners: corners as number[], split });
         } else bad++;
         break;

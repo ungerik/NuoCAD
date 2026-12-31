@@ -54,9 +54,6 @@ export interface DragTarget {
   readonly to: Vec2;
   /** The rest of a selection, moved with the entity by the cursor's move as one; circles and ellipses keep their radii. */
   readonly with?: readonly string[];
-  /** A circle or arc grabbed on its edge whose radius the constraints hold moves whole (upstream held_radius, #37854). A
-   *  drag recorded before asked for the radius then, and is replayed so (replay.ts, `decided.whole`). */
-  readonly whole?: boolean;
 }
 
 export interface Dragged {
@@ -107,7 +104,8 @@ type Grab =
  * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`.
  */
 export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged {
-  const held = t.whole && !t.with?.length ? heldRadius(m, t.entity, solve) : null;
+  // A circle or arc grabbed on its edge whose radius the constraints hold moves whole (upstream held_radius, #37854).
+  const held = !t.with?.length ? heldRadius(m, t.entity, solve) : null;
   const { path, grab, start } = held ? wholePlan(m, t, held) : plan(m, t);
   const length = pathLength(path);
   // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or

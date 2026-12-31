@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Frame, Vec2, Vec3 } from "../src/geom/types.js";
-import { hasCorner, mitredPath, mitresHold } from "../src/kernel/mitre.js";
+import { hasCorner, mitredPath } from "../src/kernel/mitre.js";
 import { sectionCurves, sectionPolygon } from "../src/kernel/sectionCurves.js";
 import { pieceEnd, pieceLength, pieceNumbers, piecePoint, pieceStart, pieceTangent, splitPiece } from "../src/kernel/spacePath.js";
 import { builtPastClosing, closingWords, firstClosing } from "../src/kernel/taperclose.js";
@@ -27,9 +27,9 @@ interface Case {
 /** Every so many numbers of a long list, with its length: enough to tell two lists apart, and short to keep. */
 const some = (xs: readonly number[]) => ({ count: xs.length, some: xs.filter((_, i) => i % 37 === 0) });
 
-/** The parts of an answer that only the kernel module works out: the cuts at a path's corners, a twisted sweep's walls and
- *  whether they cross, and all of a coil but its section. */
-const MODULE_ONLY: Record<string, readonly string[]> = { path: ["cuts"], twist: ["crosses", "loops"], screw: ["frame", "coordinates", "point", "checked", "walls"] };
+/** The parts of an answer that only the kernel module works out: whether OCCT's own mitres hold at a path's corners and the
+ *  cuts there otherwise, a twisted sweep's walls and whether they cross, and all of a coil but its section. */
+const MODULE_ONLY: Record<string, readonly string[]> = { path: ["cuts", "hold"], twist: ["crosses", "loops"], screw: ["frame", "coordinates", "point", "checked", "walls"] };
 
 const CALLS: Record<string, (a: any) => unknown> = {
   piece: ({ piece, t }: { piece: SpacePiece; t: number }) => ({
@@ -37,10 +37,9 @@ const CALLS: Record<string, (a: any) => unknown> = {
   }),
   path: ({ pieces, orientation, frame, loops }: PathCase) => {
     const start = atPathStart(pieces, orientation, frame, centreOf(loops[0]!, frame));
-    const path = mitredPath(pieces, orientation, frame, loops);
     const bend = foldingBend(pieces, orientation, frame, loops);
     return {
-      start, corner: hasCorner(pieces), mitred: path, hold: path === null || typeof path === "string" ? null : mitresHold(path, loops[0]!),
+      start, corner: hasCorner(pieces), mitred: mitredPath(pieces, orientation, frame, loops),
       bend: bend && { at: bend.at, radius: bend.radius, reach: bend.reach, allowed: bend.allowed }, into: runsIntoItself(pieces, orientation, frame, loops),
       points: loops.map((l) => some(outlinePoints([l]).flat(2))),
     };

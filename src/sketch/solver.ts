@@ -45,9 +45,6 @@ export interface SolveOptions {
    *  it, and its answer may depend on what it is told. Undefined: there is none. Only for a solve that holds and drags
    *  nothing. */
   readonly solved?: () => SketchModel | undefined;
-  /** The offsets of rounded outlines (offset.ts roundedOutlines) that this solve may not give a corner: it fails then, as
-   *  every solve did before their copies followed one (#43338). For a sketch edit saved before that (replay.ts). */
-  readonly keepRounded?: ReadonlySet<string>;
 }
 
 /** What the constraints determine: points with no freedom left, and curves whose points (and radius) are all

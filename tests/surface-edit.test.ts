@@ -198,20 +198,18 @@ describe("surface.trim by a body that closes", () => {
     }
   });
 
-  it("keeps every piece on the point's side, where a trim saved before keeps the one the point is on", () => {
+  it("keeps every piece on the point's side, and with a list only the pieces its points are on", () => {
     const ops = new DesignOps(kernel, solver);
     // The block's middle 10 of the sheet's 30 lie inside it, with a piece left on either side.
     sheet(ops, "Sheet", [0, 0], [30, 10]);
     box(ops, "Block", [10, -5], [20, 15]);
     const trim = must(ops.surface.trim({ body: "Sheet", tool: { body: "Block" }, keep: [5, 5, 0] }, meta(ops, "outside the block")));
     expectClose(area(ops, "Sheet"), 200, 1e-9);
-    const old = reopened(ops, { edit: (text) => text.replace(/,"keeps_side":true/g, "") });
-    expectClose(area(old, "Sheet"), 100, 1e-9);
-    // Edited, it takes the meaning a new trim has; a list keeps the pieces its points are on in both.
-    must(old.amend(trim.feature, { keep: [25, 5, 0] }, meta(old, "the other end")));
-    expectClose(area(old, "Sheet"), 200, 1e-9);
-    must(old.amend(trim.feature, { keep: [[25, 5, 0]] }, meta(old, "the other piece alone")));
-    expectClose(area(old, "Sheet"), 100, 1e-9);
+    must(ops.amend(trim.feature, { keep: [25, 5, 0] }, meta(ops, "the other end")));
+    expectClose(area(ops, "Sheet"), 200, 1e-9);
+    must(ops.amend(trim.feature, { keep: [[25, 5, 0]] }, meta(ops, "the other piece alone")));
+    expectClose(area(ops, "Sheet"), 100, 1e-9);
+    expectClose(area(reopened(ops), "Sheet"), 100, 1e-9);
   });
 
   it("takes a surface that closes on itself for a solid, as the tool and as what is cut", () => {

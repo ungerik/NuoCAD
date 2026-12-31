@@ -443,12 +443,6 @@ describe("solid.pipe round sharp corners", () => {
     sketch3d(ops, () => must(ops.sketch.line3d({ points }, meta(ops, "the legs"))));
     return { ops, r: ops.solid.pipe({ path_sketch: "Route", path: points.slice(1).map((_, i) => `w${i + 1}`), ...params } as never, meta(ops, "the pipe")) };
   };
-  /** The step of a design as a version before these corners saved it: without `mitred`. */
-  const asSaved = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry).map((e) => {
-    if (e.kind !== "op" || e.command !== "solid.pipe") return e;
-    const { mitred: _, ...decided } = e.decided as Record<string, unknown>;
-    return { ...e, decided };
-  }) as never);
 
   // The kernel's own mitres let a wall with less than nothing left run backwards: such pipes landed as solids it calls valid
   // with a volume that is off, a negative one now and then.
@@ -526,35 +520,5 @@ describe("solid.pipe round sharp corners", () => {
     const { ops, r } = piped([[0, 0, 0], [0, 0, 40], [0.01, 0, 0]], { diameter: 6 });
     expect(refused(r, "BadParams").what).toContain("the path turns back on itself at a corner, at (0, 0, 40)");
     expect(ops.getState().steps.some((s) => s.command === "solid.pipe")).toBe(false);
-  });
-
-  it("a design saved before keeps its body with a warning, until the pipe is edited", () => {
-    const { ops, r } = piped(zigzag, { diameter: 24 });
-    const step = must(r).feature!, of = (o: DesignOps) => o.getState().steps.find((s) => s.stepId === step)!;
-    expect(of(ops).warning).toBeUndefined();
-    const saved = asSaved(ops), words = "this body is kept as it was saved: at the sharp corners of its path it has not the shape a new pipe gets, and its volume is off; edit the pipe to build it again";
-    expect(of(saved)).toMatchObject({ status: "ok", warning: words });
-    const mitres = (o: DesignOps) => of(o).topology!.faces.filter((f) => f.role === "mitre").length;
-    expect([mitres(ops), mitres(saved)]).toEqual([1, 0]);
-    // A new name is no reason to change the shape.
-    must(saved.amend(step, { name: "Old" }, meta(saved, "its name")));
-    expect(of(saved).warning).toBe(words);
-    must(saved.amend(step, { diameter: 23.9 }, meta(saved, "a new size")));
-    must(saved.amend(step, { diameter: 24 }, meta(saved, "and back")));
-    expect(of(saved).warning).toBeUndefined();
-    expect(rel(measured(saved, "Old").volume_mm3!, 33385.54)).toBeLessThan(2e-6);
-    // One whose corners were right has nothing to say.
-    const right = piped([[0, 0, 0], [0, 0, 40], [40, 0, 40]], { diameter: 20 });
-    must(right.r);
-    expect(asSaved(right.ops).getState().steps.at(-1)!.warning).toBeUndefined();
-  });
-
-  it("a cut saved before keeps what it took off, with the warning", () => {
-    // The route's first leg goes up through the plate, along its edge; the route crosses itself 10 mm above it.
-    const { ops, r } = piped(crossing, { diameter: 6, operation: "cut" }, (o) => box(o, { p1: [60, 60], distance: 10, name: "Plate" }));
-    const step = must(r).feature!, saved = asSaved(ops);
-    expect(saved.getState().steps.find((s) => s.stepId === step)).toMatchObject({ status: "ok", warning: expect.stringContaining("this body is kept as it was saved") });
-    // A quarter of a rod of radius 3 along the edge at the plate's corner, 10 mm long.
-    expect(rel(measured(saved, "Plate").volume_mm3!, 36000 - 22.5 * Math.PI)).toBeLessThan(1e-6);
   });
 });

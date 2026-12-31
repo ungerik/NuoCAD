@@ -48,15 +48,12 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
     expect(rel(a.volume, b.volume)).toBeLessThan(1e-7);
     expectClose(a.centre, b.centre, 1e-6);
   };
-  const decided = (t: ReturnType<typeof threaded>) => t.ops.entries().map((e) => e.entry).filter((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === t.step).at(-1) as { decided?: Record<string, unknown> };
-
   for (const made of ["cylinder", "circle"] as const)
     it(`turns with the part, on ${made === "cylinder" ? "a Cylinder" : "an extruded circle"}: threaded and then turned, or turned and then threaded`, () => {
       for (const by of [[[0, 0, 1], 90], [[1, 0, 0], 180], [[0, 0, 1], 30]] as Turn[]) {
         const after = threaded(made, { by, first: false }), before = threaded(made, { by, first: true });
         expect(Math.hypot(after.centre[0], after.centre[1])).toBeGreaterThan(1e-3);
         same(before, after);
-        expect(decided(before).decided).toEqual({ start_on_face: true });
       }
     });
 
@@ -70,24 +67,16 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
     same(threaded("revolved", { by, first: true }), threaded("revolved"));
   });
 
-  it("stays where it was in a design from before, edited too, and a cosmetic thread cut by an edit starts as a new one", () => {
+  it("moves to the world axes and back by an edit, and a cosmetic thread cut by an edit starts on the wall", () => {
     const by: Turn = [[0, 0, 1], 90];
-    const t = threaded("cylinder", { by, first: true });
+    const { ops, step, centre } = threaded("cylinder", { by, first: true });
     const world = threaded("cylinder", { by, first: true }, { start_on_face: false });
-    const old = DesignOps.fromEntries(kernel, solver, t.ops.entries().map(({ entry: e }) => {
-      if (e.kind !== "op" || e.stepId !== t.step) return e;
-      const { decided: _, ...rest } = e;
-      return rest;
-    }));
-    const centre = () => measured(old).center_of_mass!;
-    expectClose(centre(), world.centre, 1e-6);
-    must(old.amend(t.step, { designation: "M10x1.5" }, meta(old, "the same size")));
-    expectClose(centre(), world.centre, 1e-6);
-    must(old.amend(t.step, { modeled: false }, meta(old, "cosmetic")));
-    must(old.amend(t.step, { modeled: true }, meta(old, "cut")));
-    expectClose(centre(), t.centre, 1e-6);
-    must(old.amend(t.step, { start_on_face: false }, meta(old, "on the world axes")));
-    expectClose(centre(), world.centre, 1e-6);
+    const now = () => measured(ops).center_of_mass!;
+    must(ops.amend(step, { start_on_face: false }, meta(ops, "on the world axes")));
+    expectClose(now(), world.centre, 1e-6);
+    must(ops.amend(step, { modeled: false, start_on_face: null }, meta(ops, "cosmetic")));
+    must(ops.amend(step, { modeled: true }, meta(ops, "cut")));
+    expectClose(now(), centre, 1e-6);
     expect(refused(thread(new DesignOps(kernel, solver), { face: { step: "x", role: "side" }, start_on_face: "yes" as never }), "BadParams").what).toMatch(/start_on_face.*true or false/);
   });
 });

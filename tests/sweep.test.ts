@@ -360,32 +360,18 @@ describe("solid.sweep round sharp corners", () => {
     expect(rel(measured(cut.ops, "Block").volume_mm3!, plain - inside)).toBeLessThan(1e-9);
   });
 
-  it("keeps the shape a design was saved with until the sweep is edited", () => {
-    // Upstream makes 33385.54 mm³ of it, the kernel's own mitres 18095.57.
+  it("has upstream's volume where a leg is shorter than its two corners take", () => {
+    // The kernel's own mitres would make 18095.57 mm³ of it.
     const { ops, path, r } = swept("disc", [[0, 0], [0, 10], [22, 4], [3, 40]], { name: "Bar" });
-    const step = must(r).feature!, of = (o: DesignOps) => o.getState().steps.find((s) => s.stepId === step)!;
-    expect(ops.entries().at(-1)!.entry).toMatchObject({ decided: { mitred: true } });
-    expect(of(ops).warning).toBeUndefined();
+    const step = must(r).feature!;
     expect(rel(measured(ops, "Bar").volume_mm3!, 33385.54)).toBeLessThan(1e-6);
-    const saved = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry).map((e) => {
-      if (e.kind !== "op" || e.stepId !== step) return e;
-      const { mitred: _, ...decided } = e.decided as Record<string, unknown>;
-      return { ...e, decided };
-    }) as never);
-    expect(of(saved)).toMatchObject({ status: "ok" });
-    expect(of(saved).warning).toContain("at the sharp corners of its path it has not the shape a new sweep gets");
-    must(saved.amend(step, { name: "Rail" }, meta(saved, "its name")));
-    expect(of(saved).warning).toContain("edit the sweep to build it again");
-    must(saved.amend(step, { path: path.slice(0, 2) }, meta(saved, "two legs")));
-    must(saved.amend(step, { path }, meta(saved, "all three")));
-    expect(of(saved).warning).toBeUndefined();
-    expect(rel(measured(saved, "Rail").volume_mm3!, 33385.54)).toBeLessThan(1e-6);
+    must(ops.amend(step, { path: path.slice(0, 2) }, meta(ops, "two legs")));
+    must(ops.amend(step, { path }, meta(ops, "all three")));
+    expect(ops.getState().steps.find((s) => s.stepId === step)!.warning).toBeUndefined();
+    expect(rel(measured(ops, "Bar").volume_mm3!, 33385.54)).toBeLessThan(1e-6);
   });
 
-  it("records nothing along one curve, and refuses a section the corners leave nothing of", () => {
-    const { ops, r } = swept("disc", [[0, 0], [0, 40]]);
-    must(r);
-    expect(JSON.stringify(ops.entries().at(-1)!.entry)).not.toContain("mitred");
+  it("refuses a section the corners leave nothing of", () => {
     // Beside the path, 11 to 31 mm towards the inside of two turns 20 mm apart, or towards the outside.
     no(swept("square", [[21, 0], [21, 40], [1, 40], [1, 0]]).r, "leave nothing of the sweep");
     must(swept("square", [[21, 0], [21, 40], [41, 40], [41, 0]]).r);

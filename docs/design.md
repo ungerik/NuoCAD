@@ -14,6 +14,8 @@ used for now. See *usd-brep: researched, not used for now*.
 Researched: 2026-10-14 — the CAD landscape (a survey kept outside this repository), replicad
 1.x measured, and open-source CAD agent skills. See *The 2026-10-14 landscape* and
 *Open-source CAD skills*; dated notes mark the facts that moved.
+Revised: 2026-12-31 — solids are built by NuoCAD's own kernel module (OpenCascade behind Rust, `kernel/`) instead of
+replicad, which is gone (`docs/plans/2026-12-27-occt-kernel-module.md`). What stands below about replicad is from before.
 Revised: 2026-10-15 — local MCP for both the normal browser app and an Electron app, with
 the active UI syncing committed document entries to the NuoCAD server. See *Local MCP in
 browser and Electron*.
@@ -1203,9 +1205,8 @@ the document as it stands and records the `{curves}` (`profiles`, where those na
 index records the role (`decided` on the resolution entry); a fillet's or chamfer's append, and a rebind of its edge, also
 records how each picked edge lies among those that share its name (`edge_places`, `src/ops/edgePlaces.ts`, 2026-12-30), and
 a replay finds the edge by that when an edit has numbered them anew; one that answers an Offset Plane's lost base plane with a flat face
-records that the plane starts at the face's centre (`centred`; an answer without it, from before 2026-12-27, starts at the
-world origin laid onto the face), and one that puts a sketch on a plane or
-face of another component records there where that component stands (`placement`, instead of the one the
+starts the plane at the face's centre, and one that puts a sketch on a plane or
+face of another component records where that component stands (`placement`, instead of the one the
 sketch recorded with the reference it lost). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
 choice, made once from the same replay state the dry run reads, not execution state captured for
@@ -1223,9 +1224,7 @@ The rules that follow:
   its amend is refused (a dimension step's lands when the same amend sets `driven: false`). Keys
   an amend sends back unchanged, or with their default value, change nothing, and an amend may not remove the value a fix or a
   construction switch took. An extrude keeps its record unless the amend changes its picks or its
-  sketch, or sends a step that names no profiles back as the default (`profiles: null`) while it
-  recorded regions or nothing instead of the `"nested"` rule (a log written before 2026-11-16): that
-  step decides afresh and records the rule, which Open and replay never do (2026-11-22); a fillet's
+  sketch; a fillet's
   picks it already had keep the edges they recorded (or the edge a rebind answering them names), they are checked as such, and only new index picks are read as the
   document stands (with `current_names` every pick is read as the edges are named now, and so is the pick a conflict asks
   about, 2026-12-30). The edit dialogs show what the picks mean (`picks` on the folded steps): the

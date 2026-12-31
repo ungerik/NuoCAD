@@ -120,13 +120,12 @@ const reason = (e: unknown) => (e as KernelFailure).detail;
 
 /** Face `face` of the surface body `sheet` rebuilt to meet `target`'s edges (GeometryKernel.matchSurface), and with
  *  `keepOthers` the body's other faces beside it, each with its name. The face is matched taken out of the sheet: the side it
- *  keeps goes on as the face itself did, not as another face that shares the edge does. `asSaved` tells the side to move as
- *  matchSurface's does. */
-export function matchInSheet(kernel: Kernel, sheet: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, keepOthers: boolean, asSaved = false): Matched {
-  if (sheet.topology.faces.length < 2) return { ...kernel.matchSurface(sheet, face, target, edges, order, asSaved), notes: [] };
+ *  keeps goes on as the face itself did, not as another face that shares the edge does. */
+export function matchInSheet(kernel: Kernel, sheet: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, keepOthers: boolean): Matched {
+  if (sheet.topology.faces.length < 2) return { ...kernel.matchSurface(sheet, face, target, edges, order), notes: [] };
   const { taken } = kernel.unstitch(sheet, [face]);
-  if (!keepOthers) return { ...kernel.matchSurface({ body: taken.body, topology: { ...taken.topology, edges: sheet.topology.edges } }, 0, target, edges, order, asSaved), notes: [] };
-  return putBack(kernel, sheet, face, kernel.matchSurface(taken, 0, target, edges, order, asSaved));
+  if (!keepOthers) return { ...kernel.matchSurface({ body: taken.body, topology: { ...taken.topology, edges: sheet.topology.edges } }, 0, target, edges, order), notes: [] };
+  return putBack(kernel, sheet, face, kernel.matchSurface(taken, 0, target, edges, order));
 }
 
 /** `made`, face `face` of `sheet` rebuilt, in its place among the sheet's other faces (upstream put_back). Those its shared

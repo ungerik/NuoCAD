@@ -495,10 +495,8 @@ describe("a construction plane whose source is gone", () => {
     }
   });
 
-  // An Offset Plane answered with a face started at the world origin laid onto the face, one made on that face at its centre;
-  // Paste New copied the first as the second, so a sketch on the copy was shifted.
-  it.each(["now", "before the centre was recorded"])("starts at the centre of the face it is answered with, and its copy where it does (answered %s)", (when) => {
-    let ops = fresh();
+  it("starts at the centre of the face it is answered with, and its copy where it does", () => {
+    const ops = fresh();
     const part = run(ops, "component.create", { name: "Part" }).feature;
     const box = run(ops, "solid.box", { corner: [100, 0, 0], length: 20, width: 10, height: 5, name: "Box" }).feature;
     const lost = offset(ops, { base: "XY", offset: 3 }).feature;
@@ -507,14 +505,8 @@ describe("a construction plane whose source is gone", () => {
     pad(ops, shelf);
     must(ops.retract(lost, meta(ops, "drop the plane")));
     must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: box, role: "+z" } }, meta(ops, "the box's top")));
-    const now = when === "now";
-    if (!now) {
-      // The entry as a version before this one wrote it.
-      const entries = ops.entries().map(({ entry: e }) => (e.kind === "resolution" ? (({ decided: _, ...rest }) => rest)(e) : e));
-      ops = DesignOps.fromEntries(kernel, solver, entries);
-    }
     expectClose(planeOf(ops, made).frame.origin, [110, 5, 7]);
-    expectClose(planeOf(ops, shelf).frame.origin, now ? [110, 5, 7] : [0, 0, 7]);
+    expectClose(planeOf(ops, shelf).frame.origin, [110, 5, 7]);
     expect(planeOf(reopened(ops), shelf).frame).toEqual(planeOf(ops, shelf).frame);
     const boxes = () => ops.getState().bodies.map((b) => [...b.measures.bbox.min, ...b.measures.bbox.max]);
     const before = boxes();
@@ -787,15 +779,6 @@ describe("a plane turned about a sketch line that turns (upstream #38500)", () =
   };
   const turn = (ops: DesignOps, line: string, a: number) => amend(ops, line, { points: along(a) });
   const normal = (ops: DesignOps, plane: string) => planeOf(ops, plane).frame.normal;
-  const opened = (ops: DesignOps, along = true) => {
-    const entries = ops.entries().map(({ entry: e }) => {
-      if (along || e.kind !== "op" || e.decided?.["along_line"] === undefined) return e;
-      const { decided: _, ...old } = e;
-      return old;
-    });
-    return DesignOps.fromEntries(kernel, solver, entries);
-  };
-
   for (const base of ["XY", null])
     for (const made of [134, 314])
       it(`keeps its tilt from ${base ?? "the line alone"}, made at ${made} degrees`, () => {
@@ -808,7 +791,7 @@ describe("a plane turned about a sketch line that turns (upstream #38500)", () =
           }
         };
         follows(ops);
-        follows(opened(ops));
+        follows(reopened(ops));
         // An edit past the angle keeps the side, whether it names the line again or not.
         turn(ops, line, made + 60);
         amend(ops, plane, params);
@@ -819,24 +802,6 @@ describe("a plane turned about a sketch line that turns (upstream #38500)", () =
         follows(ops);
       });
 
-  it("opens on the side it was saved, and keeps that side once it is edited", () => {
-    const { ops, params, line, plane } = slanted("XY", 134);
-    const first = normal(ops, plane);
-    const old = opened(ops, false);
-    expectClose(normal(old, plane), first, 1e-9);
-    // The tilt from Z mirrored: turned the other way about the line.
-    const other = (a: number) => {
-      const n = aboutZ(first, a - 134);
-      return [-n[0], -n[1], n[2]];
-    };
-    turn(old, line, 136);
-    expectClose(normal(old, plane), other(136), 1e-9);
-    amend(old, plane, params);
-    for (const a of [136, 134, 40]) {
-      turn(old, line, a);
-      expectClose(normal(old, plane), other(a), 1e-9);
-    }
-  });
 });
 
 describe("a plane with its normal reversed (upstream #32606)", () => {

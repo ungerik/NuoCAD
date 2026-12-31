@@ -608,11 +608,9 @@ export interface GeometryKernel {
    *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
    *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size, in one
    *  smooth rise of the loop's own shape, level along it). A loop of fewer than three corners, and a crowned one, is a
-   *  height field over the loop's plane where it has one. `asSaved` is the fill before upstream #37997,
-   *  for a step recorded then: a crown of 16 s(1−s) t(1−t) over the loop's box, a loop of few corners left to OCCT
-   *  unless it is one edge, and a fill that runs wild kept. The face is `patch`; its edges `patch|<role of the edge
-   *  filled>`. */
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology };
+   *  height field over the loop's plane where it has one. The face is `patch`; its edges
+   *  `patch|<role of the edge filled>`. */
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
   /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
    *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
    *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
@@ -675,9 +673,8 @@ export interface GeometryKernel {
    *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
    *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
    *  face was, turned to face the way the target does at the seam, its holes and the cuts into its other two sides where
-   *  they were. `asSaved` is the match before upstream #34649 and #35139, for the steps recorded with it: the side of
-   *  least mean distance moves, and the holes and cuts are lost. */
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology };
+   *  they were. */
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
   /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
    *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
    *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
@@ -762,10 +759,8 @@ export interface GeometryKernel {
    *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist (one for each piece of the
    *  path, also where the plain sweep has one flat wall over several). Refused along a path with corners (but for
    *  orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
-   *  come back to its first section. `asSaved`: as sweeps were built before upstream's corners were ported, for the steps
-   *  recorded then: OCCT's own mitres, which it calls valid with a wrong volume where a stretch is shorter than they take
-   *  or stretches cross, and none where a corner lies at a curve. */
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology };
+   *  come back to its first section. */
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology };
   /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times
    *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
    *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The

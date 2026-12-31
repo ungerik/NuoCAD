@@ -1050,11 +1050,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
       return [out.start, out.end].map((p) => Math.abs((b[0] - a[0]) * (at(v, p)[1] - a[1]) - (b[1] - a[1]) * (at(v, p)[0] - a[0])) / dist(a, b));
     });
   };
-  const reopened = (ops: DesignOps, without?: string) => DesignOps.fromEntries(kernel, solver, ops.entries().map(({ entry }) => {
-    const e = JSON.parse(JSON.stringify(entry)) as typeof entry & { decided?: Record<string, unknown> };
-    if (without && e.decided) delete e.decided[without];
-    return e;
-  }));
+  const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, JSON.parse(JSON.stringify(ops.entries().map(({ entry }) => entry))) as Parameters<typeof DesignOps.fromEntries>[2]);
 
   it("takes the drag that makes the corner, a new distance after it, undo and a reopened log", () => {
     const { ops, made, offset } = dragged();
@@ -1071,18 +1067,7 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
     expectClose(gaps(ops), Array(8).fill(4), 1e-9);
   });
 
-  it("replays a drag landed before that, without the mark, to where the refused corner stopped it", () => {
-    const { ops } = dragged(), old = reopened(ops, "corners");
-    // What NuoCAD recorded before: the drag reached 0.18 of its way, the outline still rounded all the way round.
-    expectClose(at(view(old), "p6"), [-38.9265625, -27.9265625], 1e-9);
-    expect(view(old).report.status).toBe("ok");
-    // An edit from now on follows the corner there too.
-    must(old.sketch.drag({ entity: "p6", to: [-38.6, -27.6] }, meta(old, "the rest of the way")));
-    expectClose(at(view(old), "p6"), [-38.6, -27.6], 1e-9);
-    expectClose(gaps(old), Array(8).fill(4), 1e-9);
-  });
-
-  it("replays an offset landed before that, without the mark, as refused where an earlier edit made the corner", () => {
+  it("follows an outline an earlier edit gives a corner", () => {
     const ops = open();
     must(ops.sketch.rectangleRounded({ p0: [-39, -34], p1: [39, 34], radius: 6 }, meta(ops, "a rounded rectangle")));
     const free = view(ops).constraints.filter(({ kind: k }) => (k.kind === "vertical" && k.curve === "l2") || (k.kind === "tangent" && k.a === "l1" && k.b === "a1")).map((c) => c.id);
@@ -1095,7 +1080,6 @@ describe("a rounded outline's offset when the outline gets a corner (convex_offs
     must(ops.amend(height.feature, { value: 27.6 }, meta(ops, "a corner")));
     expect(statusOf(ops)).toBe("ok");
     expect(statusOf(reopened(ops))).toBe("ok");
-    expect(statusOf(reopened(ops, "corners"))).toBe("failed");
   });
 });
 

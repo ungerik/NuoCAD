@@ -529,8 +529,8 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(asked, summary);
   }
 
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number, asSaved?: boolean): { body: Body; topology: Topology } {
-    const asked = this.ask("patchEdges", sources, edges, points, crown, asSaved), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology } {
+    const asked = this.ask("patchEdges", sources, edges, points, crown), summary = `${edges.length} edges, ${points.length} points, crown ${crown}`;
     if (!edges.length) this.refuse("patchEdges", "no edge to patch", summary);
     if (!isCrown(crown)) this.refuse("patchEdges", CROWN_RANGE, summary);
     for (const { at } of edges) this.finite(at, "patchEdges", `no edge of the bodies at (${at.map((x) => +x.toPrecision(6)).join(", ")})`, () => summary);
@@ -571,10 +571,10 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(asked, summary);
   }
 
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, asSaved?: boolean): { body: Body; topology: Topology } {
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology } {
     this.alive("match");
     const summary = `face ${face}, ${edges.length} target edge(s), ${order}`;
-    const asked = this.ask("matchSurface", source, face, target, edges, order, asSaved);
+    const asked = this.ask("matchSurface", source, face, target, edges, order);
     if (!isPlace(face)) this.refuse("match", `the body has no face ${face}`, summary);
     return this.run(asked, summary, "match");
   }
@@ -628,7 +628,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     return this.run(this.ask("sweep", section, path, binormal), summary);
   }
 
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number, asSaved?: boolean): { body: Body; topology: Topology } {
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology } {
     const holes = section.holes.length ? ` with ${section.holes.length} hole(s)` : "";
     const summary = `a ${section.outer.segments.length}-piece section${holes} along a ${path.pieces.length}-piece path`;
     const loops = [section.outer, ...section.holes], drawn = loops.flatMap((l) => l.segments).flatMap(segmentNumbers), along = path.pieces.flatMap(pieceNumbers);
@@ -638,7 +638,7 @@ export class ModuleKernel implements Pick<GeometryKernel, ModuleMethod | "memory
     };
     this.finite([...frameNumbers(section.frame), ...(typeof orientation === "string" ? [] : orientation.direction), ...along, ...drawn], "sweep", `the path and the section must be finite and within ±${MODELLING_RANGE_MM} mm`, () => summary, before);
     if (twist !== undefined) this.finite([twist], "sweep", `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, () => (Object.values(before).some(Boolean) ? summary : `${twist} deg`), before);
-    return this.run(this.ask("sweepPath", section, path, orientation, twist, asSaved), summary, "sweep");
+    return this.run(this.ask("sweepPath", section, path, orientation, twist), summary, "sweep");
   }
 
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology } {

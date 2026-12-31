@@ -906,28 +906,23 @@ describe("sketch.drag of a circle or arc whose radius is held", () => {
     expectClose(pos(ops, "a1.end"), [55, 43], 1e-9);
   });
 
-  it("replays from the log as it landed, and a drag saved before this as it landed then", () => {
+  it("replays from the log as it landed", () => {
     const ops = dimensioned();
     must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
     expectClose(pos(reopened(ops), "c1.center"), [67, 20], 1e-9);
-    // Without the mark the drag asks for a radius the dimension does not give, so the circle stays.
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    expectClose(pos(older, "c1.center"), [60, 0], 1e-9);
-    expectClose(radius(older, "c1"), 3, 1e-9);
   });
 
-  it("moves an older drag whole once it is amended", () => {
+  it("moves whole when it is amended", () => {
     const ops = sketch();
     must(ops.sketch.circleCenter({ center: [60, 0], radius: 3 }, meta(ops, "a circle")));
     must(ops.sketch.dimension({ entities: ["c1"], value: 6 }, meta(ops, "6 across")));
     const drag = must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    must(older.amend(drag.feature!, { to: [73, 0] }, meta(older, "further")));
-    expectClose(pos(older, "c1.center"), [70, 0], 1e-9);
-    expectClose(pos(reopened(older), "c1.center"), [70, 0], 1e-9);
+    must(ops.amend(drag.feature!, { to: [73, 0] }, meta(ops, "further")));
+    expectClose(pos(ops, "c1.center"), [70, 0], 1e-9);
+    expectClose(pos(reopened(ops), "c1.center"), [70, 0], 1e-9);
   });
 
-  it("is copied by Paste New as it landed, an older drag as well", () => {
+  it("is copied by Paste New as it landed", () => {
     const ops = new DesignOps(kernel, solver);
     const part = must(ops.execute("component.create", { name: "Part", activate: true }, meta(ops, "a part"))).feature;
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -936,11 +931,8 @@ describe("sketch.drag of a circle or arc whose radius is held", () => {
     must(ops.sketch.drag({ entity: "c1", from: [63, 0], to: [70, 20] }, meta(ops, "by its edge")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.extrude({ distance: 1 }, meta(ops, "a disc")));
-    const older = reopened(ops, { edit: (text) => text.replace(/"whole":true,?/, "") });
-    for (const [design, x] of [[ops, 67], [older, 60]] as const) {
-      must(design.execute("component.paste_new", { component: part }, meta(design, "a copy")));
-      expect(must(design.inspect.measure({})).bodies.map((b) => Math.round(b.measures.center_of_mass![0] * 1e6) / 1e6)).toEqual([x, x]);
-    }
+    must(ops.execute("component.paste_new", { component: part }, meta(ops, "a copy")));
+    expect(must(ops.inspect.measure({})).bodies.map((b) => Math.round(b.measures.center_of_mass![0] * 1e6) / 1e6)).toEqual([67, 67]);
   });
 
   it("keeps the ids of its snap's constraints when it is amended", () => {

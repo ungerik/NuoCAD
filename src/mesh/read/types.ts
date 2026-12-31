@@ -34,15 +34,6 @@ export interface MeshFile {
   readonly warnings: readonly string[];
 }
 
-/** How a file is read, where a later version of NuoCAD reads more of it. An OBJ or PLY, 1: every face as a fan about its first corner, which fills the notch of a
- *  concave one, and an OBJ line that ends in a backslash as two lines. 2 (upstream #37681, #35807): a concave face split
- *  inside its outline, and such a line continued on the next. A glTF, 1:
- *  its meshes where their nodes stand; 2: also hung on their bones, with shape keys at the file's weights, once per instance,
- *  and without what the file hides (gltf.ts). An import records the reading it was made with in its
- *  step's `decided` (`reading`); a step without one was made with 1, and keeps its shape. */
-export type MeshReading = 1 | 2;
-export const MESH_READING: MeshReading = 2;
-
 /** A file that cannot be read as the format it claims, with the reason in words. */
 export class MeshReadError extends Error {}
 

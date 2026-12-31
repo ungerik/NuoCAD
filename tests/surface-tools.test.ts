@@ -223,25 +223,14 @@ describe("surface.patch on a curved rim", () => {
     }
   });
 
-  // A crown saved before was a bump over the loop's box, 16 s(1 - s) t(1 - t): such a step keeps it, and one that is
-  // edited takes the smooth rise.
-  it("keeps the crown of a patch saved before the smooth rise, until the patch is edited", () => {
+  it("rises smoothly from its rim with a crown", () => {
     const { ops, rim } = squareCup();
     expect(rim).toHaveLength(4);
-    const made = must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Cover" }, meta(ops, "a crowned cover")));
-    const now = measures(ops, "Cover");
-    const n = 40 * Math.SQRT2;
-    const old = reopened(ops, { edit: (text) => text.replace(/,?"decided":\{"loop_fill":true\}/, "") });
-    const before = measures(old, "Cover");
-    expect(Math.abs(before.area_mm2 - now.area_mm2)).toBeGreaterThan(1);
-    expectClose(before.area_mm2, 1652.72478623, 1e-9);
+    must(ops.surface.patch({ edges: rim, crown: 0.1, name: "Cover" }, meta(ops, "a crowned cover")));
     // The rise's top is crown × the loop's size over the plain fill's middle, which lies between the rim's heights.
+    const now = measures(ops, "Cover"), n = 40 * Math.SQRT2;
     expect(now.bbox.max[2]).toBeGreaterThan(10 + 0.1 * n);
     expect(now.bbox.max[2]).toBeLessThan(70 - Math.sqrt(3200) + 0.1 * n);
-    must(old.amend(made.feature, { crown: 0.1000001 }, meta(old, "the crown again")));
-    expectClose(measures(old, "Cover").area_mm2, now.area_mm2, 1e-5);
-    must(old.amend(made.feature, { name: "Top" }, meta(old, "another name")));
-    expectClose(measures(old, "Top").area_mm2, now.area_mm2, 1e-5);
   });
 
   // Tangent to the cup's upright wall no height field is, and OCCT's filling rises to z = 38 between its points for a

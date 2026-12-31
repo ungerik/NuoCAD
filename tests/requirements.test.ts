@@ -2,10 +2,9 @@
 // (upstream assembly.intended_contact.*, #32248, at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through
 // DesignOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
 
-import { describe, expect, it, vi } from "vitest";
-import { KernelFailure, type Vec3 } from "../src/kernel/types.js";
-import { parseLog, serializeLog } from "../src/log/file.js";
-import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
+import { describe, expect, it } from "vitest";
+import type { Vec3 } from "../src/kernel/types.js";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
@@ -576,9 +575,6 @@ describe("requirements, after the second review", () => {
   });
 });
 
-/** A saved design as 0.4.0 wrote it: its requirements do not say which of several faces of one name they meant. */
-const withoutPicked = (log: string) => log.split("\n").map((line) => (line ? JSON.stringify(JSON.parse(line, (key, value: unknown) => (key === "picked" ? undefined : value))) : line)).join("\n");
-
 describe("a requirement on one of several faces of one name", () => {
   /** A cylinder of radius 5 cut across at half its height, so that its wall is two faces straight above one another, and a
    *  1 mm cube 1 mm beside the upper one, which a clearance of 3 mm names. */
@@ -911,59 +907,5 @@ describe("a requirement on one of several faces of one name", () => {
     const { ops, cut, r } = split();
     must(ops.amend(cut.feature, { corner: [-6, -6, -1] }, meta(ops, "the cut takes the lower end")));
     expect(statusOf(ops, r.feature)).toMatchObject({ status: "conflict", nominal_mm: null });
-  });
-
-  /** A design as 0.4.0 saved it, without which face a requirement picked, opened. */
-  const openedOld = (ops: DesignOps) => {
-    const text = serializeLog(ops.entries(), "2026-12-24T00:00:00.000Z"), old = withoutPicked(text);
-    expect(old).not.toBe(text);
-    const parsed = parseLog(old, loadableCommands(), loadedParamsError);
-    if (!parsed.ok) throw new Error(parsed.error.what);
-    return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
-  };
-
-  it("reads which face it picked from the design as it stood, when it was saved without that", () => {
-    const { ops, c, r, wall } = split();
-    const was = wall(15).role;
-    expect(statusOf(openedOld(ops), r.feature)).toMatchObject({ status: "fail" });
-    // The names trade in 0.4.0 too, before the design is saved: the face is the one picked, not the one of that name now.
-    const height = [23, 26, 31, 40].find((h) => {
-      must(ops.amend(c.feature, { height: h }, meta(ops, "another height")));
-      return wall(15).role !== was;
-    });
-    expect(height, "no height swapped the names: the test shows nothing").toBeDefined();
-    const opened = openedOld(ops);
-    expect(statusOf(opened, r.feature)).toMatchObject({ status: "fail" });
-    expectClose(statusOf(opened, r.feature).nominal_mm!, 1);
-    // An amend that sends no face records the one that was found.
-    must(opened.amend(r.feature, { min_mm: 4 }, meta(opened, "more room")));
-    expect(statusOf(opened, r.feature)).toMatchObject({ status: "fail" });
-    expect(opened.entries().at(-1)!.entry).toMatchObject({ decided: { picked: [{ role: was }] } });
-  });
-
-  // The one piece left has the name of the one picked: only what stood when it was picked says that there were two.
-  it("does not pass on the piece left of a face, when it was saved without which one it picked", () => {
-    const { ops, cuts } = strips(40, [[10, 5]]);
-    const r = pickedAt(ops, [5, 5, 5], [5, 5, 6.5], "P");
-    expectClose(statusOf(ops, r).nominal_mm!, 1);
-    const before = openedOld(ops);
-    expect(statusOf(before, r)).toMatchObject({ status: "fail" });
-    must(before.amend(cuts[0]!.feature, { corner: [-1, -1, 3], length: 16 }, meta(before, "the cut through the end")));
-    must(ops.amend(cuts[0]!.feature, { corner: [-1, -1, 3], length: 16 }, meta(ops, "the cut through the end")));
-    for (const x of [ops, before, openedOld(ops)]) expect(statusOf(x, r)).toMatchObject({ status: "conflict", nominal_mm: null });
-  });
-
-  it("opens a design saved without which face was picked, when the kernel can't read that face", () => {
-    const { ops, cuts } = strips(40, [[10, 5]]);
-    const r = pickedAt(ops, [5, 5, 5], [5, 5, 6.5], "P");
-    must(ops.amend(cuts[0]!.feature, { corner: [12, -1, 3] }, meta(ops, "the cut elsewhere")));
-    const read = vi.spyOn(Replayer.prototype, "pickedFace").mockImplementation(() => {
-      throw new KernelFailure("facesAmong", "the kernel gave up", "");
-    });
-    try {
-      expect(statusOf(openedOld(ops), r)).toMatchObject({ status: "conflict", nominal_mm: null });
-    } finally {
-      read.mockRestore();
-    }
   });
 });

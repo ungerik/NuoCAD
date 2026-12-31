@@ -29,8 +29,7 @@ export interface ThreadParams {
   from?: readonly [number, number, number] | { x: number; y: number; z: number };
   modeled?: boolean;
   to_bottom?: boolean;
-  /** A modelled groove starts on the wall's own frame and so turns with the part (startsOnFace); false: on the world axes,
-   *  as threads made before this was there do. */
+  /** A modelled groove starts on the wall's own frame and so turns with the part (startsOnFace); false: on the world axes. */
   start_on_face?: boolean;
 }
 

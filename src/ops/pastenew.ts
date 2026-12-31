@@ -33,8 +33,8 @@ export interface BodyMove {
 /**
  * Every body moved between components, in log order, with the component it left. A body starts in the component its
  * maker was logged in; a `component.move_features` of its maker takes it along (replay.ts moves the bodies of moved
- * features), and a `component.move_bodies` moves it by its recorded maker. A move that recorded no makers (an old log)
- * is not followed: the copy's last check (`Assigned-out bodies`) still finds such a body outside.
+ * features), and a `component.move_bodies` moves it by its recorded maker. A move that recorded no makers is
+ * not followed: the copy's last check (`Assigned-out bodies`) still finds such a body outside.
  */
 export function bodyMovesOf(folded: Folded, state: ReplayState, live: (s: FoldedStep) => boolean): BodyMove[] {
   const built = new Set(state.steps.filter((r) => r.status === "ok").map((r) => r.stepId));
@@ -227,10 +227,6 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const r = folded.resolutions.get(conflictKey(s.stepId, ref));
     return r && "rebind" in r ? r.rebind : null;
   };
-  const centred = (ref: EntityRef): boolean => {
-    const r = folded.resolutions.get(conflictKey(s.stepId, ref));
-    return r !== undefined && "rebind" in r && r.centred === true;
-  };
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (v === null || typeof v !== "object") return v;
@@ -255,8 +251,6 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
     const to = datumOfRole(ref.role) && answer(ref);
     if (!to) continue;
     params = withRefAt(params, at, refValue(to, bare));
-    // An answer from before an Offset Plane was measured from the face's centre (ResolutionChoice.centred) keeps its place.
-    if (s.command === "construct.plane.offset" && at === "/base" && !datumOfRole(to.role) && !centred(ref)) params["centred"] = false;
   }
   const datum = bodyDatum(s.command, params), onDatum = datum && answer(datum.ref);
   if (onDatum) params = { ...params, [datum.key]: refValue(onDatum, datum.key === "plane") };

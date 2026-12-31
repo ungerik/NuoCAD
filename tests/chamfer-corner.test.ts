@@ -1,6 +1,6 @@
 // The corner where three chamfers meet (upstream's `corner` of solid.chamfer, #35110 and #34854, at 0b976da3): a mitre
 // runs the bevels on to a point and is the default, `chamfer` cuts the corner off flat. The volumes and face counts are
-// solidcraft's own, measured with its CLI on the same bodies. A chamfer saved before NuoCAD had `corner` stays flat.
+// solidcraft's own, measured with its CLI on the same bodies.
 
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
@@ -138,29 +138,6 @@ describe("the corner where three chamfers meet", () => {
     expectClose(volume(ops, "Box"), 24000 - 174, 1e-6);
     must(ops.undo(meta(ops, "flat after all")));
     expectClose(volume(ops, "Box"), 24000 - 524 / 3, 1e-6);
-  });
-
-  it("stays flat in a chamfer saved before, also when it is edited, until its corner is set", () => {
-    const { ops: made, base } = boxed();
-    const c = chamfer(made, { edges: near(made, base, BOX_CORNER), distance: 2 }).feature!;
-    const entries = made.entries().map(({ entry: x }) => {
-      if (x.kind !== "op" || x.stepId !== c) return x;
-      const { corner, ...decided } = x.decided as Record<string, unknown>;
-      expect(corner).toBe("mitre");
-      const { decided: _, ...rest } = x;
-      return (Object.keys(decided).length ? { ...rest, decided } : rest) as typeof x;
-    });
-    const ops = DesignOps.fromEntries(kernel, solver, entries);
-    const shown = () => ops.foldedSteps().find((s) => s.stepId === c)!;
-    expectClose(volume(ops, "Box"), 24000 - 524 / 3, 1e-6);
-    expect(shown().flatCorners).toBe(true);
-    must(ops.amend(c, { distance: 3 }, meta(ops, "a bigger one")));
-    expect(facesOf(ops, c)).toHaveLength(10);
-    must(ops.amend(c, { edges: [...near(ops, base, BOX_CORNER), ...near(ops, base, [[0, 15, 0]])] }, meta(ops, "one more edge")));
-    expect(facesOf(ops, c)).toHaveLength(11);
-    must(ops.amend(c, { corner: "mitre" }, meta(ops, "to a point")));
-    expect(facesOf(ops, c)).toHaveLength(10);
-    expect(shown().flatCorners).toBeUndefined();
   });
 
   it("cuts a corner flat that it cannot run to a point, and says so", () => {

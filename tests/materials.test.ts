@@ -467,14 +467,6 @@ describe("mass and centre of mass", () => {
     run(ops, "solid.split_body", { body: "Cable", plane: { origin: [0, 0, 5], normal: [0, 0, 1] } });
     expect(left()).toHaveLength(3);
     expectClose(props(ops).total.mass_g, 1.29 * 1.5);
-    // A mirror saved before #39806 was ported says nothing of it: its copy counts, as it did.
-    const saved = (text: string) => {
-      expect(text).toContain('"left_out":true');
-      return text.replaceAll(',"left_out":true', "").replaceAll('"left_out":true,', "");
-    };
-    const old = reopened(ops, { edit: saved });
-    expect(old.entries()).not.toEqual(ops.entries());
-    expect(props(old).left_out).toHaveLength(2);
     expect(props(reopened(ops)).left_out).toHaveLength(3);
   });
 
@@ -497,7 +489,7 @@ describe("mass and centre of mass", () => {
     for (const o of [ops, reopened(ops)]) expect([...(props(o).left_out ?? [])].sort()).toEqual([direct, "Other"]);
   });
 
-  it("leaves the opposite hand of a body left out of the mass out too, but not in a design saved before", () => {
+  it("leaves the opposite hand of a body left out of the mass out too", () => {
     const ops = design();
     part(ops, "Arm");
     cube(ops, "Cable");
@@ -515,9 +507,6 @@ describe("mass and centre of mass", () => {
     expect(props(changed).left_out).toEqual(["Cable"]);
     must(changed.amend(other, { source }, meta(changed, "the cable again")));
     for (const o of [changed, reopened(changed)]) expect(props(o).left_out).toEqual(["Cable", "Renamed"]);
-    const old = reopened(ops, { edit: (text) => text.replaceAll('"decided":{"left_out":true},', "").replaceAll(',"decided":{"left_out":true}', "") });
-    expect(old.entries()).not.toEqual(ops.entries());
-    expect(props(old).left_out).toEqual(["Cable"]);
   });
 
   it("leaves out joined copies of one body left out, but not those of several joined, nor a pattern of features (upstream)", () => {

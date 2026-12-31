@@ -35,7 +35,7 @@ import { namedAs, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSe
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { AXIS_ROLE, conflictKey, foldPath, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
+import { AXIS_ROLE, conflictKey, foldPath, POINT_ROLE, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./projectedGeometry.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
@@ -65,7 +65,6 @@ import { placedPiece as pieceAt, reversePieces, tangentChain } from "./datumPath
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedChain, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
-import { roundedOutlines } from "../sketch/offset.js";
 import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
@@ -86,7 +85,7 @@ import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
 import { stepUnits } from "./stepUnits.js";
 import { edgeKey, edgeMeant, edgePlace, placeFor, recordedPlaces, type EdgeMate, type EdgePlace } from "./edgePlaces.js";
-import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
+import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, framePoint, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -100,12 +99,12 @@ import { applyContactStep, evaluateRequirements, type IntendedContact, type Requ
 import { directionalGap, type DirectionalGap } from "./clearance.js";
 import { compareBodies, type BodyComparison, type CompareBodiesOptions } from "./compareBodies.js";
 import { isMeshBody, meshBody } from "../kernel/meshbody.js";
-import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
+import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
 import { plainLook } from "../mesh/paint.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/sectionCurves.js";
-import { mitredPath, mitresHold } from "../kernel/mitre.js";
+import { mitredPath } from "../kernel/mitre.js";
 import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
 import { builtPastClosing } from "../kernel/taperclose.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
@@ -139,11 +138,6 @@ export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", 
 /** The steps an import generates, one body each: a STEP file's (file.import_body) and a mesh file's (file.import_mesh). */
 export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh"]);
 
-/** The way a file.import_mesh step reads its OBJ's or PLY's faces and its glTF's nodes: what it recorded when it landed (`decided.reading`),
- *  1 for a step made before there was a second way. */
-export function meshReadingOf(decided: Decided | undefined): MeshReading {
-  return decided?.["reading"] === 2 ? 2 : 1;
-}
 /** STEP files whose bodies the replayer keeps read (stepFile), and mesh files kept imported (meshFile). */
 const STEP_READS_LIMIT = 8;
 /** STEP files whose top product the replayer keeps (stepRoot): a few strings each. */
@@ -654,9 +648,6 @@ export class Replayer {
   private readonly faceSets = new WeakMap<Body, Map<string, { readonly value: FaceSetTool | FaceSetRefusal } | { readonly failure: KernelFailure }>>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
-  /** Which face a requirement saved without that had picked (DesignOps.foldOf), by the entry that sent the face: kept
-   *  here, since a player shows each position of a file with operations of its own. */
-  readonly recalls = new WeakMap<Entry, Map<string, PickedFace | null>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
@@ -839,10 +830,10 @@ export class Replayer {
   }
 
   /** The meshes of the mesh asset `name` as imported with `options` (src/mesh/import.ts: scaled to mm, stood up, welded,
-   *  oriented and checked), done once per file, options and `reading` (decision 42: the welded mesh is not stored, the
-   *  file is; an OBJ's or PLY's faces are read the way the import's step records, meshReadingOf); why not, when the design holds no such asset or the file cannot be read or imported so. */
-  meshFile(name: string, options: MeshImportOptions, reading: MeshReading): MeshImport | { readonly error: string } {
-    const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}\u0000${reading}`;
+   *  oriented and checked), done once per file and options (decision 42: the welded mesh is not stored, the file is); why
+   *  not, when the design holds no such asset or the file cannot be read or imported so. */
+  meshFile(name: string, options: MeshImportOptions): MeshImport | { readonly error: string } {
+    const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}`;
     const known = this.meshReads.get(key);
     if (known) {
       this.meshReads.delete(key);
@@ -854,7 +845,7 @@ export class Replayer {
     if (!format || !bytes) return { error: `the design holds no mesh file ${name}: put its bytes in first (the runtime's asset.add request)` };
     let read: MeshImport | { readonly error: string };
     try {
-      read = importMeshFile(readMeshFile(bytes, format, "", reading), options, name);
+      read = importMeshFile(readMeshFile(bytes, format, ""), options, name);
     } catch (e) {
       if (!(e instanceof MeshReadError)) throw e;
       read = { error: e.message };
@@ -1011,7 +1002,7 @@ export class Replayer {
           const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before()])}`;
           r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const noted = "step" in evaluated ? evaluated.step : step;
-          const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
+          const unseen = r.result.status === "ok" ? this.pieceNotes(noted, folded, ctx).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
           if (unseen || notes.length) r = { ...r, result: { ...r.result, warning: [...notes, r.result.warning, unseen].filter(Boolean).join("; ") } };
           if (given && "step" in given && given.taken.length) r = { ...r, result: { ...r.result, taken: given.taken } };
@@ -1980,8 +1971,7 @@ export class Replayer {
     ctx.copied.set(step.stepId, maker);
     materialsAt(ctx, step.stepId, (t) => {
       addSeed(t, step.stepId, maker);
-      // As a mirrored body's copy: left out where its source was when the step landed; one saved before that counts.
-      copyMass(t, { maker: step.stepId, name }, maker, step.decided?.["left_out"] === true);
+      copyMass(t, { maker: step.stepId, name }, maker);
     });
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
@@ -2149,8 +2139,7 @@ export class Replayer {
       }));
       if (made.result.status === "ok") {
         this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
-        // A mirror saved before #39806 was ported counts though its body is left out; one landed since says otherwise.
-        materialsAt(ctx, step.stepId, (t) => copyMass(t, { maker: step.stepId, name }, source.maker, !mirror || step.decided?.["left_out"] === true));
+        materialsAt(ctx, step.stepId, (t) => copyMass(t, { maker: step.stepId, name }, source.maker));
       }
       return made;
     }
@@ -3601,8 +3590,7 @@ export class Replayer {
         // "nested": the default rule runs on the sketch as it stands (a loop Edit Sketch draws inside a region is its hole,
         // and an outline it rounds keeps its body). Its regions follow from the sketch's content, which the sketch's hash
         // already keys, so the profile search runs only when the memo misses.
-        const recorded = step.decided?.["profiles"] ?? p["profiles"];
-        const nested = recorded === NESTED;
+        const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
         // Upstream extrude_from: a join, cut or intersect applies the extruded tool to the bodies it targets.
         const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
         if (scope && "result" in scope) return scope;
@@ -3615,20 +3603,20 @@ export class Replayer {
         const spanned = this.extrudeSpanOf(step, folded, ctx, frame, operation, scope);
         if ("result" in spanned) return spanned;
         const extent = spanned.span;
-        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded, foundApart(step)), frame, extent);
-        const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])];
+        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), frame, extent);
+        const shape = [step.stepId, extent, recorded, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])];
         // Upstream crossing_loop_notes (f29a1ae335, #29849): an extrude of every profile says when an outline of its sketch
         // crosses itself. Read from the sketch as it stands on every replay, outside the memo, so it comes and goes with
         // the crossing and names the sketch and the feature as they are called now.
         const noted = (built: { result: StepResult }): { result: StepResult } => {
           if (built.result.status !== "ok") return built;
           // Upstream append_extrude_advice (#34705): a profile whose sides lie almost on a line makes only a sliver.
-          const flat = this.profiles(target).profiles.some(isFlatProfile) && selectProfiles(target.model, recorded, foundApart(step)).some(isFlatProfile);
+          const flat = this.profiles(target).profiles.some(isFlatProfile) && selectProfiles(target.model, recorded).some(isFlatProfile);
           const loops = this.crossings(target);
           // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
-          const all = loops.length > 0 && (recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
+          const all = loops.length > 0 && (recorded === "all" || (recorded === NESTED && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
           // OCCT runs a tapered circle on through its tip: a new step or an edit is refused, a saved design keeps its body.
-          const past = extent.type === "span" && extent.taper ? builtPastClosing(selectProfiles(target.model, recorded, foundApart(step)), extent) : null;
+          const past = extent.type === "span" && extent.taper ? builtPastClosing(selectProfiles(target.model, recorded), extent) : null;
           const notes = [...(past ? [past] : []), ...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
           if (!notes.length) return built;
           return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; "), ...(past ? { landRefusal: built.result.landRefusal ?? past } : {}) } };
@@ -3647,7 +3635,7 @@ export class Replayer {
           const outcome = this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope);
           if (!readsModel(p) || !outcome.applied) return outcome;
           // Through All reaches as far as the bodies at a copy's place do; To Object keeps its distance from the sketch.
-          const profiles = selectProfiles(target.model, recorded, foundApart(step));
+          const profiles = selectProfiles(target.model, recorded);
           const toLevel = spanned.toLevel === undefined ? {} : { toLevel: spanned.toLevel };
           const again: AppliedTool["again"] = (m, bodies) => {
             const at = placeFrame(m, frame);
@@ -3812,9 +3800,8 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         const options: MeshImportOptions = { gap, ...(units !== undefined ? { units: units as MeshUnit } : {}), ...(up !== undefined ? { up: up as "y" | "z" } : {}) };
-        const reading = meshReadingOf(step.decided);
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, gap, units ?? null, up ?? null, this.assetBytes(path) !== undefined, ...(reading > 1 ? [reading] : [])]), [name], () => {
-          const read = this.meshFile(path, options, reading);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, gap, units ?? null, up ?? null, this.assetBytes(path) !== undefined]), [name], () => {
+          const read = this.meshFile(path, options);
           if ("error" in read) throw new Error(read.error);
           const m = read.meshes.find((x) => x.index === k - 1);
           if (!m) throw new Error(`mesh ${k} of the file has no triangles left after welding within ${gap} mm, or the file holds fewer meshes`);
@@ -3907,7 +3894,7 @@ export class Replayer {
         const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
         const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])]);
         return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-          const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
+          const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
           return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), frame, extent);
         }));
       }
@@ -3975,7 +3962,7 @@ export class Replayer {
       case "solid.fillet":
       case "solid.chamfer": {
         if (isFullRound(step.command, p)) return this.fullRound(step, folded, ctx);
-        const chamfer = step.command === "solid.chamfer" ? chamferSize(p, step.decided) : null;
+        const chamfer = step.command === "solid.chamfer" ? chamferSize(p) : null;
         if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
         const radius = p["radius"];
         if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
@@ -4239,7 +4226,7 @@ export class Replayer {
           if (typeof name !== "string") return name;
           const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? "all";
           const key = hash([step.stepId, recorded, name, ctx.stepHash.get(target.stepId) ?? ""]);
-          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchRegions(selectProfiles(target.model, recorded, foundApart(step)), target.frame));
+          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchRegions(selectProfiles(target.model, recorded), target.frame));
         }
         const refs = surfaceToolRefs(step)?.refs;
         if (!refs) return fail("edges must be a non-empty list of {step, role} references");
@@ -4273,9 +4260,8 @@ export class Replayer {
         }
         const name = newName();
         if (typeof name !== "string") return name;
-        const asSaved = step.decided?.["loop_fill"] !== true;
-        const key = hash([step.stepId, edges, points, crown, asSaved, name, sources.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
-        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchEdges(sources.map(named), edges, points, crown, asSaved));
+        const key = hash([step.stepId, edges, points, crown, name, sources.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchEdges(sources.map(named), edges, points, crown));
       }
       case "surface.trim": {
         const body = bodyOf(step.decided?.["body"], p["body"], "body");
@@ -4324,10 +4310,9 @@ export class Replayer {
             if ("result" in cutter) return cutter;
             if (cutter.maker === body.maker) return fail("the cutting body must be another body");
             // By a body that closes, one point keeps its side and a list, of one point too, the pieces it picks.
-            const sides = step.decided?.["keeps_side"] === true;
-            tool = { kind: "sheet", body: cutter.body, sides };
-            picked = sides && Array.isArray((p["keep"] as unknown[])[0]);
-            toolKey = [cutter.maker, ctx.stepHash.get(cutter.step) ?? "", sides, picked];
+            tool = { kind: "sheet", body: cutter.body, sides: true };
+            picked = Array.isArray((p["keep"] as unknown[])[0]);
+            toolKey = [cutter.maker, ctx.stepHash.get(cutter.step) ?? "", picked];
           } else {
             const face = this.faceOnBody(step, folded, ctx, t.face, bodyOf);
             if ("retracted" in face) {
@@ -4452,7 +4437,7 @@ export class Replayer {
         return this.buildBodies(step, ctx, key, [b.name], () => {
           const { body, topology, meets } = this.kernel.extend(named(b), at, mode, limit, options);
           const made: Outcome = { changes: [{ name: b.name, maker: b.maker, body, topology }], primary: b.name };
-          // A design saved before this was checked keeps its body, with the reason as a warning.
+          // Refused as it lands; where an earlier step's edit brings it there later, it keeps its body with a warning.
           return meets === "own" ? refusedAsItLands(made, EXTENSION_MEETS.own) : meets ? { ...made, warning: EXTENSION_MEETS[meets] } : made;
         });
       }
@@ -4520,18 +4505,11 @@ export class Replayer {
         }
         if ("result" in chain) return chain;
         if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
-        const asSaved = step.decided?.["keeps_cuts"] !== true;
-        // A step saved before the body's other faces stayed gives the rebuilt face alone, made from the whole sheet, unless
-        // an edit asked for them since.
-        const keep = p["keep_other_faces"];
-        if (keep !== undefined && typeof keep !== "boolean") return fail("keep_other_faces must be true or false");
-        const marked = step.decided?.["keeps_faces"] === true, keeps = keep ?? marked;
-        const inputs = [step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])];
-        const key = hash(marked || keeps ? [...inputs, { keeps }] : inputs);
+        const keeps = p["keep_other_faces"] ?? true;
+        if (typeof keeps !== "boolean") return fail("keep_other_faces must be true or false");
+        const key = hash([step.stepId, faces, chain.at, order, keeps, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
         return this.buildBodies(step, ctx, key, [body.name], () => {
-          const made = marked || keeps
-            ? matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, keeps, asSaved)
-            : { ...this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved), notes: [] };
+          const made = matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, keeps);
           const lost = named(body).topology.faces.length - 1;
           const said = keeps ? (made.notes.length ? `Match on \`${body.name}\`: ${made.notes.join("; ")}.` : null) : lost > 0 ? `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` : null;
           return {
@@ -4733,17 +4711,17 @@ export class Replayer {
       const options = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       const key = hash([step.stepId, axis.axis, span.span, options, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
       return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-        const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
+        const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
         return this.kernel.revolveSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, axis.axis, span.span, options);
       }));
     }
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return fail(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
-    const recorded = step.decided?.["profiles"] ?? p["profiles"];
+    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return scope;
-    const tool = () => this.kernel.revolveProfiles(selectProfiles(target.model, recorded, foundApart(step)), target.frame, axis.axis, span.span);
-    const shape = [step.stepId, axis.axis, span.span, recorded === NESTED ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+    const tool = () => this.kernel.revolveProfiles(selectProfiles(target.model, recorded), target.frame, axis.axis, span.span);
+    const shape = [step.stepId, axis.axis, span.span, recorded, ctx.stepHash.get(target.stepId) ?? ""];
     // A join with nothing to join makes a new body, as a new revolve does.
     if (!scope || (operation === "join" && !scope.targets.length)) {
       const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
@@ -4801,7 +4779,7 @@ export class Replayer {
     const sheet = { faced: true, solid: p["stays_surface"] === false };
     const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
     return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-      const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, foundApart(step), curves.length > 0));
+      const loops = recorded === undefined ? [] : profileChains(sheetProfiles(target.model, recorded, curves.length > 0));
       const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
       const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
       tooTight(along, chains, target.frame, options.orientation);
@@ -4838,7 +4816,7 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       const sheet = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
       return this.buildBody(step, ctx, hash([step.stepId, ...reads, sheet]), name, step.stepId, () =>
-        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i, sketchNameOf(ctx, folded, s.sketch.stepId), foundApart(step)) })), sheet),
+        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i, sketchNameOf(ctx, folded, s.sketch.stepId)) })), sheet),
       );
     }
     const operation = p["operation"] ?? "new";
@@ -4848,7 +4826,7 @@ export class Replayer {
       const { crosses, ...made } = this.kernel.loftProfiles(
         sections.map(({ sketch, param }, i): LoftSection => {
           if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
-          const picked = selectProfiles(sketch.model, param.profiles ?? NESTED, foundApart(step));
+          const picked = selectProfiles(sketch.model, param.profiles ?? NESTED);
           if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
           return { frame: sketch.frame, profile: picked[0]! };
         }),
@@ -5115,16 +5093,8 @@ export class Replayer {
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
-    // A drag by the edge of a circle or arc whose radius is held moves it whole; one landed before that asked for the
-    // radius, and still does (cadops.ts withWhole).
-    const whole = command === "sketch.drag" && record?.["whole"] === true;
-    // An edit landed before the copy of a rounded outline followed a corner (#43338) made none: it was refused, or a drag
-    // stopped short of it. It is replayed so, and the design keeps its shape (cadops.ts withCorners). So is the offset that
-    // made the copy: `own` are the outlines a step's own decision copies, by the copy's first curve.
-    const corners = record?.["corners"] === true;
-    const own = (d: SketchDecision | undefined) => (command === "sketch.offset" ? (Array.isArray(d?.offsets) ? d.offsets : []).flatMap((o) => (o as typeof o | null)?.roles?.[0]?.output ?? []) : []);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : []), ...(corners || (!decided && own(d).length) ? ["corners"] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -5193,11 +5163,9 @@ export class Replayer {
     target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
-    const outlines = corners ? [] : [...(before.offsets?.some((o) => o.roles) ? roundedOutlines(before) : []), ...own(decided ?? prior)];
-    const keepRounded = outlines.length ? new Set(outlines) : undefined;
     const solve: Solve = (m, opts) => {
       try {
-        return this.solver.solve(m, keepRounded ? { ...opts, keepRounded } : opts);
+        return this.solver.solve(m, opts);
       } catch (e) {
         aborted = true;
         this.threw ??= e;
@@ -5206,8 +5174,7 @@ export class Replayer {
     };
     /** What this run decided (a step replayed from its record decides nothing). */
     let made: SketchDecision | undefined;
-    const apply = (given: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
-      const params = whole ? { ...given, whole: true } : given;
+    const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
       if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d, read);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
@@ -5216,8 +5183,8 @@ export class Replayer {
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
-      // An amended constraint's or dimension's links count as they did when it landed: in a design saved before they were
-      // marked, as drawn. A sketch.project says it in its params.
+      // An amended constraint's or dimension's links count as they did when it landed. A sketch.project says it in its
+      // params.
       if (command !== "sketch.project") for (const l of prior?.links ?? []) markReference(target.model, [l.id], l.reference === true);
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
@@ -5279,7 +5246,7 @@ export class Replayer {
       // another value conflicts, and is refused even with if_redundant: "driven".
       const conflicts = report.status !== "ok";
       const dimension = added !== undefined && isDimension(added.kind);
-      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && (edit.determined || (report.dof >= target.report.dof && !(dimension && takesAnother(target.model, added.id, solve))));
+      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && report.dof >= target.report.dof && !(dimension && takesAnother(target.model, added.id, solve));
       // A recorded if_redundant dimension with no value of its own recorded what it measured: once an earlier change
       // determines that otherwise, it follows as the reference it asked to be (a typed value conflicts, as it lands).
       const follows = conflicts && decided !== undefined && p["value"] === undefined && target.report.status === "ok";
@@ -5336,7 +5303,7 @@ export class Replayer {
     const free = target.report.status === "ok" ? target.report.dof - report.dof : undefined;
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
-    // Refused as it lands only: a design saved before 2026-12-25 may hold an arc a dimension closed up (#35313).
+    // Refused as it lands only: an earlier step's edit may close an arc up later (#35313).
     const closed = edit.strict && report.status === "ok" && closedUp(before, target.model);
     // `if_redundant: "refuse"` on a constraint asks about the sketch it lands on: one an earlier change determines later is
     // kept, as any redundant constraint is.
@@ -5556,8 +5523,8 @@ export class Replayer {
       const located = this.locatePlane(step, ref, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
-      const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
-      if (located.ref.role !== PLANE_ROLE && answer && "rebind" in answer && answer.centred) face = ref;
+      // A plane gone and answered with a flat face starts at the face's centre, as one made on that face does.
+      if (command === "construct.plane.offset" && located.ref.role !== PLANE_ROLE) face = ref;
       else from = placeBase(relativeFrame(ctx, comp, located.component), located);
     } else if (b?.kind === "face") face = b.ref;
     if (face) {
@@ -6199,30 +6166,6 @@ export class Replayer {
     return found;
   }
 
-  /** The warning on a step that builds from the profiles as they were found before touching pieces were one (foundApart)
-   *  while its sketch has others now: null for one the difference does not reach. */
-  private touchNote(step: FoldedStep, ctx: Ctx): string | null {
-    if (!PROFILE_COMMANDS.has(step.command) || !foundApart(step)) return null;
-    for (const [i, id] of profileSketches(step.command, step.params).entries()) {
-      const sk = ctx.sketches.get(id);
-      if (!sk || !this.profiles(sk).touches) continue;
-      const given = givenProfiles(step, i);
-      // A surface tool given curves and no profiles sweeps the curves alone.
-      if (given === undefined && Array.isArray(step.params["curves"]) && step.params["curves"].length) continue;
-      const areas = (apart: boolean) => {
-        try {
-          return selectProfiles(sk.model, given, apart).map((p) => p.area);
-        } catch {
-          return null;
-        }
-      };
-      const was = areas(true), now = areas(false);
-      if (was && now && was.length === now.length && was.every((a, n) => Math.abs(a - now[n]!) <= 1e-6 * (1 + a))) continue;
-      return `the sketch has a region where a circle touches a line that another line runs along, which this step was made without and leaves out; amend its ${step.command.endsWith(".loft") ? "sections" : "profiles"} to choose the regions again`;
-    }
-    return null;
-  }
-
   /** What a step says of the picked regions it builds from pieces, their outlines being cut now (upstream
    *  profile_fallback_notes). Read from the sketch as it stands on every replay, outside the memo. */
   private pieceNotes(step: FoldedStep, folded: Folded, ctx: Ctx): string[] {
@@ -6234,7 +6177,7 @@ export class Replayer {
       if (!given.some((x) => isKeptPick(x) && "missing" in profileByCurves(outers, x.curves))) return [];
       const notes: ((sketch: string) => string)[] = [];
       try {
-        selectProfiles(sk.model, given, foundApart(step), notes);
+        selectProfiles(sk.model, given, notes);
       } catch {
         return [];
       }
@@ -6278,7 +6221,6 @@ export class Replayer {
    *  (StepPart). The memo entry is keyed on the bodies' makers, not their names (`names`, as the step meets them, which its
    *  outcome carries): a rename of a body renames the outcome a hit reuses and rebuilds nothing. */
   private buildBodies(step: FoldedStep, ctx: Ctx, key: string, names: readonly string[], build: () => Outcome): { result: StepResult } {
-    if (!foundApart(step)) key = hash([key, "touches"]);
     const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
       if (outcome.absorbed && ctx.threads.length) {
@@ -6763,9 +6705,9 @@ export class Replayer {
     }
     const [dx, dy, angle] = place as [number, number, number];
     const deboss = mode === "deboss";
-    const recorded = step.decided?.["profiles"] ?? p["profiles"];
-    const profiles = () => placeProfiles(selectProfiles(target.model, recorded, foundApart(step)), dx, dy, angle);
-    const shape = [step.stepId, depth, mode, dx, dy, angle, recorded === NESTED ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
+    const profiles = () => placeProfiles(selectProfiles(target.model, recorded), dx, dy, angle);
+    const shape = [step.stepId, depth, mode, dx, dy, angle, recorded, ctx.stepHash.get(target.stepId) ?? ""];
     const face = parseFaceRef(p["face"]);
     if (p["face"] !== undefined && !face) return failed("face must be {step, role} or {step, index}");
     if (face) {
@@ -6950,15 +6892,13 @@ export class Replayer {
     const yDir: Vec3 = [tangent[1] * xDir[2] - tangent[2] * xDir[1], tangent[2] * xDir[0] - tangent[0] * xDir[2], tangent[0] * xDir[1] - tangent[1] * xDir[0]];
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: { before: "", after: "" } };
-    const asSaved = step.decided?.["mitred"] !== true;
     // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
     const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(pieces, "perpendicular", section.frame, outline);
     const tool = (): SweptTool => {
       const refused = flaw();
-      const warning = asSaved ? cornersOff(pieces, "perpendicular", section.frame, outline, "pipe") : null;
-      return { ...saying(refused, () => this.kernel.sweepPath(section, { pieces }, "perpendicular", 0, asSaved)), ...(refused ? { refused } : {}), ...(warning ? { warning } : {}) };
+      return { ...saying(refused, () => this.kernel.sweepPath(section, { pieces }, "perpendicular")), ...(refused ? { refused } : {}) };
     };
-    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack), ...(asSaved ? [] : ["mitred"])];
+    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack)];
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
     // Before the memo: a change of the path that folds the pipe later builds it with a warning, as opening the design does.
@@ -7001,11 +6941,11 @@ export class Replayer {
       const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
       const rel = this.readFrames(step, ctx, ownComp, [target.component])(target.component);
       const frame = rel ? placeFrame(rel, target.frame) : target.frame;
-      const recorded = step.decided?.["profiles"] ?? p["profiles"];
+      const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
       const { axis, pitch, turns } = coilMotion(p);
-      shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", frame, axis, pitch, turns];
+      shape = [step.stepId, recorded, ctx.stepHash.get(target.stepId) ?? "", frame, axis, pitch, turns];
       tool = (use) => {
-        const profiles = selectProfiles(target.model, recorded, foundApart(step));
+        const profiles = selectProfiles(target.model, recorded);
         if (profiles.length !== 1) throw new RangeError(`a coil from a sketch takes one closed profile, and this names ${profiles.length}: pick one with profiles`);
         const { outer, holes } = profiles[0]!;
         if (holes.length) throw new RangeError("a coil from a sketch takes a profile without holes: wind the outline, then cut a coil of the hole's profile from it");
@@ -7204,7 +7144,7 @@ export class Replayer {
     const rel = given ? relativeFrame(ctx, body.component, readerOf(ctx, step)) : null;
     const from = given && rel ? applyPoint(rel, given) : given;
     const modeled = p["modeled"] === true, starts = typeof p["starts"] === "number" ? p["starts"] : 1;
-    const onFace = modeled && (p["start_on_face"] ?? step.decided?.["start_on_face"]) === true;
+    const onFace = modeled && p["start_on_face"] !== false;
     const key = hash([step.stepId, ["designation", "series", "class", "hand", "extent", "length", "offset", "to_bottom"].map((k) => p[k] ?? null), starts, modeled, ...(onFace ? ["start_on_face"] : []), from, located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     return this.buildBodies(step, ctx, key, [body.name], () => {
       const surfaces = this.reads.faceSurfaces(body.body);
@@ -7753,12 +7693,11 @@ export class Replayer {
       if (typeof resolved === "string") return failed(resolved);
       curves.push(...curvesInFrame(resolved, sk.model, frames(sk.component), worldBack));
     }
-    const recorded = step.decided?.["profiles"] ?? p["profiles"];
+    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? NESTED;
     const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
-    const asSaved = step.decided?.["mitred"] !== true;
-    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : []), ...(asSaved ? [] : ["mitred"])];
+    const shape = [step.stepId, recorded, ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : [])];
     const tool = (): SweptTool => {
-      const profiles = selectProfiles(target.model, recorded, foundApart(step));
+      const profiles = selectProfiles(target.model, recorded);
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
       const start = toWorld(profileFrame, regionCentroid(profiles[0]!));
       const chained = chainPath(curves, start);
@@ -7769,11 +7708,10 @@ export class Replayer {
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
       const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
-      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn, asSaved));
+      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn));
       // A twisted sweep that crosses itself is refused by the kernel (twistCrosses).
       const refused = twist ? null : sweepFlaw(pieces, orientation as SweepOrientation, profileFrame, profiles);
-      const warning = asSaved && !twist ? cornersOff(pieces, orientation as SweepOrientation, profileFrame, profiles, "sweep") : null;
-      const flaw = { ...(refused ? { refused } : {}), ...(warning ? { warning } : {}) };
+      const flaw = refused ? { refused } : {};
       const swept = saying(refused, () => sweep(twist));
       if (swept.length === 1) return { ...swept[0]!, ...flaw };
       const roled = (xs: typeof swept): RoledBody[] => xs.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
@@ -10580,10 +10518,10 @@ export function noSheetProfile(model: SketchModel, found: ProfileResult = findPr
 }
 
 /** The profiles a surface is built from: selectProfiles, saying what noSheetProfile says where the step lists no curves. */
-function sheetProfiles(model: SketchModel, sel: unknown, apart: boolean, listsCurves: boolean): Profile[] {
-  const none = listsCurves ? null : noSheetProfile(model, findProfiles(model, { apart }));
+function sheetProfiles(model: SketchModel, sel: unknown, listsCurves: boolean): Profile[] {
+  const none = listsCurves ? null : noSheetProfile(model);
   if (none) throw new RangeError(none);
-  return selectProfiles(model, sel, apart);
+  return selectProfiles(model, sel);
 }
 
 /**
@@ -10594,17 +10532,16 @@ function sheetProfiles(model: SketchModel, sel: unknown, apart: boolean, listsCu
  * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
  * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
  * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. A recorded pick
- * whose outline is cut now takes the pieces of its region (sketch/profileFallback.ts), each once; `notes` gets what to say of it. `apart`: the
- * profiles as they were found before touching pieces could be one (findProfiles), for a step that records none (foundApart).
+ * whose outline is cut now takes the pieces of its region (sketch/profileFallback.ts), each once; `notes` gets what to say of it.
  */
-export function selectProfiles(model: SketchModel, sel: unknown, apart = false, notes?: ((sketch: string) => string)[]): Profile[] {
-  const found = findProfiles(model, { apart });
+export function selectProfiles(model: SketchModel, sel: unknown, notes?: ((sketch: string) => string)[]): Profile[] {
+  const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
   // only when the drawn curves alone make no profile.
-  if (sel === undefined || sel === "all") return [...takenProfiles(model, found, apart)];
+  if (sel === undefined || sel === "all") return [...takenProfiles(model, found)];
   if (sel === NESTED) {
-    const taken = takenProfiles(model, found, apart);
+    const taken = takenProfiles(model, found);
     return nestedMaterial(taken) ?? [...taken];
   }
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
@@ -10812,12 +10749,6 @@ function givenProfiles(step: FoldedStep, i: number): unknown {
   const sections = step.decided?.["section_profiles"];
   return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
 }
-
-/** Whether a step builds from the profiles as they were found before a line and an arc that touch along a stretch could be
- *  one there (upstream #38069): every step but one whose `decided` says `touches`, which records that it landed, or last
- *  chose its profiles, on a sketch with such a touch (cadops withTouches). A region found only since is not taken by a
- *  step saved without it (touchNote says so). */
-export const foundApart = (step: Pick<FoldedStep, "decided">): boolean => step.decided?.["touches"] !== true;
 
 /** What an extrude that names no profiles records: the default rule, which replay runs again on the sketch as it then
  *  stands, so a loop Edit Sketch draws inside a region becomes its hole and an outline it rounds keeps its body. */
@@ -11129,16 +11060,6 @@ function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation,
   return null;
 }
 
-/** What a pipe or a sweep saved before upstream's corners were ported says, where the kernel's own were wrong and its body
- *  is kept as it was (`decided.mitred`, cadops withMitres), or null. */
-function cornersOff(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[], what: "pipe" | "sweep"): string | null {
-  const off = profiles.some((p) => {
-    const corners = mitredPath(pieces, orientation, frame, [p.outer, ...p.holes]);
-    return corners !== null && typeof corners === "object" && !mitresHold(corners, p.outer);
-  });
-  return off ? `this body is kept as it was saved: at the sharp corners of its path it has not the shape a new ${what} gets, and its volume is off; edit the ${what} to build it again` : null;
-}
-
 /** What `make` makes; where it fails and `why` says what is wrong with its input, that is the error. */
 function saying<T>(why: string | null | undefined, make: () => T): T {
   try {
@@ -11150,14 +11071,14 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
  *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */
-function loftChain(model: SketchModel, param: LoftSectionParam, i: number, sketch: string, apart: boolean): SegmentChain {
+function loftChain(model: SketchModel, param: LoftSectionParam, i: number, sketch: string): SegmentChain {
   const curves = "curves" in param ? param.curves : undefined;
   const profiles = "profiles" in param ? param.profiles : undefined;
   // Upstream in_loft_section (#36306): the section by its place in the list, from 1, and its sketch.
   const refused = (why: string) => new RangeError(`loft section ${i + 1} (sketch \`${sketch}\`): ${why}`);
   let picked: readonly Profile[] = [], chains: SegmentChain[];
   try {
-    picked = curves ? [] : sheetProfiles(model, profiles ?? NESTED, apart, false);
+    picked = curves ? [] : sheetProfiles(model, profiles ?? NESTED, false);
     chains = curves ? curveChains(model, curves).map(counterClockwise) : profileChains(picked);
   } catch (e) {
     throw e instanceof RangeError ? refused(e.message) : e;
@@ -11377,7 +11298,7 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
 /** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name (one twice is
  *  a body named by its old and its new name, which an edit may do). Only a join may name none and record some, the bodies
  *  of its sketch's face and of the face it goes to (cadops.ts targetsDecision; a coil keeps them when an edit takes its
- *  sketch): any other step that names none means every body. An older step may name some and record nothing; a basic solid
+ *  sketch): any other step that names none means every body. A log written by hand may name some and record nothing; a basic solid
  *  has no sketch and always records what it names. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
@@ -11478,22 +11399,19 @@ function parameterLookup(ctx: Ctx): Lookup {
 
 /** A dimension step's decision with its value as its expression comes to now: a value edit records the decided
  *  constraint with the number of its time, and the step's expression is what the design keeps ("parameters are never
- *  frozen"). The side it recorded (`flip`) stays; a distance holds the magnitude, an angle its sign when the step says so
- *  (`signedAngle`), and a reference measures it. */
+ *  frozen"). The side it recorded (`flip`) stays; a distance holds the magnitude, an angle its sign, and a reference
+ *  measures it. */
 function dimensionValued(step: FoldedStep, params: Record<string, unknown>): Decided {
   const decided = step.decided!;
-  const d = decided["sketch"] as { primary?: string; constraints?: readonly SketchConstraint[]; signedAngle?: true } | undefined;
+  const d = decided["sketch"] as { primary?: string; constraints?: readonly SketchConstraint[] } | undefined;
   const v = params["value"];
   if (step.command !== "sketch.dimension" || typeof step.params["value"] !== "string" || typeof v !== "number" || !d?.primary || !Array.isArray(d.constraints)) return decided;
   const constraints = d.constraints.map((c) => {
     if (c.id !== d.primary || !isDimension(c.kind) || !("value" in c.kind)) return c;
-    const value = isAngle(c.kind) ? ((d.signedAngle && !c.driven ? v : Math.abs(v)) * Math.PI) / 180 : Math.abs(v);
+    const value = isAngle(c.kind) ? ((c.driven ? Math.abs(v) : v) * Math.PI) / 180 : Math.abs(v);
     return { ...c, kind: { ...c.kind, value } } as SketchConstraint;
   });
-  // Read here and left out, so the step is keyed as the run that decided it (its memo entry).
-  const { signedAngle: _read, ...rest } = d;
-  void _read;
-  return { ...decided, sketch: { ...rest, constraints } };
+  return { ...decided, sketch: { ...d, constraints } };
 }
 /** The component a step builds in and reads for (`"root"` or a component's stepId), after component.move_features. */
 function readerOf(ctx: Ctx, step: FoldedStep): string {

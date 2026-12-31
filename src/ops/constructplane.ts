@@ -314,8 +314,7 @@ interface SketchAt {
 
 /** The axis a line of a sketch gives, or why it gives none: `along` the way it is drawn (true) or against it, and absent
  *  whichever of the two canonicalDirection picks now. The plane made from it records that way (`decided.along_line`), so it
- *  keeps its tilt as the line turns (upstream turning_axis_in, #38500); a step from before reads it from the line on each
- *  replay, and tilts to the other side as the line passes 135°. A 3D line lies in no sketch plane, so it gives none for a
+ *  keeps its tilt as the line turns (upstream turning_axis_in, #38500). A 3D line lies in no sketch plane, so it gives none for a
  *  plane about the axis alone (`sketch` absent). */
 export function sketchAxis(sketch: SketchAt, curve: string, along?: boolean): (PlaneLine & { readonly sketch?: Frame; readonly along: boolean }) | string {
   const way = (d: Vec3): { dir: Vec3; along: boolean } => {

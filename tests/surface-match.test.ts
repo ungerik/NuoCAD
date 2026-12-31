@@ -215,9 +215,6 @@ function edgeAt(ops: DesignOps, step: string, at: Vec3): { step: string; role: s
   return { step, role: topology(ops, step).edges.find((e) => len(sub(e.midpoint, at)) < 1e-6)!.role };
 }
 
-/** The design as it was saved before a match kept the face's cuts and told its side by the way it runs. */
-const savedBefore = (ops: DesignOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_cuts":true,"keeps_faces":true/g, "") });
-
 // Upstream's matchsurf.rs keep_holes and keep_side_trims (#34649, issues #34058 and #34302).
 describe("surface.match on a face that was cut", () => {
   it("keeps holes and a notch where they were on a face rebuilt in its own plane", () => {
@@ -238,13 +235,8 @@ describe("surface.match on a face that was cut", () => {
       // What was cut keeps its names: a later step on the hole's edge still finds it.
       expect(topology(ops, made.feature).edges.filter((e) => e.role.startsWith("trim:")).length).toBe("circle" in cut ? 1 : 3);
       expectClose(measures(reopened(ops), "A").area_mm2, area, 1e-6);
-      // A match saved before lost the cut, and still does until what it matches is edited: here onto the far edge x = 35.
-      const old = savedBefore(ops);
-      expectClose(measures(old, "A").area_mm2, 500, 1e-9);
-      must(old.amend(made.feature, { order: "g1", edges: [edge] }, meta(old, "the same edges again")));
-      expectClose(measures(old, "A").area_mm2, 500, 1e-9);
-      must(old.amend(made.feature, { edges: [edgeAt(old, edge.step, [35, 10, 0])] }, meta(old, "the far edge")));
-      expectClose(measures(old, "A").area_mm2, area + 200, 1e-6);
+      must(ops.amend(made.feature, { edges: [edgeAt(ops, edge.step, [35, 10, 0])] }, meta(ops, "the far edge")));
+      expectClose(measures(ops, "A").area_mm2, area + 200, 1e-6);
     }
   });
 
@@ -304,10 +296,6 @@ describe("the side a match moves", () => {
     expect(min[0]).toBeGreaterThan(-0.05);
     expect(min[1]).toBeGreaterThan(-5.05);
     expect(max[1]).toBeLessThan(25.05);
-    // A match saved before moved the side y = 0, which the target only crosses, and keeps that shape.
-    const old = topology(savedBefore(ops), must(made).feature).edges;
-    expect(old.some((e) => len(sub(e.midpoint, [10, 20, 0])) < 1e-6)).toBe(true);
-    expect(old.some((e) => len(sub(e.midpoint, [0, 10, 0])) < 1e-6)).toBe(false);
   });
 
   it("is refused where two sides are as close", () => {
@@ -342,9 +330,6 @@ function floorAndUpright(at = 0, ops = new DesignOps(kernel, solver)): TwoFaces 
 const matchFloor = ({ ops, floor, edge }: TwoFaces, more: { keep_other_faces?: boolean } = {}) => must(ops.surface.match({ body: "A", faces: [floor], target: "Tg", edges: [edge], order: "g1", ...more }, meta(ops, "the floor onto Tg")));
 const size = (ops: DesignOps, name = "A") => [Number(measures(ops, name).area_mm2.toFixed(6)), measures(ops, name).edges];
 const warned = (ops: DesignOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.warning;
-/** The design as saved before a match kept the sheet's other faces. */
-const beforeKeeping = (ops: DesignOps) => reopened(ops, { edit: (text) => text.replace(/,"keeps_faces":true/g, "") });
-
 // Upstream's crates/engine/src/cmd/surface_match.rs at ca999a7d (#36298). The kernel's cases are in tests/match-sheet.test.ts.
 describe("surface.match on a sheet of several faces", () => {
   it("keeps the other faces under their names, for what is made on them later", () => {
@@ -368,7 +353,7 @@ describe("surface.match on a sheet of several faces", () => {
   });
 
   it("carries a fillet, a look and an earlier step's edit on a kept face", () => {
-    const two = floorAndUpright(), { ops, sheet, upright } = two;
+    const two = floorAndUpright(), { ops, upright } = two;
     const looked = must(ops.appearance.assign({ faces: [[0, 5, 5]], color: "#ff0000" }, meta(ops, "the upright red"))).feature;
     const made = matchFloor(two);
     const red = (o: DesignOps) => {
@@ -426,33 +411,8 @@ describe("surface.match on a sheet of several faces", () => {
     expect(ops.entries().length).toBe(head);
   });
 
-  // Upstream a_match_on_two_faces_saved_by_0_69_0_keeps_its_one_face_until_asked.
-  it("leaves a match saved before with its one face until it is asked", () => {
-    const two = floorAndUpright();
-    const { feature } = matchFloor(two);
-    const old = beforeKeeping(two.ops);
-    const alone = () => {
-      // Not 150: made from the whole sheet, the kept side leaves along the upright's tangent, and the floor bulges.
-      expect(size(old)).toEqual([160.845744, 4]);
-      expect(warned(old, feature)).toBe("Match keeps only the face it rebuilds: `A` loses its other faces (1).");
-    };
-    alone();
-    // Edited to the target's far edge and back, and an earlier step edited: still the one face.
-    must(old.amend(feature, { edges: [edgeAt(old, two.target, [30, 5, 0])] }, meta(old, "the far edge")));
-    expect(measures(old, "A").faces).toBe(1);
-    expectClose(measures(old, "A").bbox.max[0], 30, 1e-3);
-    must(old.amend(feature, { edges: [two.edge] }, meta(old, "the near edge")));
-    alone();
-    must(old.amend(feature, { keep_other_faces: true }, meta(old, "with the others")));
-    expect(size(old)).toEqual([250, 7]);
-    expect(warned(old, feature)).toBeUndefined();
-    expect(size(reopened(old))).toEqual([250, 7]);
-    must(old.undo(meta(old, "without them")));
-    alone();
-  });
-
-  // Upstream surface_match_keeps_the_sheets_other_faces_in_a_moved_component; a copy is made as its match was.
-  it("keeps them in a component that was moved, and in its copy as the original has them", () => {
+  // Upstream surface_match_keeps_the_sheets_other_faces_in_a_moved_component.
+  it("keeps them in a component that was moved, and in its copy", () => {
     const ops = new DesignOps(kernel, solver);
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const two = floorAndUpright(0, ops);
@@ -463,12 +423,9 @@ describe("surface.match on a sheet of several faces", () => {
     must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
     const sizes = (o: DesignOps) => o.getState().bodies.filter((b) => b.measures.faces === 2 || Math.abs(b.measures.area_mm2 - 150) > 1e-3).map((b) => [Number(b.measures.area_mm2.toFixed(3)), b.measures.faces]);
     expect(sizes(ops)).toEqual([[250, 2]]);
-    const old = beforeKeeping(ops);
     must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));
     expect(sizes(ops)).toEqual([[250, 2], [250, 2]]);
     expect(sizes(reopened(ops))).toEqual([[250, 2], [250, 2]]);
-    must(old.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(old, "a copy")));
-    expect(sizes(old)).toEqual([[160.846, 1], [160.846, 1]]);
   });
 
   it("leaves a surface body where it closes the sheet, its faces facing outwards", () => {

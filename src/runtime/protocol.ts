@@ -110,11 +110,6 @@ export interface StepParams {
   /** What an extrude's, fillet's or shell's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];
-  /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
-   *  profiles and recorded nothing takes every profile. */
-  readonly nested?: true;
-  /** A chamfer made while every corner of three was cut flat: without `corner` its corners stay so. */
-  readonly flatCorners?: true;
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };

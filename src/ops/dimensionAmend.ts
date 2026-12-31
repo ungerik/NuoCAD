@@ -12,7 +12,6 @@ import type { Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, pointById, type DimensionKind, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { endsOf, flipsWhenNegative, runBetween } from "../sketch/negativeDimension.js";
 import { sketchRefused, type ErrorBase } from "./errors.js";
-import { decidedDimensionIsAngle } from "./exprFields.js";
 import { applySketchEdit, DIMENSION_STARTS, dimensionReading, madeMiddles, primaryOf, sketchDecision, startFlags, startOf, type DimensionStart, type SketchDecision } from "./sketchops.js";
 
 /** What a trial run comes to (DesignOps.trial): the refusal, or what the replay decided and the sketch as it stands then. */
@@ -32,14 +31,12 @@ interface Amending {
   readonly kept: Decided | undefined;
   /** Whether the step fails now. */
   readonly fails: boolean;
-  /** Whether its value is written as an expression. */
-  readonly expression: boolean;
   /** Runs the amend on a copy of the design: replaying `decided`, or deciding afresh with the free side at `start`. */
   readonly tryOut: (params: Record<string, unknown>, decided?: Decided, start?: DimensionStart) => Tried;
 }
 
 /** What an amend of `step` with the params `sent` records, or why it is refused. */
-export function amendDimension(step: FoldedStep, sent: Record<string, unknown>, { now, kept, fails, expression, tryOut }: Amending): Amended | { error: ErrorBase } {
+export function amendDimension(step: FoldedStep, sent: Record<string, unknown>, { now, kept, fails, tryOut }: Amending): Amended | { error: ErrorBase } {
   // At zero a distance shows no side: the sketch it leaves at the size it had does.
   const held = sizeHeld(step, now), sized = held?.atZero ? valueEdited(sketchDecision(step)!, held.size) : null;
   const shown = sized && tryOut(signedAsDecided({ value: held!.size }, { sketch: sized }), { ...step.decided, sketch: sized });
@@ -86,7 +83,7 @@ export function amendDimension(step: FoldedStep, sent: Record<string, unknown>, 
   const start = startOf(sketchDecision(step)), mended = !fails || "value" in sent ? undefined : !("error" in read) && startOfTried(read) === start ? read : tryAt(start, typed);
   const tried = mended && !("error" in mended) ? mended : onKeptSide(step, typed, before, read, tryAt);
   if ("error" in tried) return tried;
-  const decided = !("value" in sent) && expression ? withSignLeft(step, tried.decided) : tried.decided;
+  const { decided } = tried;
   // The value it keeps may be one of another kind, such as an angle's for what is a length now.
   const params = signedAsDecided(sent, decided), stood = tryOut(params, decided);
   return "error" in stood ? stood : { params, decided };
@@ -95,21 +92,17 @@ export function amendDimension(step: FoldedStep, sent: Record<string, unknown>, 
 /**
  * A dimension's decision with another value (mm, or degrees). A negative distance flips (upstream #17503) from the side the
  * point is on now, as upstream's value edits do: the dimension keeps the magnitude, a positive value keeps the side, a
- * negative one turns it over (a flipped step flips back). Null for a negative value of a kind that does not flip. A step
- * saved before 2026-12-24 that was flipped or made a line's middle goes on by the rules of then (SketchDecision.flipAnew):
- * the rules since could put it on the other side.
+ * negative one turns it over (a flipped step flips back). Null for a negative value of a kind that does not flip.
  */
 export function valueEdited(d: SketchDecision, value: number): SketchDecision | null {
   const k = primaryOf(d);
   if (!k || !isDimension(k.kind)) return null;
   const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
   if (v < 0 && !flipsWhenNegative(k.kind)) return null;
-  const { flip: was, flipAnew, sideAt, ...rest } = d;
+  const { flip: was, sideAt, ...rest } = d;
   void sideAt;
   const flip = (was === true) !== v < 0;
-  const older = was === true || madeMiddles(d.points.map((q) => q.id), d.constraints).length > 0;
-  const anew = flipAnew ?? (older ? false : flip ? true : undefined);
-  return { ...rest, ...(flip ? { flip: true as const } : {}), ...(anew === undefined ? {} : { flipAnew: anew }), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...c.kind, value: Math.abs(v) } as SketchConstraint["kind"] } : c)) };
+  return { ...rest, ...(flip ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...c.kind, value: Math.abs(v) } as SketchConstraint["kind"] } : c)) };
 }
 
 /**
@@ -195,10 +188,9 @@ function startOfTried(tried: Tried): DimensionStart {
 
 /** A distance's decision with its free side started from another place. */
 function startedFrom(decided: Decided, start: DimensionStart): Decided {
-  const { flip, placed, flipAnew, ...sketch } = decided["sketch"] as SketchDecision, to = startFlags(start);
+  const { flip, placed, ...sketch } = decided["sketch"] as SketchDecision, to = startFlags(start);
   void flip, void placed;
-  const anew = flipAnew ?? (to.flip ? true : undefined);
-  return { ...decided, sketch: { ...sketch, ...(to.flip ? { flip: true } : {}), ...(to.placed ? { placed: true } : {}), ...(anew === undefined ? {} : { flipAnew: anew }) } };
+  return { ...decided, sketch: { ...sketch, ...(to.flip ? { flip: true } : {}), ...(to.placed ? { placed: true } : {}) } };
 }
 
 /** A distance (mm) up to this has no direction to tell a side by. */
@@ -321,19 +313,6 @@ function sameDimension(step: FoldedStep, params: Record<string, unknown>, decide
   const size = typeof value === "number" || asReference || isAngle(k.kind as DimensionKind) !== isAngle(own.kind as DimensionKind) ? {} : { value: (k.kind as DimensionKind).value };
   const asAmended = ({ textAt: _was, ...c }: SketchConstraint): SketchConstraint => ({ ...c, kind: { ...c.kind, ...size } as SketchConstraint["kind"], ...(k.textAt ? { textAt: k.textAt } : {}) });
   return { ...decided, sketch: { ...edited, constraints: edited.constraints.map((c) => (c.id === edited.primary ? asAmended(c) : c)) } };
-}
-
-/** A sketch.dimension's decision, saying of an angle that its expression keeps its sign (SketchDecision.signedAngle). */
-export function withSignedAngle(decided: Decided | undefined): Decided | undefined {
-  return decidedDimensionIsAngle(decided) ? { ...decided, sketch: { ...sketchDecision({ decided }), signedAngle: true } } : decided;
-}
-
-/** The decision of a dimension amend that leaves its expression, which keeps its sign then (withSignedAngle). The angle of a
- *  step saved before 2026-12-24 that still measures the same goes on standing by the expression's magnitude, or the amend
- *  would turn a line it does not name. */
-function withSignLeft(step: FoldedStep, decided: Decided | undefined): Decided | undefined {
-  const was = sketchDecision(step), now = sketchDecision({ decided });
-  return was && !was.signedAngle && now && measuredBy(was) === measuredBy(now) ? decided : withSignedAngle(decided);
 }
 
 /** An amended dimension's params with a value sent signed as the side it was decided on (negative when flipped), so a later

@@ -184,7 +184,6 @@ describe("a coil of a sketch follows it", () => {
     const step = must(coil(ops, { sketch, revolutions: 3, pitch: 8 })).feature!;
     must(ops.amend(step, { sketch: null, diameter: 20, section_size: 2 }, meta(ops, "a wire")));
     expectClose(volume(ops), PI * 2 * PI * 10 * 3, 1e-6);
-    expect(ops.foldedSteps().find((s) => s.stepId === step)!.nested).toBeUndefined();
     expect(refused(ops.amend(step, { sketch }, meta(ops, "both")), "BadParams").what).toMatch(/\/diameter must be absent with `sketch`/);
     const name = ops.foldedSteps().find((s) => s.stepId === sketch)!.params["name"] as string | undefined;
     must(ops.amend(step, { sketch: name ?? sketch, diameter: null, section_size: null, clockwise: true }, meta(ops, "the profile again")));

@@ -109,7 +109,7 @@ describe("the Chamfer dialog", () => {
     expect(chamferCall(dialog())).toBe("select edges first");
   });
 
-  it("chooses the corners where three edges can meet, and an older chamfer's stay flat until they are changed", async () => {
+  it("chooses the corners where three edges can meet", async () => {
     await connected();
     const pick = (role: string) => ({ body: "Plate", index: 0, ref: { step: "E1", role }, label: role });
     const three = [pick("a|b"), pick("b|c"), pick("a|c")];
@@ -124,13 +124,8 @@ describe("the Chamfer dialog", () => {
     expect(shown(fresh)).not.toContain("disabled");
     expect(shown({ ...fresh, size: "angle" })).toContain("disabled");
     expect(shown({ ...fresh, edges: [], all: "E1" })).toBeDefined();
-    // Editing: only a change is sent, and one that says nothing of its corners since all were flat is shown as flat.
-    const edit = (p: Record<string, unknown>, flat?: boolean): Chamfer => ({ kind: "chamfer", edges: three, editing: "C1", ...chamferFields({ distance: 2, ...p }, flat) });
-    expect(edit({}, true).corner).toBe("chamfer");
-    expect(params(edit({}, true))).not.toHaveProperty("corner");
-    expect(params({ ...edit({}, true), corner: "mitre" })).toMatchObject({ corner: "mitre" });
-    expect(shown({ ...edit({ distance2: 3 }, true) })).not.toContain("disabled");
-    expect(params(edit({ distance2: 3 }, true))).not.toHaveProperty("corner");
+    // Editing: only a change is sent.
+    const edit = (p: Record<string, unknown>): Chamfer => ({ kind: "chamfer", edges: three, editing: "C1", ...chamferFields({ distance: 2, ...p }) });
     expect(params(edit({}))).not.toHaveProperty("corner");
     expect(params({ ...edit({ corner: "chamfer" }), size: "two" })).toMatchObject({ corner: "mitre", distance2: 1 });
   });
