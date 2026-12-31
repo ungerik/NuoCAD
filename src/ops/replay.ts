@@ -979,16 +979,17 @@ export class Replayer {
         paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
       }
     }
-    // A key of what the first `n` steps, the parameters and the resolutions of conflicts are, which is what a step can read:
-    // made only after a crash.
+    // A key of what the steps run so far, the parameters and the resolutions of conflicts are, which is what a step can read:
+    // an edit of a sketch is logged after the step that builds on it and runs before it. Made only after a crash.
     const befores: string[] = [];
-    const before = (n: number): string => {
+    const before = (): string => {
       if (!befores.length) befores.push(hash([folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params), [...folded.resolutions]]));
-      for (let i = befores.length; i <= n; i++) {
-        const s = folded.steps[i - 1]!;
+      const ran = [...results.keys()];
+      for (let i = befores.length; i <= ran.length; i++) {
+        const s = folded.steps[ctx.order.get(ran[i - 1]!)!]!;
         befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, s.decided ?? null, folded.retracted.has(s.stepId)]));
       }
-      return befores[n]!;
+      return befores[ran.length]!;
     };
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -1007,7 +1008,7 @@ export class Replayer {
           const given = "step" in evaluated && featureIds(step.command, step.params) && !outOfScope(step, folded, ctx) ? this.withFeatureBodies(evaluated.step, folded, ctx, results) : null;
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
-          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
+          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before()])}`;
           r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const noted = "step" in evaluated ? evaluated.step : step;
           const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
@@ -1021,7 +1022,7 @@ export class Replayer {
       }
       if (EDGE_BLENDS.has(step.command) && ["failed", "skipped", "conflict"].includes(r.result.status)) {
         // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
-        const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
+        const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before()])}`;
         try {
           const now = this.crashes.knows(own) ? { edgesLost: "unknown" as const } : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
           if (now) r = { ...r, result: { ...r.result, ...now } };

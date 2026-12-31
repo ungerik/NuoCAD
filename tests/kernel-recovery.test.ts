@@ -251,6 +251,53 @@ describe("a design", () => {
     expect(trap.trapped).toBe(before);
   });
 
+  it("keeps where a fillet's edge was picked where the kernel crashes on looking for it and no edge has its name", async () => {
+    const trap = await crashing("edgeTopology", 0), rt = new CadRuntime(trap.kernel, solver);
+    const slot = (x0: number, y0: number, x1: number) => landed(rt, { op: "execute", id: "sketch.rectangle.two_point", params: { p0: [x0, y0], p1: [x1, 35] } });
+    await landed(rt, { op: "execute", id: "solid.box", params: { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" } });
+    await landed(rt, { op: "execute", id: "sketch.create", params: { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } });
+    await slot(18, -5, 22);
+    await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
+    const sketch = rt.ops.getState().steps.find((s) => s.command === "sketch.create")!.stepId;
+    await landed(rt, { op: "execute", id: "solid.extrude", params: { sketch, distance: 5, operation: "cut" } });
+    const cut = rt.ops.getState().steps.at(-1)!.stepId;
+    const edges = () => rt.ops.getState().steps.find((s) => s.stepId === cut)!.topology!.edges;
+    const role = edges().find((e) => Math.hypot(e.midpoint[0] - 31, e.midpoint[1], e.midpoint[2] - 10) < 1e-3)!.role;
+    await landed(rt, { op: "execute", id: "solid.fillet", params: { edges: [{ step: cut, role }], radius: 1 } });
+    const fillet = () => rt.ops.getState().steps.find((s) => s.command === "solid.fillet")!;
+    // The slot ends before the front, whose edge is whole and has no number.
+    const reslot = async (...slots: [number, number, number][]) => {
+      await landed(rt, { op: "execute", id: "sketch.edit", params: { sketch } });
+      const curves = rt.ops.sketches().find((s) => s.stepId === sketch)!.curves.map((c) => c.id);
+      await landed(rt, { op: "execute", id: "sketch.delete", params: { entities: curves } });
+      for (const s of slots) await slot(...s);
+      await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
+    };
+    await reslot([18, 5, 22]);
+    expect(edges().some((e) => e.role === role)).toBe(false);
+    const log = serializeLog(rt.ops.entries(), "2026-12-30T00:00:00.000Z");
+    // The edges are sent back while the kernel still crashes on them, or once it does only now and then.
+    for (const again of [Infinity, 1]) {
+      trap.left = Infinity;
+      expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
+      expect(fillet()).toMatchObject({ status: "failed", edgesLost: "unknown" });
+      trap.left = again;
+      const { stepId } = fillet(), size = rt.ops.entries().length, r = await change(rt, { op: "amend", stepId, params: { edges: [{ step: cut, role }], radius: 2 } });
+      if (again === Infinity) {
+        // Refused with the reason, and nothing is changed.
+        expect(r).toMatchObject({ ok: false, error: { code: "KernelFailed" } });
+        expect(rt.ops.entries().length).toBe(size);
+      } else expect(r).toMatchObject({ ok: true });
+      trap.left = 0;
+      // The slots are cut again: the fillet, which was left out, is tried as its sketch is another.
+      await reslot([10, -5, 12], [18, -5, 22]);
+      expect(fillet().status, fillet().error).toBe("ok");
+      // The piece right of both slots, 18 mm long, as it was picked.
+      const volume = rt.ops.getState().bodies.reduce((v, b) => v + b.measures.volume_mm3!, 0);
+      expect(volume).toBeCloseTo(12_000 - 6 * 30 * 3 - 18 * (again === Infinity ? 1 : 4) * (1 - Math.PI / 4), 3);
+    }
+  });
+
   it("draws a body that cannot be meshed as nothing, and the others as they are", async () => {
     const trap = await crashing("tessellate", Infinity, (body) => trap.kernel.measure(body).volume_mm3! > 1000), rt = new CadRuntime(trap.kernel, solver);
     await landed(rt, cylinder(1, "One"));

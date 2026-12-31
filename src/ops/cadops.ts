@@ -6176,10 +6176,8 @@ export class PilotCadOps implements CadOps {
     // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
     const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
     // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where it names an
-    // edge twice, or where no name in it is one the step recorded for another pick; a pick of an older design that has no
-    // place yet gets one.
-    const places = this.pickedPlaces(step, held.refs);
-    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || merged.size > 0 || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || (unrecorded(i) && (places[i] !== undefined || lost.has(i)))))) return run({ ...params, edges: step.params["edges"] });
+    // edge twice, or where no name in it is one the step recorded for another pick.
+    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || merged.size > 0 || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i)))) return run({ ...params, edges: step.params["edges"] });
     if (merged.size) {
       const all = sent.refs.map((r) => canonical(r)), once = (_: unknown, i: number) => !merged.has(all[i]!) || all.indexOf(all[i]!) === i;
       params = { ...params, edges: params["edges"].filter(once) };
@@ -6250,15 +6248,17 @@ export class PilotCadOps implements CadOps {
 
   /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,
    *  by which later edits find it as they would have; one the step asks about, or that is several picks' now, is taken as it
-   *  lies now. Where the kernel failed on looking for them nothing is read here: an amend reads those it sends. */
+   *  lies now. Where the kernel failed on looking for them nothing is read here: an amend reads those it sends, and one whose
+   *  name no edge has keeps how it lay. */
   private withEdgesNow(step: FoldedStep): FoldedStep {
     const held = parseFilletEdges(step.params["edges"]);
     if (!held || held.all) return step;
     const edges = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step), was = this.pickedPlaces(step, held.refs);
     const keys = edges.map((r) => canonical(r)), unknown = this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost === "unknown";
     const places = edges.map((r, i) => {
-      if (unknown) return null;
-      const place = was[i], alone = keys.indexOf(keys[i]!) === keys.lastIndexOf(keys[i]!);
+      const place = was[i];
+      if (unknown) return this.replayer.findsEdge(this.state, r) ? null : (place ?? null);
+      const alone = keys.indexOf(keys[i]!) === keys.lastIndexOf(keys[i]!);
       if (place && r.role !== undefined && alone && !asked.has(i)) return { ...place, role: r.role };
       return this.replayer.edgePlaceOf(this.state, r) ?? (place?.role === r.role ? place : undefined) ?? null;
     });
@@ -10143,8 +10143,8 @@ export class PilotCadOps implements CadOps {
   }
 
   /** What a fillet's index picks mean (replay.ts edgeDecision) and how each picked edge lies (edgePlaces.ts), for its entry: an
-   *  amended fillet's pick the step already had keeps what it recorded (nothing, in a design saved before places were), and
-   *  only new picks are read from the document as it stands. */
+   *  amended fillet's pick the step already had keeps what it recorded, and only new picks are read from the document as it
+   *  stands. */
   private filletDecision(edges: unknown, was?: FoldedStep): Decided | undefined {
     const parsed = parseFilletEdges(edges);
     if (!parsed || parsed.all) return undefined;
@@ -10153,18 +10153,9 @@ export class PilotCadOps implements CadOps {
     const kept = new Map(had.map((r, i) => [canonical(r), { ref: recorded?.[i] ?? r, place: places[i] ?? null }] as const));
     const refs = parsed.refs.map((r) => kept.get(canonical(r))?.ref ?? r);
     const named = refs.some((r) => r.index !== undefined) ? edgeDecision(refs, (id) => this.edgesOf(id)) : refs;
-    const lie = parsed.refs.map((r, i) => {
-      const held = kept.get(canonical(r));
-      // An edge of a design saved before places were is the one that has its name now.
-      return held?.place ?? (held && was && this.answered(was.stepId, r) ? null : this.replayer.edgePlaceOf(this.state, named?.[i] ?? r));
-    });
+    const lie = parsed.refs.map((r, i) => kept.get(canonical(r))?.place ?? this.replayer.edgePlaceOf(this.state, named?.[i] ?? r));
     const decided = { ...(named && parsed.refs.some((r) => r.index !== undefined) ? { edges: named } : {}), ...(lie.some((x) => x !== null) ? { [EDGE_PLACES]: lie } : {}) };
     return Object.keys(decided).length ? decided : undefined;
-  }
-
-  /** Whether an answered conflict says what the pick `ref` of step `stepId` means. */
-  private answered(stepId: string, ref: EntityRef): boolean {
-    return this.edgesNow !== stepId && this.folded.resolutions.has(conflictKey(stepId, ref));
   }
 
   /** What an amend by its edges' current names records of that, for the answers the step got before not to hold for them. */

@@ -51,7 +51,7 @@ function expectVolume(ops: Ops, blend: string, volume: number) {
   }
 }
 const decidedOf = (ops: Ops, id: string) => ops.entries().map((x) => x.entry).filter((x): x is Extract<Entry, { kind: "op" | "amend" }> => (x.kind === "op" || x.kind === "amend") && x.stepId === id).at(-1)!.decided;
-/** The design as it was saved before blends recorded where their edges lie. */
+/** The design as a log without the places of its blends' edges has it. */
 const unmarked = (ops: Ops) =>
   PilotCadOps.fromEntries(kernel, solver, ops.entries().map(({ entry: x }) => {
     if (x.kind !== "op" || !x.decided) return x;
@@ -126,7 +126,7 @@ describe.each(BLENDS)("%s of an edge an edit cuts in pieces", (command, size, pe
     expect(step(ops, b).status).toBe("conflict");
   });
 
-  it("leaves a design saved without the record as it was", () => {
+  it("takes the edge that has the name in a log without the record", () => {
     const { ops, cut } = plate(), b = blend(ops, cut), old = unmarked(ops);
     expect(decidedOf(old, b)?.["edge_places"]).toBeUndefined();
     slots(old, 6);
@@ -393,14 +393,6 @@ describe("an amend that names a blend's edges", () => {
     }
   });
 
-  it("records where the edge of an older blend lies once it is picked by its name instead of its index", () => {
-    const { ops, cut } = plate(), { index, role } = edgeAt(ops, cut, [31, 30, 10]);
-    const b = run(ops, "solid.fillet", { edges: [{ step: cut, index }], radius: 1 }).feature!, old = unmarked(ops);
-    must(old.amend(b, { edges: [{ step: cut, role }] }, meta(old, "by its name")));
-    slots(old, 6);
-    expectVolume(old, b, SHARP - 180 - (1 - Math.PI / 4) * 18);
-  });
-
   it("keeps index picks that are shown as one edge while the blend is not built, sent back as they are shown", () => {
     const { ops, cut } = plate(), at = (mid: Vec3) => ({ step: cut, index: edgeAt(ops, cut, mid).index });
     run(ops, "parameters.add", { name: "r", expression: "1 mm" });
@@ -514,14 +506,6 @@ describe("an amend that names a blend's edges", () => {
     replayer.edgePlaceOf = real;
     must(ops.amend(b, { edges: [was] }, meta(ops, "as recorded")));
     expectVolume(ops, b, SHARP - 180 - BLENDS[1][2] * 18);
-  });
-
-  it("records how an edge of an older design lies when the list is sent anew", () => {
-    const { ops, cut } = plate(), first = pick(ops, cut, [31, 30, 10]), b = run(ops, "solid.fillet", { edges: [first], radius: 2 }).feature!;
-    const old = unmarked(ops);
-    must(old.amend(b, { edges: [first, pick(old, cut, [31, 0, 10])] }, meta(old, "the other side too")));
-    slots(old, 6);
-    expectVolume(old, b, off(36));
   });
 });
 

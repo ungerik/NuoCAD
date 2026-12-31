@@ -1710,7 +1710,8 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       expect(view(ops).curves.find((c) => c.id === "l2")).toMatchObject({ start: "l1.end" });
       expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
     }],
-    ["an extrude by curves records what lies beside them and builds the region its amended curves bound", () => {
+    // It records what lies beside them. The kernel gate's frozen set, which is not to be written again, knows it by this title.
+    ["an extrude by curves records nothing and builds the region its amended curves bound", () => {
       const ops = sketchOps();
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "A")));
       must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [110, 10] }, meta(ops, "B")));

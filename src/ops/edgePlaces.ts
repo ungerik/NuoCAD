@@ -9,7 +9,7 @@ import type { EntityRef } from "../log/document.js";
 import { applyDir, applyPoint, type Mat34 } from "../geom/placement.js";
 
 /** The `decided` key a fillet's or chamfer's step records its edges' places under, one per pick, null where none is known.
- *  A step saved without it takes the edge that has the name now. */
+ *  A log without it, written by hand or saved before 0.21.0, takes the edge that has the name now. */
 export const EDGE_PLACES = "edge_places";
 
 /** The `decided` key of an amend that named the edges as they were called then: a conflict answered before it asked about
