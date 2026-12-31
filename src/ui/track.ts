@@ -743,7 +743,7 @@ function dialogShapeOk(d: unknown): boolean {
         && ["color", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 200);
     }
     case "updateLinks":
-      return d["ticked"] === null || (list(d["ticked"]) && (d["ticked"] as unknown[]).every((t) => str(t) && (t as string).length <= 200));
+      return (d["ticked"] === null || (list(d["ticked"]) && (d["ticked"] as unknown[]).every((t) => str(t) && (t as string).length <= 200))) && (d["keepUnits"] === undefined || typeof d["keepUnits"] === "boolean");
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:

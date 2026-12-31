@@ -314,6 +314,14 @@ function addLooks(c: Context, part: Part): void {
     part(name, "material", () => void c.run("material.create", { name, density_g_cm3: m["density"] }));
   }
   for (const [material, bodies] of materials) part(material, "material", () => void c.run("material.assign", { material, bodies }));
+  const names = c.document["massless_bodies"];
+  const massless = (Array.isArray(names) ? names : []).flatMap((n) => (typeof n === "string" ? (c.findBody(n) ?? []) : []));
+  if (massless.length) part("Bodies without mass", "material", () => void c.run("body.mass", { bodies: massless, include: false }));
+  for (const [name, mass] of Object.entries(isObject(c.document["body_masses"]) ? c.document["body_masses"] : {})) {
+    const body = c.findBody(name);
+    // One a design leaves out weighs nothing, whatever mass it holds for it.
+    if (body !== undefined && !massless.includes(body)) part(name, "material", () => void c.run("body.mass", { body, mass }));
+  }
 
   const metadata = isObject(c.document["metadata"]) ? c.document["metadata"] : {};
   for (const key of PROPERTIES) {
@@ -356,12 +364,11 @@ const NO_PLACE: Readonly<Record<string, readonly [name: string, type: string, wh
   plugin_data: ["Plugin data", "plugin", "it is left out"],
   plugin_screens: ["Plugin data", "plugin", "it is left out"],
   collision_shapes: ["Shapes for simulation", "simulation", "they are left out"],
-  massless_bodies: ["Bodies without mass", "material", "they weigh what their material says here"],
   print_faces: ["Print faces", "print", "the faces that lie on the print bed are left out"],
 };
 /** What of a design is taken over elsewhere, or says nothing of the model. */
 const NO_LOSS = new Set([
-  "format", "format_pending", "name", "units", "metadata", "params", "text_params", "features", "marker", "components", "occurrences", "canvases", "materials", "user_materials", "appearances", "body_components", "visibility",
+  "format", "format_pending", "name", "units", "metadata", "params", "text_params", "features", "marker", "components", "occurrences", "canvases", "materials", "user_materials", "massless_bodies", "body_masses", "appearances", "body_components", "visibility",
   "next_id", "next_component_color_index", "reserved_body_names", "deleted_feature_names", "first_box_picks", "pieces_named_before", "joins_saved_as_one", "certify_geometry", "kernel", "file_materials", "kept_faces", "body_offsets", "sheet", "plastic",
   "linked_bodies_left_out", "favorites", "plane_extents", "browser_order", "edgeless_bodies", "triangle_edge_bodies", "hidden_sketch_copies", "weld_standard", "weld_symbol_look", "weld_execution_class", "weld_sequence", "drawing_parts",
 ]);

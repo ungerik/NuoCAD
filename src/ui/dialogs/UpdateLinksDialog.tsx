@@ -7,7 +7,7 @@
 // is src/ui/links.ts.
 
 import { useState } from "react";
-import { BADGE_TEXT, BADGE_TIP, breakLink, fileName, readAtText, relinkLink, reportRows, tickedLinks, updateLinks, useLinks, type LinkOutcome, type UpdateLinksState } from "../links";
+import { BADGE_TEXT, BADGE_TIP, breakLink, fileName, readAtText, relinkLink, reportRows, tickedLinks, updateLinks, useLinks, OLDER_UNITS_TIP, type LinkOutcome, type UpdateLinksState } from "../links";
 import { featureList } from "../shell/features";
 import { editFeature } from "../shell/Browser";
 import { focusRequirement, requirementTitle } from "../interference";
@@ -21,6 +21,7 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
   const busy = useStore((x) => x.busy);
   const [running, setRunning] = useState(false);
   const ticked = tickedLinks(d.ticked, links);
+  const older = links.filter((l) => l.older_units);
   const names = new Map((snap ? featureList(snap) : []).map((f) => [f.step, f.name]));
   const reqs = new Map((snap?.state.requirement_rows ?? []).map((r) => [r.step, requirementTitle(r)]));
   const stepName = (step: string) => names.get(step) ?? reqs.get(step) ?? step;
@@ -34,7 +35,7 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
       setRunning(false);
     }
   };
-  const update = () => void run(() => updateLinks(links.filter((l) => ticked.includes(l.step))));
+  const update = () => void run(() => updateLinks(links.filter((l) => ticked.includes(l.step)), d.keepUnits === true));
   const idle = !running && !busy;
   return (
     <Frame title="UPDATE LINKS" okLabel={running ? "Updating…" : "Update"} cancelLabel="Close" ok={{ enabled: idle && ticked.length > 0, run: update }} className="links-dialog">
@@ -45,7 +46,7 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
             <div key={l.step} className="link" role="listitem">
               <input type="checkbox" checked={ticked.includes(l.step)} aria-label={`Update ${l.name}`} onChange={() => toggle(l.step)} />
               <span className="name" title={l.file}>{l.name}</span>
-              <span className={`link-badge ${l.badge}`} title={l.reason ?? BADGE_TIP[l.badge]}>{BADGE_TEXT[l.badge]}</span>
+              <span className={`link-badge ${l.badge}`} title={[l.reason ?? BADGE_TIP[l.badge], ...(l.older_units ? [OLDER_UNITS_TIP] : [])].join("; ")}>{BADGE_TEXT[l.badge]}</span>
               <span className="file" title={l.file}>{fileName(l.file)}</span>
               <span className="read" title={l.read_at ? `when its copy was last read in: ${l.read_at}` : "when its copy was last read in: the design does not say"}>{readAtText(l.read_at) && `read ${readAtText(l.read_at)}`}</span>
               <span className="acts">
@@ -55,6 +56,13 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
             </div>
           ))}
         </div>
+      )}
+      {older.length > 0 && (
+        <>
+          <span className="lbl">Keep Saved Size</span>
+          <input type="checkbox" aria-label="Keep Saved Size" checked={d.keepUnits === true} title="off: a part saved by a version that read an inch as 1 mm gets its real size, 25.4 times larger, its file changed or not; on: it keeps the size it was saved with, also where its file changed" onChange={(e) => s.patchDialog({ keepUnits: e.target.checked })} style={{ justifySelf: "start" }} />
+          <span className="hint full">{`${older.map((l) => l.name).join(", ")}: saved by a version that read an inch as 1 mm. ${d.keepUnits === true ? "Update keeps that size." : "Update gives the ticked ones their real size."}`}</span>
+        </>
       )}
       {outcome && <LinkReportView outcome={outcome} stepName={stepName} isRequirement={isRequirement} />}
     </Frame>

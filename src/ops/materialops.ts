@@ -1,6 +1,6 @@
 // The material commands' calls against the design as it stands (upstream crates/engine/src/cmd/materials.rs,
 // `physical_material` of cmd/inspect.rs, and `body_mass` and `physical_override` of cmd/component_properties.rs, at
-// 0b976da3bc2406ccde5b057f049805e1a13a8ab6, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): each
+// 0b976da3bc2406ccde5b057f049805e1a13a8ab6, `mass` of body.mass (#39806) at ca999a7d371d45aae4e5380d6d927442a1d949fd, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): each
 // checked, its bodies bound to the steps that made them, and answered. cadops.ts lands what comes back as one property
 // step (materials.ts applies it); a call that changes nothing lands none.
 //
@@ -12,7 +12,7 @@ import { resolveComponent } from "./components.js";
 import { clip, fail, ok, preview, type ErrorBase, type Result } from "./errors.js";
 import { readCard, type MaterialCard } from "./materialCard.js";
 import {
-  applyMaterialStep, cloneMaterials, givenTo, isDensity, isOverride, MAX_DENSITY, MAX_OVERRIDE_MASS, MAX_OVERRIDE_REAL, MAX_USER_MATERIALS, materialLookParam,
+  addsMass, applyMaterialStep, cloneMaterials, givenTo, isBodyMass, isDensity, isOverride, MAX_BODY_MASS, MAX_DENSITY, MAX_OVERRIDE_MASS, MAX_OVERRIDE_REAL, MAX_USER_MATERIALS, materialLookParam,
   materialNamed, materialOf, materialReply, newMaterialName, sameMaterials, type DesignMaterial, type MaterialDecided, type MaterialRef, type MaterialReply, type MaterialStep, type PhysicalOverride,
 } from "./materials.js";
 import { validate } from "./schema.js";
@@ -24,7 +24,7 @@ export type MaterialResult =
   | (MaterialReply & { readonly bodies?: readonly string[] })
   | { readonly deleted: string; readonly replaced_by: string | null; readonly bodies: readonly string[] }
   | { readonly bodies: readonly string[]; readonly material: string }
-  | { readonly bodies: readonly string[]; readonly include: boolean }
+  | { readonly bodies: readonly string[]; readonly include: boolean; readonly mass?: number }
   | { readonly component: string; readonly mass: number | null };
 
 /** A call ready to land: what the step records and what the call answers. `changes`: whether the design changes. */
@@ -158,12 +158,17 @@ export function materialCall(id: MaterialStep, params: Readonly<Record<string, u
       return land(id, { material, bodies }, () => ({ bodies: bodies.map((b) => b.body), material: materialOf(t, material)!.name }));
     }
     case "body.mass": {
-      const include = params["include"] as boolean;
+      const include = (params["include"] as boolean | null | undefined) ?? undefined;
+      const mass = params["mass"] as number | null | undefined;
+      if (mass !== undefined && mass !== null && !isBodyMass(mass)) return no("/mass", `\`mass\` must be a mass in kg above 0 and at most ${MAX_BODY_MASS}, or null`);
+      if (include === undefined && mass === undefined) return no("/", "give `include` (false leaves the bodies out of the mass, true counts them), `mass` (kg, or null), or both");
+      if (include === false && typeof mass === "number") return no("/mass", "a body left out of the mass (`include: false`) weighs nothing: it takes no `mass`");
       const body = params["body"] as string | null | undefined, list = params["bodies"] as string[] | null | undefined;
       const component = params["component"] ?? undefined;
       const given = [body ?? undefined, list ?? undefined, component].filter((x) => x !== undefined).length;
       if (given === 0) return no("/", "give `body`, `bodies` or `component`");
       if (given > 1) return no("/", "give one of `body`, `bodies` or `component`");
+      if (typeof mass === "number" && body == null) return no("/mass", "give a `mass` with one `body`: each body is given its own");
       let names = body != null ? [body] : (list ?? []);
       if (component !== undefined) {
         const own = ownBodies("this component has no bodies of its own: set the components that hold them");
@@ -174,7 +179,10 @@ export function materialCall(id: MaterialStep, params: Readonly<Record<string, u
       const missing = names.find((n) => !state.bodies.has(n));
       if (missing !== undefined) return no(body != null ? "/body" : "/bodies", `no body \`${missing}\``);
       const bodies = bound(names);
-      return land(id, { include, bodies }, () => ({ bodies: bodies.map((b) => b.body), include }));
+      return land(id, { ...(include === undefined ? {} : { include }), ...(mass === undefined ? {} : { mass }), bodies }, (after) => {
+        const first = bodies[0]!.maker, kg = after.given.get(first);
+        return { bodies: bodies.map((b) => b.body), include: addsMass(after, first), ...(kg === undefined ? {} : { mass: kg }) };
+      });
     }
     case "component.physical_override": {
       const c = resolveComponent(state, params["component"], "component");

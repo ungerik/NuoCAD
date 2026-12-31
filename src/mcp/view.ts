@@ -452,7 +452,7 @@ export function renderResult(a: RenderAnswer): ToolResult {
 
 const POINT = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 } as const;
 const SCREENSHOT_PROPERTIES = {
-  view: { type: "string", enum: [...VIEW_NAMES], description: "Turn your camera to a standard view (fitted to the design), or fit it keeping its direction" },
+  view: { type: "string", enum: [...VIEW_NAMES], description: "Turn your camera to a standard view, or fit it keeping its direction. Both frame the design, or with isolate or hide the bodies this picture shows" },
   camera: {
     type: "object",
     description: "Look from this camera instead: {eye: [x, y, z], target: [x, y, z] (mm), up? (the world direction that is up in the picture, default +Z)}, or {target, yaw, pitch, distance (mm)} (degrees; yaw 0 looks along +Y, 90 along +X; pitch 90 is Top); roll? with either, not with up; fov? (degrees, 0 parallel). view.state gives the cameras",
@@ -811,7 +811,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       name: "screenshot",
       title: "Look at the design",
       description:
-        "A picture of the design, returned as an image to look at or show the user. With no arguments: your own canvas from your own camera (at first the user's), 960 × 600. view turns your camera to a standard view fitted to the design (iso, front, top…) or fits it; camera sets it outright (degrees, mm). Your camera never moves the user's view. source \"viewport\" is exactly what the user sees now, sketch overlays included. labels: \"bodies\" writes each visible body's name on it and lists the bodies labelled and not seen. isolate, hide and opacity show some bodies alone, leave some out or fade them for this one picture: the design and what the user sees stay as they are.",
+        "A picture of the design, returned as an image to look at or show the user. With no arguments: your own canvas from your own camera (at first the user's), 960 × 600. view turns your camera to a standard view fitted to the design (iso, front, top…) or fits it; camera sets it outright (degrees, mm). Your camera never moves the user's view. source \"viewport\" is exactly what the user sees now, sketch overlays included. labels: \"bodies\" writes each visible body's name on it and lists the bodies labelled and not seen. isolate, hide and opacity show some bodies alone, leave some out or fade them for this one picture (with view, isolate and hide frame what is left): the design and what the user sees stay as they are.",
       inputSchema: { type: "object", properties: SCREENSHOT_PROPERTIES, additionalProperties: false },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       handler: render,

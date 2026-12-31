@@ -1,0 +1,264 @@
+{
+  "description": "A bought part's own mass (upstream #39806 at ca999a7d): a motor drawn as a block weighs its 0.35 kg in component.properties, inspect.center_of_mass and assembly.bom, whatever its size and material; its pattern's copy and its mirror image weigh the same, a mirrored cable that is left out of the mass stays out too, and mass null has the motor weigh what its material says again.",
+  "calls": [
+    {
+      "intent": "a part for the drive",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Drive",
+          "parent": "root"
+        }
+      }
+    },
+    {
+      "intent": "the bought motor, drawn as a block",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 40,
+          "width": 40,
+          "height": 50,
+          "corner": [
+            60,
+            0,
+            0
+          ],
+          "name": "Motor"
+        }
+      }
+    },
+    {
+      "intent": "its mounting plate",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 60,
+          "width": 60,
+          "height": 5,
+          "corner": [
+            50,
+            -10,
+            -5
+          ],
+          "operation": "new",
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "a steel plate",
+      "call": {
+        "op": "execute",
+        "id": "material.assign",
+        "params": {
+          "material": "Steel",
+          "bodies": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the motor weighs what its data sheet says",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "body": "Motor",
+          "mass": 0.35
+        }
+      }
+    },
+    {
+      "intent": "several bodies are not given one mass",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "bodies": [
+            "Motor",
+            "Plate"
+          ],
+          "mass": 1
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "350 g for the motor, 141.3 g for the plate, no guess left",
+      "read": "component.properties",
+      "params": {
+        "component": "Drive"
+      },
+      "expect": {
+        "total": {
+          "mass_g": 491.3
+        },
+        "bodies": [
+          {
+            "name": "Motor",
+            "material": "Default",
+            "mass_g": 350,
+            "mass_given": true
+          },
+          {
+            "name": "Plate",
+            "mass_g": 141.3
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "the centre of mass counts the motor at its mass",
+      "read": "inspect.center_of_mass",
+      "params": {},
+      "expect": {
+        "mass_g": 491.3,
+        "without_material": []
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "a second motor beside it",
+      "call": {
+        "op": "execute",
+        "id": "solid.pattern.rectangular",
+        "params": {
+          "bodies": [
+            "Motor"
+          ],
+          "dir1": [
+            0,
+            1,
+            0
+          ],
+          "count1": 2,
+          "spacing1": 60
+        }
+      }
+    },
+    {
+      "intent": "and one on the other side",
+      "call": {
+        "op": "execute",
+        "id": "solid.mirror",
+        "params": {
+          "bodies": [
+            "Motor"
+          ],
+          "plane": "YZ"
+        }
+      }
+    },
+    {
+      "intent": "the bill of materials weighs all three",
+      "read": "assembly.bom",
+      "params": {
+        "mass": true
+      },
+      "expect": {
+        "total_mass_g": 1191.3
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "a cable drawn only to be seen",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "length": 5,
+          "width": 5,
+          "height": 100,
+          "corner": [
+            0,
+            100,
+            0
+          ],
+          "operation": "new",
+          "name": "Cable"
+        }
+      }
+    },
+    {
+      "intent": "which weighs nothing",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "body": "Cable",
+          "include": false
+        }
+      }
+    },
+    {
+      "intent": "nor does its mirror image",
+      "call": {
+        "op": "execute",
+        "id": "solid.mirror",
+        "params": {
+          "bodies": [
+            "Cable"
+          ],
+          "plane": "XZ"
+        }
+      }
+    },
+    {
+      "intent": "still the same",
+      "read": "component.properties",
+      "params": {
+        "component": "Drive"
+      },
+      "expect": {
+        "total": {
+          "mass_g": 1191.3
+        },
+        "body_count": 4
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "a longer motor of the same mass",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "height": 60
+        }
+      }
+    },
+    {
+      "intent": "the first motor by its material again",
+      "call": {
+        "op": "execute",
+        "id": "body.mass",
+        "params": {
+          "body": "Motor",
+          "mass": null
+        }
+      }
+    },
+    {
+      "intent": "40 × 40 × 60 mm of Default",
+      "read": "inspect.measure",
+      "params": {
+        "body": "Motor"
+      },
+      "expect": {
+        "bodies": [
+          {
+            "name": "Motor",
+            "mass_g": 123.84
+          }
+        ]
+      },
+      "tolerance": 1e-06
+    }
+  ]
+}

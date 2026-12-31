@@ -18,17 +18,19 @@ import { MATCH, matchBodies, matchFaces, matchParts, matchUses, type BodyDesc, t
 
 /** What the matching reads through: the replayer's cached STEP reads, its measures, and the kernel's face descriptors. */
 export interface LinkReader {
-  stepFile(asset: string, up: StepUp, frame: StepFrame): StepFileRead | { readonly error: string };
+  stepFile(asset: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string };
   measure(body: Body): Measures;
   faceDescriptors(body: Body): FaceDescriptor[];
 }
 
-/** One body of a read as an import_body step reads it: the asset, the solid (1-based), the frame and `up`. */
+/** One body of a read as an import_body step reads it: the asset, the solid (1-based), the frame, `up`, and whether its
+ *  units are read by their factors (`complex_unit_factors`). */
 export interface BodySite {
   readonly asset: string;
   readonly solid: number;
   readonly frame: StepFrame;
   readonly up: StepUp;
+  readonly factors: boolean;
 }
 
 /** A local name's tag as file.insert_step writes it: a virtual top's negative number as `top<n>`. */
@@ -47,15 +49,15 @@ export class LinkMatcher {
   constructor(private readonly reader: LinkReader) {}
 
   /** The read of `asset` (cached by the replayer), or why not. */
-  read(asset: string, up: StepUp, frame: StepFrame): StepFileRead | { readonly error: string } {
-    return this.reader.stepFile(asset, up, frame);
+  read(asset: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string } {
+    return this.reader.stepFile(asset, up, frame, factors);
   }
 
   /** The face descriptions of one body (null for a mesh body, a body the read lacks, or a file that does not read). */
   facesOf(site: BodySite): readonly FaceDesc[] | null {
-    const key = `${site.asset}\u0000${site.solid}\u0000${site.frame}\u0000${site.up}`;
+    const key = `${site.asset}\u0000${site.solid}\u0000${site.frame}\u0000${site.up}\u0000${site.factors}`;
     if (this.faces.has(key)) return this.faces.get(key)!;
-    const read = this.reader.stepFile(site.asset, site.up, site.frame);
+    const read = this.reader.stepFile(site.asset, site.up, site.frame, site.factors);
     const shape = "error" in read ? undefined : read.shapes[site.solid - 1];
     let out: readonly FaceDesc[] | null = null;
     if (shape && !isMeshBody(shape.body)) {
@@ -88,7 +90,7 @@ export class LinkMatcher {
 
   /** The roles of one body's faces, edges and corners (empty for a body the read lacks). */
   rolesOf(site: BodySite): Set<string> {
-    const read = this.reader.stepFile(site.asset, site.up, site.frame);
+    const read = this.reader.stepFile(site.asset, site.up, site.frame, site.factors);
     const t = "error" in read ? undefined : read.shapes[site.solid - 1]?.topology;
     return new Set(t ? [...t.faces, ...t.edges, ...(t.vertices ?? [])].map((x) => x.role) : []);
   }
@@ -100,7 +102,7 @@ export class LinkMatcher {
     const a = this.facesOf(from), b = this.facesOf(to);
     let m: FaceMatch | null = null;
     if (a && b) {
-      const read = this.reader.stepFile(from.asset, from.up, from.frame);
+      const read = this.reader.stepFile(from.asset, from.up, from.frame, from.factors);
       const shape = "error" in read ? undefined : read.shapes[from.solid - 1];
       m = matchFaces(a, b, shape ? diagonal(this.reader.measure(shape.body).bbox) : 0);
     }
@@ -188,23 +190,24 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
   const newValues = { ...values, ...extra, path, ...(bodyIndex !== undefined ? { body_index: bodyIndex } : {}) } as InsertStepParams;
   for (const [k, v] of Object.entries(newValues)) if (v === null) delete (newValues as Record<string, unknown>)[k];
   const newUp: StepUp = newValues.up ?? "z";
-  const oldFile = matcher.read(values.path, up, "file");
+  const [factors, newFactors] = [values.complex_unit_factors === true, newValues.complex_unit_factors === true];
+  const oldFile = matcher.read(values.path, up, "file", factors);
   if ("error" in oldFile) return { error: `the copy kept of the file does not read: ${oldFile.error}` };
-  const newFile = matcher.read(path, newUp, "file");
+  const newFile = matcher.read(path, newUp, "file", newFactors);
   if ("error" in newFile) return { error: `the new file does not read: ${newFile.error}` };
   const oldPlan = importPlan(values, oldFile.plan);
   const maps = localMaps(values);
   const oldPartOf = partsOfBodies(oldPlan);
   const oldAll = matcher.bodiesOf(oldFile, oldPartOf);
   // Each body as its step reads it: a part's own frame below the top (the geometry a moved placement does not touch).
-  const geometry = (asset: string, readUp: StepUp, plan: StepPlan | null, partOf: ReadonlyMap<number, number>, all: BodyDesc[]): BodyDesc[] => {
+  const geometry = (asset: string, readUp: StepUp, byFactors: boolean, plan: StepPlan | null, partOf: ReadonlyMap<number, number>, all: BodyDesc[]): BodyDesc[] => {
     if (!plan) return all;
-    const parted = matcher.read(asset, readUp, "part");
+    const parted = matcher.read(asset, readUp, "part", byFactors);
     if ("error" in parted) return all;
     const inPart = matcher.bodiesOf(parted, partOf);
     return all.map((b, k) => (frameOf(plan, partOf, k) === "part" ? inPart[k] ?? b : b));
   };
-  const oldBodies = geometry(values.path, up, oldPlan, oldPartOf, oldAll);
+  const oldBodies = geometry(values.path, up, factors, oldPlan, oldPartOf, oldAll);
   // The old bodies the import generated: one with body_index; in an assembly, each part's own (a part placed again is
   // read again by the kernel, a body the builder makes no step of); else all.
   const madeOf = (plan: StepPlan | null, all: BodyDesc[]): BodyDesc[] => (plan ? all.filter((b) => partsOfBodies(plan).has(b.solid - 1)) : all);
@@ -224,7 +227,10 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
     }
   }
   const fresh = (kind: "body" | "part" | "use") => `${kind}-${next++}`;
-  const site = (asset: string, plan: StepPlan | null, partOf: ReadonlyMap<number, number>, solid: number): BodySite => ({ asset, solid, frame: frameOf(plan, partOf, solid - 1), up: asset === values.path && plan === oldPlan ? up : newUp });
+  const site = (asset: string, plan: StepPlan | null, partOf: ReadonlyMap<number, number>, solid: number): BodySite => {
+    const old = asset === values.path && plan === oldPlan;
+    return { asset, solid, frame: frameOf(plan, partOf, solid - 1), up: old ? up : newUp, factors: old ? factors : newFactors };
+  };
 
   // One body on its own (body_index): the one sent, else the old body found again among all the new file's.
   if (values.body_index !== undefined && newValues.body_index !== undefined && !oldPlan) {
@@ -258,7 +264,7 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
 
   const newPlan = importPlan(newValues, newFile.plan);
   const newPartOf = partsOfBodies(newPlan);
-  const newAllBodies = geometry(path, newUp, newPlan, newPartOf, matcher.bodiesOf(newFile, newPartOf));
+  const newAllBodies = geometry(path, newUp, newFactors, newPlan, newPartOf, matcher.bodiesOf(newFile, newPartOf));
   const newBodies = madeOf(newPlan, newAllBodies);
   const bodyMap = new Map<number, number>();
   const partMap = new Map<number, number>();

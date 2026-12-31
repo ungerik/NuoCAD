@@ -45,6 +45,10 @@
 //   did: `body-<k>` from place k, `part-<n>` and `use-<n>` from the STEP entity numbers.
 // - Not ported: `names` other than auto, `folder`, `split_to_files` and its options, `envelope`, the rigid group (component.unlock is not ported), `history`, `reader`, `exporter` and `pmi`; the
 //   reply's step_import header, content_sha256 (the asset's name holds it), surface_bodies and `transform`.
+// - `complex_unit_factors` is the mark upstream's import feature saves (#40672 at ca999a7d371d): the file's units are read
+//   by their conversion factors, also one written as a complex instance, which OCCT reads as 1 mm (src/ops/stepUnits.ts).
+//   A new import of a file with such a unit records it and gives it to its body steps; an import without it, made before,
+//   keeps the size it had until Update Links reads its file anew.
 // - `body_index` is upstream's: zero-based over the bodies in the kernel's order (solids, then surface bodies).
 // - Product data, NuoCAD's own (owner, 2026-12-20): the import's component takes the part number (the file's `part_number`
 //   property, else PRODUCT.id unless it is empty or repeats the name), description and revision (PRODUCT_DEFINITION_FORMATION.id) of the file's top product
@@ -117,6 +121,9 @@ export const linkRecord = object(
 );
 export type LinkRecord = Infer<typeof linkRecord>;
 
+/** What `complex_unit_factors` says, on an import and on each body step it makes. */
+export const UNIT_FACTORS = "recorded by a new import of a file that needs it (default true there): the file's units are read by their conversion factors, also an inch whose factor is a complex instance (LENGTH_MEASURE_WITH_UNIT with MEASURE_WITH_UNIT), so its parts have their real size; false, or a saved step without it: such a unit is read as 1 mm, as it was before";
+
 const params = object({
   path: text(200, "the STEP file: an asset of this design, assets/<sha256>.step (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"),
   name: optional(text(200, "the new component's name, and its bodies' where the file names none (default Import; the app and the MCP server give the file's name)")),
@@ -137,6 +144,7 @@ const params = object({
   parts: optional(array(object({ local: localOf("part", "the part's component.create's local name"), product: whole("its product definition's entity number in the file", -1_000_000) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file: each part's local name, by its product definition in the current file")),
   uses: optional(array(object({ local: localOf("use", "the further placement's occurrence.copy's local name"), usage: whole("its NEXT_ASSEMBLY_USAGE_OCCURRENCE's entity number in the file", -1_000_000) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file: each further placement's local name, by its usage in the current file")),
   next: optional(whole("written by the matching of a changed file: the next free number of a new local name")),
+  complex_unit_factors: optional(flag(UNIT_FACTORS)),
 });
 
 export type InsertStepParams = Infer<typeof params>;
@@ -149,7 +157,7 @@ export const fileInsertStep = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)", "the file's colours of each body and face, with their opacity and name", "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance", "translate ([x, y, z] or {x, y, z} in mm; NuoCAD's own: its entries may be length expressions)", "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"],
+  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "complex_unit_factors (upstream #40672 at ca999a7d371d): a length or angle unit whose conversion factor is a complex instance, or that is converted from a converted unit, at its real size", "the top product's part number, description and revision as the component's part properties (NuoCAD's)", "the file's colours of each body and face, with their opacity and name", "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance", "translate ([x, y, z] or {x, y, z} in mm; NuoCAD's own: its entries may be length expressions)", "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"],
   rejected: [
     "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
     "names: solid|product|instance (auto only)",
@@ -185,13 +193,14 @@ export const fileInsertStep = defineCommand({
   build(v, ctx): GeneratedStep[] {
     const up = v.up ?? "z";
     if (!ctx.stepFile) throw new BuildRefused(badParams(ID, "/path", "a runtime that reads STEP files", v.path));
-    const file = ctx.stepFile(v.path, up);
+    const factors = v.complex_unit_factors === true;
+    const file = ctx.stepFile(v.path, up, factors);
     if ("error" in file) throw new BuildRefused(file.error);
     const count = file.solids + file.shells;
     if (v.body_index !== undefined && v.body_index < 0) throw new BuildRefused(badParams(ID, "/body_index", `a body of the file: 0 to ${count - 1}`, v.body_index));
     const plan = importPlan(v, file.plan);
     const maps = localMaps(v);
-    if (plan) return assemblySteps(v.path, up, plan, file.text, file.entities, v.name?.trim() || "Import", file.taken, maps);
+    if (plan) return assemblySteps(v.path, up, factors, plan, file.text, file.entities, v.name?.trim() || "Import", file.taken, maps);
     // A new body's name from the file steers clear of the names the matched bodies keep.
     const kept = keptNames(maps);
     const names = stepBodyNames(file.text, file.entities, v.name?.trim() || "Import", kept.size ? new Set([...file.taken, ...kept]) : file.taken);
@@ -204,7 +213,7 @@ export const fileInsertStep = defineCommand({
       return {
         local: m?.local ?? `body-${k + 1}`,
         command: "file.import_body",
-        params: { path: v.path, solid: k + 1, name, ...(up === "y" ? { up } : {}) },
+        params: { path: v.path, solid: k + 1, name, ...(up === "y" ? { up } : {}), ...(factors ? { complex_unit_factors: true } : {}) },
         intent: `body ${k + 1} of the STEP file: ${name}`,
       };
     });
@@ -254,7 +263,7 @@ const Y_UP: Mat34 = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
 /** The steps that bring an assembly in (stepAssemblyPlan): the top part's bodies in the import's own component, a
  *  component.create per part where the file first places it, an occurrence.copy per further placement, each part's
  *  bodies in its component in their own frame. `up: y` turns what stands in the import's own component. */
-function assemblySteps(path: string, up: "z" | "y", plan: StepPlan, text: StepText, entities: readonly (number | null)[], fallback: string, taken: ReadonlySet<string>, maps: LocalMaps | null): GeneratedStep[] {
+function assemblySteps(path: string, up: "z" | "y", factors: boolean, plan: StepPlan, text: StepText, entities: readonly (number | null)[], fallback: string, taken: ReadonlySet<string>, maps: LocalMaps | null): GeneratedStep[] {
   const out: GeneratedStep[] = [];
   const used = new Set([...taken, ...keptNames(maps)]);
   const clip = (name: string, max: number) => (name.length > max ? name.slice(0, max).trimEnd() : name);
@@ -278,7 +287,7 @@ function assemblySteps(path: string, up: "z" | "y", plan: StepPlan, text: StepTe
       out.push({
         local: m?.local ?? `body-${k + 1}`,
         command: "file.import_body",
-        params: { path, solid: k + 1, name, ...(local ? { frame: "part" } : up === "y" ? { up } : {}) },
+        params: { path, solid: k + 1, name, ...(local ? { frame: "part" } : up === "y" ? { up } : {}), ...(factors ? { complex_unit_factors: true } : {}) },
         ...(local ? { component: local } : {}),
         intent: `body ${k + 1} of the STEP file: ${name}`,
       });

@@ -13,7 +13,7 @@ import type { Vec3 } from "../../kernel/types.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { fail, ok, unresolvedReference } from "../errors.js";
 import { materialRefused } from "../materialops.js";
-import { MAX_MATERIAL_BODIES, addsMass, bodyMaterial, gramsOf } from "../materials.js";
+import { MAX_MATERIAL_BODIES, addsMass, bodyMaterial, weightOfBody } from "../materials.js";
 import { componentInstances, type Instance } from "../occurrences.js";
 import { defineCommand } from "../registry.js";
 import { array, bodyRef, nullable, number, object, optional, point3, string, union, type Infer } from "../schema.js";
@@ -37,7 +37,7 @@ export const inspectCenterOfMass = defineCommand({
   summary: "The centre of mass of the design, or of some bodies, weighted by their materials' densities, every placement of a component counted.",
   params,
   result,
-  supported: ["bodies: a list or one name (default: all)", "a body without a material counts as Default (1.29 g/cm³)", "a part that counts as a reference in the bill of materials is weighed too, as upstream (component.properties and assembly.bom leave it out of their totals)"],
+  supported: ["bodies: a list or one name (default: all)", "a body without a material counts as Default (1.29 g/cm³)", "a body given a mass (body.mass) weighs that", "a part that counts as a reference in the bill of materials is weighed too, as upstream (component.properties and assembly.bom leave it out of their totals)"],
   read: (p, doc) => {
     const id = "inspect.center_of_mass";
     const { state, replayer } = doc;
@@ -63,10 +63,11 @@ export const inspectCenterOfMass = defineCommand({
         else if (!addsMass(state.materials, b.maker)) skipped.push({ ...row, reason: "it is left out of the mass (body.mass)" });
         else if (![volume, ...center].every(Number.isFinite)) skipped.push({ ...row, reason: "its measure is not finite" });
         else {
-          const { name: material, density, assigned } = bodyMaterial(state.materials, b.maker);
-          if (!assigned) guessed.add(name);
+          const { name: material, assigned } = bodyMaterial(state.materials, b.maker);
+          const { grams, density, given } = weightOfBody(state.materials, b.maker, volume);
+          if (!assigned && !given) guessed.add(name);
           weighed.push({ volume, density, center });
-          bodies.push({ ...row, center: [center[0], center[1], center[2]], volume, material, mass_g: gramsOf(volume, density) });
+          bodies.push({ ...row, center: [center[0], center[1], center[2]], volume, material, mass_g: grams });
         }
       }
     }

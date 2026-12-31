@@ -1,7 +1,9 @@
 # Plan: open solidcraft's design files in NuoCAD
 
 Written 2026-12-28. **Status: SF1 (open a `.sc` file as an editable NuoCAD design) built 2026-12-28.** What it leaves is
-under "Left out of SF1" and in `TODOS.md`. File formats and behaviour are solidcraft's at the ledger pin (`0b976da3bc24`).
+under "Left out of SF1" and in `TODOS.md`. File formats and behaviour are
+solidcraft's at `0b976da3bc24`; since 2026-12-30 it also reads what `ca999a7d` added: which piece of a split has the name,
+given masses and bodies left out of the mass.
 
 ## What was asked (owner, 2026-12-28)
 

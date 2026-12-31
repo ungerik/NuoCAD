@@ -47,6 +47,15 @@ describe("a design solidcraft saved", () => {
   });
 });
 
+describe("what bodies weigh", () => {
+  it("takes over the mass a body is given and the bodies left out of the mass", async () => {
+    const { ops, report } = await converted(documentOf([box(1, "Motor", [0, 0, 0], [10, 10, 10]), box(2, "Cable", [20, 0, 0], [10, 10, 10]), box(3, "Plate", [40, 0, 0], [10, 10, 10])], { massless_bodies: ["Cable"], body_masses: { Motor: 0.35, Cable: 2, Gone: 1 }, materials: { Plate: "Steel" } }));
+    expect(report.left_out).toEqual([]);
+    const r = ops.inspect.measure({});
+    expect(r.ok && (r.value as unknown as { bodies: { name: string; mass_g: number }[] }).bodies.map((b) => [b.name, Number(b.mass_g.toFixed(6))])).toEqual([["Motor", 350], ["Cable", 0], ["Plate", 7.85]]);
+  });
+});
+
 describe("what differs is told", () => {
   it("names a feature NuoCAD does not have, and what depends on it", async () => {
     const { report, volumes } = await converted(

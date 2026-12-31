@@ -68,27 +68,28 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 582 of upstream's 1247
-command ids at `0b976da3` and 80 of its 115 `FeatureKind`
+scope, including the ones upstream adds later. That is 601 of upstream's 1289
+command ids at `ca999a7d` and 81 of its 116 `FeatureKind`
 variants. In scope:
 
 | Category | Namespaces (ids in scope) |
 |---|---|
-| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 164 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 50, `body` 8, `face` 1, `model` 7 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 29 |
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 167 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 50, `body` 9, `face` 1, `model` 7 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 30 |
 | Construction and parameters | `construct` 25, `parameters` 18, `expr` 1 |
-| Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
-| Materials (physical: density and engineering cards) | `material` 8 |
+| Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 10 |
+| Materials (physical: density and engineering cards) | `material` 9 |
 | Mesh bodies | `mesh` 3 |
 | Selection | `select` 12, `selection` 2 |
 | History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 27, `edit` 5 |
-| View and browser: named views, fit, home, visibility, isolate | `view` 52, `browser` 19 |
-| Inspect and analysis | `inspect` 44 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 53, `browser` 20 |
+| Inspect and analysis | `inspect` 47 |
+| Measurements kept in the design (new upstream since 2026-12-25) | `measurement` 4 |
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
-| Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
-| Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
-| Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 58 to 60; the `library.*` namespace and PBR finishes stay out) | `appearance` 10 |
+| Files, recovery and part metadata | `file` 22, `doc` 5, `document` 7, `engine` 3 |
+| Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 9 |
+| Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 58 to 60; the `library.*` namespace and PBR finishes stay out) | `appearance` 11 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
@@ -262,7 +263,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`; `src/kernel/replicad.ts` selectable until step KM4 (removing replicad)) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
-| `engine/cmd/*` (396 command specs at the first pin, 1247 at 0b976da3) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 1289 at ca999a7d) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | Generic MCP tools (`src/mcp/`, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp`; `docs/cad-api.md` §6, `docs/library.md`) | built in stage 4 (`docs/plans/2026-11-22-mcp-library.md`): a small set of generic tools (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`, plus view/app tools `screenshot`, `view`, `show_design`, `user`, `ui`, `pending`, `cancel`, `running`) rather than one tool per catalogue entry |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11). Since 2026-12-21 (owner decision 1 of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`) the interface's styling, colours and typography follow T3 Code's Tailwind v4 and Base UI stack and its theme engine instead; layout, sizes, icons and interaction behaviour still come from upstream, and the CAD colours (`src/ui/theme.ts`) start from upstream's tokens: selection, axis and sketch colours stay upstream's unless a theme's `cad` section overrides them, while the viewport background and accents are tuned to the active theme (decision 2) |
@@ -284,7 +285,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (twenty-seven in the catalogue; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-eight in the catalogue; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).
@@ -308,7 +309,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 320 of 1247 false at `0b976da3`)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 329 of 1289 false at `ca999a7d`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -584,11 +585,11 @@ and what happens to each:
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
 | `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 15 dimension kinds (the distances to a circle's edge, the arc length, `offset_distance` and `radius_gap`, all since 2026-11-18), the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); since 2026-11-19 the sketch's `links` (`SketchLink`) and the `link` each linked point and curve carries (row `link.rs` below); since 2026-12-20 the sketch's 3D curves (`wires`, `wireConstraints`) and its options (`view`: `three_d`, `hide_grid`; row `wire.rs` below); conics, point expressions and `param` (dimension values are numbers in the step) are not |
-| `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **used as it is** (2026-12-28): upstream's crate, compiled to WebAssembly (`kernel/sketch`; the kernel plan, `docs/plans/2026-12-27-occt-kernel-module.md`, "The sketch solver"). planegcs came first (gate uc2b). These four files have 8,040 lines at `0b976da3bc24` |
+| `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **used as it is** (2026-12-28): upstream's crate, compiled to WebAssembly (`kernel/sketch`; the kernel plan, `docs/plans/2026-12-27-occt-kernel-module.md`, "The sketch solver"). planegcs came first (gate uc2b). These four files have 9,294 lines at `ca999a7d371d` |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | used with the solver, as it is |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; since 2026-11-18 it takes splines and ellipses as exact Bézier pieces, cut where they cross lines, circles, arcs, each other and themselves, the exact curve kept up to each crossing (#18415; `src/sketch/profiles-freeform.ts`) |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | **partly ported** (2026-11-19): `src/sketch/link.ts` has `layout`, `add_link`, `break_link`, `prune_links`, `link_geometry_present`, `saved_halves` and `update_link` for a link whose shape is the same (it moves, ids kept), and rebuilds a link whose shape changed (`link_rebuild.rs`, 2026-11-19: each curve keeps the id of the nearest one of its kind); not ported: the closed-boundary identity analysis (`link_loops.rs`), lost links, conics, ellipses, splines, 3D wires and text |
-| `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
+| `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`; updated 2026-12-30 at `ca999a7d` for #43338 and #41863): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids; since 2026-12-30 also follows a rounded outline that gets a sharp corner after an edit, and leaves out an inside fillet arc no larger than the offset distance to meet in a sharp corner); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
 | `pattern.rs` | 293 | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; the solver holds its relations, and copies nothing else refers to are placed after the solve (`src/sketch/pattern-copies.ts`) |
 | `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,779 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); `wire.rs` **partly ported** (2026-12-20, `src/sketch/wire.ts` and `src/sketch/wireGeom.ts`, steps W1 and W2 of `docs/plans/2026-12-18-3d-sketches.md`: drawn 3D points, lines, arcs, fit and control point splines, their sampling and joints, and the exact records of curves moved off the plane; the 3D solver is the plan's W4); deferred: dimension placement, thin walls, conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
@@ -610,11 +611,11 @@ history of this section). A sketch becomes a request of `kernel/api` (`kernel/ap
 crate `solidcraft-sketch` answers, compiled to WebAssembly from its source at the pin (`kernel/README.md`). So a constraint
 means what it means upstream, and there is nothing to spell in another solver's terms:
 
-- `kernel/sketch/src/upstream.rs` turns NuoCAD's sketch into upstream's and says what differs between the two (ids for
+- `kernel/sketch/src/solidcraft_adapter.rs` turns NuoCAD's sketch into upstream's and says what differs between the two (ids for
   indices, a Fix that names its place, the gap of two radii, the centre an offset's arc shares with its source).
 - `kernel/sketch-curves` has the few functions the solver asks of upstream's geometry kernel, written for NuoCAD, so that
   the file holds no solidcore. A new pin may ask for another one: `scripts/kernel/lane-sketch.sh --solidcore` finds it.
-- `kernel/sketch/patches` has two fixes that upstream has been told of.
+- `kernel/sketch/patches` is where a fix goes that cannot wait for upstream's (none at the pin).
 
 What NuoCAD does around the solver, whatever it is:
 
@@ -644,7 +645,7 @@ Curvature, Tangent and points on free-form curves: `src/sketch/spline.ts` still 
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 115 variants and 104 same-file types at `0b976da3`);
+the generated table** `generated/solidcraft-features.md` (D8; 116 variants and 107 same-file types at `ca999a7d`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, mapped to
@@ -686,7 +687,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies, body_features}`; the body leaves the state, the step stays on the path |
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, body_features, translate, axis, angle, origin \| about, matrix, tolerance, copy, name}` (2026-12-22); vectors in the world; each copy is a step of its own |
-| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via NuoCAD's kernel module) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
+| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via NuoCAD's kernel module) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index, complex_unit_factors}`, owning one `op file.import_body {path, solid, name, up, complex_unit_factors}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20; `complex_unit_factors` 2026-12-30 for upstream #40672, `src/ops/stepUnits.ts`); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up, source?}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20; `source` added in step E10, 2026-12-28, to record the original file when converted from `.blend`, multi-file or compressed glTF, or `.zip`); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
 | `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |
@@ -720,7 +721,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `SurfaceBlend` | `surface.blend` (`surface.rs`) | `blend`: OCCT's `BRepOffsetAPI_MakeFilling` over the loop of both chains, the faces beside them as supports, Hermite points across the gap; a flat loop beside flat faces its exact plane | `op surface.blend {from, to, continuity, seam, stitch, name}` (surfaces plan, slice T4; g2 against a face refused) |
 | `SurfaceBoundary` | `surface.boundary` (`surface_boundary.rs`) | `boundaryLoop`: the loop's flat face, or a two-curve bridge crowned through OCCT's filling | `op surface.boundary {sketch, curves, continuity, crown, samples, name}` (surfaces plan, slice T4) |
 | `SurfaceNetwork` | `surface.boundary` with `u` and `v` (`surface_boundary.rs`) | `boundaryNetwork`: the u-curves lofted (`ThruSections`), or with `v` the four outer curves filled through the inner ones | `op surface.boundary {u, v, name}` (surfaces plan, slice T4) |
-| `SurfaceMatch` | `surface.match` (`surface_match.rs`) | `matchSurface`: upstream's search over 25 crownings of OCCT's filling, the one nearest the original kept | `op surface.match {body, faces, target, edges, order}` (surfaces plan, slice T5; order g1 only) |
+| `SurfaceMatch` | `surface.match` (`surface_match.rs`) | `matchSurface`: upstream's search over 25 crownings of OCCT's filling, the one nearest the original kept | `op surface.match {body, faces, target, edges, order, keep_other_faces}` (surfaces plan, slice T5; order g1 only; the sheet's other faces kept since 2026-12-30, `src/ops/matchSheet.ts`) |
 | `SurfaceFair` | `surface.fair` (`surface.rs`) | `fairFaces`: upstream's thin-plate fairing (`src/kernel/fair.ts`) on the face's own B-spline poles, topology and roles kept | `op surface.fair {body, faces, strength, iterations, keep_edges, tolerance}` (surfaces plan, slice T5) |
 | `SurfaceMorph` | `surface.morph` (`surface_morph.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.morph` |
 | `SurfaceTrim` | `surface.trim` (`surface.rs`) | `trim`: OCCT's `BRepAlgoAPI_Splitter`, the pieces `keep` picks kept | `op surface.trim {body, keep, plane \| tool \| curves \| with, keep_with, stitch}` (surfaces plan, slice T2) |
@@ -733,6 +734,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `EditFace` | `surface.edit_face` (`edit_face.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.edit_face` |
 | `SurfaceFromNet` | `surface.from_net` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.from_net` |
 | `SurfaceInset` | `surface.inset` (`surface.rs`) | not mapped yet (in scope since 2026-12-25) | `op surface.inset` |
+| `SurfaceConvertToNurbs` | `surface.convert_to_nurbs` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-30) | `op surface.convert_to_nurbs` |
 
 Rules for every variant: the op entry's params are the command's params (never the variant's
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
@@ -791,7 +793,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Since 2026-12-21 the interface's styling, colours and typography follow T3 Code's stack and theme engine (`docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, decision 1); the CAD colours start from upstream's tokens, with the viewport background and accents tuned to the active theme (decision 2). Commands the core does not implement yet are shown disabled with the reason in local development (`bun run dev`, where `SHOW_UNPORTED` in `src/ui/unported.ts` is true), highlighted as unported placeholders, and left out of every production build (`docs/deploy.md`, "Unported placeholders and visitor wording"). `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons (those published under MIT OR Apache-2.0, §2.6) and regenerates the toolbar's command list, and `bun scripts/gen-theme-tokens.ts --repo <solidcraft> --rev <sha>` the theme tokens; both run on every pin move since the owner decided on 2026-12-07 to follow upstream's redesigned shell (`docs/plans/2026-12-07-shell-redesign.md`). **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (1247 rows at `0b976da3`; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (1289 rows at `ca999a7d`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;

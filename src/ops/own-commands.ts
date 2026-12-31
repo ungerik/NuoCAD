@@ -136,6 +136,7 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
         name: { type: "string", minLength: 1, maxLength: 200, description: "The new body's name; default the next free Body <n>" },
         up: { enum: ["z", "y"], description: "z (default: the file's axes are kept) or y (the file has Y up: turned a quarter turn about X)" },
         frame: { enum: ["file", "part"], description: "file (default: the body where the file places it) or part (in its own part's frame, placed by its component: an assembly's import; not with up)" },
+        complex_unit_factors: { type: "boolean", description: "Recorded by a new import of a file that needs it (default true there): the file's units are read by their conversion factors, also an inch whose factor is a complex instance, so the body has its real size; false, or a saved step without it: such a unit is read as 1 mm, as it was before" },
       },
       required: ["path", "solid"],
       additionalProperties: false,

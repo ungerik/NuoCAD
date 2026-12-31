@@ -2,12 +2,13 @@
 // picked, or a component's own bodies, are made of. The material shown follows the bodies picked until one is chosen;
 // bodies of different materials show none, and OK waits for a choice. New, Duplicate and Edit open a draft whose Save
 // lands material.create or material.edit at once: Cancel afterwards keeps the material and assigns nothing. OK runs
-// material.assign once. Kept apart from the React dialog so the calls are tested without a DOM.
+// material.assign once. Own mass (one body) lands body.mass at once too: what a bought part weighs, whatever its material
+// says (upstream has the command and no control for it). Kept apart from the React dialog so the calls are tested without a DOM.
 //
 // Upstream's draft also edits the engineering card's values; NuoCAD shows them and leaves changing them to
 // material.create and material.edit (TODOS.md).
 
-import { DEFAULT_MATERIAL } from "../ops/materials";
+import { DEFAULT_MATERIAL, isBodyMass } from "../ops/materials";
 import type { MaterialCard } from "../ops/materialCard";
 import type { OpCall } from "../runtime/protocol";
 import type { Sel } from "./store";
@@ -72,6 +73,23 @@ export function materialCall(d: MaterialState, material: MaterialRow | null, on:
   if (!on.length) return d.component !== null ? "this component has no bodies of its own" : "select bodies";
   if (!material) return "select a material: the bodies have different ones";
   return { op: "execute", id: "material.assign", params: { material: material.name, ...(d.component !== null ? { component: d.component } : { bodies: on.map((b) => b.name) }) } };
+}
+
+/** The mass typed in kg (the unit may be written too, or g), or null when it is not one a body can be given. */
+export function parseMass(text: string): number | null {
+  const t = /^((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(kg|g)?$/i.exec(text.trim());
+  if (!t) return null;
+  const kg = t[2]?.toLowerCase() === "g" ? Number(t[1]) / 1000 : Number(t[1]);
+  return isBodyMass(kg) ? kg : null;
+}
+
+/** Set's call for the Own mass typed for `body`: nothing typed takes the given mass away. Null when that changes nothing;
+ *  a string says what is wrong. */
+export function ownMassCall(body: WeighedBody, text: string): OpCall | null | string {
+  const mass = text.trim() ? parseMass(text) : null;
+  if (mass === null && text.trim()) return "Own mass must be a number above 0, in kg";
+  if (mass === null ? !body.given : body.given && body.mass === mass * 1000) return null;
+  return { op: "execute", id: "body.mass", params: { body: body.name, mass } };
 }
 
 /** Whether every body has `material` already: OK then closes the dialog without a step. */

@@ -937,7 +937,7 @@ export async function editFeature(step: string): Promise<void> {
           return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
         })
       : [];
-    s.openDialog({ ...size, edges, editing: step });
+    s.openDialog({ ...size, edges, editedEdges: edges, editing: step });
     return;
   }
   if (params.command === "solid.combine") {

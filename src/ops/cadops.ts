@@ -78,10 +78,11 @@ import { extentOf, isPlaneCommand, parsePlaneAxis, PLANE_KEYS, PLANE_ROLE, plane
 import { autoParamsError, constructMethods, constructRefKeys, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
-import { MATCH_KEEPS_CUTS, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
+import { MATCH_KEEPS_CUTS, MATCH_KEEPS_FACES, namesFaces, patchDecision, recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimDecision, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { chamferSize, MITRED, type SolidChamferParams } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { EDGE_PLACES, EDGES_NOW, movedPlaces, placeFor, recordedPlaces, type EdgePlace } from "./edgePlaces.js";
 import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -109,7 +110,7 @@ import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, 
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
-import type { InsertStepParams, LinkRecord } from "./commands/file.insert_step.js";
+import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/file.insert_step.js";
 import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { MAX_MESH_GAP, MESH_READING, MESH_UNITS, type MeshImportOptions, type MeshReading, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
@@ -144,7 +145,7 @@ import type { ComponentListParams, ComponentListResult } from "./commands/compon
 import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { MATERIAL_KEYS, MATERIAL_LEFT_OUT, MATERIAL_PARAMS } from "./material-params.js";
 import { materialCall, type MaterialResult } from "./materialops.js";
-import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, type MaterialRef, type MaterialStep } from "./materials.js";
+import { assignedMaterial, bodyMaterial, addsMass, emptyMaterials, gramsOf, isMaterialStep, materialOf, weightOfBody, type MaterialRef, type MaterialStep } from "./materials.js";
 import { applyAppearanceStep, cloneAppearances, designGivesLook, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
@@ -316,7 +317,7 @@ export interface OpResult extends ParameterReply {
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
-    /** Why a `skipped` step did not build. */
+    /** Why a `skipped` step, or one in `conflict`, did not build. */
     readonly reason?: string;
     readonly conflict?: Conflict;
     readonly sketch?: SolveReport;
@@ -1024,7 +1025,7 @@ export interface CadOps {
     propertiesDirectional(params: Record<string, unknown>): Result<unknown>;
   };
   readonly body: {
-    /** body.mass, a property step: bodies left out of the mass, or counted again. */
+    /** body.mass, a property step: bodies left out of the mass, counted again, or a body given its own. */
     mass(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Construction planes (constructplane.ts): upstream construct.plane.offset and construct.plane.at_angle; and the axes,
@@ -1061,8 +1062,9 @@ export interface CadOps {
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
-  /** `current_names`: the body names in `params` are the ones the bodies have now. Without it a name the step recorded
-   *  keeps the body it recorded, also after another body took the name (the result warns of it). */
+  /** `current_names`: the names of bodies, and of a fillet's or chamfer's edges, in `params` are the ones they have now.
+   *  Without it a name the step recorded keeps the body or edge it recorded, also after another took the name (the result
+   *  warns of it). */
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options?: AmendOptions): Result<OpResult>;
   /** `weaken`: why a requirement that is not met is retracted (requirements.ts); refused without it. */
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult>;
@@ -1135,7 +1137,7 @@ const KEYS = {
   "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "target_features", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
-  "file.import_body": ["path", "solid", "name", "up", "frame"],
+  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
@@ -1153,7 +1155,7 @@ const KEYS = {
   "surface.fillet": ["a", "b", "radius", "trim", "extend", "name"],
   "surface.chamfer": ["a", "b", "distance", "distance2", "angle", "flip", "trim", "extend", "name"],
   "surface.fair": ["body", "faces", "strength", "iterations", "keep_edges", "tolerance"],
-  "surface.match": ["body", "faces", "target", "edges", "order"],
+  "surface.match": ["body", "faces", "target", "edges", "order", "keep_other_faces"],
   "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -1373,6 +1375,12 @@ export function builtDesign(ops: PilotCadOps): Pick<ReplayState, "bodies" | "ske
   return replayStateOf(ops);
 }
 
+/** Which side of its cuts each piece of a split lies on, `+` or `-` per cut, the piece that keeps the name first: for a
+ *  converter as builtDesign is. */
+export function splitSides(ops: PilotCadOps, stepId: string): readonly string[] {
+  return recordedPieces(foldedOf(ops).steps.find((s) => s.stepId === stepId)?.decided)?.map((p) => p.key) ?? [];
+}
+
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
  *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
  *  body it took them out of), the makers of the bodies the step read for it and kept (the tools a combine kept, the body
@@ -1495,6 +1503,8 @@ export class PilotCadOps implements CadOps {
   private rawFolded: Folded | null = null;
   /** The step being amended by its bodies' current names (withBodyNames): the view of the log shows it under them. */
   private namedNow: string | null = null;
+  /** The fillet or chamfer being amended by its edges' current names (withEdgeNames): the view of the log shows it so. */
+  private edgesNow: string | null = null;
   /** The change the entries appended now belong to (a batch, an extension step), tagged on each entry (EntryMeta.unit). */
   private unit: string | null = null;
   /** The extension step and local name the op appended now is generated for (an extension step's build). */
@@ -2272,8 +2282,9 @@ export class PilotCadOps implements CadOps {
       })),
     /**
      * Upstream solid.split_body: `body` cut into separate bodies by a plane (`plane`), several at once (`trim_planes`), a
-     * face, its surface extended or as it is, whole bodies (`tool`) or curves of a `sketch`. The first piece stays the
-     * body: it keeps the name, unless `keep_name_at` puts that on another piece. Each other piece is a body of a
+     * face, its surface extended or as it is, whole bodies (`tool`) or curves of a `sketch`. The largest piece stays
+     * the body: it keeps the name, unless `keep_name_at` puts that on another piece or a whole solid cuts, whose inside
+     * keeps it (the first piece of a surface body, which has no volume). Each other piece is a body of a
      * solid.split_piece step of its own, named by `body_names` or `<body> (n)`, in one unit with the split. With
      * `trim_piece` only that piece of `trim_planes` is kept, as the body. Tried first: a tool that does not split the body
      * is refused and nothing lands.
@@ -2837,8 +2848,10 @@ export class PilotCadOps implements CadOps {
      * Upstream surface.match: a face of surface body `body` (`faces`, `{step, role}` on one face; default its first) is
      * rebuilt so that its side nearest the chain of `target`'s edges `edges` lies on that chain and meets the target's
      * surface there at `order` (g1, the default and the only one built: the tangent plane; upstream's default g2 is
-     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the original is kept. The body keeps
-     * its name and becomes that face.
+     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the
+     * original is kept. The body keeps its name, and its other faces stay, joined to the rebuilt one wherever that still
+     * runs along the edge they shared; a warning says where it no longer does, where it crosses one of them, and where
+     * faces were turned over with it. `keep_other_faces: false` leaves the rebuilt face alone in the body.
      */
     match: (params: SurfaceMatchParams, meta: Meta): Result<OpResult> =>
       this.mutate("surface.match", params, meta, () => this.matchOp(params as unknown as Record<string, unknown>, meta)),
@@ -2912,7 +2925,9 @@ export class PilotCadOps implements CadOps {
         const path = params["path"] as string;
         const up = (params["up"] ?? "z") as StepUp;
         const frame = (params["frame"] ?? "file") as StepFrame;
-        const read = this.replayer.stepFile(path, up, frame);
+        // A body an import makes reads its file as the import records it.
+        const factors = this.owning ? params["complex_unit_factors"] === true : this.readsFactors(path, params["complex_unit_factors"]);
+        const read = this.replayer.stepFile(path, up, frame, factors);
         if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
         const solid = params["solid"] as number;
         if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
@@ -2922,6 +2937,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { path, solid, name };
         if (params["up"] !== undefined) p["up"] = params["up"];
         if (params["frame"] !== undefined) p["frame"] = params["frame"];
+        if (factors) p["complex_unit_factors"] = true;
         return this.appendOp(id, p, meta, this.mintStep());
       }),
     insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
@@ -3633,6 +3649,7 @@ export class PilotCadOps implements CadOps {
       const show = <S extends FoldedStep | FoldedRequirement>(s: S): S => (s.stepId === this.namedNow ? this.withNamesNow(s) : s);
       f = { ...f, steps: f.steps.map(show), ...(f.requirements ? { requirements: f.requirements.map(show) } : {}) };
     }
+    if (this.edgesNow !== null) f = { ...f, steps: f.steps.map((s) => (s.stepId === this.edgesNow ? this.withEdgesNow(s) : s)) };
     let lookup: Lookup | undefined;
     let changed = false;
     const steps = f.steps.map((s) => {
@@ -4300,12 +4317,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Gives the bodies and components a paste made what their originals had when it started (upstream component_clone.rs
-   *  1611-1622): the material, being left out of the mass, and the mass override. `holderOf`: the copy of a body, by
+   *  1611-1622): the material, being left out of the mass or given one, and the mass override. `holderOf`: the copy of a body, by
    *  maker; `fresh`: the copy of a component. */
   private copyMaterials(was: ReplayState, inside: ReadonlySet<string>, holderOf: (maker: string) => string | undefined, fresh: ReadonlyMap<string, string>, next: (what?: string) => Meta): Result<void> {
     const nowOf = new Map([...this.state.bodies].map(([name, b]) => [b.maker, name]));
     const groups = new Map<string, { material: MaterialRef; bodies: { maker: string; body: string }[] }>();
-    const leftOut: { maker: string; body: string }[] = [], counted: { maker: string; body: string }[] = [];
+    const leftOut: { maker: string; body: string }[] = [], counted: { maker: string; body: string }[] = [], ungiven: { maker: string; body: string }[] = [];
+    const given: { mass: number; bodies: { maker: string; body: string }[] }[] = [];
     for (const [, b] of was.bodies) {
       if (!inside.has(b.component)) continue;
       const maker = holderOf(b.maker), body = maker === undefined ? undefined : nowOf.get(maker);
@@ -4317,13 +4335,20 @@ export class PilotCadOps implements CadOps {
         if (!groups.has(key)) groups.set(key, { material, bodies: [] });
         groups.get(key)!.bodies.push({ maker, body });
       }
+      const mass = was.materials.given.get(b.maker), has = this.state.materials.given.get(maker);
       if (!addsMass(was.materials, b.maker)) leftOut.push({ maker, body });
-      // A copy step landed again reads its source as it is now: one left out since the original was copied leaves out this.
-      else if (!addsMass(this.state.materials, maker)) counted.push({ maker, body });
+      // A copy step landed again reads its source as it is now: one left out since the original was copied leaves out this,
+      // and one given a mass since gives it this.
+      else if (mass !== undefined) {
+        if (mass !== has) given.push({ mass, bodies: [{ maker, body }] });
+      } else if (!addsMass(this.state.materials, maker)) counted.push({ maker, body });
+      else if (has !== undefined) ungiven.push({ maker, body });
     }
     const names = (list: readonly { body: string }[]) => list.map((x) => x.body);
     const steps: { id: MaterialStep; params: Record<string, unknown>; decided: unknown }[] = [...groups.values()].map(({ material, bodies }) => ({ id: "material.assign", params: { bodies: names(bodies), material: materialOf(was.materials, material)!.name }, decided: { material, bodies, each: true } }));
     for (const [bodies, include] of [[leftOut, false], [counted, true]] as const) if (bodies.length) steps.push({ id: "body.mass", params: { bodies: names(bodies), include }, decided: { include, bodies } });
+    for (const { mass, bodies } of given) steps.push({ id: "body.mass", params: { body: bodies[0]!.body, mass }, decided: { mass, bodies } });
+    if (ungiven.length) steps.push({ id: "body.mass", params: { bodies: names(ungiven), mass: null }, decided: { mass: null, bodies: ungiven } });
     for (const [component, override] of was.materials.overrides) {
       const copy = inside.has(component) ? fresh.get(component) : undefined;
       if (copy !== undefined) steps.push({ id: "component.physical_override", params: { component: copy, ...override }, decided: { component: copy, override } });
@@ -4413,7 +4438,14 @@ export class PilotCadOps implements CadOps {
         const a = withRebinds(s, this.folded);
         // The edges a blend's index picks meant are recorded beside its params: each rebound one is the answer.
         const edges = a !== s && a.decided?.["edges"] !== undefined ? recordedPicks(s, this.folded.resolutions) : undefined;
-        return [s.stepId, edges ? { ...a, decided: { ...a.decided, edges } } : a] as const;
+        const refs = a !== s && EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null, was = recordedPlaces(s.decided, refs?.refs.length ?? 0);
+        // How each answer's edge lies was recorded with the answer.
+        const places = (refs?.all ? [] : (refs?.refs ?? [])).map((r, i) => {
+          const res = this.folded.resolutions.get(conflictKey(s.stepId, r));
+          return (res && "rebind" in res ? res.edge_place : was[i]) ?? null;
+        });
+        const held = places.some((x) => x !== null);
+        return [s.stepId, edges || held ? { ...a, decided: { ...a.decided, ...(edges ? { edges } : {}), ...(held ? { [EDGE_PLACES]: places } : {}) } } : a] as const;
       }),
     );
     const answered = (sid: string): FoldedStep => answers.get(sid)!;
@@ -4530,7 +4562,7 @@ export class PilotCadOps implements CadOps {
           return asset;
         }
         added.push(asset.value.asset);
-        const read = this.replayer.stepFile(asset.value.asset, "z", "file");
+        const read = this.replayer.stepFile(asset.value.asset, "z", "file", false);
         if ("error" in read || read.shapes.length !== 1) {
           letGo(false);
           return fail(occurrenceRefused(id, "/component", `the frozen copy of ${c.name} does not read back as one body: ${"error" in read ? read.error : `${read.shapes.length} bodies`}`, params["component"]));
@@ -4890,6 +4922,7 @@ export class PilotCadOps implements CadOps {
         if (p["position"] !== undefined) p["position"] = moved(p["position"], applyPoint);
         if (p["direction"] !== undefined) p["direction"] = moved(p["direction"], applyDir);
       }
+      if (d?.[EDGE_PLACES] !== undefined) d = { ...d, [EDGE_PLACES]: movedPlaces(d[EDGE_PLACES], m) };
       if (s.command === "solid.coil") {
         const c = movedCoil(p, (v) => applyPoint(m, v), (v) => applyDir(m, v));
         p = { ...p, ...c, base: [...tidyMat(c.base)], axis: [...tidyMat(c.axis)] };
@@ -5016,7 +5049,7 @@ export class PilotCadOps implements CadOps {
           let mirrored = suffixedName(name, " (mirror)").trim();
           const taken = this.namesHeld();
           for (let k = 2; taken.has(mirrored); k++) mirrored = suffixedName(name, ` (mirror ${k})`).trim();
-          last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
+          last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), this.copyLeftOut(b.maker), comp);
           if (!last.ok) return last;
           const failed = last.value.evaluation.status === "failed" ? last.value.evaluation.error : undefined;
           if (failed) return fail(evaluationFailed(last.value.feature, "component.mirror.body", failed.what));
@@ -5050,7 +5083,7 @@ export class PilotCadOps implements CadOps {
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     if (![...this.state.bodies.values()].some((b) => b.maker === params["source"])) return fail(occurrenceRefused(id, "/source", `no body made by step ${String(params["source"])}`, params["source"]));
     if (this.namesHeld().has(String(params["name"]).trim())) return fail(occurrenceRefused(id, "/name", `a body named ${String(params["name"])} exists already`, params["name"]));
-    return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta);
+    return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta, this.mintStep(), this.copyLeftOut(params["source"]));
   }
 
   private renameComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -5932,7 +5965,8 @@ export class PilotCadOps implements CadOps {
     const m = this.replayer.measure(b.body), { name, density } = bodyMaterial(this.state.materials, b.maker);
     const solid = m.closed && m.volume_mm3 !== null;
     const counts = addsMass(this.state.materials, b.maker);
-    return { material: name, density_g_cm3: solid ? density : null, mass_g: solid ? (counts ? gramsOf(m.volume_mm3!, density) : 0) : null, ...(counts ? {} : { left_out: true as const }) };
+    const weight = solid ? weightOfBody(this.state.materials, b.maker, m.volume_mm3!) : null;
+    return { material: name, density_g_cm3: solid ? density : null, mass_g: weight && (counts ? weight.grams : 0), ...(counts ? {} : { left_out: true as const }), ...(weight?.given ? { mass_given: true as const } : {}) };
   }
 
   /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
@@ -6114,18 +6148,123 @@ export class PilotCadOps implements CadOps {
     // Kept as a mark rather than a changed step: a parameter the same call defines (`h = 3`) lands first, and the log is
     // read again after it.
     const outer = this.namedNow;
-    this.namedNow = stepId;
-    this.folded = this.evaluatedView(this.folded);
-    // The step's other bodies are recorded under their current names too: a new tool A beside the target recorded as A,
-    // which is called C now, would read as its own tool from then on.
-    const now = this.withNamesNow(step).params;
-    const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && this.bodyMaker(n) === undefined));
     try {
+      this.namedNow = stepId;
+      this.folded = this.evaluatedView(this.folded);
+      // The step's other bodies are recorded under their current names too: a new tool A beside the target recorded as A,
+      // which is called C now, would read as its own tool from then on.
+      const now = this.withNamesNow(step).params;
+      const others = BODY_KEYS.filter((k) => !(k in params) && JSON.stringify(now[k]) !== JSON.stringify(step.params[k]) && !textsIn(now[k]).some((n) => n.endsWith(GONE) && this.bodyMaker(n) === undefined));
       return run({ ...params, ...Object.fromEntries(others.map((k) => [k, Array.isArray(now[k]) ? [...new Set(now[k])] : now[k]])) });
     } finally {
       this.namedNow = outer;
       if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
     }
+  }
+
+  /** Runs an amend that sends a fillet's or a chamfer's edges. With `current` they are named as they are now. Without it a
+   *  name the step recorded keeps its edge, and the result says where another edge has that name now; but where the list
+   *  holds such a name beside a new one that same edge has now, all are read as they are now. A pick the step asks about (a
+   *  conflict) is answered by its name, which means the edge that has it now; the result says so. */
+  private withEdgeNames(stepId: string, params: Record<string, unknown>, current: boolean, run: (params: Record<string, unknown>) => Result<OpResult>): Result<OpResult> {
+    const step = this.folded.steps.find((s) => s.stepId === stepId);
+    let sent = params !== null && typeof params === "object" ? parseFilletEdges(params["edges"]) : null;
+    const held = step && EDGE_BLENDS.has(step.command) && !isFullRound(step.command, step.params) ? parseFilletEdges(step.params["edges"]) : null;
+    if (!step || !sent || sent.all || !Array.isArray(params["edges"]) || !held || held.all || sent.refs.length > MAX_FILLET_REFS) return run(params);
+    const shown = this.meantFilletRefs(step, held.refs), lost = this.lostPicks(step), asked = this.askedPicks(step);
+    const recorded = new Set(held.refs.map((r) => canonical(r))), unrecorded = (i: number) => !recorded.has(canonical(shown[i]!));
+    // Picks an edit has merged into one edge are shown as that edge each: sent back among others, it is meant once.
+    const merged = new Set(shown.map((r) => canonical(r)).filter((k, i, all) => all.indexOf(k) !== i));
+    // The list as it is shown: what the step recorded of its picks stays. Without `current` it is that list where it names an
+    // edge twice, or where no name in it is one the step recorded for another pick.
+    if (!asked.size && canonical(sent.refs) === canonical(shown) && (current || merged.size > 0 || held.refs.every((r, i) => canonical(r) === canonical(shown[i]!) || unrecorded(i)))) return run({ ...params, edges: step.params["edges"] });
+    if (merged.size) {
+      const all = sent.refs.map((r) => canonical(r)), once = (_: unknown, i: number) => !merged.has(all[i]!) || all.indexOf(all[i]!) === i;
+      params = { ...params, edges: params["edges"].filter(once) };
+      sent = { ...sent, refs: sent.refs.filter(once) };
+    }
+    const keys = sent.refs.map((r) => canonical(r)), names = new Set(keys);
+    /** Each pick whose edge has another name now, by the name it recorded. */
+    const other = new Map(held.refs.flatMap((ref, i) => (!asked.has(i) && canonical(ref) !== canonical(shown[i]!) ? [[canonical(ref), { ref, now: shown[i]! }] as const] : [])));
+    const byNow = current || [...other].some(([was, { ref, now }]) => ref.role !== undefined && names.has(was) && names.has(canonical(now)) && !recorded.has(canonical(now)));
+    // The picks that keep their edge by the name it has now, once where two of the step's picks are one edge; a new pick of
+    // an edge it has is refused as a repeat.
+    const now = keys.map((k) => (byNow ? undefined : other.get(k)?.now)), means = keys.map((k, i) => (now[i] ? canonical(now[i]) : k));
+    const kept = new Set(means.filter((_, i) => now[i]));
+    const again = means.map((k, i) => kept.has(k) && means.indexOf(k) !== i && keys.indexOf(keys[i]!) === i && recorded.has(keys[i]!) && recorded.has(keys[means.indexOf(k)]!));
+    /** Whether all are read as they are now; else as the step recorded them. */
+    const afresh = byNow || asked.size > 0 || (again.includes(true) && canonical(sent.refs) !== canonical(held.refs));
+    // A pick whose edge is not found is taken anew where the step asked about it, and where another of its edges has the name
+    // now, which can't be told from it. It is named as it was recorded or as it is shown: an index by its name, one answered
+    // before by the answer.
+    const found = new Set(shown.flatMap((r, i) => (lost.has(i) ? [] : [canonical(r)])));
+    const anew = new Set([...lost].filter((i) => asked.has(i) || found.has(canonical(shown[i]!))).flatMap((i) => [...(afresh ? [canonical(held.refs[i]!)] : []), ...(byNow || unrecorded(i) ? [canonical(shown[i]!)] : [])]));
+    const said = sent.refs.flatMap((ref, i) => {
+      const takes = now[i] ?? ref;
+      if (anew.has(keys[i]!)) return !this.replayer.findsEdge(this.state, takes) ? [] : [`/params/edges: step ${stepId} could not tell which edge ${ref.role ?? ref.index} of step ${ref.step} was; this amend takes the edge that has ${takes === ref ? "that name" : `the name ${takes.role ?? takes.index}`} now`];
+      return takes !== ref && ref.role !== undefined && this.replayer.findsEdge(this.state, ref) ? [`/params/edges: ${ref.role} of step ${ref.step} is the edge step ${stepId} recorded, now called ${takes.role ?? takes.index}; another edge has the name ${ref.role} now, and this amend did not take it (current_names: true reads the names as they are now)`] : [];
+    });
+    const told = (r: Result<OpResult>): Result<OpResult> => (r.ok && said.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...said] }) : r);
+    if (!afresh) {
+      // One whose edge is not found, sent as it is shown, is the pick the step recorded, not a new one.
+      const as = new Map([...lost].flatMap((i) => (unrecorded(i) && !found.has(canonical(shown[i]!)) ? [[canonical(shown[i]!), held.refs[i]!] as const] : [])));
+      return told(run(as.size ? { ...params, edges: (params["edges"] as unknown[]).map((e, i) => as.get(keys[i]!) ?? e) } : params));
+    }
+    const edges = (params["edges"] as unknown[]).flatMap((e, i) => (again[i] ? [] : [now[i] ?? e]));
+    const outer = this.edgesNow;
+    try {
+      this.edgesNow = stepId;
+      this.folded = this.evaluatedView(this.folded);
+      return told(run({ ...params, edges }));
+    } finally {
+      this.edgesNow = outer;
+      if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
+    }
+  }
+
+  /** How each of a blend's picks `refs` lay when it was picked, or when a rebind answered it. */
+  private pickedPlaces(step: FoldedStep, refs: readonly EntityRef[]): (EdgePlace | undefined)[] {
+    const places = recordedPlaces(step.decided, refs.length), picks = recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined;
+    return refs.map((ref, i) => {
+      const answer = this.folded.resolutions.get(conflictKey(step.stepId, ref));
+      return placeFor(picks?.[i] ?? ref, answer && "rebind" in answer ? answer.edge_place : places[i]);
+    });
+  }
+
+  /** Which picks of a blend in conflict it asks about (lostPicks), and all of one whose edges the kernel failed on looking
+   *  for: what a name meant is not known, so it means the edge that has it now. One that is not built for another reason has
+   *  asked nothing yet: its picks stay as recorded, and it asks once it is repaired. */
+  private askedPicks(step: FoldedStep): ReadonlySet<number> {
+    const now = this.state.steps.find((s) => s.stepId === step.stepId);
+    return now?.status === "conflict" || now?.edgesLost === "unknown" ? this.lostPicks(step) : new Set();
+  }
+
+  /** Which picks of a blend that is not built, by their place in the list, name no edge that is found: the replay worked it
+   *  out, so an edit that repairs the blend reads nothing of a body the kernel fails on. */
+  private lostPicks(step: FoldedStep): ReadonlySet<number> {
+    const lost = this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost, edges = step.params["edges"];
+    return new Set(lost === "unknown" ? (Array.isArray(edges) ? edges.keys() : []) : lost);
+  }
+
+  /** A fillet's or a chamfer's `step` with its edges under the names they have now. Each keeps how it lay when it was picked,
+   *  by which later edits find it as they would have; one the step asks about, or that is several picks' now, is taken as it
+   *  lies now. Where the kernel failed on looking for them nothing is read here: an amend reads those it sends, and one whose
+   *  name no edge has keeps how it lay. */
+  private withEdgesNow(step: FoldedStep): FoldedStep {
+    const held = parseFilletEdges(step.params["edges"]);
+    if (!held || held.all) return step;
+    const edges = this.meantFilletRefs(step, held.refs), asked = this.askedPicks(step), was = this.pickedPlaces(step, held.refs);
+    const keys = edges.map((r) => canonical(r)), unknown = this.state.steps.find((s) => s.stepId === step.stepId)?.edgesLost === "unknown";
+    const places = edges.map((r, i) => {
+      const place = was[i];
+      if (unknown) return this.replayer.findsEdge(this.state, r) ? null : (place ?? null);
+      const alone = keys.indexOf(keys[i]!) === keys.lastIndexOf(keys[i]!);
+      if (place && r.role !== undefined && alone && !asked.has(i)) return { ...place, role: r.role };
+      return this.replayer.edgePlaceOf(this.state, r) ?? (place?.role === r.role ? place : undefined) ?? null;
+    });
+    const { edges: _edges, [EDGE_PLACES]: _places, ...decided } = step.decided ?? {};
+    void _edges, void _places;
+    return { ...step, params: { ...step.params, edges }, decided: { ...decided, ...(places.some((x) => x !== null) ? { [EDGE_PLACES]: places } : {}) } };
   }
 
   /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. A
@@ -6202,7 +6341,7 @@ export class PilotCadOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
-    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withBodyNames(stepId, params, current, (params) => {
+    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, (params) => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
@@ -6217,13 +6356,15 @@ export class PilotCadOps implements CadOps {
         const held = this.folded.steps.find((s) => s.stepId === stepId)!.params;
         const current = held["path"];
         // Values the matching reads (body_index, flatten, up) must be plain: an expression among them is rebuilt as X2 did.
-        const plain = ["body_index", "flatten", "up"].every((k) => params[k] === undefined || params[k] === null || typeof params[k] !== "string" || k === "up");
-        const reselects = held["bodies"] !== undefined && ["body_index", "flatten", "up"].some((k) => params[k] !== undefined);
+        const plain = ["body_index", "flatten", "up"].every((k) => params[k] === undefined || params[k] === null || typeof params[k] !== "string" || k === "up") && ["undefined", "boolean"].includes(typeof (params["complex_unit_factors"] ?? undefined));
+        // An older import given its real size (complex_unit_factors) once a matching wrote its maps: they know no parts where
+        // its assembly could not be followed.
+        const reselects = held["bodies"] !== undefined && (["body_index", "flatten", "up"].some((k) => params[k] !== undefined) || (params["complex_unit_factors"] === true && held["complex_unit_factors"] !== true));
         const file = typeof params["path"] === "string" ? params["path"] : current;
         if (plain && typeof file === "string" && (file !== current || reselects)) {
           const { path: _path, link, body_index, ...extra } = params;
           void _path;
-          return this.linkUpdate("amend", [{ step: stepId, path: file, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta);
+          return this.linkUpdate("amend", [{ step: stepId, path: file, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta, file === current);
         }
       }
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
@@ -6296,6 +6437,9 @@ export class PilotCadOps implements CadOps {
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         if (target.value.command === "solid.split_body") return this.amendSplit(stepId, params, meta);
+        // One body of a STEP file by itself: another file is read as a new step reads it (an import's own say how, and are
+        // told by it).
+        if (target.value.command === "file.import_body" && this.regenerating === null) params = this.withUnitsAmended(base, params);
         // A size said twice is kept once, as the call keeps it.
         const twice = isPrimitive(target.value.command) ? primitiveSaidTwice(target.value.command, { ...base, ...params }) : target.value.command === "solid.coil" ? coilSaidTwice({ ...base, ...params }) : [];
         if (twice.length) params = { ...params, ...Object.fromEntries(twice.map((k) => [k, null])) };
@@ -6450,7 +6594,7 @@ export class PilotCadOps implements CadOps {
         }
         return this.appendEntry(entry(kept), meta, stepId);
       }, stepId, base);
-    }));
+    })));
   }
 
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult> {
@@ -6582,7 +6726,10 @@ export class PilotCadOps implements CadOps {
         if (refused) return fail(refused);
         // A rebind by index records the edge it means, as a fillet's own index picks do.
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
-        if (role) decided = { rebind: role };
+        // And how that edge lies, as a new fillet's or chamfer's does.
+        const blended = !bodyRef && owner !== undefined && EDGE_BLENDS.has(owner.command) && !isFullRound(owner.command, owner.params);
+        const place = blended ? this.replayer.edgePlaceOf(this.state, role ?? choice.rebind) : null;
+        if (role || place) decided = { rebind: role ?? choice.rebind, ...(place ? { edge_place: place } : {}) };
       }
       // A rebind to an imported body records the files it was picked on, as an op's references do (src/ops/sources.ts).
       const sources = "rebind" in choice ? sourcesFor(decided ?? choice, this.sourceLookup(), []) : [];
@@ -6820,8 +6967,8 @@ export class PilotCadOps implements CadOps {
 
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
-   *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
-   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
+   *  picks recorded or a rebind answering them names, by their names now (what the step builds, which the current index
+   *  order may no longer give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it; `turned`, a box or torus Paste New
@@ -6829,6 +6976,7 @@ export class PilotCadOps implements CadOps {
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; flatCorners?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
+    const renamed = new Map(this.state.steps.flatMap((s) => (s.edges ? [[s.stepId, structuredClone([...s.edges]) as unknown[]] as const] : [])));
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
       const nameOf = (maker: unknown, fallback: unknown): string => {
@@ -6836,7 +6984,7 @@ export class PilotCadOps implements CadOps {
         if (typeof maker === "string") makers.set(name, maker);
         return name;
       };
-      const picks = recordedPicks(s, this.folded.resolutions);
+      const picks = renamed.get(s.stepId) ?? recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       const flatCorners = s.command === "solid.chamfer" && s.params["corner"] === undefined && s.decided?.["corner"] === undefined;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
@@ -7275,13 +7423,47 @@ export class PilotCadOps implements CadOps {
   /** What a STEP asset holds, for file.insert_step's builder (BuildContext.stepFile): the kernel's bodies counted, the
    *  names its text holds, and the body names in use outside the steps `owner` generated (an amend renames its own
    *  bodies freely). */
-  private stepFileInfo(asset: string, up: StepUp, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
+  private stepFileInfo(asset: string, up: StepUp, factors: boolean, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
     if (!STEP_ASSET.test(asset)) return { error: badParams("file.insert_step", "/path", "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
-    const read = this.replayer.stepFile(asset, up);
+    const read = this.replayer.stepFile(asset, up, "file", factors);
     if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
     return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
+  }
+
+  /** Whether a step made now of the STEP asset `path` records `complex_unit_factors`: where the file has a unit that is
+   *  read otherwise with it, unless the call says false (`asked`). */
+  private readsFactors(path: unknown, asked: unknown): boolean {
+    return asked !== false && typeof path === "string" && this.replayer.unitsRead(path) !== null;
+  }
+
+  /** The values of a new STEP import with how it reads its file's units recorded (readsFactors). */
+  private withUnitsRecorded(values: Record<string, unknown>): Record<string, unknown> {
+    const { complex_unit_factors: asked, ...rest } = values;
+    if (asked !== undefined && typeof asked !== "boolean") return values; // refused by its schema
+    return this.readsFactors(rest["path"], asked) ? { ...rest, complex_unit_factors: true } : rest;
+  }
+
+  /** The change `params` of a STEP import that holds `held`, with how it reads its file's units: another file is read as a
+   *  new import reads it, the same one as it was, unless the change says which. */
+  private withUnitsAmended(held: Readonly<Record<string, unknown>>, params: Record<string, unknown>): Record<string, unknown> {
+    const { complex_unit_factors: asked, ...rest } = params;
+    const path = rest["path"] ?? held["path"];
+    if (asked === undefined ? path === held["path"] : asked !== null && typeof asked !== "boolean") return params;
+    if (this.readsFactors(path, asked === null ? false : asked)) return { ...rest, complex_unit_factors: true };
+    return held["complex_unit_factors"] === undefined ? rest : { ...rest, complex_unit_factors: null };
+  }
+
+  /** Whether a STEP import came in flat only because its file's units were read by their names (`values`: without
+   *  `complex_unit_factors`), so its assembly could not be followed as it can now. */
+  private flatByUnits(values: InsertStepParams): boolean {
+    if (values.complex_unit_factors === true || this.replayer.unitsRead(values.path) === null) return false;
+    const followed = (factors: boolean): boolean => {
+      const read = this.replayer.stepFile(values.path, values.up ?? "z", "file", factors);
+      return !("error" in read) && importPlan(values, read.plan) !== null;
+    };
+    return !followed(false) && followed(true);
   }
 
   /** The body names in use outside the import `owner`'s own live body steps (an amend renames its own bodies freely). */
@@ -7340,7 +7522,7 @@ export class PilotCadOps implements CadOps {
       const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
       const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
       // NuoCAD's own builders read STEP and mesh assets (file.insert_step, file.insert_mesh); an extension's sees no kernel.
-      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up) => this.stepFileInfo(asset, up, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
+      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up, factors) => this.stepFileInfo(asset, up, factors, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
       out = def.build!(structuredClone(values), ctx);
     } catch (e) {
       if (e instanceof BuildRefused) return fail(e.error);
@@ -7369,6 +7551,7 @@ export class PilotCadOps implements CadOps {
     return this.mutate(def.id, values, meta, () => {
       // Its values may hold expressions (decision 49): checked and built as the numbers they come to; the step keeps the
       // texts, and a parameter change rebuilds it (changeParameters).
+      if (def.id === "file.insert_step") values = this.withUnitsRecorded(values ?? {});
       const numbers = this.extensionNumbers(def, values ?? {}, def.id, "");
       if (!numbers.ok) return numbers;
       const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
@@ -7444,6 +7627,7 @@ export class PilotCadOps implements CadOps {
   private rebuildExtension(def: AnyCommandDef, stepId: string, params: Record<string, unknown>, meta: Meta, was?: { readonly params: Record<string, unknown>; readonly lookup: Lookup }): Result<OpResult> {
     if (params === null || typeof params !== "object" || Array.isArray(params)) return fail(badParams("amend", "/params", "an object of the step's values", params));
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    if (def.id === "file.insert_step") params = this.withUnitsAmended(step.params, params);
     const values: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
     const numbers = this.extensionNumbers(def, values, "amend", "/params", step.params);
@@ -7593,11 +7777,13 @@ export class PilotCadOps implements CadOps {
     const def = REGISTRY.get(id)!;
     const bad = validate(id, def.params, params);
     if (bad) return fail(bad);
-    return this.linkUpdate(id, params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[], meta);
+    return this.linkUpdate(id, params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[], meta, params["keep_units"] === true);
   }
 
-  /** The update itself, for component.apply_link_update and for an amend of an import's file (`id` names the call). */
-  private linkUpdate(id: string, updates: readonly { step: string; path: string; link?: LinkRecord | null; body_index?: number; extra?: Record<string, unknown> }[], meta: Meta): Result<OpResult> {
+  /** The update itself, for component.apply_link_update and for an amend of an import's file (`id` names the call).
+   *  `keepUnits`: an import made before upstream's #40672 goes on reading a file's units as it did, so its bodies keep
+   *  their size; otherwise they are given their real one first, in the same unit, so that the matching compares like sizes. */
+  private linkUpdate(id: string, updates: readonly { step: string; path: string; link?: LinkRecord | null; body_index?: number; extra?: Record<string, unknown> }[], meta: Meta, keepUnits: boolean): Result<OpResult> {
     if (this.draft) return fail(disabled(id, "a preview shows one step, and an update amends imports and rebinds references", "the update itself"));
     const insert = REGISTRY.get("file.insert_step")!;
     const seen = new Set<string>();
@@ -7612,25 +7798,41 @@ export class PilotCadOps implements CadOps {
     // Every revision stays in the project: the new copies together must still fit in a project file.
     const { refusal: limit, warning: near } = this.assets.checkLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     if (limit) return fail(disabled(id, `with these files ${limit}`, "fewer files at once, or Break Link on a link whose revisions the project need not keep"));
-    const matcher = new LinkMatcher({ stepFile: (a, up, frame) => this.replayer.stepFile(a, up, frame), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
+    const matcher = new LinkMatcher({ stepFile: (a, up, frame, factors) => this.replayer.stepFile(a, up, frame, factors), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
     const failed: { component: string; name: string; step: string; error: string }[] = [];
-    const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null }[] = [];
+    const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null; real: Record<string, unknown> | null }[] = [];
+    const warnings: string[] = [];
     for (const u of updates) {
       const step = this.folded.steps.find((s) => s.stepId === u.step)!;
       const evaluated = evaluateStep(insert.id, step.params, this.paramLookup(), extensionSchema);
-      const values = (evaluated.ok ? evaluated.params : step.params) as InsertStepParams;
+      const saved = (evaluated.ok ? evaluated.params : step.params) as InsertStepParams;
       const own = step.decided?.["component"];
       const comp = typeof own === "string" && this.state.components.has(own) ? own : ROOT_COMPONENT;
       const name = this.componentNameOf(comp);
-      // The same copy: only the record changes (a relink to a file with the copy's bytes).
+      // How the update reads the units. An import that reads them as it did before goes on so where it is asked to and its
+      // new file has such a unit too; a file without one reads the same either way.
+      const asked = u.extra?.["complex_unit_factors"], older = this.replayer.readsOldUnits(saved);
+      const said = warnings.length;
+      const kept = keepUnits && (u.path === saved.path ? saved.complex_unit_factors !== true : older && this.replayer.unitsRead(u.path) === "shapes");
+      const factors = asked !== undefined ? asked === true : !kept;
+      const flat = factors && u.extra?.["flatten"] === undefined && this.flatByUnits(saved) ? { flatten: true } : {};
+      const real = older && factors ? { complex_unit_factors: true, ...flat } : null;
+      if (real) warnings.push(`${name}: its file's units are read as the file states them now, where an older version could read an inch as 1 mm: check its size, and take out a scale made to correct it`);
+      if ("flatten" in flat) warnings.push(`${name}: its file's assembly can be followed now, but its bodies stay together in one component, where the design's later steps know them: insert the file again to bring its parts in as components`);
+      const values: InsertStepParams = { ...saved, ...real };
+      // The same copy: only the record changes (a relink to a file with the copy's bytes), or how its units are read.
       if (values.path === u.path && u.body_index === undefined && u.extra === undefined) {
-        work.push({ u, step, comp, name, values, plan: null });
+        work.push({ u, step, comp, name, values, plan: null, real });
         continue;
       }
+      const read = this.replayer.unitsRead(u.path) !== null || saved.complex_unit_factors !== undefined ? { complex_unit_factors: this.readsFactors(u.path, factors) } : {};
+      const extra = u.extra || "complex_unit_factors" in read || "flatten" in flat ? { ...u.extra, ...flat, ...read } : undefined;
       const names = new Map(this.folded.steps.filter((s) => s.owner === u.step && s.command === "file.import_body" && s.local !== undefined && typeof s.params["name"] === "string").map((s) => [s.local!, s.params["name"] as string]));
-      const plan = planLinkUpdate(matcher, values, u.path, u.body_index, names, u.extra);
-      if ("error" in plan) failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${plan.error}` });
-      else work.push({ u, step, comp, name, values, plan });
+      const plan = planLinkUpdate(matcher, values, u.path, u.body_index, names, extra);
+      if ("error" in plan) {
+        failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${plan.error}` });
+        warnings.length = said;
+      } else work.push({ u: { ...u, ...(extra ? { extra } : {}) }, step, comp, name, values, plan, real });
     }
     if (!work.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
     const prior = this.state;
@@ -7642,13 +7844,21 @@ export class PilotCadOps implements CadOps {
           {
             generated: this.generatedByLocal(w.step.stepId),
             userMoved: this.movedPlacements(insert, w.step),
-            oldProps: this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z"),
+            oldProps: this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z", w.values.complex_unit_factors === true),
           },
         ]),
       );
       // How each body step read its file before the rebuild (an amend of `up` reads the new file another way).
       const readBefore = new Map(this.folded.steps.filter((s) => s.command === "file.import_body" && s.owner !== undefined && work.some((w) => w.step.stepId === s.owner)).map((s) => [s.stepId, { frame: s.params["frame"] === "part" ? ("part" as const) : ("file" as const), up: s.params["up"] === "y" ? ("y" as const) : ("z" as const) }]));
       let last: OpResult | null = null;
+      // The bodies at their real size first, from the file they came from: nothing they are made of changes its name.
+      for (const w of work) {
+        if (!w.real) continue;
+        const r = this.rebuildExtension(insert, w.step.stepId, w.real, last === null ? meta : next(`${meta.intent} (${w.name}: its units)`));
+        if (!r.ok) return r;
+        last = r.value;
+      }
+      const sized = this.state;
       for (const w of work) {
         const values: Record<string, unknown> = w.plan
           ? { ...w.u.extra, ...w.plan.values, ...(!w.plan.values.parts && w.values.parts !== undefined ? { parts: null, uses: null } : {}), ...(w.plan.values.body_index === undefined && w.values.body_index !== undefined ? { body_index: null } : {}) }
@@ -7661,12 +7871,12 @@ export class PilotCadOps implements CadOps {
         if (!r.ok) return r;
         last = r.value;
       }
-      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, prior, next, readBefore);
+      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, sized, next, readBefore);
       if (!rebinds.ok) return rebinds;
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
       const report = work.map((w) => this.linkReport(w, beforeSnap.get(w.step.stepId)!, matcher, rebinds.value.moved));
-      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near ? { warnings: [near] } : {}) } });
+      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near || warnings.length ? { warnings: [...warnings, ...(near ? [near] : [])] } : {}) } });
     });
   }
 
@@ -7694,8 +7904,8 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The part properties the top product of a STEP asset gives its import (stepPartProperties). */
-  private stepRootProperties(matcher: LinkMatcher, asset: string, up: StepUp): Record<string, string> {
-    const read = matcher.read(asset, up, "file");
+  private stepRootProperties(matcher: LinkMatcher, asset: string, up: StepUp, factors: boolean): Record<string, string> {
+    const read = matcher.read(asset, up, "file", factors);
     return "error" in read ? {} : { ...stepPartProperties(read.text.root) };
   }
 
@@ -7721,7 +7931,7 @@ export class PilotCadOps implements CadOps {
       if (!parsed) return null;
       // The file a reference was picked on is read as the step read it before this update, the new one as it reads now.
       const was = file !== undefined ? readBefore.get(stepId) : undefined;
-      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
+      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z"), factors: !this.replayer.readsOldUnits(s.params) };
     };
     const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
       // Never rewrite a reference or clearance while another import it depends on is already stale (keeps its conflict).
@@ -7895,7 +8105,8 @@ export class PilotCadOps implements CadOps {
       if (!m) continue;
       faces = { kept: faces.kept + m.map.size - m.moved.size, moved: faces.moved + m.moved.size, new: faces.new + m.added.length, gone: faces.gone + m.gone.length + m.ambiguous.length };
     }
-    const newProps = this.stepRootProperties(matcher, String(this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params["path"]), w.step.params["up"] === "y" ? "y" : "z");
+    const now = this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params;
+    const newProps = this.stepRootProperties(matcher, String(now["path"]), w.step.params["up"] === "y" ? "y" : "z", now["complex_unit_factors"] === true);
     const shown = this.state.components.get(w.comp)?.metadata ?? {};
     const properties = [...new Set([...Object.keys(oldProps), ...Object.keys(newProps)])].sort().filter((k) => oldProps[k] !== newProps[k]).map((k) => ({ property: k, from: oldProps[k] ?? null, to: newProps[k] ?? null, hidden: shown[k] !== (newProps[k] ?? undefined) }));
     const mine = new Set([...before.values(), ...after.values()].map((s) => s.stepId));
@@ -8056,6 +8267,20 @@ export class PilotCadOps implements CadOps {
     const curve = this.state.sketches.get(String(p["sketch"]))?.model.curves.find((c) => c.id === p["entity"]);
     if ((curve?.type !== "circle" && curve?.type !== "arc") || (Array.isArray(p["with"]) && p["with"].length)) return entry;
     return { ...entry, decided: { ...entry.decided, whole: true } };
+  }
+
+  /** An edit of a sketch with an offset of a rounded outline, marked `corners` in its `decided` as it lands: it may give the
+   *  outline a corner, which the offset follows (offset.ts ofItsCurves), where one recorded without the mark was refused
+   *  there, or a drag stopped (replay.ts keepRounded). A copy (keepFrames) does what its original did. */
+  private withCorners(entry: Entry): Entry {
+    if ((entry.kind !== "op" && entry.kind !== "amend") || (this.keepFrames && entry.kind === "op")) return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const command = entry.kind === "op" ? entry.command : held?.command;
+    if (command === undefined || !editsSketch(command) || entry.decided?.["corners"] === true) return entry;
+    const sketch = entry.params["sketch"] ?? held?.params["sketch"];
+    const copies = (d: Decided | undefined) => command === "sketch.offset" && (d?.["sketch"] as SketchDecision | undefined)?.offsets?.some((o) => o.roles) === true;
+    if (!this.state.sketches.get(String(sketch))?.model.offsets?.some((o) => o.roles) && !copies(entry.decided) && !copies(held?.decided)) return entry;
+    return { ...entry, decided: { ...entry.decided, corners: true } };
   }
 
   /** The log folded, with which face each requirement picked (PickedFace) where it was saved without that, by 0.9.0 or
@@ -8850,7 +9075,7 @@ export class PilotCadOps implements CadOps {
         // While it keeps its sketch line, a plane keeps the way it turns about it.
         return changed("axis") ? undefined : !changed("base") ? step.decided : step.decided?.["along_line"] === undefined ? undefined : { along_line: step.decided["along_line"] };
       case "solid.extrude": {
-        const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
@@ -8858,10 +9083,10 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.loft": {
         const targets = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
-        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged, step) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       }
       case "solid.revolve": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
@@ -8877,7 +9102,7 @@ export class PilotCadOps implements CadOps {
         if (changed("bodies") || changed("features")) return this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step);
         return renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
       case "solid.emboss": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
@@ -8888,28 +9113,32 @@ export class PilotCadOps implements CadOps {
         return composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "surface.loft":
-        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged, step) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       case "surface.extrude":
       case "surface.revolve":
       case "surface.sweep": {
         const { splits_seen: _s, ...decided } = step.decided ?? {};
         void _s;
-        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
+        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged, step) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
-      case "solid.fillet":
-        return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+      case "solid.fillet": {
+        const all = { ...(changed("edges") || this.edgesNow === step.stepId ? this.filletDecision(merged["edges"], step) : step.decided), ...this.edgesNamedNow(step) };
+        return Object.keys(all).length ? all : undefined;
+      }
       case "solid.chamfer": {
         // How its corners close by default stays as it landed: an edit of an older chamfer does not change its corners.
         const corner = step.decided?.["corner"];
-        const edges = changed("edges") ? this.filletDecision(merged["edges"], step)?.["edges"] : step.decided?.["edges"];
-        return edges === undefined && corner === undefined ? undefined : { ...(edges === undefined ? {} : { edges }), ...(corner === undefined ? {} : { corner }) };
+        const from = changed("edges") || this.edgesNow === step.stepId ? this.filletDecision(merged["edges"], step) : step.decided;
+        const edges = from?.["edges"], places = from?.[EDGE_PLACES];
+        const all = { ...(edges === undefined ? {} : { edges }), ...(places === undefined ? {} : { [EDGE_PLACES]: places }), ...(corner === undefined ? {} : { corner }), ...this.edgesNamedNow(step) };
+        return Object.keys(all).length ? all : undefined;
       }
       case "solid.pipe": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
-        const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "solid.rib":
@@ -8929,7 +9158,7 @@ export class PilotCadOps implements CadOps {
         return turn === undefined ? decided : { ...decided, turn };
       }
       case "solid.sweep": {
-        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(mitres(decided), this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
@@ -8973,7 +9202,8 @@ export class PilotCadOps implements CadOps {
           const maker = step.decided?.[k];
           if (step.params[k] === merged[k] && typeof maker === "string") held.set(String(merged[k]), maker);
         }
-        return { ...this.surfaceBodiesDecision(step.command, merged, held), ...MATCH_KEEPS_CUTS };
+        // A match saved before the other faces stayed still gives the rebuilt face alone once it is edited (upstream edit.rs).
+        return { ...this.surfaceBodiesDecision(step.command, merged, held), ...MATCH_KEEPS_CUTS, ...(step.decided?.["keeps_faces"] === true ? MATCH_KEEPS_FACES : {}) };
       }
       case "surface.fillet":
       case "surface.chamfer": {
@@ -8991,7 +9221,9 @@ export class PilotCadOps implements CadOps {
         return changed("path") ? meshReadingDecision(String(merged["path"]), MESH_READING) : step.decided;
       case "surface.patch":
         if (merged["edges"] !== undefined) return ["edges", "continuity", "points", "crown"].some(changed) ? patchDecision(merged) : step.decided;
-        return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged) : step.decided;
+        return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged, step) : step.decided;
+      case "component.mirror.body":
+        return changed("source") ? this.copyMayStayOut() : step.decided;
       case "sketch.dimension": {
         const d = sketchDecision(step), k = primaryOf(d), value = params["value"];
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || dimensionChanges(step, params).length) return undefined;
@@ -9043,24 +9275,26 @@ export class PilotCadOps implements CadOps {
   /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
    *  NESTED, the default rule (profiles.ts nestedMaterial over takenProfiles: nested loops of the drawn curves are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
-  private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
+  private extrudeDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
-    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : (acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]))) : undefined;
+    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : regionsDecision(sketch.model, params["profiles"], recordedOn(step, params))) : undefined;
     return profiles ? { profiles } : undefined;
   }
 
   /** What each loft section's index and point picks mean now (as an extrude's, profileDecision), for its entry: one per
    *  section, null where a section picks by curves, by a sketch point or not at all (its one profile, read on replay).
    *  Profiles are numbered by area, so after an earlier amend the same index could name another region. */
-  private loftDecision(params: Record<string, unknown>): (ProfilePick[] | null)[] | undefined {
+  private loftDecision(params: Record<string, unknown>, step?: FoldedStep): (ProfilePick[] | null)[] | undefined {
     const sections = params["sections"];
     if (!Array.isArray(sections)) return undefined;
-    const picks = sections.map((raw): ProfilePick[] | null => {
+    const had = step?.params["sections"], were = step?.decided?.["section_profiles"];
+    const picks = sections.map((raw, i): ProfilePick[] | null => {
       const section = raw as { sketch?: unknown; profiles?: unknown } | null;
       if (section === null || typeof section !== "object" || section.profiles === undefined) return null;
       const sketch = this.state.sketches.get(String(section.sketch));
       if (!sketch) return null;
-      return acrossReferences(sketch.model, section.profiles) ?? profileDecision(sketch.model, section.profiles) ?? null;
+      const same = Array.isArray(had) && Array.isArray(were) && (had[i] as { sketch?: unknown } | null | undefined)?.sketch === section.sketch;
+      return regionsDecision(sketch.model, section.profiles, same ? were[i] : undefined) ?? null;
     });
     return picks.some((x) => x !== null) ? picks : undefined;
   }
@@ -9113,10 +9347,10 @@ export class PilotCadOps implements CadOps {
 
   /** What a surface extrude's index and point picks mean now (as an extrude's), for its entry; nothing for its default,
    *  every profile, which replay reads from the sketch as it then stands (upstream's default is all, not nested). */
-  private sheetDecision(params: Record<string, unknown>): Decided | undefined {
+  private sheetDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
     if (!sketch || params["profiles"] === undefined) return undefined;
-    const profiles = acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]);
+    const profiles = regionsDecision(sketch.model, params["profiles"], recordedOn(step, params));
     return profiles ? { profiles } : undefined;
   }
 
@@ -9389,7 +9623,8 @@ export class PilotCadOps implements CadOps {
     // Upstream's default is g2, which this OCCT build cannot hold against a face (kernel faceFillOrder): the g1 a match
     // takes instead is written into the step, so a later g2 would not change what an old log builds.
     p["order"] = params["order"] ?? "g1";
-    return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...MATCH_KEEPS_CUTS });
+    if (params["keep_other_faces"] !== undefined) p["keep_other_faces"] = params["keep_other_faces"];
+    return this.landTried(id, p, meta, { ...this.surfaceBodiesDecision(id, p), ...MATCH_KEEPS_CUTS, ...MATCH_KEEPS_FACES });
   }
 
   /** A match's bodies, checked against the document: both on the path in `comp`, `body` a surface. */
@@ -9907,24 +10142,34 @@ export class PilotCadOps implements CadOps {
     return false;
   }
 
-  /** What a fillet's index picks mean (replay.ts edgeDecision), for its entry: an amended fillet's pick the step already had
-   *  keeps the edge it recorded, and only new index picks are read from the document as it stands. */
+  /** What a fillet's index picks mean (replay.ts edgeDecision) and how each picked edge lies (edgePlaces.ts), for its entry: an
+   *  amended fillet's pick the step already had keeps what it recorded, and only new picks are read from the document as it
+   *  stands. */
   private filletDecision(edges: unknown, was?: FoldedStep): Decided | undefined {
     const parsed = parseFilletEdges(edges);
-    if (!parsed || parsed.all || !parsed.refs.some((r) => r.index !== undefined)) return undefined;
+    if (!parsed || parsed.all) return undefined;
     const recorded = was ? (recordedPicks(was) as EntityRef[] | undefined) : undefined;
-    const kept = new Map(recorded ? parseFilletEdges(was!.params["edges"])!.refs.map((r, i) => [canonical(r), recorded[i]!] as const) : []);
-    const refs = parsed.refs.map((r) => kept.get(canonical(r)) ?? r);
+    const had = (was && parseFilletEdges(was.params["edges"])?.refs) ?? [], places = recordedPlaces(was?.decided, had.length);
+    const kept = new Map(had.map((r, i) => [canonical(r), { ref: recorded?.[i] ?? r, place: places[i] ?? null }] as const));
+    const refs = parsed.refs.map((r) => kept.get(canonical(r))?.ref ?? r);
     const named = refs.some((r) => r.index !== undefined) ? edgeDecision(refs, (id) => this.edgesOf(id)) : refs;
-    return named ? { edges: named } : undefined;
+    const lie = parsed.refs.map((r, i) => kept.get(canonical(r))?.place ?? this.replayer.edgePlaceOf(this.state, named?.[i] ?? r));
+    const decided = { ...(named && parsed.refs.some((r) => r.index !== undefined) ? { edges: named } : {}), ...(lie.some((x) => x !== null) ? { [EDGE_PLACES]: lie } : {}) };
+    return Object.keys(decided).length ? decided : undefined;
+  }
+
+  /** What an amend by its edges' current names records of that, for the answers the step got before not to hold for them. */
+  private edgesNamedNow(step: FoldedStep): Decided {
+    return this.edgesNow === step.stepId ? { [EDGES_NOW]: true } : {};
   }
 
   /** The edges a fillet's picks mean: a pick the step already had stands for the edge a rebind answering it names, or the
-   *  edge it recorded; a new pick for itself. */
+   *  edge it recorded, by the name it has now; a new pick for itself. */
   private meantFilletRefs(step: FoldedStep, refs: readonly EntityRef[]): EntityRef[] {
     const old = parseFilletEdges(step.params["edges"]);
     if (!old || old.all) return [...refs];
-    const meant = recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined;
+    const now = this.state.steps.find((s) => s.stepId === step.stepId)?.edges;
+    const meant = now ?? (recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined);
     const byPick = new Map(old.refs.map((o, i) => [canonical(o), meant?.[i] ?? o] as const));
     return refs.map((r) => byPick.get(canonical(r)) ?? r);
   }
@@ -10371,14 +10616,15 @@ export class PilotCadOps implements CadOps {
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
     if (command === "sketch.construction" && params["value"] === null) return badParams("amend", "/value", "true or false: a construction switch records the value it set", null);
     if (command === "sketch.toggle_driven" && params["driven"] === null) return badParams("amend", "/driven", "true or false: a driven switch records the value it set", null);
-    // Edges sent back as they are (Edit Fillet always sends them) were checked when they landed; a rebind may answer them.
+    // Edges sent back as they are were checked when they landed; a rebind may answer them.
     // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
     if (EDGE_BLENDS.has(command) && !isFullRound(command, merged) && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
       const parsed = parseFilletEdges(params["edges"]);
       // The cap first: the meaning of each pick is looked up for every pick sent.
       if (parsed && parsed.refs.length > MAX_FILLET_REFS) return badParams("amend", "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-      const meant = parsed && !parsed.all ? this.meantFilletRefs(step, parsed.refs) : params["edges"];
+      // Read by the names they have now (withEdgesNow), the picks are what they mean already.
+      const meant = parsed && !parsed.all && this.edgesNow !== stepId ? this.meantFilletRefs(step, parsed.refs) : params["edges"];
       const refused = this.filletRefsError("amend", meant);
       if (refused) return refused;
       // A fillet may not build on itself, or on a step that builds on it.
@@ -11155,6 +11401,23 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
+  /** The body, by its maker, that a copy of the first of a step's bodies is of. */
+  private copiedMaker(makers: Decided | undefined): unknown {
+    return Array.isArray(makers?.["bodies"]) ? makers["bodies"][0] : undefined;
+  }
+
+  /** What a mirrored copy of the body `maker` made records where that body is left out of the mass: the copy stays out too
+   *  (upstream #39806). */
+  private copyLeftOut(maker: unknown): Decided | undefined {
+    return typeof maker === "string" && !addsMass(this.state.materials, maker) ? { left_out: true } : undefined;
+  }
+
+  /** The same for a copy an edit makes one of another body: a later step may have changed what counts since, so the mark is
+   *  set where any body is left out, and the replay copies what holds of that body at the copy's place (copyMass). */
+  private copyMayStayOut(): Decided | undefined {
+    return this.folded.steps.some((s) => s.command === "body.mass" && s.params["include"] === false && !this.folded.retracted.has(s.stepId)) ? { left_out: true } : undefined;
+  }
+
   /** What a move's or a mirror's bodies mean, recorded when it lands: the step that made each (as removeDecision), and for a
    *  move where the bodies' components stood (`frames`, by body; left out when all stand at the identity) and, for a
    *  copy of another component's body, where that body stood seen from the step's component (`copy_frame`). An amend keeps
@@ -11164,6 +11427,13 @@ export class PilotCadOps implements CadOps {
   private motionDecision(command: string, params: Record<string, unknown>, comp: string, step?: FoldedStep, grown = false): Decided | undefined {
     const makers = this.removeDecision(params, step);
     const listed = featureIds(command, params);
+    // A mirrored copy of a body left out of the mass stays out too; one saved before that counts, for as long as an edit
+    // leaves it a copy of the same body.
+    if (command === "solid.mirror" && !changesInPlace(command, params)) {
+      const same = step && this.copiedMaker(makers) === this.copiedMaker(step.decided);
+      const mark = same ? (step.decided?.["left_out"] === true ? { left_out: true } : undefined) : step ? this.copyMayStayOut() : this.copyLeftOut(this.copiedMaker(makers));
+      if (mark) return { ...makers, ...mark };
+    }
     if (command !== "solid.move" || (!makers && !listed)) return makers;
     const held = new Map<unknown, unknown>();
     const was = step?.decided;
@@ -11400,7 +11670,7 @@ export class PilotCadOps implements CadOps {
       entry = expressed;
     }
     entry = this.withPicked(this.withSources(entry));
-    entry = this.withWhole(this.withTouches(this.withFrames(entry)));
+    entry = this.withCorners(this.withWhole(this.withTouches(this.withFrames(entry))));
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     const unreadable = this.unreadable(entry);
@@ -11442,7 +11712,7 @@ export class PilotCadOps implements CadOps {
       ? {
           status: step.status,
           ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error, step.cause) } : {}),
-          ...(step.status === "skipped" && step.error ? { reason: step.error } : {}),
+          ...((step.status === "skipped" || step.status === "conflict") && step.error ? { reason: step.error } : {}),
           ...(step.conflict ? { conflict: structuredClone(step.conflict) } : {}),
           ...(step.sketch?.report ? { sketch: structuredClone(step.sketch.report) } : {}),
         }
@@ -12372,7 +12642,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         optionalString(id, p, "name") ??
         oneOf(id, p, "up", ["z", "y"]) ??
         oneOf(id, p, "frame", ["file", "part"]) ??
-        (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null)
+        (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null) ??
+        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"]))
       );
     case "mesh.convert":
       return (
@@ -13089,7 +13360,17 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
   return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
 }
 
-/** The regions an extrude recorded (for its index picks or its default) or the edges a fillet's index picks recorded,
+/** What a step recorded for its regions, while `params` keep its sketch: an amend's picks are matched against it. */
+const recordedOn = (step: FoldedStep | undefined, params: Record<string, unknown>): unknown => (step && step.params["sketch"] === params["sketch"] ? step.decided?.["profiles"] : undefined);
+
+/** The regions picks name now, for the step to record: across reference geometry where projected curves cut them, each
+ *  with its holes and what lies beside it where its curves name it (replay.ts profileDecision). */
+function regionsDecision(model: SketchModel, sel: unknown, was?: unknown): ProfilePick[] | undefined {
+  const wide = acrossReferences(model, sel);
+  return wide ? (profileDecision(model, wide) ?? wide) : profileDecision(model, sel, was);
+}
+
+/** The regions an extrude recorded (for its picks or its default) or the edges a fillet's index picks recorded,
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. A shell records none: its faces, where a rebind answers one. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
@@ -13097,7 +13378,9 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
   const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
   const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
-  const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  // A region's holes and what lay beside it are the step's own record: a pick is its curves.
+  if (regions) return Array.isArray(picks) && picks.every(isCurvesPick) ? picks.map((x: { curves: string[] }) => ({ curves: x.curves })) : undefined;
+  const recorded = Array.isArray(picks) && picks.every(isEdgeRef) && picks.length === refs?.refs.length ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   return reboundRefs(s.stepId, refs.refs, resolutions, recorded as EntityRef[] | undefined) ?? recorded;
 }
@@ -13398,6 +13681,9 @@ export interface SurfaceMatchParams {
   edges: EntityRef[];
   /** g1 only for now (upstream's default g2 is refused by name); recorded at landing. */
   order?: "g1";
+  /** Whether the body's other faces stay, joined to the rebuilt one: default true. A match saved before they stayed gives the
+   *  rebuilt face alone until an edit sets this. */
+  keep_other_faces?: boolean;
 }
 
 /** Upstream fair's default tolerance: a thousandth of the body's size (its box's diagonal), at least 1e-6 mm, to six

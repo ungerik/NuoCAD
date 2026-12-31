@@ -51,8 +51,10 @@ export interface StepAssembly {
 }
 
 /** The products and their placements a STEP file's text holds; null when it places no product in another (no
- *  NEXT_ASSEMBLY_USAGE_OCCURRENCE), `{error}` when it does in a way this reader does not follow. */
-export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly error: string } | null {
+ *  NEXT_ASSEMBLY_USAGE_OCCURRENCE), `{error}` when it does in a way this reader does not follow. `lengths`: the size in mm
+ *  of each converted length unit by its factor (stepUnits.ts); without it such a unit goes by its name, as it did before
+ *  upstream's #40672. */
+export function readStepAssembly(bytes: Uint8Array, lengths?: ReadonlyMap<number, number>): StepAssembly | { readonly error: string } | null {
   const text = new TextDecoder().decode(bytes);
   if (!/NEXT_ASSEMBLY_USAGE_OCCURRENCE/i.test(text)) return null;
   // Pass 1: the structure and the solids' and units' entity numbers.
@@ -71,7 +73,7 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
     else if (first === "MAPPED_ITEM") mapped.add(id);
     else {
       entities.set(id, inst);
-      const unit = lengthUnitOf(inst);
+      const unit = lengths?.get(id) ?? lengthUnitOf(inst);
       if (unit !== null) lengthUnits.set(id, unit);
       for (const u of refs(inst.find(([t]) => t === "GLOBAL_UNIT_ASSIGNED_CONTEXT")?.[1][0])) assigned.add(u);
     }
@@ -246,9 +248,17 @@ const STRUCTURE = new Set([
 ]);
 export const SOLIDS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
 
+/** Comments and space. A comment ends at its first end mark and nowhere else, or many in a row would be tried in every way. */
+const COMMENTS = String.raw`\s*(?:/\*(?:[^*]|\*(?!/))*\*/\s*)*`;
+const TYPE = String.raw`(\(|[A-Za-z_][A-Za-z0-9_]*)`;
+const HEAD = new RegExp(String.raw`^${COMMENTS}#(\d+)\s*=\s*${TYPE}`);
+const HEAD_WITH_COMMENTS = new RegExp(String.raw`^${COMMENTS}#(\d+)${COMMENTS}=${COMMENTS}${TYPE}`);
+
 /** Calls `visit` for each instance of the DATA section whose head `want` takes (a simple instance's type, or "(" for a
- *  complex one), parsed. Strings and comments are skipped as the standard has them; linear in the text. */
-export function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance) => void): void {
+ *  complex one), parsed, with the stretch of the text it takes, up to its `;`. Strings and comments are skipped as the
+ *  standard has them; linear in the text. `inner`: an instance with a comment between its number and its type counts
+ *  too, which an assembly is read without. */
+export function scan(text: string, want: (id: number, head: string, body: () => string) => boolean, visit: (id: number, inst: Instance, start: number, end: number) => void, inner = false): void {
   const n = text.length;
   let i = text.search(/\bDATA\s*;/);
   if (i < 0) return;
@@ -268,13 +278,13 @@ export function scan(text: string, want: (id: number, head: string, body: () => 
       continue;
     }
     if (c === 0x3b) {
-      const head = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*#(\d+)\s*=\s*(\(|[A-Za-z_][A-Za-z0-9_]*)/.exec(text.slice(start, Math.min(i, start + 400)));
+      const head = (inner ? HEAD_WITH_COMMENTS : HEAD).exec(text.slice(start, Math.min(i, start + (inner ? 100_000 : 400))));
       if (head) {
         const id = Number(head[1]);
         const type = head[2]!.toUpperCase();
         if (want(id, type, () => text.slice(start, i))) {
           const inst = parseInstance(text.slice(start + head[0].length - head[2]!.length, i));
-          if (inst) visit(id, inst);
+          if (inst) visit(id, inst, start, i);
         }
       } else if (/^\s*ENDSEC\b/.test(text.slice(start, start + 40))) return;
       start = i + 1;
@@ -406,7 +416,7 @@ function setRef(map: Map<number, number>, id: number, v: Value | undefined): voi
 
 /** A length unit's size in mm, when the instance is one: an SI unit (with its prefix) or a unit converted from one by a
  *  known name (inch, foot). */
-function lengthUnitOf(inst: Instance): number | null {
+export function lengthUnitOf(inst: Instance): number | null {
   if (!inst.some(([t]) => t === "LENGTH_UNIT")) return null;
   const si = inst.find(([t]) => t === "SI_UNIT")?.[1];
   if (si && si[1] === ".METRE.") return SI_PREFIX[String(si[0])] ?? null;

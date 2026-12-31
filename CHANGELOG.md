@@ -4,6 +4,87 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.21.0 (2026-12-31): fillets that stay on their edge, and the pin at solidcraft 0.77.0
+
+### Ports from ca999a7d (2026-12-30)
+
+**solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd`. Each names the upstream pull request it follows.
+
+- **An agent's picture of some bodies is framed on them** (#39831): `screenshot` and `view.render` with a `view` and with
+  `isolate` or `hide` frame the bodies the picture shows. They framed the whole design, so a small part came out tiny or
+  off to one side. A picture taken with a camera of its own is as before.
+- **Hidden entities of a DXF stay out of the sketch** (#37690): entities the drawing marks as not visible (group 60 = 1),
+  such as the unused states of a dynamic block, are left out, inside blocks too. Sketches already inserted keep what they
+  have.
+- **Split Body leaves the name on the largest piece** (#40156): a new split of a solid without `keep_name_at` gave the
+  body's name, and everything that refers to the body, to the piece on the plane's front side, however thin. Where a
+  whole solid cuts, the part inside it keeps the name as before; pieces of a surface body go by order. Splits in saved
+  designs keep their pieces. A solidcraft file opens with the name on the piece that has it there, by the rule of the
+  version that saved it.
+- **A body can be given its own mass** (#39806). `body.mass` takes `mass` in kg for one body, and the Physical Material
+  dialog has a field for it: a bought part drawn as a block then weighs what its data sheet says in the properties, the
+  bill of materials, Center of Mass and Measure. Copies made by a pattern, a move or a mirror take it. A mirrored copy
+  of a body left out of the mass now stays out too, also in a component mirrored to the other hand; mirrors in saved
+  designs keep counting. Opening a solidcraft design takes over given masses and bodies left out.
+- **A picked region keeps its shape when a curve comes to cut its outline** (#41105, #41529). A step that picks a region
+  now also records the holes the region had and the closed outlines beside it. When a hole is moved over a plate's edge, or
+  a circle beside the plate grows into it, the plate is built with a notch there; a line drawn across it keeps both halves.
+  The step's warning says what was left out. It failed before with "no profile is bounded by exactly". This is so for
+  every command that takes `profiles`. Steps in saved designs recorded no holes and fail as before; picking the region
+  again records them. Unlike upstream, NuoCAD never takes the profile that shares most of the curves instead: that can be
+  another region.
+- **Surface Match keeps the sheet's other faces** (#36298). Matching one face of a surface body left that face alone; the
+  others now stay, joined to the rebuilt one wherever it still runs along the edge they shared. A warning says where a
+  face came apart, where the rebuilt one crosses another, and where faces were turned over with it.
+  `keep_other_faces: false` leaves the rebuilt face alone. Matches in saved designs keep their result until an edit sets
+  it to true.
+- **Inch STEP files with a compound unit come in at their real size** (#40672). A file whose conversion factor is written
+  as a complex instance came in 25.4 times too small, and so did a foot converted from an inch. Imports in saved designs
+  keep their size. Update Links gives a linked one its real size, also where the file did not change (tick it in the
+  dialog); `keep_units`, or Keep Saved Size there, leaves it as it was, and so does Relink.
+  `component.links` marks such imports `older_units`. For an import without a link, amend its `file.insert_step` with
+  `complex_unit_factors: true`.
+- **A fillet or chamfer stays on its edge when an edit cuts that edge in pieces** (#37729). A second slot across a plate
+  could move a round from the 18 mm piece that was picked to another one, without a word, because the pieces are numbered
+  anew. New fillets and chamfers record where each picked edge lies and which faces it ends at, and stay on that piece.
+  Where that can't be told, as when a slot moves over the picked point or the piece is cut away, the step asks for the
+  edge again; the step's other edges stay where they are. When you edit a fillet or chamfer that is waiting for a lost
+  edge, the dialog says why it is not built, and changing only the size leaves its edges alone until you change the
+  selection. An `amend` reads edge names as the edges are called now with `current_names: true`, as it does body names;
+  without it a name the step recorded keeps its edge, and a warning says so. Fillets and chamfers in saved designs keep
+  going by the name until their edges are changed.
+- **An offset follows a rounded outline that gets a corner** (#43338). When a drag or a dimension gives a rounded outline a
+  sharp corner, its offset now follows, where the edit was refused or the drag stopped. Edits in saved designs replay as
+  they did.
+- **An offset larger than an inside fillet makes a sharp corner** (#41863), where it was refused. If the fillet has room for
+  a copy again later, the edit is refused and says to delete the offset and make it again.
+
+### Fixed (2026-12-31)
+
+- **A step that was left out because OpenCascade crashed on it is tried again when a sketch it builds on is edited.** Its
+  message says to change the step or what it builds on, but only a change of the step itself, or of one before it in the
+  history, brought it back.
+
+### Pin moved to ca999a7d (2026-12-30)
+
+**solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new
+ledger pin, up from `0b976da3` (0.72.0). Nothing is ported in this step; every ported unit was compared and its decision
+is in its ledger row. The ports that follow from it come in their own commits.
+
+- **The sketch solver** is upstream's at the new pin, without patches: upstream has taken both fixes NuoCAD carried
+  (#43035, the curvature at a spline's end, and #43036, one block per offset piece). The module that translates between
+  NuoCAD's requests and upstream's types is called `solidcraft_adapter.rs` now (`upstream.rs` before).
+- **The catalogue:** 1,289 commands, 42 added and none removed; one feature kind was added (116, Convert to NURBS); the
+  design format went from 102 to 108. Of the new ids, 19 come into scope, among them Check Body, Undercuts, Value at a
+  Point, Export Parts and the measurements kept in the design (`measurement.*`, a new namespace).
+- **Ported units:** 320 rows were reconciled with a note and 21 advanced; the 130 compatibility events are decided and
+  cleared. New keys NuoCAD refuses are listed in the overlay's `rejectedModes`.
+- **The triage:** 1,109 merged pull requests in the areas NuoCAD has: 180 to port, 154 NuoCAD does already, 9 that come
+  with the solver, 498 waiting for a feature NuoCAD lacks, 268 irrelevant, listed in
+  `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at ca999a7d".
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons, and the pin facts in the porting
+  guide, `docs/cad-api.md` and `ATTRIBUTION.md`. The theme tokens did not change.
+
 ## v0.20.1 (2026-12-30): saves that no longer lose or damage work
 
 Ported from solidcraft `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: the `overwrite` parameter of `file.save`. The rest is

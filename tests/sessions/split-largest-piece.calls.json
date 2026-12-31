@@ -1,0 +1,17 @@
+{
+  "description": "what NuoCAD took from solidcraft 0.77: a thin slice cut off a block, on the side the plane faces, is the new body and the block keeps its name (#40156), also when a longer slice makes it the smaller piece; a whole body's shape cut out keeps the name, however small; a picture of one body alone is framed on it (#39831); a DXF whose hidden line is not drawn (#37690)",
+  "calls": [
+    {"intent": "a block", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 40, "width": 30, "height": 20, "name": "Block"}}},
+    {"intent": "a slice off its end", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Block", "plane": {"origin": [35, 0, 0], "normal": [1, 0, 0]}, "body_name": "Slice"}}},
+    {"read": "inspect.measure", "tolerance": 1e-6, "params": {"body": "Block"}, "intent": "the block has the name", "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 21000}}]}},
+    {"intent": "the slice longer than the rest: the name stays", "call": {"op": "amend", "stepId": "$1", "params": {"plane": {"origin": [10, 0, 0], "normal": [1, 0, 0]}}}},
+    {"read": "inspect.measure", "tolerance": 1e-6, "params": {"body": "Block"}, "intent": "still on its piece", "expect": {"bodies": [{"name": "Block", "measures": {"volume_mm3": 6000}}]}},
+    {"intent": "a post through the slice's corner", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [36, 26, -5], "length": 10, "width": 10, "height": 30, "operation": "new", "name": "Post"}}},
+    {"intent": "its shape cut out of the slice: the part inside it keeps the name", "call": {"op": "execute", "id": "solid.split_body", "params": {"body": "Slice", "tool": {"body": "Post"}, "body_name": "Rest"}}},
+    {"read": "inspect.measure", "tolerance": 1e-6, "params": {"body": "Slice"}, "intent": "the small part", "expect": {"bodies": [{"name": "Slice", "measures": {"volume_mm3": 320}}]}},
+    {"read": "view.render", "params": {"view": "top", "labels": "bodies", "isolate": ["Block"]}, "intent": "the block alone, in the middle of the picture", "expect": {"labelled": [{"body": "Block", "pixel": [480, 300]}]}},
+    {"intent": "a sketch for a drawing", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "two lines, one of them hidden", "call": {"op": "execute", "id": "sketch.insert_dxf", "params": {"text": "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n60\n1\n10\n0\n20\n3\n11\n10\n21\n3\n0\nLINE\n8\n0\n10\n0\n20\n50\n11\n10\n21\n50\n0\nENDSEC\n0\nEOF\n"}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}}
+  ]
+}

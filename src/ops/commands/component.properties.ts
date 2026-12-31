@@ -10,7 +10,7 @@ import type { Vec3 } from "../../kernel/types.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { bomTypeOf } from "../bom.js";
 import { componentRefused, componentsWithin, resolveComponent } from "../components.js";
-import { addsMass, bodyMaterial, gramsOf } from "../materials.js";
+import { addsMass, bodyMaterial, weightOfBody } from "../materials.js";
 import { componentInstances, instancesWithin, type Instance } from "../occurrences.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, optional, point3, string, text, union, type Infer } from "../schema.js";
@@ -35,6 +35,7 @@ const bodyPropsSchema = object({
   material: string("its physical material (material.assign), else Default"),
   density_g_cm3: nullable(number(), "the material's density; null for open bodies"),
   mass_g: nullable(number(), "grams; null for open bodies"),
+  mass_given: optional(flag("true when it weighs what body.mass gave it, not its volume times the density; else missing")),
 });
 
 export type BodyProps = Infer<typeof bodyPropsSchema>;
@@ -90,10 +91,11 @@ export const componentProperties = defineCommand({
   supported: [
     "component: id, name or 0/\"root\" (default active component)",
     "descendants: include nested child components (default true)",
-    "mass by each body's physical material (material.assign), Default (1.29 g/cm³) for a body without one",
+    "mass by each body's physical material (material.assign), Default (1.29 g/cm³) for a body without one, or the mass it is given (body.mass)",
   ],
   rejected: [
     "about and inertia_g_mm2: the kernel gives no inertia",
+    "about: {point} or {axis} (upstream #40227 at ca999a7d371d)",
     "pending moves (every move is captured: Capture Position is not ported)",
   ],
   check: (p) => {
@@ -176,6 +178,7 @@ export function measurePlaced(doc: ReadContext, scope: ReadonlySet<string>, anch
     const { name: material, density } = bodyMaterial(materials, b.maker);
     for (const place of places) {
       const m = place ? doc.replayer.measurePlaced(b.body, place.world) : doc.replayer.measure(b.body);
+      const weight = m.closed && m.volume_mm3 !== null ? weightOfBody(materials, b.maker, m.volume_mm3) : null;
       bodies.push({
         name: bodyName,
         component: b.component,
@@ -189,12 +192,13 @@ export function measurePlaced(doc: ReadContext, scope: ReadonlySet<string>, anch
         edges: m.edges,
         material,
         density_g_cm3: m.closed ? density : null,
-        mass_g: m.closed && m.volume_mm3 !== null ? gramsOf(m.volume_mm3, density) : null,
+        mass_g: weight && weight.grams,
+        ...(weight?.given ? { mass_given: true } : {}),
       });
-      if (m.closed && m.volume_mm3 !== null && m.center_of_mass !== null) {
+      if (weight && m.volume_mm3 !== null && m.center_of_mass !== null) {
         totalVolume += m.volume_mm3;
-        totalMass += gramsOf(m.volume_mm3, density);
-        weighed.push({ volume: m.volume_mm3, density, center: m.center_of_mass });
+        totalMass += weight.grams;
+        weighed.push({ volume: m.volume_mm3, density: weight.density, center: m.center_of_mass });
       } else {
         openSkipped++;
       }

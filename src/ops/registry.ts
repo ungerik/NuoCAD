@@ -63,6 +63,7 @@ export interface ReadContext {
     | "outlineMesh"
     | "stepText"
     | "meshFile"
+    | "readsOldUnits"
     | "meshSolid"
     | "solveSketch"
     | "distanceBetween"
@@ -150,8 +151,9 @@ export interface BuildContext {
   readonly stepId: string;
   readonly steps: readonly { readonly stepId: string; readonly command: string; readonly params: Readonly<Record<string, unknown>> }[];
   /** NuoCAD's own builders only (file.insert_step; an extension's builder sees it absent): what the STEP asset `asset`
-   *  holds, read once per file (the file is fixed by its hash, so the same values still give the same steps). */
-  readonly stepFile?: (asset: string, up: StepUp) => StepFileInfo | { readonly error: ErrorBase };
+   *  holds, read once per file (the file is fixed by its hash, so the same values still give the same steps). `factors`:
+   *  its units read by their factors (Replayer.stepFile). */
+  readonly stepFile?: (asset: string, up: StepUp, factors: boolean) => StepFileInfo | { readonly error: ErrorBase };
   /** NuoCAD's own builders only (file.insert_mesh): the meshes of the mesh asset `asset` as imported with `options`, done
    *  once per file and options (the file is fixed by its hash). */
   readonly meshFile?: (asset: string, options: MeshImportOptions) => MeshFileInfo | { readonly error: ErrorBase };

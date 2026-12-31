@@ -1032,10 +1032,8 @@ export function nestedMaterial(profiles: readonly Profile[]): Profile[] | null {
 
 /** A point of a region's material (inside `outer`, outside every hole): the middle of the widest stretch a scanline
  *  across it finds, the scanline placed off any vertex a sketch is likely to have. Null for a region too thin to find. */
-function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
-  const lo = Math.min(...outer.map((p) => p[1])), hi = Math.max(...outer.map((p) => p[1]));
-  for (const f of [0.5 + 1e-3 * Math.SQRT2, 0.25 + 1e-3 * Math.SQRT1_2, 0.75 - 1e-3 * Math.SQRT2]) {
-    const y = lo + (hi - lo) * f;
+export function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
+  return widestMiddle(Math.min(...outer.map((p) => p[1])), Math.max(...outer.map((p) => p[1])), (y) => {
     const xs: number[] = [];
     for (const poly of [outer, ...holes]) {
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1043,7 +1041,15 @@ function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])
         if (a[1] > y !== b[1] > y) xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
       }
     }
-    xs.sort((a, b) => a - b);
+    return xs;
+  });
+}
+
+/** The middle of the widest stretch between the outlines (`cross`: where they cross a height), from height `lo` to `hi`. */
+function widestMiddle(lo: number, hi: number, cross: (y: number) => number[]): Vec2 | null {
+  for (const f of [0.5 + 1e-3 * Math.SQRT2, 0.25 + 1e-3 * Math.SQRT1_2, 0.75 - 1e-3 * Math.SQRT2]) {
+    const y = lo + (hi - lo) * f;
+    const xs = cross(y).sort((a, b) => a - b);
     let best: Vec2 | null = null;
     for (let i = 0, w = 0; i + 1 < xs.length; i += 2) if (xs[i + 1]! - xs[i]! > w) (w = xs[i + 1]! - xs[i]!), (best = [(xs[i]! + xs[i + 1]!) / 2, y]);
     if (best) return best;
@@ -1059,15 +1065,20 @@ export function loopPolyline(loop: ProfileLoop): Vec2[] {
     else if (s.kind === "bezier") pts.push(...freePolyline({ pieces: s.pieces, ...(s.weights ? { weights: s.weights } : {}), closed: false }, 0, s.pieces.length).slice(0, -1));
     else if (s.kind === "circle") pts.push(...arcPoly(s.center, s.r, 0, 2 * Math.PI).slice(0, -1));
     else {
-      const r = Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
-      let a0 = Math.atan2(s.from[1] - s.center[1], s.from[0] - s.center[0]);
-      let a1 = Math.atan2(s.to[1] - s.center[1], s.to[0] - s.center[0]);
-      if (s.ccw) while (a1 <= a0) a1 += 2 * Math.PI;
-      else while (a1 >= a0) a1 -= 2 * Math.PI;
+      const r = Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]), [a0, a1] = loopArcAngles(s);
       pts.push(...arcPoly(s.center, r, a0, a1).slice(0, -1));
     }
   }
   return pts;
+}
+
+/** The angles an arc of a loop starts and ends at, in the way it runs. */
+function loopArcAngles(s: Extract<ProfileLoop["segments"][number], { kind: "arc" }>): [number, number] {
+  const a0 = Math.atan2(s.from[1] - s.center[1], s.from[0] - s.center[0]);
+  let a1 = Math.atan2(s.to[1] - s.center[1], s.to[0] - s.center[0]);
+  if (s.ccw) while (a1 <= a0) a1 += 2 * Math.PI;
+  else while (a1 >= a0) a1 -= 2 * Math.PI;
+  return [a0, a1];
 }
 
 function firstId(p: Profile): string {
@@ -1095,7 +1106,8 @@ export function signedArea(poly: readonly Vec2[]): number {
   return a / 2;
 }
 
-function inside(p: Vec2, poly: readonly Vec2[]): boolean {
+/** Whether `p` lies inside the polygon `poly`. */
+export function inside(p: Vec2, poly: readonly Vec2[]): boolean {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i]!, b = poly[j]!;
@@ -1104,6 +1116,58 @@ function inside(p: Vec2, poly: readonly Vec2[]): boolean {
   return hit;
 }
 
+/** What runs up or down all the way, from height `y0` to `y1`, and where it is at a height between them. */
+interface Run {
+  readonly y0: number;
+  readonly y1: number;
+  readonly x: (y: number) => number;
+}
+
+/** A loop's lines and arcs as they are, its free-form curves as their polylines. A polyline of an arc lies up to SAG off
+ *  it, more than a sliver of a profile may be wide. */
+function loopRuns(loop: ProfileLoop): Run[] {
+  const runs: Run[] = [];
+  const line = (a: Vec2, b: Vec2) => runs.push({ y0: a[1], y1: b[1], x: (y) => ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0] });
+  /** An arc, cut at the top and the bottom of its circle: `y0` and `y1` are the heights of its ends. */
+  const arc = (c: Vec2, r: number, a0: number, a1: number, y0: number, y1: number) => {
+    const way = Math.sign(a1 - a0), cuts = [a0];
+    for (let k = Math.ceil((Math.min(a0, a1) - Math.PI / 2) / Math.PI); Math.PI / 2 + k * Math.PI < Math.max(a0, a1); k++) cuts.push(Math.PI / 2 + k * Math.PI);
+    cuts.push(a1);
+    cuts.sort((a, b) => (a - b) * way);
+    cuts.slice(1).forEach((b, i) => {
+      const a = cuts[i]!, height = (n: number) => (n === 0 ? y0 : n === cuts.length - 1 ? y1 : c[1] + r * Math.sign(Math.sin(cuts[n]!)));
+      const side = Math.sign(Math.cos((a + b) / 2));
+      runs.push({ y0: height(i), y1: height(i + 1), x: (y) => c[0] + side * Math.sqrt(Math.max(0, r * r - (y - c[1]) ** 2)) });
+    });
+  };
+  for (const s of loop.segments) {
+    if (s.kind === "line") line(s.from, s.to);
+    else if (s.kind === "circle") arc(s.center, s.r, 0, 2 * Math.PI, s.center[1], s.center[1]);
+    else if (s.kind === "bezier") {
+      const pts = freePolyline({ pieces: s.pieces, ...(s.weights ? { weights: s.weights } : {}), closed: false }, 0, s.pieces.length);
+      for (let i = 1; i < pts.length; i++) line(pts[i - 1]!, pts[i]!);
+    } else {
+      const [a0, a1] = loopArcAngles(s);
+      arc(s.center, Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]), a0, a1, s.from[1], s.to[1]);
+    }
+  }
+  return runs;
+}
+
+/** Where `runs` cross the height `y`. */
+const crossings = (runs: readonly Run[], y: number): number[] => runs.flatMap(({ y0, y1, x }) => (y0 > y !== y1 > y ? [x(y)] : []));
+
+/** `inside` for a loop itself (loopRuns). */
+export function insideLoop(loop: ProfileLoop): (p: Vec2) => boolean {
+  const runs = loopRuns(loop);
+  return (p) => crossings(runs, p[1]).filter((x) => p[0] < x).length % 2 === 1;
+}
+
+/** `interiorPoint` for a profile itself (loopRuns). */
+export function pointInside(p: Pick<Profile, "outer" | "holes">): Vec2 | null {
+  const outer = loopRuns(p.outer), runs = [...outer, ...p.holes.flatMap(loopRuns)];
+  return widestMiddle(Math.min(...outer.map((r) => Math.min(r.y0, r.y1))), Math.max(...outer.map((r) => Math.max(r.y0, r.y1))), (y) => crossings(runs, y));
+}
 
 /** The joins of the profile curves' ends (profile-joins.ts), with the vertex grid moved to match: a joined vertex is
  *  its corner's root, at the corner. */

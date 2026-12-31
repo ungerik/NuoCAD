@@ -735,7 +735,8 @@ filtered, and the names would change on the move.
 - **`isolate`, `hide` and `opacity`** of `screenshot` and `view.render`, applied in that order: some bodies alone (those
   the user hid too), some left out, some drawn at 0 to 100 percent. They take body names and occurrence paths. A
   body's percentage multiplies with those of the places it stands in and with its appearance's own opacity. The design,
-  the user's view and the user's hidden bodies stay as they are, and a standard view still fits the whole design.
+  the user's view and the user's hidden bodies stay as they are. A standard view of some bodies (`isolate`, `hide`) is
+  framed on those it shows since 2026-12-30 (upstream #39831); before, it fitted the whole design.
 - **One derived scene** (`src/view/shown.ts`) that the tab and the software renderer draw, label and pick, so the
   answers are the same in both (`tests/browser-parity.test.ts`, `tests/screenshot-shown.test.ts`). What shows through a
   faded body counts as seen and is labelled; a body the picture leaves out is not listed as `hidden`. `view.pick` in the

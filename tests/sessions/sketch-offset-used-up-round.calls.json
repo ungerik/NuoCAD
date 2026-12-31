@@ -1,0 +1,16 @@
+{
+  "description": "Offset of an outline with a small round at an inside corner (solidcraft 7483efe35b, #41863, #11251): an L, 60 x 40 with 20 mm legs and a 3 mm round, offset 6 mm outward from a pick of the round itself; the round, whose radius the distance uses up, is left out and the copy is six lines with a sharp corner there; an amend to 4 mm moving the corner; an amend to 2 mm, where the round would have room for a copy, refused; undo, redo; a leg's end dragged out, the copy following; the frame extruded.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an L with a gap at its inside corner", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[20, 23], [20, 40], [0, 40], [0, 0], [60, 0], [60, 20], [23, 20]], "connect": false } } },
+    { "intent": "the corner's round, 3 mm", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [23, 23], "start": [20, 23], "end": [23, 20] } } },
+    { "intent": "6 mm outside, picked by the round: a sharp corner in its place", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$2.created.curves.0"], "distance": 6, "side": [50, 35] } } },
+    { "intent": "4 mm, the corner following", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 4 } } },
+    { "intent": "2 mm, where the round would have room for a copy", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 2 } }, "refused": "BadParams" },
+    { "intent": "6 mm again", "call": { "op": "undo" } },
+    { "intent": "4 mm after all", "call": { "op": "redo" } },
+    { "intent": "the end of a leg out, the copy with it", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$1.created.curves.4", "from": [60, 10], "to": [66, 10] } } },
+    { "intent": "done sketching", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a frame round the L", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Frame" } } }
+  ]
+}

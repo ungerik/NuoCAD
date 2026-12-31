@@ -104,8 +104,8 @@ nine solves of two recordings no longer differ, and `sketch-pattern` ends as the
 upstream.
 
 **Two faults fixed, 2026-12-28.** After the go the owner had the two faults of the solver that questions 2 and 4 are about
-reported to solidcraft, and fixed here until solidcraft has the fixes. They are patches in `kernel/sketch/patches`,
-applied when the solver is built ([kernel/README.md](../kernel/README.md)). The answers above stand, and everything else
+reported to solidcraft, and fixed here until solidcraft had the fixes, which it has since `ca999a7d` (2026-12-30). They
+were patches in `kernel/sketch/patches`, applied when the solver is built ([kernel/README.md](../kernel/README.md)). The answers above stand, and everything else
 in this report is as it was measured before the fixes. With them:
 
 | | Before | With the fixes |

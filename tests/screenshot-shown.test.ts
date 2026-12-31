@@ -78,12 +78,34 @@ describe("a screenshot's own isolate, hide and opacity", () => {
     expect(await d.state()).toEqual(before);
   });
 
+  it("frame the bodies the picture shows, not the design (#39831)", async () => {
+    // A speck beside a large part: fitted, it is as large as in a design of its own.
+    const far = { intent: "Far", call: { op: "execute", id: "solid.box", params: { length: 10, width: 10, height: 10, center: [900, 0, 0], operation: "new", name: "Far" } } };
+    const both = served([box("Near", 20, 0), far]), alone = served([far]);
+    const own = (await alone.shoot({})).png;
+    expect((await both.shoot({ isolate: ["Far"] })).png).toEqual(own);
+    expect((await both.shoot({ hide: ["Near"] })).png).toEqual(own);
+    // "fit" keeps the direction; without a view the camera stays where it is.
+    const kept = await both.shoot({ view: undefined, isolate: ["Far"] });
+    expect(kept.png).toEqual(own);
+    const whole = await both.shoot({});
+    expect((await both.shoot({ view: undefined, isolate: ["Far"] })).png).not.toEqual(own);
+    expect((await both.shoot({ view: "fit", isolate: ["Far"] })).png).toEqual(own);
+    // Fading leaves nothing out, and the next view frames the design again.
+    const faded = await both.shoot({ opacity: [{ percent: 100, bodies: ["Near"] }] });
+    expect(faded.png).toEqual(whole.png);
+    // A picture of nothing frames what the design would.
+    await both.shoot({ hide: ["Near", "Far"] });
+    expect((await both.shoot({ view: undefined })).png).toEqual(whole.png);
+  });
+
   it("blend a faded body at its percentage over what is behind it", async () => {
     // The middle of the top faces, both flat and lit alike: at 25% over the same colour nothing changes there, beside
     // the rear box a quarter of the cover's colour over the background.
+    // A view frames what a picture shows, so the later ones keep the first one's camera.
     const at = async (extra: Record<string, unknown>, x: number, y: number) => pixel((await d.shoot(extra)).png, x, y);
     const beside = [160 + 70, 100] as const; // on Front alone: 30 mm wide where Rear is 18
-    const cover = await at({}, ...beside), back = await at({ hide: ["Front"] }, ...beside);
+    const cover = await at({}, ...beside), back = await at({ view: undefined, hide: ["Front"] }, ...beside);
     expect(cover).not.toEqual(back);
     for (const percent of [25, 60]) {
       const got = await at({ opacity: [{ percent, bodies: ["Front"] }] }, ...beside);
@@ -92,7 +114,7 @@ describe("a screenshot's own isolate, hide and opacity", () => {
       for (let k = 0; k < 3; k++) expect(got[k]! - cover[k]!, `${percent}% ${k}`).toBeCloseTo((back[k]! - cover[k]!) * through, -1);
     }
     // 100 is as the appearance says, 0 is not drawn, and the last word on a body counts.
-    const plain = await d.shoot({}), gone = await d.shoot({ hide: ["Front"] });
+    const plain = await d.shoot({}), gone = await d.shoot({ view: undefined, hide: ["Front"] });
     expect((await d.shoot({ opacity: [{ percent: 100, bodies: ["Front"] }] })).png).toEqual(plain.png);
     expect((await d.shoot({ opacity: [{ percent: 0, bodies: ["Front"] }] })).png).toEqual(gone.png);
     expect((await d.shoot({ opacity: [{ percent: 0, bodies: ["Front"] }, { percent: 100, bodies: ["Front"] }] })).png).toEqual(plain.png);
@@ -104,7 +126,7 @@ describe("a screenshot's own isolate, hide and opacity", () => {
       const png = (await d.shoot(extra)).png;
       return Math.min(...Array.from({ length: 21 }, (_, i) => pixel(png, 200 + i, 100)[0]!));
     };
-    const open = await darkest({ hide: ["Front"] }), cover = await darkest({});
+    const cover = await darkest({}), open = await darkest({ view: undefined, hide: ["Front"] });
     expect(open).toBeLessThan(cover - 100);
     expect(cover - (await darkest({ opacity: [{ percent: 95, bodies: ["Front"] }] }))).toBeLessThan(5);
   });

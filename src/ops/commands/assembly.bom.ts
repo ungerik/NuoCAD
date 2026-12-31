@@ -6,7 +6,7 @@ import { ROOT_COMPONENT } from "../../log/document.js";
 import { bomCsv, bomList, GROUPS, rowsJson, VIEWS, type BomBody, type Group, type View } from "../bom.js";
 import { resolveComponent } from "../components.js";
 import type { ErrorBase } from "../errors.js";
-import { addsMass, bodyMaterial, gramsOf } from "../materials.js";
+import { addsMass, bodyMaterial, weightOfBody } from "../materials.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, union, type Infer, type Schema } from "../schema.js";
 
@@ -90,13 +90,14 @@ export const assemblyBom = defineCommand({
     const { materials } = doc.state;
     const guessed = new Set<string>(), leftOut = new Set<string>();
     const bodies = new Map([...doc.state.bodies].map(([name, b]): [string, BomBody] => {
-      const { name: material, density, assigned } = bodyMaterial(materials, b.maker);
+      const { name: material, assigned } = bodyMaterial(materials, b.maker);
       const grams = () => {
         if (!addsMass(materials, b.maker)) return leftOut.add(name), 0;
         const { closed, volume_mm3: v } = doc.replayer.measure(b.body);
         if (!closed || v === null || v < 0) return null;
-        if (!assigned) guessed.add(name);
-        return gramsOf(v, density);
+        const { grams: weight, given } = weightOfBody(materials, b.maker, v);
+        if (!assigned && !given) guessed.add(name);
+        return weight;
       };
       return [name, { component: b.component, material, grams }];
     }));

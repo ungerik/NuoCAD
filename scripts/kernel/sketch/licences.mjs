@@ -85,8 +85,9 @@ function plain(html, here) {
 const out = [
   `What is in nuocad-sketch.wasm, sketch solver ${id}`,
   "",
-  "The file is the sketch solver of solidcraft (https://github.com/tangency-labs/solidcraft), changed by the patches in the",
-  "folder kernel/sketch/patches of NuoCAD (https://github.com/ungerik/NuoCAD), behind NuoCAD's own requests. Its parts:",
+  "The file is the sketch solver of solidcraft (https://github.com/tangency-labs/solidcraft), with the changes that patches in",
+  "the folder kernel/sketch/patches of NuoCAD (https://github.com/ungerik/NuoCAD) make, if there are any, behind NuoCAD's own",
+  "requests. Its parts:",
   "",
   ...parts.map((p, i) => `${String(i + 1).padStart(3)}. ${p.name}\n     ${p.licence}`),
 ];

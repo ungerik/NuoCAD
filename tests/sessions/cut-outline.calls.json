@@ -1,0 +1,235 @@
+{
+  "description": "A picked region whose outline is cut later (upstream #41105 and #41529 at ca999a7d): a plate with a hole and a disc beside it, extruded by a point pick. The hole moved over the plate's edge leaves a notch, the disc grown into the plate cuts another, a line drawn across keeps both halves, and each says so in the extrude's warning; moved back, the plate is whole again.",
+  "calls": [
+    {
+      "intent": "where the hole is",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "X",
+          "expression": "30 mm"
+        }
+      }
+    },
+    {
+      "intent": "how large the disc beside the plate is",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "r",
+          "expression": "6 mm"
+        }
+      }
+    },
+    {
+      "intent": "a sketch for the plate",
+      "call": {
+        "op": "execute",
+        "id": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Outline"
+        }
+      }
+    },
+    {
+      "intent": "the plate's outline",
+      "call": {
+        "op": "execute",
+        "id": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            0,
+            0
+          ],
+          "p1": [
+            40,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "intent": "its hole",
+      "call": {
+        "op": "execute",
+        "id": "sketch.circle.center",
+        "params": {
+          "center": [
+            30,
+            10
+          ],
+          "radius": 4
+        }
+      }
+    },
+    {
+      "intent": "the disc beside it",
+      "call": {
+        "op": "execute",
+        "id": "sketch.circle.center",
+        "params": {
+          "center": [
+            -8,
+            10
+          ],
+          "radius": 6
+        }
+      }
+    },
+    {
+      "intent": "the hole X from the origin",
+      "call": {
+        "op": "execute",
+        "id": "sketch.dimension",
+        "params": {
+          "entities": [
+            "origin",
+            "c1.center"
+          ],
+          "type": "distance_x",
+          "value": "X"
+        }
+      }
+    },
+    {
+      "intent": "and 10 mm up",
+      "call": {
+        "op": "execute",
+        "id": "sketch.dimension",
+        "params": {
+          "entities": [
+            "origin",
+            "c1.center"
+          ],
+          "type": "distance_y",
+          "value": "10 mm"
+        }
+      }
+    },
+    {
+      "intent": "the disc's size",
+      "call": {
+        "op": "execute",
+        "id": "sketch.dimension",
+        "params": {
+          "entities": [
+            "c2"
+          ],
+          "type": "diameter",
+          "value": "2 * r"
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "execute",
+        "id": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the plate, picked by a point",
+      "call": {
+        "op": "execute",
+        "id": "solid.extrude",
+        "params": {
+          "distance": 10,
+          "profiles": [
+            {
+              "point": [
+                20,
+                10
+              ]
+            }
+          ],
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "the hole over the right edge: a notch",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "X",
+          "expression": "38 mm"
+        }
+      }
+    },
+    {
+      "intent": "the disc grows into the left edge: a second notch",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "r",
+          "expression": "11 mm"
+        }
+      }
+    },
+    {
+      "intent": "the sketch again",
+      "call": {
+        "op": "execute",
+        "id": "sketch.edit",
+        "params": {
+          "sketch": "Outline"
+        }
+      }
+    },
+    {
+      "intent": "a line across the plate",
+      "call": {
+        "op": "execute",
+        "id": "sketch.line",
+        "params": {
+          "points": [
+            [
+              20,
+              0
+            ],
+            [
+              20,
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done: both halves are the plate",
+      "call": {
+        "op": "execute",
+        "id": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the hole back in the plate",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "X",
+          "expression": "30 mm"
+        }
+      }
+    },
+    {
+      "intent": "and the disc small again",
+      "call": {
+        "op": "execute",
+        "id": "parameters.change",
+        "params": {
+          "name": "r",
+          "expression": "6 mm"
+        }
+      }
+    }
+  ]
+}

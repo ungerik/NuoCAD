@@ -488,11 +488,12 @@ describe("hostile params: component.apply_link_update (extensions plan A3a, NuoC
   });
   it("component.apply_link_update: every key, item key and bare value, every hostile value: a typed result", () => {
     const keys = Object.keys(schema.properties);
-    expect(keys).toEqual(["updates"]);
+    expect(keys).toEqual(["updates", "keep_units"]);
     const itemKeys = ["step", "path", "link", "body_index"];
     const problems = sendAll("component.apply_link_update", linked, (send) => {
       for (const v of HOSTILE) {
         send({ updates: v });
+        send({ ...seed(), keep_units: v });
         send(v);
         for (const k of itemKeys) send({ updates: [{ ...seed().updates[0], [k]: v }] });
         for (const k of ["file", "relative", "handle"]) send({ updates: [{ ...seed().updates[0], link: { file: "part.step", [k]: v } }] });

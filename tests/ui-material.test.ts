@@ -10,7 +10,7 @@ import { disabledReason, showComponentProperties, start, toggleInMass } from "..
 import { centerText, newCenterOfMassDialog } from "../src/ui/centerOfMass.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { pickBody } from "../src/ui/dialogs/bodyPicks.js";
-import { assignsNothing, draftCall, duplicateDraft, editDraft, listBehind, materialCall, newDraft, newMaterialDialog, parseDensity, shownMaterial, targetBodies, type MaterialState } from "../src/ui/materialDialog.js";
+import { assignsNothing, draftCall, duplicateDraft, editDraft, listBehind, materialCall, newDraft, newMaterialDialog, ownMassCall, parseDensity, parseMass, shownMaterial, targetBodies, type MaterialState } from "../src/ui/materialDialog.js";
 import { useStore } from "../src/ui/store.js";
 import { massText, readWeights, type Weights } from "../src/ui/weights.js";
 import { connected, mutated } from "./ui-support.js";
@@ -263,6 +263,46 @@ describe("Mass in the app", () => {
     await start("body.mass");
     await showComponentProperties("root");
     expect(useStore.getState().status!.text).toContain("mass 2.58 g");
+  });
+
+  it("gives one body its own mass in the Physical Material dialog, shows it, and takes it away", async () => {
+    await two();
+    expect([parseMass("0.25"), parseMass("250 g"), parseMass("2e-3 kg"), parseMass("0"), parseMass("-1"), parseMass("heavy"), parseMass("2e9")]).toEqual([0.25, 0.25, 0.002, null, null, null, null]);
+    useStore.getState().openDialog(newMaterialDialog([{ kind: "body", body: "Base" }]));
+    const page = mounted();
+    const type = (value: string) => act(() => {
+      const el = document.querySelector<HTMLInputElement>('input[aria-label="Own mass"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    try {
+      await page.wait(() => page.text().includes("Own mass"));
+      type("none");
+      page.click("Set");
+      expect(useStore.getState().dialogError).toContain("in kg");
+      type("0.25");
+      page.click("Set");
+      await page.wait(() => page.text().includes("250.00 g (own mass)"));
+      // Its material weighs nothing in, so it is no guess; another material leaves the mass as given.
+      expect(page.text()).not.toContain("No material given");
+      page.pick("Material", "Steel");
+      await page.wait(() => page.text().includes("7.85 g/cm³"));
+      expect(page.text()).toContain("250.00 g (own mass)");
+      const base = (await weights()).bodies.get("Base")!;
+      expect(base).toMatchObject({ mass: 250, given: true, out: false });
+      expect(ownMassCall(base, "250 g")).toBeNull();
+      type("");
+      page.click("Set");
+      await page.wait(() => !page.text().includes("(own mass)"));
+      expect((await weights()).bodies.get("Base")).toMatchObject({ given: false, mass: expect.closeTo(1.29, 9) });
+      // Several bodies have no one mass to give.
+      act(() => useStore.getState().openDialog(newMaterialDialog([{ kind: "body", body: "Base" }, { kind: "body", body: "Lid" }])));
+      await page.wait(() => page.text().includes("Together"));
+      expect(page.text()).not.toContain("Own mass");
+    } finally {
+      page.close();
+      useStore.getState().openDialog(null);
+    }
   });
 
   it("counts a surface body and a solid again together", async () => {

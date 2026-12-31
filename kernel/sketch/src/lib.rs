@@ -5,9 +5,9 @@
 
 mod fault;
 mod freedoms;
+mod solidcraft_adapter;
 mod solve;
 mod trace;
-mod upstream;
 
 use fault::Fault;
 use nuocad_kernel_api::{DebugRecord, Done, Failure, History, Panic, Refusal, Sketch, SketchBuildInfo, SketchRequest, Spent};

@@ -8,12 +8,14 @@
 // picture's labels do (upstream: its first place alone); one place is named by its world name, "Block (Bracket:2)", or
 // by its occurrence path. `hide` takes bodies and paths only, not sketches, planes or the origin.
 
+import type { Vec3 } from "../kernel/types.js";
 import { ViewRefused, type BodyTargets, type PictureShown } from "../mcp/view.js";
 import { furtherNames } from "../ops/worldBodies.js";
 import { clip } from "../ops/errors.js";
 import type { BodyView } from "../runtime/protocol.js";
 import { pictureSection } from "./pictureSection.js";
-import type { ViewScene } from "./scene.js";
+import { meshBox } from "./planes.js";
+import type { Bounds, ViewScene } from "./scene.js";
 
 /** A body where it is drawn: one of its component's places. */
 interface Drawn {
@@ -104,4 +106,19 @@ export function pictureScene(s: ViewScene, shown: PictureShown | undefined, leni
   const hides = new Set(all.filter(hide).map((d) => d.view.name));
   const users = (n: string) => !isolated && s.hiddenBodies.has(n) && !hides.has(n);
   return { ...s, snapshot: { ...snap, bodies }, hiddenBodies: new Set(gone), picture: { leftOut: new Set(gone.filter((n) => !users(n))), without: new Set(snap.bodies.filter((b) => !kept.has(b))), isolated: !!isolated, faded } };
+}
+
+/** What a view that is fitted for a picture frames: the bodies it shows, each where it stands, when it isolates or hides
+ *  some, else all that is drawn (`all`). `s` is the picture's scene and `meshes` the design's, which no section has cut.
+ *  A picture left without a body frames what the design would. (Upstream view.rs `picture_fit`, #39831 at
+ *  ca999a7d371d.) */
+export function pictureBounds(s: ViewScene, shown: PictureShown | undefined, meshes: ViewScene["meshes"], all: Bounds | null): Bounds | null {
+  if (!shown?.isolate && !shown?.hide) return all;
+  const boxes = (s.snapshot?.bodies ?? []).flatMap((b) => {
+    const mesh = meshes.get(b.meshId), box = mesh && meshBox(mesh);
+    return box ? [box] : [];
+  });
+  if (!boxes.length) return all;
+  const side = (pick: (...n: number[]) => number, k: "min" | "max"): Vec3 => [0, 1, 2].map((i) => boxes.map((b) => b[k][i]!).reduce((a, b) => pick(a, b))) as unknown as Vec3;
+  return { min: side(Math.min, "min"), max: side(Math.max, "max") };
 }

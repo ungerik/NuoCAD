@@ -200,7 +200,7 @@ export const inspectParameterVariants = defineCommand({
   params: variantsParams,
   result: variantsResult,
   supported: ["variants (1 to 12: name, and set of 1 to 16 existing parameters, each a number or an expression)", "baseline: the design as it is"],
-  rejected: ["mass_g (not worked out for a candidate yet; inspect.center_of_mass weighs the design as it is)", "joints_lost, joints_flipped (joints not ported)", "folded (the solver does not report it)"],
+  rejected: ["mass_g (not worked out for a candidate yet; inspect.center_of_mass weighs the design as it is)", "joints_lost, joints_flipped (joints not ported)", "folded (the solver does not report it)", "suppress in a variant (upstream #43841 at ca999a7d371d)"],
   check: (p) => {
     const seen = new Set<string>();
     for (const [i, v] of p.variants.entries()) {

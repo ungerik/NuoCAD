@@ -197,6 +197,9 @@ export function dxfLeavesPlane(text: string): boolean {
       const end = nextEntity(at + 1);
       const body = groups.slice(at + 1, end);
       at = end;
+      // A hidden entity (group 60 of 1, upstream #37690); a hidden polyline's vertices are records of their own, which no
+      // branch below reads.
+      if (num(body, 60) === 1) continue;
       if (name === "LINE") {
         const a: V3 = [num(body, 10), num(body, 20), num(body, 30)], b: V3 = [num(body, 11), num(body, 21), num(body, 31)];
         if (finite(a) && finite(b) && !within(a, b, 1e-12)) take([a, b]);

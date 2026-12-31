@@ -27,6 +27,7 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { isKeptPick, keptPicks, pickedOutlines, regionPieces, type KeptPick } from "../sketch/profileFallback.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
@@ -42,7 +43,7 @@ import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { fullRoundError, isFullRound } from "./fullRound.js";
 import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
 import { shellOptions } from "./shell.js";
-import { MAX_SPLIT_PIECES, parseSplitPlane, recordedGroups, recordedPieces, splitBodyError, splitBy, splitGroups, splitPiece, splitRefList, turnedRound, type SplitPiece } from "./splitbody.js";
+import { largestFirst, MAX_SPLIT_PIECES, parseSplitPlane, recordedGroups, recordedPieces, splitBodyError, splitBy, splitGroups, splitPiece, splitRefList, turnedRound, type SplitPiece } from "./splitbody.js";
 import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, namesFaces, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
@@ -64,6 +65,7 @@ import { placedPiece as pieceAt, reversePieces, tangentChain } from "./datumPath
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedChain, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
+import { roundedOutlines } from "../sketch/offset.js";
 import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
@@ -74,13 +76,16 @@ import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCo
 import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
-import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyLeftOut, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
+import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
+import { matchInSheet } from "./matchSheet.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
 import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
+import { stepUnits } from "./stepUnits.js";
+import { edgeKey, edgeMeant, edgePlace, placeFor, recordedPlaces, type EdgeMate, type EdgePlace } from "./edgePlaces.js";
 import { heldRefs, parseSources, type PickedFace, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, framePoint, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
@@ -198,6 +203,12 @@ export interface StepResult {
    *  faces as they stood before it (also of a step that failed); `prefixed`: the roles it names with the maker's id before
    *  them (`<maker>:top` for `top`), as a boolean leaves them. */
   readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
+  /** A fillet or chamfer that found a picked edge under another name than it was picked by (edgePlaces.ts): the names its
+   *  edges have now, in the picks' order. Absent when they are those it recorded. */
+  readonly edges?: readonly EntityRef[];
+  /** A fillet or chamfer that is not built: which of its picks, by their place in the list, name no edge that is found.
+   *  `unknown` where the kernel failed on looking for them. */
+  readonly edgesLost?: readonly number[] | "unknown";
   /** A step that lists steps whose bodies it takes (featureBodies.ts): the bodies it took from each. */
   readonly taken?: readonly FeatureBodies[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -605,6 +616,9 @@ interface Ctx {
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
 export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly notes: readonly string[]; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
+/** What a STEP file reads otherwise with its units' factors (Replayer.unitsRead). */
+export type UnitsRead = "shapes" | "placements" | null;
+
 /** A sketch as it was last solved (Replayer.lastSolved), and what holds it (heldBy). */
 interface LastSolved {
   readonly model: SketchModel;
@@ -678,6 +692,8 @@ export class Replayer {
    *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
    *  read from the text alone) so an import's part properties never make the kernel read a file again. */
   private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
+  /** What each STEP asset reads otherwise with its units' factors (unitsRead). */
+  private readonly unitReads = new Map<string, UnitsRead>();
 
   /** The checks a call runs on a step's values (cadops.ts loadedParamsError), run on the numbers a step's expressions come
    *  to: a parameter change that takes a value out of its range fails the step, as the call would be refused. */
@@ -756,10 +772,32 @@ export class Replayer {
     this.assetBytes = bytes;
   }
 
+  /** What of the STEP asset `name` reads otherwise once its units are read by their factors (stepUnits.ts, upstream
+   *  #40672): the shapes' sizes, only the placements, or nothing (most files). */
+  unitsRead(name: string): UnitsRead {
+    const known = this.unitReads.get(name);
+    if (known !== undefined) return known;
+    const bytes = this.assetBytes(name);
+    if (!bytes) return null;
+    const units = stepUnits(bytes);
+    const read = units && (units.shapes ? "shapes" : "placements");
+    this.unitReads.set(name, read);
+    return read;
+  }
+
+  /** Whether an import with `params` reads its file's units as builds before upstream's #40672 did, where that gives its
+   *  bodies another size. */
+  readsOldUnits(params: Readonly<Record<string, unknown>>): boolean {
+    return params["complex_unit_factors"] !== true && this.unitsRead(String(params["path"])) === "shapes";
+  }
+
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
-   *  design holds no such asset or the kernel cannot read it. */
-  stepFile(name: string, up: StepUp, frame: StepFrame = "file"): StepFileRead | { readonly error: string } {
-    const key = `${name}\u0000${up}\u0000${frame}`;
+   *  design holds no such asset or the kernel cannot read it. `factors`: its units read by their factors, as an import
+   *  that records `complex_unit_factors` reads them; false: as builds before upstream's #40672 did. */
+  stepFile(name: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string } {
+    // Most files read the same either way: one read serves old and new imports.
+    const anew = factors && this.unitsRead(name) !== null;
+    const key = `${name}\u0000${up}\u0000${frame}${anew ? "\u0000factors" : ""}`;
     const known = this.stepReads.get(key);
     if (known) {
       // Most recently used last, so the oldest goes first.
@@ -767,8 +805,10 @@ export class Replayer {
       this.stepReads.set(key, known);
       return known;
     }
-    const bytes = this.assetBytes(name);
-    if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    const file = this.assetBytes(name);
+    if (!file) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    const units = anew ? stepUnits(file) : null;
+    const bytes = units?.bytes ?? file;
     let read: StepFileRead | { readonly error: string };
     try {
       const shapes = this.kernel.readStep(bytes, up, frame);
@@ -783,7 +823,7 @@ export class Replayer {
       // The product tree, in the file frame (where the kernel's placements are the file's): the plan an import follows.
       let plan: StepFileRead["plan"] = null;
       if (frame === "file") {
-        const tree = readStepAssembly(bytes);
+        const tree = readStepAssembly(bytes, units?.lengths);
         plan = tree && !("error" in tree) ? stepAssemblyPlan(tree, shapes.shapes.map((x) => x.entity), shapes.shapes.map((x) => x.location)) : tree;
       }
       // The free curves OCCT made edges of are said by name, not counted again among the loose ones.
@@ -839,6 +879,7 @@ export class Replayer {
     for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
     for (const key of [...this.meshReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.meshReads.delete(key);
     this.stepRoots.delete(name);
+    this.unitReads.delete(name);
   }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
@@ -938,16 +979,17 @@ export class Replayer {
         paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
       }
     }
-    // A key of what the first `n` steps, the parameters and the resolutions of conflicts are, which is what a step can read:
-    // made only after a crash.
+    // A key of what the steps run so far, the parameters and the resolutions of conflicts are, which is what a step can read:
+    // an edit of a sketch is logged after the step that builds on it and runs before it. Made only after a crash.
     const befores: string[] = [];
-    const before = (n: number): string => {
+    const before = (): string => {
       if (!befores.length) befores.push(hash([folded.steps.filter((s) => isParameterCommand(s.command) && !folded.retracted.has(s.stepId)).map((s) => s.params), [...folded.resolutions]]));
-      for (let i = befores.length; i <= n; i++) {
-        const s = folded.steps[i - 1]!;
-        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, folded.retracted.has(s.stepId)]));
+      const ran = [...results.keys()];
+      for (let i = befores.length; i <= ran.length; i++) {
+        const s = folded.steps[ctx.order.get(ran[i - 1]!)!]!;
+        befores.push(hash([befores[i - 1], s.stepId, s.command, s.params, s.decided ?? null, folded.retracted.has(s.stepId)]));
       }
-      return befores[n]!;
+      return befores[ran.length]!;
     };
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -966,9 +1008,10 @@ export class Replayer {
           const given = "step" in evaluated && featureIds(step.command, step.params) && !outOfScope(step, folded, ctx) ? this.withFeatureBodies(evaluated.step, folded, ctx, results) : null;
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
-          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before(ctx.order.get(step.stepId)!)])}`;
+          const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before()])}`;
           r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
-          const unseen = r.result.status === "ok" ? this.touchNote("step" in evaluated ? evaluated.step : step, ctx) : null;
+          const noted = "step" in evaluated ? evaluated.step : step;
+          const unseen = r.result.status === "ok" ? [this.touchNote(noted, ctx), ...this.pieceNotes(noted, folded, ctx)].filter(Boolean).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
           if (unseen || notes.length) r = { ...r, result: { ...r.result, warning: [...notes, r.result.warning, unseen].filter(Boolean).join("; ") } };
           if (given && "step" in given && given.taken.length) r = { ...r, result: { ...r.result, taken: given.taken } };
@@ -976,6 +1019,17 @@ export class Replayer {
       } catch (e) {
         // A step never throws out of replay: it lands as failed.
         r = stepFailed(step, describe(e));
+      }
+      if (EDGE_BLENDS.has(step.command) && ["failed", "skipped", "conflict"].includes(r.result.status)) {
+        // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
+        const own = () => `edges of step ${hash([step.stepId, step.command, step.params, step.decided ?? null, before()])}`;
+        try {
+          const now = this.crashes.knows(own) ? { edgesLost: "unknown" as const } : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
+          if (now) r = { ...r, result: { ...r.result, ...now } };
+        } catch {
+          // They stay as they were picked; the step says already why it is not built.
+          r = { ...r, result: { ...r.result, edgesLost: "unknown" } };
+        }
       }
       if (r.openSketch !== undefined) ctx.openSketch = r.openSketch;
       results.set(step.stepId, r.result);
@@ -1924,7 +1978,11 @@ export class Replayer {
     if (taken && taken.maker !== step.stepId) return stepFailed(step, `a body named ${name} exists already`);
     const m = ownReflection(axis);
     ctx.copied.set(step.stepId, maker);
-    materialsAt(ctx, step.stepId, (t) => addSeed(t, step.stepId, maker));
+    materialsAt(ctx, step.stepId, (t) => {
+      addSeed(t, step.stepId, maker);
+      // As a mirrored body's copy: left out where its source was when the step landed; one saved before that counts.
+      copyMass(t, { maker: step.stepId, name }, maker, step.decided?.["left_out"] === true);
+    });
     const topology = ctx.topologyOf.get(source.body);
     const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
     return this.buildBody(step, ctx, key, name, step.stepId, () => {
@@ -2091,7 +2149,8 @@ export class Replayer {
       }));
       if (made.result.status === "ok") {
         this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
-        if (!mirror) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, { maker: step.stepId, name }, source.maker));
+        // A mirror saved before #39806 was ported counts though its body is left out; one landed since says otherwise.
+        materialsAt(ctx, step.stepId, (t) => copyMass(t, { maker: step.stepId, name }, source.maker, !mirror || step.decided?.["left_out"] === true));
       }
       return made;
     }
@@ -2207,7 +2266,7 @@ export class Replayer {
     if (made.result.status !== "ok") return made;
     copies.forEach((c, k) => this.patternCopyCarries(ctx, step, bodies[c.source]!, c, moves[k]!));
     // Copies of several bodies joined with each other are of no one of them, and count; so do those of a pattern of features.
-    if (!join || bodies.length === 1) for (const c of copies) if (ctx.bodies.get(c.name)?.maker === c.maker) materialsAt(ctx, step.stepId, (t) => copyLeftOut(t, c, bodies[c.source]!.maker));
+    if (!join || bodies.length === 1) for (const c of copies) if (ctx.bodies.get(c.name)?.maker === c.maker) materialsAt(ctx, step.stepId, (t) => copyMass(t, c, bodies[c.source]!.maker));
     this.joinedKeepThreads(ctx, step, bodies);
     return made;
   }
@@ -3692,6 +3751,8 @@ export class Replayer {
         // `frame: part` (an assembly's import, step A1's placements): the body in its own part's frame, placed by its
         // component; otherwise where the file places it.
         const frame = p["frame"] ?? "file";
+        // How it reads the file's units, as the step records it: a step made before upstream's #40672 keeps its size.
+        const factors = p["complex_unit_factors"] === true;
         if (typeof path !== "string") return stepFailed(base, "path must name a STEP asset of the design (assets/<sha256>.step)");
         if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "solid must be a whole number of at least 1");
         if (up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
@@ -3706,8 +3767,8 @@ export class Replayer {
         // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
         // of more imports than the read cache holds would read them all again on every change otherwise).
         // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined]), [name], () => {
-          const read = this.stepFile(path, up, frame);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined, ...(factors ? ["factors"] : [])]), [name], () => {
+          const read = this.stepFile(path, up, frame, factors);
           if ("error" in read) throw new Error(read.error);
           const shape = read.shapes[k - 1];
           if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);
@@ -3921,23 +3982,15 @@ export class Replayer {
         const parsed = parseFilletEdges(p["edges"]);
         if (!parsed) return stepFailed(base, "edges must be a list of {step, role|index} references or {all: <step>}");
         const { refs, all } = parsed;
-        // Index picks round the edges they named when the step landed (edgeDecision).
-        const named = step.decided?.["edges"];
-        const decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
+        // A retract that answers a conflict drops the fillet: its consumers then see it off the path.
+        if (refs.some((ref) => "retract" in (folded.resolutions.get(conflictKey(step.stepId, ref)) ?? {}))) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        const { effective, renamed, untold } = this.blendPicks(step, folded, ctx, refs, all);
         const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => ({
           result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
         });
-        // Resolutions first: a retract drops the fillet (its consumers then see it off the path), a rebind
-        // replaces the reference it answers.
-        const effective: EntityRef[] = [];
-        for (const [i, ref] of refs.entries()) {
-          const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
-          if (resolution && "retract" in resolution) {
-            ctx.onPath.delete(step.stepId);
-            return stepRetracted(base);
-          }
-          effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : (decided?.[i] ?? ref));
-        }
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
         for (let i = 0; i < refs.length; i++) {
           const eff = effective[i]!;
@@ -3946,6 +3999,10 @@ export class Replayer {
         const stepIds = [...new Set(effective.map((r) => r.step))];
         for (const id of stepIds) {
           if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
+        }
+        if (untold.length) {
+          const eff = effective[untold[0]!]!;
+          return conflictOf(refs[untold[0]!]!, ctx.bodyOfStep.get(eff.step)!.parts.flatMap((x) => x.topology.edges.map((e) => e.role)), `edge ${eff.role} of step ${eff.step} may be another edge than the one picked: the step has several edges of that name now, and an edit can number them anew. Pick the edge again`);
         }
         // Each step's body as its later moves carried it (builtAt), edge and body alike.
         const moved = new Map(stepIds.map((id) => [id, this.builtAt(ctx, id, step.stepId)!]));
@@ -3983,7 +4040,7 @@ export class Replayer {
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
         // The body too: one step may have changed several, and {all} of another one is the same but for that.
         const key = hash([step.stepId, chamfer ? chamfer.size : radius, all ? "all" : mids, namedBy, current.maker, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
-        return this.buildBody(step, ctx, key, part.name, current.maker, () => {
+        const built = this.buildBody(step, ctx, key, part.name, current.maker, () => {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
@@ -3993,10 +4050,45 @@ export class Replayer {
             : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
           return { body: made.body, topology: made.topology, ...(made.notices ? { warning: made.notices.map((n) => n.detail).join("; ") } : {}), applied: [{ kind: "blend", label: step.stepId, component: current.component, body: current.maker, size: chamfer ? chamfer.size : (radius as number), mids: all ? "all" : mids }] };
         });
+        return renamed ? { result: { ...built.result, edges: effective } } : built;
       }
       default:
         return stepFailed(base, `no evaluator for ${step.command}`);
     }
+  }
+
+  /** What the picks `refs` of a blend mean: a rebind that answers one, an index pick by the edge it named when the step landed
+   *  (edgeDecision), and each edge by the name it has now (`renamed`: another than it was picked by), as an edit can cut an
+   *  edge in more or fewer pieces, numbered anew. `untold`: the picks of which that can't be told. */
+  private blendPicks(step: FoldedStep, folded: Folded, ctx: Ctx, refs: readonly EntityRef[], all: boolean): { readonly effective: EntityRef[]; readonly renamed: boolean; readonly untold: readonly number[] } {
+    const named = step.decided?.["edges"], decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
+    const recorded = recordedPlaces(step.decided, refs.length);
+    const untold: number[] = [];
+    let renamed = false;
+    const effective = refs.map((ref, i): EntityRef => {
+      const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
+      const rebound = resolution && "rebind" in resolution ? resolution : null;
+      if (all) return rebound ? { step: rebound.rebind.step } : (decided?.[i] ?? ref);
+      const eff = rebound?.rebind ?? decided?.[i] ?? ref, place = placeFor(eff, rebound ? rebound.edge_place : recorded[i]);
+      const built = ctx.onPath.has(eff.step) ? ctx.bodyOfStep.get(eff.step) : undefined;
+      if (!place || !built) return eff;
+      const role = this.edgeRoleOf(built.parts, place);
+      if (role === null) untold.push(i);
+      if (role === null || role === eff.role) return eff;
+      renamed = true;
+      return { step: eff.step, role };
+    });
+    return { effective, renamed, untold };
+  }
+
+  /** The edges of a blend that is not built by the names they have now, where another than one was picked by, and which of
+   *  them are not found; null where it names none. */
+  private presentEdges(step: FoldedStep, folded: Folded, ctx: Ctx): Pick<StepResult, "edges" | "edgesLost"> | null {
+    const parsed = isFullRound(step.command, step.params) ? null : parseFilletEdges(step.params["edges"]);
+    if (!parsed || parsed.all) return null;
+    const { effective, renamed, untold } = this.blendPicks(step, folded, ctx, parsed.refs, false);
+    const edgesLost = effective.flatMap((ref, i) => (untold.includes(i) || !hasEdge(ctx.bodyOfStep.get(ref.step)?.parts ?? [], ref) ? [i] : []));
+    return { ...(renamed ? { edges: effective } : {}), ...(edgesLost.length ? { edgesLost } : {}) };
   }
 
   /**
@@ -4429,14 +4521,23 @@ export class Replayer {
         if ("result" in chain) return chain;
         if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
         const asSaved = step.decided?.["keeps_cuts"] !== true;
-        const key = hash([step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        // A step saved before the body's other faces stayed gives the rebuilt face alone, made from the whole sheet, unless
+        // an edit asked for them since.
+        const keep = p["keep_other_faces"];
+        if (keep !== undefined && typeof keep !== "boolean") return fail("keep_other_faces must be true or false");
+        const marked = step.decided?.["keeps_faces"] === true, keeps = keep ?? marked;
+        const inputs = [step.stepId, faces, chain.at, order, asSaved, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])];
+        const key = hash(marked || keeps ? [...inputs, { keeps }] : inputs);
         return this.buildBodies(step, ctx, key, [body.name], () => {
-          const made = this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved);
+          const made = marked || keeps
+            ? matchInSheet(this.kernel, named(body), faces[0]!, named(target), chain.at, order, keeps, asSaved)
+            : { ...this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order, asSaved), notes: [] };
           const lost = named(body).topology.faces.length - 1;
+          const said = keeps ? (made.notes.length ? `Match on \`${body.name}\`: ${made.notes.join("; ")}.` : null) : lost > 0 ? `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` : null;
           return {
             changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
             primary: body.name,
-            ...(lost > 0 ? { warning: `Match keeps only the face it rebuilds: \`${body.name}\` loses its other faces (${lost}).` } : {}),
+            ...(said ? { warning: said } : {}),
           };
         });
       }
@@ -4996,7 +5097,8 @@ export class Replayer {
       const early = ctx.readEarly?.get(step.stepId);
       if (early) early.read = read;
     }
-    const decided = step.decided?.["sketch"] as SketchDecision | undefined;
+    const record = step.decided;
+    const decided = record?.["sketch"] as SketchDecision | undefined;
     // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
     const was = decided ? undefined : step.prior?.["sketch"];
     const prior = isSketchDecision(was) ? was : undefined;
@@ -5006,7 +5108,7 @@ export class Replayer {
     // new op must not reuse ids that op has taken since.
     const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
     // Break Link records where it left what it freed (link.ts placeFreed); its record keys the run.
-    const freedRec = command === "sketch.break_link" && isFreed(step.decided?.["freed"]) ? step.decided["freed"] : undefined;
+    const freedRec = command === "sketch.break_link" && isFreed(record?.["freed"]) ? record["freed"] : undefined;
     const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
     const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : undefined;
     // What a trial traced keys its run as the floor does: the append that records the decision finds the trial's memo.
@@ -5015,9 +5117,14 @@ export class Replayer {
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
     // A drag by the edge of a circle or arc whose radius is held moves it whole; one landed before that asked for the
     // radius, and still does (cadops.ts withWhole).
-    const whole = command === "sketch.drag" && step.decided?.["whole"] === true;
+    const whole = command === "sketch.drag" && record?.["whole"] === true;
+    // An edit landed before the copy of a rounded outline followed a corner (#43338) made none: it was refused, or a drag
+    // stopped short of it. It is replayed so, and the design keeps its shape (cadops.ts withCorners). So is the offset that
+    // made the copy: `own` are the outlines a step's own decision copies, by the copy's first curve.
+    const corners = record?.["corners"] === true;
+    const own = (d: SketchDecision | undefined) => (command === "sketch.offset" ? (Array.isArray(d?.offsets) ? d.offsets : []).flatMap((o) => (o as typeof o | null)?.roles?.[0]?.output ?? []) : []);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(whole ? ["whole"] : []), ...(corners || (!decided && own(d).length) ? ["corners"] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -5086,9 +5193,11 @@ export class Replayer {
     target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
+    const outlines = corners ? [] : [...(before.offsets?.some((o) => o.roles) ? roundedOutlines(before) : []), ...own(decided ?? prior)];
+    const keepRounded = outlines.length ? new Set(outlines) : undefined;
     const solve: Solve = (m, opts) => {
       try {
-        return this.solver.solve(m, opts);
+        return this.solver.solve(m, keepRounded ? { ...opts, keepRounded } : opts);
       } catch (e) {
         aborted = true;
         this.threw ??= e;
@@ -6094,11 +6203,10 @@ export class Replayer {
    *  while its sketch has others now: null for one the difference does not reach. */
   private touchNote(step: FoldedStep, ctx: Ctx): string | null {
     if (!PROFILE_COMMANDS.has(step.command) || !foundApart(step)) return null;
-    const sections = step.decided?.["section_profiles"];
     for (const [i, id] of profileSketches(step.command, step.params).entries()) {
       const sk = ctx.sketches.get(id);
       if (!sk || !this.profiles(sk).touches) continue;
-      const given = step.command.endsWith(".loft") ? ((Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED) : (step.decided?.["profiles"] ?? step.params["profiles"]);
+      const given = givenProfiles(step, i);
       // A surface tool given curves and no profiles sweeps the curves alone.
       if (given === undefined && Array.isArray(step.params["curves"]) && step.params["curves"].length) continue;
       const areas = (apart: boolean) => {
@@ -6113,6 +6221,25 @@ export class Replayer {
       return `the sketch has a region where a circle touches a line that another line runs along, which this step was made without and leaves out; amend its ${step.command.endsWith(".loft") ? "sections" : "profiles"} to choose the regions again`;
     }
     return null;
+  }
+
+  /** What a step says of the picked regions it builds from pieces, their outlines being cut now (upstream
+   *  profile_fallback_notes). Read from the sketch as it stands on every replay, outside the memo. */
+  private pieceNotes(step: FoldedStep, folded: Folded, ctx: Ctx): string[] {
+    return profileSketches(step.command, step.params).flatMap((id, i) => {
+      const sk = ctx.sketches.get(id);
+      const given = givenProfiles(step, i);
+      if (!sk || !Array.isArray(given) || !given.some(isKeptPick)) return [];
+      const outers = this.profiles(sk).profiles.map(outerCurves);
+      if (!given.some((x) => isKeptPick(x) && "missing" in profileByCurves(outers, x.curves))) return [];
+      const notes: ((sketch: string) => string)[] = [];
+      try {
+        selectProfiles(sk.model, given, foundApart(step), notes);
+      } catch {
+        return [];
+      }
+      return notes.map((n) => n(sketchNameOf(ctx, folded, sk.stepId)));
+    });
   }
 
   /** What the constraints of a sketch determine (for display), cached by content. A sketch of more than DETERMINED_MAX points
@@ -7295,6 +7422,8 @@ export class Replayer {
     const cuts: SplitCut[] = [];
     /** The whole bodies it cuts with, as they are called now: a refusal names them. */
     const toolNames: string[] = [];
+    /** Whether a solid is among them. */
+    let wholeSolid = false;
     const cutKey: unknown[] = [];
     const facing: (Vec3 | null)[] = [];
     const cutRole = (of?: string) => `${step.stepId}:cut${of === undefined ? "" : `(${of})`}`;
@@ -7374,6 +7503,7 @@ export class Replayer {
           if (seen.includes(tool.maker)) return fail(`\`${tool.name}\` is a splitting tool twice`);
           seen.push(tool.maker);
           toolNames.push(tool.name);
+          wholeSolid ||= !this.isSurface(tool.body);
           const several = by.bodies.length > 1;
           // One surface body cuts a solid as its picked faces do, and is refused in the same words.
           const sheet = !several && solid && this.isSurface(tool.body);
@@ -7433,7 +7563,11 @@ export class Replayer {
         return outcome(kept, { split: { pieces, fresh: false, facing }, ...(more ? { warning: `${self} falls into more pieces than when it was split: each new one stays with the piece next to it (edit the split to make bodies of them)` } : {}) });
       }
       if (by.kind === "planes" && by.several) together(lumps);
-      const groups = splitGroups(lumps, had, by.kind === "planes" && by.several);
+      const inOrder = splitGroups(lumps, had, by.kind === "planes" && by.several);
+      // A whole solid that cuts says which piece is meant, the part inside it, and so does `keep_name_at`. An open sheet's
+      // pieces have no volume.
+      const byOrder = !solid || nameAt !== undefined || (by.kind === "bodies" && wholeSolid);
+      const groups = byOrder ? inOrder : largestFirst(lumps, inOrder);
       if (groups.length > MAX_SPLIT_PIECES) throw new KernelFailure("split", `a split can make at most ${MAX_SPLIT_PIECES} bodies`, `${groups.length} pieces`);
       const pieces = groups.map((g): SplitMade => ({ record: splitPiece(lumps, g), made: joined(g) }));
       if (pieces.length < 2) throw new KernelFailure("split", "the tool does not split the body", "one piece");
@@ -9041,6 +9175,68 @@ export class Replayer {
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
   }
 
+  /** For each named edge of a step's body, the faces it bounds, by the body's own index, and the names without numbers of
+   *  those at its ends. */
+  private readonly edgeFaces = new WeakMap<Topology, readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[]>();
+  private edgeFacesOf({ body, topology, faceOffset }: StepPart): readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[] {
+    const known = this.edgeFaces.get(topology);
+    if (known) return known;
+    const { edges, faces } = this.reads.edgeTopology(body), nameAt = new Map(topology.faces.map((f) => [f.index - faceOffset, edgeKey(f.role)]));
+    const ends = edges.map(() => new Set<string>());
+    for (const { loops } of faces) {
+      for (const loop of loops) {
+        loop.forEach((k, i) => {
+          for (const next of [loop[(i + 1) % loop.length]!, loop.at(i - 1)!]) {
+            for (const f of edges[next]!.faces) if (!edges[k]!.faces.includes(f)) ends[k]!.add(nameAt.get(f)!);
+          }
+        });
+      }
+    }
+    // Named edges are in the order of their names, the kernel's in the body's: an edge is known by its middle.
+    const mids = this.kernel.topology(body).edges.map((e) => e.midpoint), at = new Map(mids.map((m, k) => [m.join(), k]));
+    const out = topology.edges.map(({ midpoint }) => {
+      const k = at.get(midpoint.join()) ?? mids.reduce((best, m, i) => (dist3(m, midpoint) < dist3(mids[best]!, midpoint) ? i : best), 0);
+      return { faces: [...new Set(edges[k]!.faces)], ends: ends[k]! };
+    });
+    this.edgeFaces.set(topology, out);
+    return out;
+  }
+
+  /** The edges on the bodies a step built that have the name `role`, but for its numbers. `of`: how many there were when the
+   *  edge looked for was picked. */
+  private edgeMates(parts: readonly StepPart[], role: string, of = 1): { readonly role: string; readonly part: StepPart; readonly mate: EdgeMate }[] {
+    const key = edgeKey(role), found = parts.flatMap((part) => part.topology.edges.flatMap((e, k) => (edgeKey(e.role) === key ? [{ part, e, k }] : [])));
+    // One that always was alone is known by its name: nothing of the body is read.
+    if (found.length === 1 && of === 1) return found.map(({ part, e }) => ({ role: e.role, part, mate: { mid: e.midpoint, ends: new Set<string>(), axes: () => [] } }));
+    return found.map(({ part, e, k }) => {
+      const { faces, ends } = this.edgeFacesOf(part)[k]!;
+      return { role: e.role, part, mate: { mid: e.midpoint, ends, axes: () => this.reads.facesAmong(part.body, faces).flatMap((f) => f.axes) } };
+    });
+  }
+
+  /** How the edge `ref` names lies in the body its step built, for a fillet or chamfer to find it again; null where the step
+   *  has no such edge. */
+  edgePlaceOf(state: ReplayState, ref: EntityRef): EdgePlace | null {
+    if (ref.role === undefined) return null;
+    const mates = this.edgeMates(state.parts.get(ref.step) ?? [], ref.role), at = mates.findIndex((m) => m.role === ref.role);
+    return at < 0 ? null : edgePlace(ref.role, mates.map((m) => m.mate), at);
+  }
+
+  /** The name now of the edge picked at `place` on the bodies its step built: null when that can't be told, and the name it
+   *  had where the step has none of that name any more. */
+  private edgeRoleOf(parts: readonly StepPart[], place: EdgePlace): string | null {
+    const mates = this.edgeMates(parts, place.role, place.of);
+    if (!mates.length) return place.role;
+    const near = (a: Vec3, b: Vec3) => dist3(a, b) < 1e-5;
+    const at = edgeMeant(place, mates.map((m) => m.mate), (k) => this.reads.edgesAt(mates[k]!.part.body, place.at).some((e) => near(e.mid, mates[k]!.mate.mid)));
+    return at === null ? null : mates[at]!.role;
+  }
+
+  /** Whether the bodies its step built have an edge that `ref` names. */
+  findsEdge(state: ReplayState, ref: EntityRef): boolean {
+    return hasEdge(state.parts.get(ref.step) ?? [], ref);
+  }
+
   /** Which face `ref` names, for a reference that has to find it again (PickedFace): how it lay among the faces it shared a
    *  name with. Null where it names no face of the body `maker` made. */
   pickedFace(state: ReplayState, maker: string, ref: { readonly step: string; readonly role: string }): PickedPlaces | null {
@@ -9675,6 +9871,8 @@ export interface StepPart {
 }
 
 /** The topology a step's references name, and each body's part of it (StepPart), from the bodies it changed in order. */
+const hasEdge = (parts: readonly StepPart[], ref: EntityRef): boolean => parts.some((x) => x.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index)));
+
 function stepParts(changes: readonly StepChange[], moves: (maker: string) => number): { topology: Topology; parts: StepPart[] } {
   if (changes.length === 1) {
     const c = changes[0]!;
@@ -10395,10 +10593,11 @@ function sheetProfiles(model: SketchModel, sel: unknown, apart: boolean, listsCu
  * drawn geometry only (profiles.ts takenProfiles: a projected outline counts when nothing drawn closes), or `profiles` as indices into
  * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
  * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
- * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. `apart`: the
+ * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile. A recorded pick
+ * whose outline is cut now takes the pieces of its region (sketch/profileFallback.ts), each once; `notes` gets what to say of it. `apart`: the
  * profiles as they were found before touching pieces could be one (findProfiles), for a step that records none (foundApart).
  */
-export function selectProfiles(model: SketchModel, sel: unknown, apart = false): Profile[] {
+export function selectProfiles(model: SketchModel, sel: unknown, apart = false, notes?: ((sketch: string) => string)[]): Profile[] {
   const found = findProfiles(model, { apart });
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
@@ -10411,7 +10610,8 @@ export function selectProfiles(model: SketchModel, sel: unknown, apart = false):
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
   const outers = found.profiles.map(outerCurves);
   let shapes: RegionOutline[] | undefined;
-  const picked = sel.map((x) => {
+  const inPieces: Profile[] = [];
+  const picked = sel.flatMap((x) => {
     if (Number.isInteger(x)) {
       const p = found.profiles[x as number];
       if (!p) throw new RangeError(`profile ${x as number} of ${found.profiles.length}`);
@@ -10430,12 +10630,18 @@ export function selectProfiles(model: SketchModel, sel: unknown, apart = false):
     const hit = profileByCurves(outers, ids);
     const key = [...new Set(ids)].sort().join(",");
     if ("several" in hit) throw new RangeError(`${hit.several} profiles are bounded by ${key}: pick one by a point inside it`);
-    if ("missing" in hit) throw new RangeError(`no profile is bounded by exactly ${key}`);
+    if ("missing" in hit) {
+      const region = isKeptPick(x) ? regionPieces(model, found.profiles, x, pickedOutlines(sel)) : null;
+      if (!region) throw new RangeError(`no profile is bounded by exactly ${key}`);
+      inPieces.push(...region.pieces.map((i) => found.profiles[i]!));
+      notes?.push(region.note);
+      return [];
+    }
     return found.profiles[hit.index]!;
   });
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
-  return picked;
+  return inPieces.length ? [...new Set([...picked, ...inPieces])] : picked;
 }
 
 const FLAT_PROFILE_NOTE = "A profile of the sketch has next to no area (its sides lie almost on a line), so the extrude makes only a sliver of it. Check the sketch's dimensions: the two shorter sides of a triangle must add up to more than the longest side.";
@@ -10600,6 +10806,13 @@ export function profileSketches(command: string, params: Readonly<Record<string,
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");
 }
 
+/** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named. */
+function givenProfiles(step: FoldedStep, i: number): unknown {
+  if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"];
+  const sections = step.decided?.["section_profiles"];
+  return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
+}
+
 /** Whether a step builds from the profiles as they were found before a line and an arc that touch along a stretch could be
  *  one there (upstream #38069): every step but one whose `decided` says `touches`, which records that it landed, or last
  *  chose its profiles, on a sketch with such a touch (cadops withTouches). A region found only since is not taken by a
@@ -10611,15 +10824,31 @@ export const foundApart = (step: Pick<FoldedStep, "decided">): boolean => step.d
 export const NESTED = "nested";
 
 /**
- * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
- * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
- * amend could hand an index another region. Undefined when nothing is picked by index or point, or when the picks or
- * their curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
+ * The regions a step's picks name now, for it to record: the curves of each outline (upstream stores them by their curves
+ * when that finds the same profile: profiles are numbered by area, so a replay after an earlier amend could hand an index
+ * another region), with the holes it has and the closed outlines beside it, so that the region is found when a curve comes
+ * to cut that outline (sketch/profileFallback.ts keptPicks). `was`: what the step recorded before an amend. Undefined when nothing is picked, or when the picks or their
+ * curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
  */
-export function profileDecision(model: SketchModel, sel: unknown): { curves: string[] }[] | undefined {
-  if (!Array.isArray(sel) || !sel.some((x) => Number.isInteger(x) || pointPick(x))) return undefined;
+export function profileDecision(model: SketchModel, sel: unknown, was?: unknown): KeptPick[] | undefined {
+  if (!Array.isArray(sel) || !sel.length) return undefined;
   try {
-    const picks = selectProfiles(model, sel).map((p) => ({ curves: outerCurves(p) }));
+    const found = findProfiles(model).profiles;
+    const outers = found.map(outerCurves);
+    // A pick the step had already, sent back while its outline is cut (Edit Extrude's OK), stays what the step recorded.
+    const held = sel.map((x) => {
+      const curves = (x as { curves?: unknown } | null)?.curves;
+      if (!Array.isArray(curves) || !Array.isArray(was) || !("missing" in profileByCurves(outers, curves.map(String)))) return undefined;
+      return was.find((w): w is KeptPick => isKeptPick(w) && canonical(w.curves) === canonical(curves));
+    });
+    const anew = sel.filter((_, i) => !held[i]);
+    // selectProfiles traces the sketch again: its regions are found among these by their curves and area.
+    const key = (p: Profile) => `${outerCurves(p).join(",")}|${p.area.toFixed(9)}`;
+    const at = new Map(found.map((p) => [key(p), p]));
+    const picked = anew.length ? selectProfiles(model, anew).map((p) => at.get(key(p))) : [];
+    if (!picked.every((p) => p !== undefined)) return undefined;
+    const kept = keptPicks(model, found, picked);
+    const picks = held.map((h) => h ?? kept.shift()!);
     selectProfiles(model, picks);
     return picks;
   } catch {

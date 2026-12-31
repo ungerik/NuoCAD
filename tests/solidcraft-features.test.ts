@@ -142,6 +142,20 @@ describe("where an extrude runs", () => {
   });
 });
 
+describe("a surface match on a sheet of two faces", () => {
+  it("keeps the other face where the design says so, and gives the rebuilt one alone where it was saved before", async () => {
+    // Two walls of a 10 mm square, 3 high; the one along y = 0 matched from x = 0 to a wall that ends at x = -5.
+    const wall = (id: number, sketch: number, curves: string[], name: string): Json => ({ id, type: "surface_extrude", name, sketch, curves, extent: { distance: "3" }, body_names: [name] });
+    const design = (over: Json) => converted(documentOf([outlines(1, XY, square(0, 0, 10)), wall(2, 1, ["l0", "l1"], "S"), outlines(3, XY, square(-15, 0, 10)), wall(4, 3, ["l0"], "T"), { id: 5, type: "surface_match", name: "Match", body: "S", faces: [[5, 0, 1.5]], target: "T", edges: [[-5, 0, 1.5]], order: "g1", ...over }]));
+    for (const [over, area, faces] of [[{ keep_other_faces: true }, 75, 2], [{}, 45, 1]] as const) {
+      const { report, measures } = await design(over);
+      expect(report.left_out).toEqual([]);
+      expect(measures["S"]!.area_mm2).toBeCloseTo(area, 6);
+      expect(measures["S"]!.faces).toBe(faces);
+    }
+  });
+});
+
 describe("lengths in the design's own unit", () => {
   const param = (name: string, expr: string, unit: string, model = false) => ({ name, expr, unit, comment: "", model });
   const PARAMS = [param("w", "2", "in"), param("n", "3", ""), param("t", "5", "mm"), param("half", "w/2 + 1", "in"), param("d1", "0.5", "in", true), param("d2", "w - 1", "in", true), param("d3", "n*2", "in", true)];
@@ -341,6 +355,13 @@ describe("where things stand", () => {
     const split = await converted(documentOf([Q, { id: 2, type: "split", name: "Split", body: "Q", plane: { type: "offset", base: XY, distance: "5" }, body_names: ["Q (1)"] }, box(3, "", [0, 0, 0], [1, 1, 10], { operation: "cut", body_names: [], participants: ["*component:1"] })], places));
     expect(split.volumes).toEqual({ Q: expect.closeTo(495, 6), "Q (1)": expect.closeTo(495, 6) });
     expect(at(split)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
+    // The thin piece the plane faces has the name in a file saved before solidcraft 0.77, whatever the sizes; since then the
+    // file says which piece has it (#40156), or that none was recorded: the largest.
+    const thin = (over: Record<string, unknown>) => converted(documentOf([Q, { id: 2, type: "split", name: "Split", body: "Q", plane: { type: "offset", base: XY, distance: "8" }, body_names: ["Q (1)"], ...over }], places));
+    const [older, newer, first, empty] = [await thin({}), await thin({ name_kept_by: [[1, "piece:1"]] }), await thin({ name_kept_by: [[1, "piece:0"]] }), await thin({ name_kept_by: [] })];
+    for (const r of [older, first]) expect(r.volumes).toEqual({ Q: expect.closeTo(200, 6), "Q (1)": expect.closeTo(800, 6) });
+    for (const r of [newer, empty]) expect(r.volumes).toEqual({ Q: expect.closeTo(800, 6), "Q (1)": expect.closeTo(200, 6) });
+    for (const r of [older, newer, first, empty]) expect(at(r)).toEqual({ Q: "Arm", "Q (1)": "Arm" });
     const again = await converted(documentOf([Q, { id: 2, type: "body_transfer", name: "Move", bodies: ["Q"], to: 2 }, shave(3, "*component:2")], places));
     expect(again.volumes).toEqual({ Q: expect.closeTo(900, 6) });
     expect(at(again)).toEqual({ Q: "Leg" });
@@ -412,6 +433,24 @@ describe("files a design holds", () => {
     expect(Object.keys(volumes)).toEqual(["One"]);
     const many = await made({ body_names: Array.from({ length: 5000 }, (_, i) => `N${i}`) });
     expect(what(many.report)).toEqual([expect.stringMatching(/^only \d of its 5000 bodies/)]);
+  });
+
+  // Upstream #40672: an import saved before it read an inch written as a complex factor as 1 mm, where the factor's first
+  // record is empty (src/ops/stepUnits.ts); one saved since says `complex_unit_factors`.
+  it("brings an inch file in at the size the design had it", async () => {
+    const text = new TextDecoder().decode(read("step/cylinder_twice.step"));
+    const inch = (factor: string) => strToU8(text.replace("GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,", "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9000,").replace(/^ENDSEC;\s*END-ISO-10303-21;/mu, (end) => `#9000=( CONVERSION_BASED_UNIT('INCH',#9001) LENGTH_UNIT() NAMED_UNIT(*) );\n#9001=${factor};\n#9002=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n${end}`));
+    const size = async (step: Uint8Array, over: Json = {}) => {
+      const name = nameOf(step, "step");
+      const { report, volumes } = await converted(packed([{ id: 1, type: "import", name: "Import", file: "c.step", step: "", step_blob: name, body_names: ["One"], ...over }], { [name]: step }));
+      expect(report).toMatchObject({ converted: 1, left_out: [], changed: [] });
+      return volumes["One"]!;
+    };
+    const mm = await size(read("step/cylinder_twice.step")), real = mm * 25.4 ** 3;
+    const emptyFirst = inch("(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9002))");
+    expect(await size(emptyFirst)).toBeCloseTo(mm, 6);
+    expect((await size(emptyFirst, { complex_unit_factors: true })) / real).toBeCloseTo(1, 9);
+    expect((await size(inch("(MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9002)LENGTH_MEASURE_WITH_UNIT())"))) / real).toBeCloseTo(1, 9);
   });
 
   it("turns a canvas as far as the file has it, in the component it is in", async () => {

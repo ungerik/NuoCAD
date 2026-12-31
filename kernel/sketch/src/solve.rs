@@ -1,8 +1,8 @@
 //! Solving a sketch: as it stands, from the state it was last solved in, with something held, or with something dragged.
 
 use crate::fault::Fault;
+use crate::solidcraft_adapter::{SolidcraftSketch, distance, own_radius, own_radius_mut, shape_radius_mut};
 use crate::trace;
-use crate::upstream::{Upstream, distance, own_radius, own_radius_mut, shape_radius_mut};
 use nuocad_kernel_api::{GrabbedLine, Sketch, SketchConstraintKind, SketchDrag, SolveSketch, SolvedSketch, SolvedState, Vec2};
 use solidcraft_sketch as up;
 use std::collections::HashSet;
@@ -18,7 +18,7 @@ pub fn solve(request: &SolveSketch) -> Result<SolvedSketch, Fault> {
         Some(solved) if !held && drag.is_none() => return from_solved(&request.sketch, solved),
         _ => {}
     }
-    let mut of = trace::stage("read", || Upstream::of(&request.sketch))?;
+    let mut of = trace::stage("read", || SolidcraftSketch::of(&request.sketch))?;
     let elsewhere = of.held_elsewhere(&request.hold);
     if !elsewhere.is_empty() {
         return Err(Fault::not_built("a point is held away from where a Fix puts it", [(CONFLICT, elsewhere)]));
@@ -70,7 +70,7 @@ fn after_edit(what: &str, sketch: &mut up::Sketch, old: &up::DrivingValues) -> S
 /// where such a thing moved since, its way is walked if one jump does not do.
 fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fault> {
     let placed = trace::stage("read", || at_solved(sketch, solved));
-    let mut of = trace::stage("read", || Upstream::of(&placed))?;
+    let mut of = trace::stage("read", || SolidcraftSketch::of(&placed))?;
     let old = of.old_values(solved);
     let was = of.as_solved(solved);
     let apart = |(a, b): (&up::SPoint, &up::SPoint)| a.pos != b.pos;
@@ -135,7 +135,7 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
 
 /// Brings each line that is tangent to an ellipse from where upstream's polyline of the ellipse has it to the ellipse itself,
 /// with `hold` in place. Where that does not solve, the solution stays as it is.
-fn touch_ellipses(of: &mut Upstream, hold: &Hold) -> Result<(), Fault> {
+fn touch_ellipses(of: &mut SolidcraftSketch, hold: &Hold) -> Result<(), Fault> {
     let Some(mut there) = of.touching()? else { return Ok(()) };
     let report = trace::stage("touch", || trace::solve("onto the ellipses", || up::solve_with(&mut there, hold, None, Analysis::StatusOnly, None)));
     if report.keeps_orientation() && !there.curves.iter().any(|c| c.reversed) {
@@ -146,7 +146,7 @@ fn touch_ellipses(of: &mut Upstream, hold: &Hold) -> Result<(), Fault> {
 
 /// What a report says, in the API's names. `flipped`: the numbers of constraints that turned over beside the report's own.
 /// `hold`: what the solve held.
-fn answer(of: &mut Upstream, report: &SolveReport, flipped: Vec<String>, hold: &Hold) -> Result<SolvedSketch, Fault> {
+fn answer(of: &mut SolidcraftSketch, report: &SolveReport, flipped: Vec<String>, hold: &Hold) -> Result<SolvedSketch, Fault> {
     if let Some(n) = report.oversized {
         return Err(Fault::oversized(n));
     }
@@ -190,7 +190,7 @@ fn on_line(a: Vec2, b: Vec2, [along, across]: Vec2) -> Vec2 {
 }
 
 impl Drag {
-    fn of(of: &Upstream, drag: &SketchDrag) -> Result<Self, Fault> {
+    fn of(of: &SolidcraftSketch, drag: &SketchDrag) -> Result<Self, Fault> {
         let points = drag.points.iter().map(|(p, at)| Ok((of.point(p)?, *at))).collect::<Result<Vec<_>, Fault>>()?;
         let radii = drag.radii.iter().map(|(c, r)| Ok((of.curve(c)?, *r))).collect::<Result<_, Fault>>()?;
         let grabbed = drag.grabbed.as_ref().map(|GrabbedLine { line, spot }| {
@@ -226,7 +226,7 @@ impl Drag {
             hold.radii.push(c);
         }
         let report = trace::solve("put where it is dragged", || up::solve_with(&mut there, &hold, Some(&before), Analysis::StatusOnly, None));
-        // An arc that upstream turned round is no answer here (Upstream::turned_arcs).
+        // An arc that upstream turned round is no answer here (SolidcraftSketch::turned_arcs).
         if report.ok() && !there.curves.iter().any(|c| c.reversed) {
             *sketch = there;
         } else if !self.radii.is_empty() || !self.walk(sketch, held) {
@@ -249,7 +249,7 @@ impl Drag {
         }
         for &c in &held.radii {
             if let Some(value) = own_radius(&sketch.curves[c].kind) {
-                sketch.constraints.extend(Upstream::probe(ConstraintKind::Radius { c, value }).ok());
+                sketch.constraints.extend(SolidcraftSketch::probe(ConstraintKind::Radius { c, value }).ok());
             }
         }
         let at = |sketch: &up::Sketch, p: usize| -> Vec2 { [sketch.points[p].pos.x, sketch.points[p].pos.y] };

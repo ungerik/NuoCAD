@@ -10,18 +10,18 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1247 commands at the pin)
-filtered by the ledger's `scope` block (582 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1289 commands at the pin)
+filtered by the ledger's `scope` block (601 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: twenty-seven in-scope namespaces in the catalogue (`sketch`,
+- the `CadOps` namespaces: twenty-eight in-scope namespaces in the catalogue (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`, `measurement`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
   `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; `material` is
-  implemented since 2026-12-27; draft
-  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly` and `appearance`), method name = upstream id
+  implemented since 2026-12-27; `measurement`, new upstream at `ca999a7d`, has no command here yet; draft
+  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly`, `appearance` and `measurement`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the legacy per-command `toolName` per entry (`sketch_rectangle_two_point`) kept in the overlay for token-floor
@@ -305,14 +305,29 @@ copy of a body that a feature made is named as in a pattern of bodies, `<pattern
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
-dialogs, which list a step's bodies under their present names, always send it.
+dialogs, which list a step's bodies under their present names, always send it. The same holds for the edges of a
+`solid.fillet` or `solid.chamfer` (2026-12-30), which follow the edge that was picked when an edit cuts it in pieces and
+numbers them anew (`src/ops/edgePlaces.ts`): a name the step recorded keeps its edge, with a warning where another edge has
+that name now, and `current_names: true` reads the names as they are now. They are read so without it too where the list
+holds a recorded name beside a new one its edge has now. A step in conflict about an edge takes that edge's name, sent either
+way, as the answer: it means the edge that has the name now, and a warning says so; its other edges are read as above. One
+that is not built for another reason, a size of 0 say, has asked nothing yet: an edge that is gone is asked for once the step
+is repaired. Picks
+an edit has merged into one edge are listed as that edge each, and count once when the list is sent back with others.
 Where a command takes whole steps (`target_features`, `tool_features`, `body_features`, 2026-12-25), it lists them by step
 id, and the bodies they stand for are worked out at each rebuild, not recorded: a listed step that is gone, failed or has
 no bodies left is a warning, not a conflict, and with nothing left the step fails (`src/ops/featureBodies.ts`,
 `docs/plans/2026-12-25-step-bodies.md`).
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
-fixed by its hash, so the numbering moves only when the import is amended to another file.
+fixed by its hash, so the numbering moves only when the import is amended to another file. An import of a file with a
+length or angle unit that OCCT cannot read by itself (an inch whose conversion factor is a complex instance, a foot
+converted from an inch) records `complex_unit_factors: true` on `file.insert_step` and on each body's step (2026-12-30,
+upstream #40672, `src/ops/stepUnits.ts`): its shapes and placements have the size the file states. Such an import without
+it was made before and keeps its size, an inch read as 1 mm, on every replay and amend of the same file. `component.links`
+marks a linked one `older_units`, and `component.update_links` gives it its real size, also where its file did not change,
+unless `keep_units: true`; `component.relink` keeps the size. An import without a link gets its real size by an
+amend of its `file.insert_step` with `complex_unit_factors: true`.
 A mesh body (`file.import_mesh`, the step `file.insert_mesh` makes per mesh, 2026-12-20) names no faces, edges or
 corners: a pick on it selects the body, and a step that needs a face refuses it until `mesh.convert` makes it a solid.
 That solid (`mesh.convert`, 2026-12-20) names its flat faces `f1`, `f2`… and its edges and corners by their faces, as
@@ -420,11 +435,12 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-27 with `--dry-run`
-at the `0b976da3` pin (no API key was available in the implementation session): 588 tools (582 catalogue
-+ 6 non-catalogue), 245 params schemas (authored, code or registry), 337 of 582 fell
-back to a draft from the params doc (592 params were opaque and carry only a description; every draft
-validates as JSON Schema), 940,183 bytes of serialised tool definitions (853,671 on 2026-12-25 with 211 params
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-30 with `--dry-run`
+at the `ca999a7d` pin (no API key was available in the implementation session): 607 tools (601 catalogue
++ 6 non-catalogue), 255 params schemas (authored, code or registry), 346 of 601 fell
+back to a draft from the params doc (609 params were opaque and carry only a description; every draft
+validates as JSON Schema), 970,366 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
+params schemas, before the pin moved; 853,671 on 2026-12-25 with 211 params
 schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
 `tool_features` and `body_features`; 828,167 before that with 203 params
@@ -469,7 +485,7 @@ reads' schemas were generated from their definitions; 211,669 on 2026-11-21, bef
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
-JSON (the Nov 2026 size; proportionally higher at the current 860 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
+JSON (the Nov 2026 size; proportionally higher at the current 970 KB) [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 **MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
@@ -754,6 +770,12 @@ again after a WebAssembly trap (the change that crashed it is tried once more, t
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #40156, #36298 and #39806; ledger rows `solid.split_body`,
+  `surface.match` and `solid.mirror`): three defaults changed, for new steps only. Split Body without `keep_name_at`
+  leaves the body's name on the largest piece, where the piece on the plane's front side had it. Surface Match keeps the
+  sheet's other faces (`keep_other_faces: false` leaves the rebuilt face alone, as before). A mirrored copy of a body left
+  out of the mass (`body.mass`, `include: false`) is left out too, where it counted. A saved step records none of the three
+  and keeps its result, also when it is amended, but for a mirror amended to copy another body.
 - 2026-12-25, solidcraft `0b976da3` (following upstream #28499 and #33947; ledger row `parameters.change`): a
   parameter change that a sketch cannot take is refused and every value stays as it was, also in a batch and an
   import. A sketch cannot take a change that leaves its constraints in conflict, turns a length negative or shrinks a
@@ -781,6 +803,19 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
   design with such a dimension now holds the distance along the axis.
 
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #43338 and #41863): the copy `sketch.offset` made of a rounded
+  outline follows it when it gets a corner, where the edit was refused or a drag stopped; an edit records `decided.corners`
+  for that, and one saved without it is replayed as it was. An inside arc whose radius is no larger than the distance is
+  left out of the copy, which meets there in a corner; an edit that gives it room again is refused.
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #37729): `solid.fillet` and `solid.chamfer` record how each picked
+  edge lies (`decided.edge_places`: its midpoint and the faces at its ends), and so does an answer to a conflict of theirs.
+  When an edit cuts that edge in more or fewer pieces, which numbers the pieces anew, the step stays on the piece picked,
+  and where that can't be told it is a conflict that asks for the edge; it used to go to whichever piece had the name.
+  A step saved before has no such record and takes the name, until its `edges` are picked again.
+- 2026-12-30, solidcraft `ca999a7d` (following upstream #41105 and #41529): a step that picks `profiles` records each
+  region's holes and the closed outlines beside it. When another curve comes to cut the region's outline, the step is
+  built from the pieces inside it without those, and its warning says so, where it failed. A step saved before has no
+  such record and fails as it did, until its `profiles` are picked again.
 - 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
   decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
   the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and
@@ -868,7 +903,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 327 of 582 commands in the overlay;
+Draft until their units are ported: every `paramsSchema: null` entry (currently 346 of 601 commands in the overlay;
 255 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role

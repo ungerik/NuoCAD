@@ -9,6 +9,7 @@ import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import type { OpCall, Pushed, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
+import { serializeLog } from "../src/log/file.js";
 import { heldBodies } from "../src/ops/held.js";
 import { toolContext } from "../src/mcp/context.js";
 import { convertSolidcraft } from "../src/solidcraft/convert.js";
@@ -20,7 +21,7 @@ import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.
 import { useStore } from "../src/ui/store.js";
 import { solver } from "./support.js";
 
-type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform";
+type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform" | "edgesAt" | "edgeTopology";
 
 /** A kernel that runs into a trap in `method` as often as `times` says, on the calls that `when` picks. `trapped` counts. */
 async function crashing(method: Method, times: number, when: (...args: never[]) => boolean = () => true) {
@@ -211,6 +212,90 @@ describe("a design", () => {
     expect(names(await landed(rt, { op: "amend", stepId: steps[1]!.stepId, params: { radius: 2.5 } }))).toEqual(["One", "Two", "Three", "Five"]);
     expect(trap.trapped).toBe(4);
     sound(rt, trap.kernel);
+  });
+
+  it.each(["edgesAt", "edgeTopology"] as const)("lets a fillet be put on another edge where the kernel crashes in %s on finding the one it had", async (method) => {
+    const trap = await crashing(method, 0), rt = new CadRuntime(trap.kernel, solver);
+    const slot = async (...xs: number[]) => {
+      for (const x of xs) await landed(rt, { op: "execute", id: "sketch.rectangle.two_point", params: { p0: [x, -5], p1: [x + 2, 35] } });
+      await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
+    };
+    await landed(rt, { op: "execute", id: "solid.box", params: { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" } });
+    await landed(rt, { op: "execute", id: "sketch.create", params: { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } });
+    await slot(18);
+    const sketch = rt.ops.getState().steps.find((s) => s.command === "sketch.create")!.stepId;
+    await landed(rt, { op: "execute", id: "solid.extrude", params: { sketch, distance: 5, operation: "cut" } });
+    const cut = rt.ops.getState().steps.at(-1)!.stepId;
+    const pick = (mid: number[]) => ({ step: cut, role: rt.ops.getState().steps.find((s) => s.stepId === cut)!.topology!.edges.find((e) => Math.hypot(...e.midpoint.map((c, i) => c - mid[i]!)) < 1e-3)!.role });
+    await landed(rt, { op: "execute", id: "solid.fillet", params: { edges: [pick([30, 30, 10])], radius: 1 } });
+    const fillet = () => rt.ops.getState().steps.find((s) => s.command === "solid.fillet")!;
+    await landed(rt, { op: "execute", id: "sketch.edit", params: { sketch } });
+    await slot(6, 27);
+    expect(fillet().status).toBe("ok");
+    const log = serializeLog(rt.ops.entries(), "2026-12-30T00:00:00.000Z");
+    trap.left = Infinity;
+    expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
+    expect(trap.trapped).toBeGreaterThan(0);
+    expect(fillet().status).toBe("failed");
+    // The name it recorded is another edge's now: that one is taken, and the answer says so. One alone with its name is not
+    // looked up.
+    const before = trap.trapped, stepId = fillet().stepId;
+    for (const [mid, warnings] of [[[0, 15, 10], []], ...(method === "edgesAt" ? [[[13, 30, 10], [expect.stringContaining("could not tell which edge")]] as const] : [])] as const) {
+      expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
+      const edge = pick([...mid]), r = await change(rt, { op: "amend", stepId, params: { edges: [edge], radius: 1 } });
+      expect(r).toMatchObject({ ok: true, result: { warnings } });
+      expect(fillet().status, fillet().error).toBe("ok");
+      const at = rt.ops.entries().at(-1)!.entry as { decided?: { edge_places?: { at: number[] }[] } };
+      expect(at.decided!.edge_places![0]!.at.map((c, i) => Math.abs(c - mid[i]!) < 1e-3)).toEqual([true, true, true]);
+    }
+    expect(trap.trapped).toBe(before);
+  });
+
+  it("keeps where a fillet's edge was picked where the kernel crashes on looking for it and no edge has its name", async () => {
+    const trap = await crashing("edgeTopology", 0), rt = new CadRuntime(trap.kernel, solver);
+    const slot = (x0: number, y0: number, x1: number) => landed(rt, { op: "execute", id: "sketch.rectangle.two_point", params: { p0: [x0, y0], p1: [x1, 35] } });
+    await landed(rt, { op: "execute", id: "solid.box", params: { length: 40, width: 30, height: 10, corner: [0, 0, 0], name: "Plate" } });
+    await landed(rt, { op: "execute", id: "sketch.create", params: { plane: { origin: [0, 0, 7], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } });
+    await slot(18, -5, 22);
+    await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
+    const sketch = rt.ops.getState().steps.find((s) => s.command === "sketch.create")!.stepId;
+    await landed(rt, { op: "execute", id: "solid.extrude", params: { sketch, distance: 5, operation: "cut" } });
+    const cut = rt.ops.getState().steps.at(-1)!.stepId;
+    const edges = () => rt.ops.getState().steps.find((s) => s.stepId === cut)!.topology!.edges;
+    const role = edges().find((e) => Math.hypot(e.midpoint[0] - 31, e.midpoint[1], e.midpoint[2] - 10) < 1e-3)!.role;
+    await landed(rt, { op: "execute", id: "solid.fillet", params: { edges: [{ step: cut, role }], radius: 1 } });
+    const fillet = () => rt.ops.getState().steps.find((s) => s.command === "solid.fillet")!;
+    // The slot ends before the front, whose edge is whole and has no number.
+    const reslot = async (...slots: [number, number, number][]) => {
+      await landed(rt, { op: "execute", id: "sketch.edit", params: { sketch } });
+      const curves = rt.ops.sketches().find((s) => s.stepId === sketch)!.curves.map((c) => c.id);
+      await landed(rt, { op: "execute", id: "sketch.delete", params: { entities: curves } });
+      for (const s of slots) await slot(...s);
+      await landed(rt, { op: "execute", id: "sketch.finish", params: {} });
+    };
+    await reslot([18, 5, 22]);
+    expect(edges().some((e) => e.role === role)).toBe(false);
+    const log = serializeLog(rt.ops.entries(), "2026-12-30T00:00:00.000Z");
+    // The edges are sent back while the kernel still crashes on them, or once it does only now and then.
+    for (const again of [Infinity, 1]) {
+      trap.left = Infinity;
+      expect(await rt.request({ kind: "open", log })).toMatchObject({ ok: true });
+      expect(fillet()).toMatchObject({ status: "failed", edgesLost: "unknown" });
+      trap.left = again;
+      const { stepId } = fillet(), size = rt.ops.entries().length, r = await change(rt, { op: "amend", stepId, params: { edges: [{ step: cut, role }], radius: 2 } });
+      if (again === Infinity) {
+        // Refused with the reason, and nothing is changed.
+        expect(r).toMatchObject({ ok: false, error: { code: "KernelFailed" } });
+        expect(rt.ops.entries().length).toBe(size);
+      } else expect(r).toMatchObject({ ok: true });
+      trap.left = 0;
+      // The slots are cut again: the fillet, which was left out, is tried as its sketch is another.
+      await reslot([10, -5, 12], [18, -5, 22]);
+      expect(fillet().status, fillet().error).toBe("ok");
+      // The piece right of both slots, 18 mm long, as it was picked.
+      const volume = rt.ops.getState().bodies.reduce((v, b) => v + b.measures.volume_mm3!, 0);
+      expect(volume).toBeCloseTo(12_000 - 6 * 30 * 3 - 18 * (again === Infinity ? 1 : 4) * (1 - Math.PI / 4), 3);
+    }
   });
 
   it("draws a body that cannot be meshed as nothing, and the others as they are", async () => {

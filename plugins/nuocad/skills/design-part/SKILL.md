@@ -69,7 +69,8 @@ ask in the chat.
 ## Changing a design
 
 - Change a step with `amend` (its `step_id` from `get_state`, and the params that change); later steps rebuild. After
-  bodies were renamed, send `current_names: true` with it to name bodies as they are called now.
+  bodies were renamed, or an edit renamed the edges of a fillet or chamfer, send `current_names: true` with it to name them
+  as they are called now.
 - Take a step out with `retract`. `edit.undo` and `edit.redo` work as in the app.
 - Read what a change did: its reply lists the bodies that changed (volume before and after) and, under
   `changed.steps`, every later step whose status moved, with a `steps_broke` notice when one no longer builds. Such a

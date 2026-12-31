@@ -100,7 +100,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   when asked for.
 - **Materials and mass** (`src/ops/materials.ts`, `src/ops/materialCard.ts`). Use Physical Material (`material.assign`)
   to choose one of thirteen materials or create your own with a density, an optional colour and optional engineering
-  data. NuoCAD uses Default (1.29 g/cm³) for solids without a material and flags the estimate. Measure shows a
+  data, or give one body the mass its data sheet says (`body.mass`). NuoCAD uses Default (1.29 g/cm³) for solids without a
+  material and flags the estimate. Measure shows a
   body's mass (`inspect.measure`), Properties shows a component's mass (`component.properties`) and Center of Mass
   weighs the whole design or selected bodies (`inspect.center_of_mass`).
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): solidcraft's Rust solver, with

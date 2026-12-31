@@ -36,8 +36,9 @@ export const inspectMeasure = defineCommand({
         }),
         material: string("what it is made of: its physical material (material.assign), else Default"),
         density_g_cm3: nullable(number(), "the material's density; null for a surface body"),
-        mass_g: nullable(number(), "its volume times the density, in grams; 0 when body.mass left it out, null for a surface body"),
+        mass_g: nullable(number(), "its volume times the density, or the mass body.mass gave it, in grams; 0 when body.mass left it out, null for a surface body"),
         left_out: optional(flag("true when body.mass left it out of the mass; else missing")),
+        mass_given: optional(flag("true when it weighs what body.mass gave it; else missing")),
       }),
       {},
       "each matching body measured; left out with count_only",
@@ -47,6 +48,7 @@ export const inspectMeasure = defineCommand({
   rejected: [
     "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
     "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)",
+    "summary (upstream #41471 at ca999a7d371d)",
   ],
   ownChecks: "measureRead",
 });
@@ -70,6 +72,7 @@ export interface BodyWeight {
   density_g_cm3: number | null;
   mass_g: number | null;
   left_out?: true;
+  mass_given?: true;
 }
 
 /** The reply without count_only; offset and truncated only with limit or offset. */

@@ -19,7 +19,7 @@ solidcore = ["solidcraft-sketch/solidcore"]
 
 [dependencies]
 nuocad-kernel-api = { path = "../api" }
-solidcraft-sketch = { git = "https://github.com/tangency-labs/solidcraft", rev = "0b976da3bc2406ccde5b057f049805e1a13a8ab6", default-features = false }
+solidcraft-sketch = { git = "https://github.com/tangency-labs/solidcraft", rev = "ca999a7d371d45aae4e5380d6d927442a1d949fd", default-features = false }
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 web-time = "1"

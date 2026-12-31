@@ -38,7 +38,11 @@ const linkEntry = object({
   state: optional(oneOf(["missing", "unreadable", "not_allowed", "ambiguous", "needs_permission"], "the host's, when the file cannot be read again: why")),
   reason: optional(string("the host's: what state means for this file")),
   paths: optional(array(string(), {}, "the host's, for an ambiguous link: both files it found, absolute and relative")),
+  older_units: optional(flag("true: the import was saved by a version that read this file's inch as 1 mm, so its parts are too small: component.update_links gives them their real size, unless keep_units")),
 });
+
+/** What `keep_units` does (upstream's own words, #40672). */
+const KEEP_UNITS = "default false: a STEP part saved by a version that read an inch as 1 mm gets its real size; true: it keeps the size it was saved with, also where its file changed";
 
 export const componentLinks = defineCommand({
   id: "component.links",
@@ -47,7 +51,7 @@ export const componentLinks = defineCommand({
   params: object({}),
   result: object({ links: array(linkEntry) }),
   supported: ["linked STEP files (file.insert_step with link)", "found, changed, state (missing, unreadable, not_allowed, ambiguous, needs_permission) and reason, added by the host (the MCP server, the app)"],
-  rejected: ["linked designs, configuration, structure, flexible (step A3b)", "host: NuoCAD does not look on network locations"],
+  rejected: ["linked designs, configuration, structure, flexible (step A3b)", "host: NuoCAD does not look on network locations", "component (upstream #43477 at ca999a7d371d)"],
   read: (_p, doc) => {
     const links: Infer<typeof linkEntry>[] = [];
     for (const s of doc.folded.steps) {
@@ -66,6 +70,7 @@ export const componentLinks = defineCommand({
         ...(link.handle !== undefined ? { handle: link.handle } : {}),
         importer: { format: "step" },
         ...(s.changedAt !== undefined ? { read_at: s.changedAt } : {}),
+        ...(doc.replayer.readsOldUnits(s.params) ? { older_units: true } : {}),
       });
     }
     return ok({ links });
@@ -103,9 +108,10 @@ export const componentUpdateLinks = defineCommand({
   params: object({
     component: optional(text(200, "id or name of one linked component (default: every linked component)")),
     components: optional(array(text(200), { max: MAX_LINK_UPDATES }, "ids or names of linked components; goes on past a file it cannot read (that one keeps its bodies and is named in failed)")),
+    keep_units: optional(flag(KEEP_UNITS)),
   }),
   result: updateResult,
-  supported: ["component, components, every link", "a file whose SHA-256 is its copy's is unchanged without being read by the kernel", "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)", "report (NuoCAD's own)"],
+  supported: ["component, components, every link", "keep_units (upstream #40672)", "a file whose SHA-256 is its copy's is unchanged without being read by the kernel, unless its import gets its real size", "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)", "report (NuoCAD's own)"],
   rejected: ["linked_bodies, allow_failing_features (linked designs, step A3b)"],
 });
 
@@ -138,6 +144,7 @@ export const componentApplyLinkUpdate = defineCommand({
       { min: 1, max: MAX_LINK_UPDATES },
       "the imports to update, each once",
     ),
+    keep_units: optional(flag(`${KEEP_UNITS}; with the path an import has, it changes nothing but the record`)),
   }),
   result: object({ report: array(linkReport), failed: array(failedEntry), warnings: optional(array(string("e.g. the project's assets near the project file's limits (decision 56)"))) }),
   supported: ["the matching of decision 55: parts by name, part number and bodies; placements by name and place; bodies by solid name and geometry; faces exact, then moved within tolerance", "one undo unit"],

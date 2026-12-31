@@ -53,7 +53,7 @@ const x10 = { origin: [10, 0, 0] as V3, normal: [1, 0, 0] as V3 };
 const y20 = { origin: [0, 20, 0] as V3, normal: [0, 1, 0] as V3 };
 
 describe("solid.split_body by a plane", () => {
-  it("leaves the piece the normal points to under the body's name and makes a body of the other", () => {
+  it("leaves the larger piece under the body's name and makes a body of the other", () => {
     const { ops } = boxed();
     const r = must(split(ops, { plane: x10 }));
     expect([r.name, r.changed_bodies, r.created_bodies, r.removed_bodies]).toEqual(["B", ["B"], ["B (1)"], []]);
@@ -68,7 +68,7 @@ describe("solid.split_body by a plane", () => {
     ["XY", [18000, 6000]],
     ["XZ", [16000, 8000]],
     ["YZ", [18000, 6000]],
-    [{ x_dir: [0, 1, 0], y_dir: [1, 0, 0] }, [6000, 18000]],
+    [{ x_dir: [0, 1, 0], y_dir: [1, 0, 0] }, [18000, 6000]],
   ] as const)("reads the plane %j", (plane, want) => {
     const ops = newOps();
     block(ops, "B", [-10, -10, -5], [40, 30, 20]);
@@ -103,7 +103,7 @@ describe("solid.split_body by a plane", () => {
     sketched(ops, ["sketch.line", { points: [[0, 0], [40, 0], [40, 30], [30, 30], [30, 10], [10, 10], [10, 30], [0, 30]], closed: true }]);
     run(ops, "solid.extrude", { distance: 10, name: "B" });
     const r = split(ops, { plane: y20 });
-    near(volumes(ops, r), [1000, 6000, 1000]);
+    near(volumes(ops, r), [6000, 1000, 1000]);
     expect(must(r).created_bodies).toEqual(["B (1)", "B (2)"]);
   });
 });
@@ -112,8 +112,8 @@ describe("solid.split_body by several planes", () => {
   it("makes a body of each cell, in upstream's order, and says how to name each", () => {
     const { ops } = boxed();
     const r = must(split(ops, { trim_planes: [x10, y20] }));
-    near([volume(ops, "B"), ...r.created_bodies.map((n) => volume(ops, n))], [6000, 12000, 2000, 4000]);
-    expect(r.pieces!.map((p) => [p.body, ...p.sides])).toEqual([["B", true, true], ["B (1)", true, false], ["B (2)", false, true], ["B (3)", false, false]]);
+    near([volume(ops, "B"), ...r.created_bodies.map((n) => volume(ops, n))], [12000, 6000, 2000, 4000]);
+    expect(r.pieces!.map((p) => [p.body, ...p.sides])).toEqual([["B", true, false], ["B (1)", true, true], ["B (2)", false, true], ["B (3)", false, false]]);
   });
 
   it("keeps one piece alone, by its sides and, among several, by a point in it", () => {
@@ -123,7 +123,7 @@ describe("solid.split_body by several planes", () => {
     near([volume(ops, "B")], [12000]);
     expect(names(ops)).toEqual(["B"]);
     // An edit back to every piece makes bodies of them again.
-    near(volumes(ops, amend(ops, r.feature, { trim_piece: null })), [6000, 12000, 2000, 4000]);
+    near(volumes(ops, amend(ops, r.feature, { trim_piece: null })), [12000, 6000, 2000, 4000]);
     near(volumes(ops, amend(ops, r.feature, { trim_piece: { sides: [false, true] } })), [2000]);
     expect(names(ops)).toEqual(["B"]);
 
@@ -169,7 +169,7 @@ describe("solid.split_body by faces and bodies", () => {
     const { ops } = boxed();
     const tool = run(ops, "solid.cylinder", { diameter: 16, height: 10, base: [20, 15, 30], name: "T" }).feature;
     const wall = stepOf(ops, tool).topology!.faces.find((f) => f.role.startsWith("side"))!.role;
-    near(volumes(ops, split(ops, { tool: { step: tool, role: wall } })), [4021.2386, 19978.7614], 3);
+    near(volumes(ops, split(ops, { tool: { step: tool, role: wall } })), [19978.7614, 4021.2386], 3);
   });
 
   it("cuts along the faces of a whole body, and of several", () => {
@@ -231,7 +231,7 @@ describe("solid.split_body by faces and bodies", () => {
 describe("solid.split_body by sketch curves", () => {
   it.each([
     ["a line up", ["sketch.line", { points: [[10, -5], [10, 35]] }], [18000, 6000], 25],
-    ["a line down", ["sketch.line", { points: [[10, 35], [10, -5]] }], [6000, 18000], 5],
+    ["a line down", ["sketch.line", { points: [[10, 35], [10, -5]] }], [18000, 6000], 25],
     ["a circle, outside first", ["sketch.circle.center", { center: [20, 15], radius: 5 }], [22429.2037, 1570.7963], 20],
     ["an arc", ["sketch.arc.three_point", { start: [10, 10], through: [15, 15], end: [20, 10] }], [21214.6018, 2785.3982], null],
   ] as const)("cuts along %s", (_what, edit, want, x) => {
@@ -265,6 +265,39 @@ describe("solid.split_body by sketch curves", () => {
 });
 
 describe("which piece keeps the name", () => {
+  const x30 = { origin: [30, 0, 0] as V3, normal: [1, 0, 0] as V3 };
+
+  it("is the largest, wherever the plane faces, and stays it (upstream #40156)", () => {
+    const { ops, base } = boxed();
+    const r = split(ops, { plane: x30 });
+    near(volumes(ops, r), [18000, 6000]);
+    // A shorter box leaves the other piece the larger one: the name stays where it is.
+    must(amend(ops, base, { length: 34 }));
+    must(amend(ops, must(r).feature, { plane: { origin: [8, 0, 0], normal: [1, 0, 0] } }));
+    near([volume(ops, "B"), volume(ops, "B (1)")], [4800, 15600]);
+    expect(all(cold(ops))).toEqual(all(ops));
+  });
+
+  it("is the first of two as large as each other", () => {
+    for (const x of [1, -1]) {
+      const { ops } = boxed();
+      must(split(ops, { plane: { origin: [20, 0, 0], normal: [x, 0, 0] } }));
+      expect(measured(ops, "B").center_of_mass![0]).toBeCloseTo(20 + 10 * x, 6);
+    }
+  });
+
+  it("is the largest of several, the others following in order", () => {
+    const { ops } = boxed();
+    // Cells of 10 and 30 by 20 and 10: the sides are ++, +-, -+ and --.
+    near(volumes(ops, split(ops, { trim_planes: [{ ...x10, normal: [-1, 0, 0] }, y20] })), [12000, 2000, 4000, 6000]);
+  });
+
+  it("is the part inside a whole solid that cuts, however small", () => {
+    const { ops } = boxed();
+    block(ops, "Tool", [35, -5, -5], [20, 40, 40]);
+    near(volumes(ops, split(ops, { tool: { body: "Tool" } })), [3000, 21000]);
+  });
+
   it("is the one keep_name_at is in", () => {
     const { ops } = boxed();
     near(volumes(ops, split(ops, { plane: x10, keep_name_at: [2, 15, 10] })), [6000, 18000]);
@@ -286,7 +319,7 @@ describe("a split's pieces stay the bodies they were", () => {
   /** B split at x = 10 and y = 20 into four, "Low" a hole in the piece called B (3). */
   function four() {
     const { ops, base } = boxed();
-    const cut = must(split(ops, { trim_planes: [x10, y20] })).feature;
+    const cut = must(split(ops, { trim_planes: [x10, y20], keep_name_at: [30, 25, 10] })).feature;
     return { ops, base, cut, piece: (name: string) => pieceOf(ops, name) };
   }
   const role = (ops: PilotCadOps, step: string, r: string): EntityRef => ({ step, role: stepOf(ops, step).topology!.faces.find((f) => f.role === r)!.role });
@@ -356,7 +389,7 @@ describe("a split's pieces stay the bodies they were", () => {
   it("goes when an edit keeps one piece alone, its name free again", () => {
     const { ops, cut, piece } = four();
     const low = piece("B (3)");
-    const one = must(amend(ops, cut, { trim_piece: { sides: [true, false] } }));
+    const one = must(amend(ops, cut, { keep_name_at: null, trim_piece: { sides: [true, false] } }));
     expect([one.warnings, names(ops), stepOf(ops, low).status]).toEqual([[], ["B"], "retracted"]);
     expect(must(amend(ops, cut, { trim_piece: null })).created_bodies).toEqual(["B (1)", "B (2)", "B (3)"]);
     expect(all(cold(ops))).toEqual(all(ops));
@@ -431,7 +464,7 @@ describe("what a split names stays what it named", () => {
     const tool = block(ops, "T", [10, -5, 25], [5, 50, 5]), other = block(ops, "U", [20, -5, 25], [5, 50, 5]);
     // The order of the log: both tools before the split.
     const r = must(split(ops, { tool: { step: tool, role: "-x" }, tool_plane: true }));
-    near([volume(ops, "B"), volume(ops, "B (1)")], [6000, 18000]);
+    near([volume(ops, "B"), volume(ops, "B (1)")], [18000, 6000]);
     must(ops.retract(tool, meta(ops, "no tool")));
     const [c] = ops.getState().conflicts;
     expect(c).toMatchObject({ ownerStep: r.feature, ref: { step: tool, role: "-x" } });
@@ -448,7 +481,7 @@ describe("what a split names stays what it named", () => {
     must(ops.retract(a!, meta(ops, "no plane")));
     const [c] = ops.getState().conflicts;
     must(ops.resolve(c!.conflictKey, { rebind: { step: b!, role: "plane" } }, meta(ops, "the other one")));
-    near(["B", "B (1)", "B (2)", "B (3)"].map((n) => volume(ops, n)), [2000, 6000, 4000, 12000]);
+    near(["B", "B (1)", "B (2)", "B (3)"].map((n) => volume(ops, n)), [4000, 2000, 6000, 12000]);
   });
 
   it("is pasted with its pieces in a copy of the component", () => {
@@ -474,12 +507,12 @@ describe("a split of a split, and what comes after", () => {
     must(split(ops, { plane: x10 }));
     const r = must(ops.solid.splitBody({ body: "B (1)", plane: y20 }, meta(ops, "again")));
     expect([r.changed_bodies, r.created_bodies]).toEqual([["B (1)"], ["B (1) (1)"]]);
-    near(["B", "B (1)", "B (1) (1)"].map((n) => volume(ops, n)), [18000, 2000, 4000]);
+    near(["B", "B (1)", "B (1) (1)"].map((n) => volume(ops, n)), [18000, 4000, 2000]);
     must(ops.solid.combine({ target: "B", tools: ["B (1)"], operation: "join" }, meta(ops, "back together")));
     must(ops.solid.remove({ bodies: ["B (1) (1)"] }, meta(ops, "drop it")));
-    near([volume(ops, "B")], [20000]);
+    near([volume(ops, "B")], [22000]);
     must(amend(ops, base, { height: 10 }));
-    near([volume(ops, "B")], [10000]);
+    near([volume(ops, "B")], [11000]);
     expect(names(ops)).toEqual(["B"]);
     expect(all(cold(ops))).toEqual(all(ops));
   });

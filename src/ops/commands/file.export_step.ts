@@ -88,6 +88,8 @@ export const fileExportStep = defineCommand({
     "stamp (the provenance stamp waits for file.verify_export)",
     "writer: cadmpeg",
     "pmi",
+    "sketch_curves (upstream #40233 at ca999a7d371d)",
+    "check_uncertainty (upstream #42967 at ca999a7d371d)",
   ],
   read: (p, doc) => {
     // Checked here, not in `check`: the host's file tool checks the same params before it runs this read without them.

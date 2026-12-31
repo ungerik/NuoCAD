@@ -89,7 +89,7 @@ describe("surface.extrude", () => {
     // The index pick is recorded by its region's curves, as solid.extrude records it.
     const ringStep = ops.getState().steps.find((s) => s.bodyName === "Ring")!.stepId;
     const entry = ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === ringStep);
-    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] });
+    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["l1", "l2", "l3", "l4"], holes: [["c1"]] }] });
   });
 
   // Value: protects=two regions that share a straight side sweep their union's outline (upstream merge_regions on line
@@ -339,7 +339,7 @@ describe("surface.extrude", () => {
     must(ops.amend(walls.feature, { profiles: [1] }, meta(ops, "the disc instead")));
     expectClose(measures(ops, "Walls").area_mm2, 2 * Math.PI * 3 * 5, 1e-9);
     const entry = ops.entries().map((e) => e.entry).filter((e) => e.kind === "amend" && e.stepId === walls.feature).at(-1);
-    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["c1"] }] });
+    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["c1"], holes: [] }] });
     const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
     expect(measures(fresh, "Walls")).toEqual(measures(ops, "Walls"));
   });

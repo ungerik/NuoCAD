@@ -4,11 +4,12 @@
 
 import { IDENTITY_MAT, isIdentityMat, mulMat, rotationMat, translationMat } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
-import { builtDesign, type OpResult, type ProfileView } from "../ops/cadops.js";
+import { builtDesign, splitSides, type OpResult, type ProfileView } from "../ops/cadops.js";
 import { LeftOut, matrixOf, unique, vec3, worldAxis, type Context, type Expression } from "./context.js";
 import { isObject, meshOfBlob, objects, plyOf, strings, text, type Json } from "./file.js";
 import type { PickRef } from "./picks.js";
 import { makerStep } from "../ops/roles.js";
+import { stepUnits } from "../ops/stepUnits.js";
 
 type Params = Record<string, unknown>;
 type Converter = (c: Context, x: Json) => void;
@@ -581,6 +582,35 @@ const pattern: Converter = (c, x) => {
   }
 };
 
+/** The place of the piece that keeps the name among those the tool gives, as a Split Body of the file has it: the first,
+ *  or since solidcraft 0.77 the one it recorded (`name_kept_by`, #40156), its largest when it was made. Null for one it
+ *  recorded by a face, and for a file of 0.77 that recorded none (its largest then), which NuoCAD's own rule finds as well. */
+function keptPlace(x: Json): number | null {
+  if (x["name_kept_by"] === undefined) return 0;
+  const record = list(list(x["name_kept_by"])[0])[1];
+  const at = /^piece:(\d+)$/.exec(String(record));
+  return at ? Number(at[1]) : null;
+}
+
+/** Runs a Split Body that leaves the name on the piece at `place` of the tool's order, where NuoCAD's own rule would have
+ *  put it on another (`null`: its own rule). */
+function splitKeeping(c: Context, params: Params, place: number | null, component?: string): OpResult | string {
+  const r = c.attempt("solid.split_body", params, component);
+  if (typeof r === "string" || place === null) return r;
+  // The tool gives the pieces it faces first; what the largest came before keeps that order among the others.
+  const largest = splitSides(c.ops, r.feature!)[0]?.startsWith("-") ? 1 : 0;
+  if (r.created_bodies.length > 1 ? place > 0 || !largest : place === largest) return r;
+  const bodies = builtDesign(c.ops).bodies, piece = bodies.get(r.created_bodies[0]!)?.body;
+  const others = [String(params["body"]), ...r.created_bodies.slice(1)].map((n) => bodies.get(n)?.body);
+  const faces = piece ? c.kernel.topology(piece).faces : [];
+  for (const i of faces.keys()) {
+    const at = c.kernel.faceInside(piece!, i);
+    if (!at || others.some((b) => b && c.kernel.holds(b, at))) continue;
+    return c.takeBack() ? c.attempt("solid.split_body", { ...params, keep_name_at: at }, component) : r;
+  }
+  return r;
+}
+
 const split: Converter = (c, x) => {
   const params: Params = { body: c.body(x["body"]) };
   if (present(x["sketch"]) || present(x["tool"])) idle(x, "plane");
@@ -606,9 +636,11 @@ const split: Converter = (c, x) => {
   } else params["plane"] = c.plane(x["plane"]);
   if (present(x["keep_name_at"])) params["keep_name_at"] = x["keep_name_at"];
   const names = c.bodyNames;
-  let r: OpResult | string = names.length ? c.attempt("solid.split_body", { ...params, body_names: names.map((n) => n ?? "") }) : "name";
+  const kept = present(x["keep_name_at"]) ? null : keptPlace(x);
+  let r: OpResult | string = names.length ? splitKeeping(c, { ...params, body_names: names.map((n) => n ?? "") }, kept) : "name";
   // Another number of pieces than upstream had, or a name that is taken.
-  if (typeof r === "string") r = c.run("solid.split_body", params);
+  if (typeof r === "string") r = splitKeeping(c, params, kept);
+  if (typeof r === "string") throw new LeftOut(r);
   c.madeBodies(r, names);
   c.putWith(String(params["body"]), r.created_bodies);
 };
@@ -642,6 +674,8 @@ const importStep: Converter = (c, x) => {
   if ("what" in bytes) throw new LeftOut(bytes.what);
   if (!bytes.length) throw new LeftOut("it holds solidcraft's own shape records, which only solidcraft reads");
   const asset = c.asset(bytes);
+  // A design saved before upstream's #40672 keeps the sizes solidcraft gave it: one that missed a unit's factor read 1 mm.
+  const marked = x["complex_unit_factors"] === true, factors = marked || !stepUnits(bytes)?.emptyFirst;
   const names = c.bodyNames, skipped = new Set(list(x["skip"]));
   const count = typeof x["body_index"] === "number" ? 1 : Math.min(MAX_IMPORTED, Math.max(names.length, objects(c.reads.raw(x["components"])).reduce((n, k) => Math.max(n, ...list(k["bodies"]).map((b) => Number(b) + 1)), 0), 1));
   let failed: string | null = null, made = 0;
@@ -649,7 +683,7 @@ const importStep: Converter = (c, x) => {
     if (skipped.has(i)) continue;
     const solid = typeof x["body_index"] === "number" ? x["body_index"] + 1 : i + 1;
     try {
-      c.make("file.import_body", { path: asset, solid }, [names[i]]);
+      c.make("file.import_body", { path: asset, solid, ...(factors ? {} : { complex_unit_factors: false }) }, [names[i]]);
       made++;
     } catch (e) {
       if (!(e instanceof LeftOut)) throw e;
@@ -874,8 +908,9 @@ const surfaceRuled: Converter = (c, x) => {
   c.make("surface.ruled", { edges, distance: c.fixed(x["distance"], "distance"), ...(mode ? { mode } : {}), ...(present(x["angle"]) ? { angle: c.fixed(x["angle"], "angle", "plain") } : {}), ...(present(x["direction"]) ? { direction: x["direction"] } : {}), ...(present(x["face"]) ? { face: c.face(x["face"], list(x["face_names"])[0], x["body"]) } : {}), ...(x["flip"] === true ? { flip: true } : {}), ...staysSurface(x) });
 };
 
+/** A match saved before the body's other faces stayed has no `keep_other_faces` and gives the rebuilt face alone. */
 const surfaceMatch: Converter = (c, x) => {
-  c.run("surface.match", { body: c.body(x["body"]), ...(list(x["faces"]).length ? { faces: c.faces() } : {}), target: c.body(x["target"]), edges: unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["target"]))) });
+  c.run("surface.match", { body: c.body(x["body"]), ...(list(x["faces"]).length ? { faces: c.faces() } : {}), target: c.body(x["target"]), edges: unique(list(x["edges"]).map((p, i) => c.edge(p, list(x["edge_names"])[i], x["target"]))), keep_other_faces: x["keep_other_faces"] === true });
 };
 
 /** The kinds that can leave a body in separate pieces. */
@@ -910,7 +945,7 @@ function separate(c: Context, body: string, names: (string | undefined)[], depth
   const upstream = root ?? [...c.makers].find(([, maker]) => maker === held.maker)?.[0] ?? body;
   const next = names.shift() ?? Array.from({ length: MAX_PIECES }, (_, i) => `${upstream} (${i + 1})`).find((n) => !c.makers.has(n));
   // In the body's own component, which a feature of another one can have cut it in.
-  const r = gap ? c.attempt("solid.split_body", { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }, held.component) : "";
+  const r = gap ? splitKeeping(c, { body, plane: gap, ...(next !== undefined ? { body_names: [next] } : {}) }, 0, held.component) : "";
   if (typeof r === "string") {
     c.note(`the body ${JSON.stringify(upstream)} is in ${lumps.length} pieces, which solidcraft keeps as bodies of their own and NuoCAD as one`);
     return;

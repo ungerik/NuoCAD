@@ -378,6 +378,9 @@ export type Dialog =
   | {
       readonly kind: "fillet";
       readonly edges: readonly EdgePick[];
+      /** The edges it was opened with (Edit Feature): while they are the selection, OK sends none, so that a new size answers
+       *  no question which edge one of them was. */
+      readonly editedEdges?: readonly EdgePick[];
       readonly radius: string;
       /** Type (dialogs_dense.rs FILLET_TYPES): Constant radius when absent, or Full round, which takes `faces` (a side, the
        *  end to round, the parallel side) in place of the edges and the radius. */
@@ -394,6 +397,8 @@ export type Dialog =
        *  Type, each size as typed (kept while another type is shown), and Flip. */
       readonly kind: "chamfer";
       readonly edges: readonly EdgePick[];
+      /** As Fillet's. */
+      readonly editedEdges?: readonly EdgePick[];
       readonly size: "equal" | "two" | "angle";
       readonly distance: string;
       readonly distance2: string;
@@ -977,7 +982,7 @@ export const useStore = create<AppState>()((set, get) => {
         const ev = r.ok ? r.preview.result.evaluation : null;
         if (ev && (ev.status === "failed" || ev.status === "conflict")) {
           // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
-          failed(ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
+          failed(ev.error?.what ?? ev.reason ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
         } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
@@ -1123,7 +1128,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error: r.error };
         }
         const ev = r.result.evaluation;
-        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
+        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.reason ?? ev.conflict?.phrase ?? ev.status}`, true);
         else get().say(`${name} done`);
         acted({ kind: "changed", agent, call, command: id, intent, before, after: r.snapshot, result: r.result });
         return { ok: true, result: r.result };
