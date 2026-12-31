@@ -792,22 +792,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - A fillet's dialog that is left open while its last edge change is undone still lists the edges of before the undo, and OK
   then changes the size alone: the edges are sent only when they were picked anew in the dialog. The preview shows what OK
   does. To see it: change a fillet's edges, open its dialog, undo with the dialog open, press OK.
-- **Found in the last review round (2026-12-30), none of them worse than before the port.** In each an agent sends a fillet's
-  edges back as it read them (`picks`) with a new radius, on a 40 × 30 × 10 plate with a 4 mm wide, 3 mm deep slot across it
-  at x = 18 to 22; an amend of the radius alone is not affected by the second and third.
-  1. *A design saved before edges recorded their place (`decided.edge_places`), with two picks that are one edge now:* its
-     other picks get no place either, so a later cut can still take one of them to another piece, as in every such design.
-     To see it: picks by index at `[13,0,10]`, `[20,0,0]` and `[31,30,10]` with a second slot at x = 6 to 8 that ends at
-     y = 5; delete that slot, answer the first pick with `[20,0,0]`, send the edges back, add a slot at x = 6 to 8 across the
-     plate. `withEdgeNames` in `src/ops/cadops.ts` keeps the whole list (`merged.size`) where it could keep it pick by pick.
-  2. *Such a design with a fillet that is not built:* the amend is refused ("does not name an entity") where one picked edge
-     is gone and another has no place. To see it: picks by index at `[31,30,10]` and `[20,0,0]`, the radius from a parameter
-     set to 0, the slot moved to x = 0. `current_names: true` lands it.
-  3. *After the kernel crashed on looking for a fillet's edges (`edgesLost: "unknown"`):* a pick whose name no edge has at
-     that moment loses its place, and a later cut can take it to another piece without a word. To see it: pick `[31,0,10]`,
-     let the slot end before the front, open the design with a kernel that crashes in `edgeTopology`, send the edges back,
-     cut slots at x = 10 to 12 and 18 to 22. `withEdgesNow` can keep the recorded place where `findsEdge` finds no edge of
-     that name; tried in review, it gave the right edge.
 
 ## P2 — A cut in a mirrored body fails once its part gets another step (2026-12-27)
 

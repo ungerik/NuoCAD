@@ -59,6 +59,12 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **An offset larger than an inside fillet makes a sharp corner** (#41863), where it was refused. If the fillet has room for
   a copy again later, the edit is refused and says to delete the offset and make it again.
 
+### Fixed (2026-12-31)
+
+- **A step that was left out because OpenCascade crashed on it is tried again when a sketch it builds on is edited.** Its
+  message says to change the step or what it builds on, but only a change of the step itself, or of one before it in the
+  history, brought it back.
+
 ### Pin moved to ca999a7d (2026-12-30)
 
 **solidcraft commit:** `ca999a7d371d45aae4e5380d6d927442a1d949fd` (2026-12-30, Cargo version 0.77.0), the new
