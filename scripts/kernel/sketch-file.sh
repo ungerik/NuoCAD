@@ -83,7 +83,7 @@ is_there || no "$FOLDER $([ ! -s $FOLDER/nuocad-sketch.id ] || echo "has sketch 
 [ "$1" != --check ] || exit 0
 
 if [ "$1" = --publish ]; then
-  [ "${NUOCAD_SKETCH_PUBLISH:-}" = "$ID" ] || no "publishing is the owner's to decide: with the owner's word, set NUOCAD_SKETCH_PUBLISH=$ID"
+  [ "${NUOCAD_SKETCH_PUBLISH:-}" = "$ID" ] || no "--publish makes a public release: name the file that it is for with NUOCAD_SKETCH_PUBLISH=$ID"
   need_tool gh "brew install gh"
   [ -z "$(git status --porcelain)" ] || no "the checkout has changes that are not committed"
   COMMIT=$(git rev-parse HEAD)

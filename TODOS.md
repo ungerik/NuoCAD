@@ -968,7 +968,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **State 2026-12-28:** KM1 (the API as types, the changes to today's interface, the comparison for all methods, and the
   scripts that name, fetch and publish a module) is built: `docs/kernel-api.md`. Next is KM2 (the operations in six
-  families). Each module that is published needs the owner's yes. **2026-12-29:** all six families of KM2 are moved: solids and
+  families). **2026-12-29:** all six families of KM2 are moved: solids and
   reads, with the size measured again (`docs/kernel-km2-solids.md`, whose last section lists what it leaves for later), rounds and walls
   (`docs/kernel-km2-rounds.md`), STEP files with solids from meshes and sections with outlines
   (`docs/kernel-km2-exchange-sections.md`), sweeps (`docs/kernel-km2-sweeps.md`, which leaves two questions for the

@@ -124,9 +124,9 @@ the kernel module's among them, beside `licences.txt` in `sources/` and carries 
 The desktop app links both releases (`kernel-<name>` and `lgpl-sources-<hash>`). Its download sits on the same
 repository's releases, LGPL 2.1 §6(d)'s "same place". The two source releases are published and checked separately:
 
-- `kernel-<name>` is published by hand from `main` with `scripts/kernel/publish.sh --publish` (with the owner's yes; no
-  workflow publishes it), and checked before every deploy and release by `kernel-module.yml` (`published: true`), which
-  verifies that both the module and its source archive are public and match `SHA256SUMS`.
+- `kernel-<name>` is published by hand from `main` with `scripts/kernel/publish.sh --publish` after every merge that
+  changes it (no workflow publishes it), and checked before every deploy and release by `kernel-module.yml`
+  (`published: true`), which verifies that both the module and its source archive are public and match `SHA256SUMS`.
 - `lgpl-sources-<hash>` is published automatically on a push to `main` by `deploy.yml`'s `sources` job before it calls
   `release.yml`, and `release.yml`'s `publish` job checks that it is public with every pinned file before
   [publishing the version](release.md).

@@ -23,6 +23,7 @@ but for the rare cases named under "Removed".
   whether its source counts in the mass now.
 - **The old name `PilotCadOps`** of the class with every design operation, which is now `DesignOps`. "Pilot" was left over from the
   trial port in October. Replace it in your code (`docs/library.md`).
+- **The type `GitHubAuth`** of the package, which nothing in it took or gave.
 
 ### Changed for programs that embed NuoCAD
 

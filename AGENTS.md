@@ -73,7 +73,9 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
   `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
   weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive.
-  Publish no module without the owner's yes, which each one needs (`docs/kernel-api.md`).
+  *(Owner, 2026-12-31.)* The kernel module and the sketch solver's file are parts of the product: after a merge that changes
+  one of them, publish it from `main` without asking, then re-run the deployment's failed jobs (`docs/kernel-api.md`,
+  "Publishing a module"; `kernel/README.md` for the solver's file).
 - The sketch solver's lane, `scripts/kernel/lane-sketch.sh`, is for changes to `src/sketch/`, `kernel/sketch/`,
   `kernel/sketch-curves/`, `kernel/wasm-sketch/`, the sketch requests in `kernel/api/`, `kernel/rust-toolchain.toml`, `kernel/Cargo.toml`,
   `kernel/Cargo.lock`, `kernel/xtask/src/types.rs`, `src/kernel/client/sketch.ts`, `src/kernel/generated/sketch.ts` or `sketch.schema.json` there, and

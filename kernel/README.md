@@ -91,8 +91,8 @@ change of one of them the tests and builds stop and say to run the script again.
 release `sketch-solver-<name>`, and builds it where there is none.
 
 **Publishing** such a release spares those who only work on the rest of NuoCAD the build. It is by hand, from a commit on
-`main`, and with the owner's word: `NUOCAD_SKETCH_PUBLISH=<name> scripts/kernel/sketch-file.sh --publish`. `--pack` makes
-the same files and uploads nothing. CI needs no release: one job builds the file for the others
+`main`, after every merge that changes the file and without asking first (*(Owner, 2026-12-31.)*):
+`NUOCAD_SKETCH_PUBLISH=<name> scripts/kernel/sketch-file.sh --publish`. `--pack` makes the same files and uploads nothing. CI needs no release: one job builds the file for the others
 (`.github/workflows/sketch-solver.yml`) and keeps it under its name.
 
 ## Building the sketch solver

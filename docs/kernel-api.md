@@ -307,10 +307,12 @@ No build links OCCT libraries that were built with a patch left out unless `NUOC
 
 ## Publishing a module
 
-The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30, on the owner's yes. Each new one needs it again,
-because it gives OpenCascade, linked with NuoCAD's kernel, to others. No workflow publishes with the publishing script (the
-kernel lane runs it without `--publish` to pack and check the release files, uploading nothing,
-`scripts/kernel/lane-occt.sh`), and a test holds that.
+*(Owner, 2026-12-31.)* The module is a part of the product, so each new one is published: whoever merges a pull request that
+changes it, agent or person, publishes it from `main` right after the merge, without asking. The same goes for the sketch
+solver's file (`kernel/README.md`). The first module, `kernel-e4d82b63d0ca0ea5`, was published on 2026-12-30.
+
+No workflow publishes with the publishing script (the kernel lane runs it without `--publish` to pack and check the release
+files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that.
 
 - **Where:** a GitHub release `kernel-<name>` of this repository, never marked as the latest (the plan's decision 2). It holds
   the module with `LICENCES.txt`, the symbols, the source archive, and `SHA256SUMS`.
@@ -329,8 +331,7 @@ The site has the source archive among its own too (`fetch.sh --source`). Tests n
 published module for a run or, where there is none, builds it once and hands it to the run's jobs in the cache.
 
 So a pull request that changes the module is checked without publishing anything. After its merge the deployment stops at
-"the kernel module of these sources is not published". Publish from `main` as above, with the owner's yes, then re-run the
-failed jobs.
+"the kernel module of these sources is not published". Publish from `main` as above, then re-run the failed jobs.
 
 The module has no line of its own in `licenses/sources.txt`. That file is in the source archive, so a line with the archive's
 hash would change the archive it names. The app names the module's release by the module's name instead.

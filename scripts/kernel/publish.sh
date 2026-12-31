@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts the kernel module of this checkout, built by scripts/kernel/dev.sh, into the files of its GitHub release
 # kernel-<name> and checks them. No workflow publishes with it (scripts/kernel/lane-occt.sh runs it without --publish
-# to pack and check); it uploads nothing unless asked twice, with the owner's word (docs/kernel-api.md, "Publishing a module").
+# to pack and check); it uploads nothing unless asked twice. After every merge that changes the module it is
+# run with --publish, without asking the owner first (docs/kernel-api.md, "Publishing a module").
 #
 #   scripts/kernel/publish.sh             packs into kernel/build/release, checks, and says what a release would hold
 #   NUOCAD_KERNEL_PUBLISH=<name> scripts/kernel/publish.sh --publish
@@ -34,7 +35,7 @@ sums() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shas
 ID=$("$HERE/module-id.sh")
 MODULE=kernel/build/module OUT=kernel/build/release
 if [ $PUBLISH = 1 ]; then
-  [ "${NUOCAD_KERNEL_PUBLISH:-}" = "$ID" ] || no "publishing gives OpenCascade to others and is the owner's to decide: with the owner's word, set NUOCAD_KERNEL_PUBLISH=$ID"
+  [ "${NUOCAD_KERNEL_PUBLISH:-}" = "$ID" ] || no "--publish makes a public release: name the module that it is for with NUOCAD_KERNEL_PUBLISH=$ID"
   need_tool gh "brew install gh"
   [ -z "${NUOCAD_KERNEL_OCCT_SOURCE:-}" ] || no "NUOCAD_KERNEL_OCCT_SOURCE is set: a published module has the OCCT of licenses/sources.txt"
   [ -z "$(git status --porcelain)" ] || no "the checkout has changes that are not committed"

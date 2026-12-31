@@ -1207,7 +1207,8 @@ it. Where the step came out differently from its row, or decided something:
   (`kernel/sketch-curves`), so the file holds no solidcore: 1.6 MB, 0.34 MB with Brotli, instead of 1.62 MB with it.
 - **Getting the file.** `scripts/kernel/sketch-file.sh` names it by a hash of its sources, fetches it from the release of
   that name and builds it where there is none. The regular lane needs no published file for that: in CI one job builds it
-  for the others (`.github/workflows/sketch-solver.yml`). Publishing is by hand, from `main`, with the owner's word.
+  for the others (`.github/workflows/sketch-solver.yml`). Publishing is by hand, from `main`, after every merge that
+  changes it.
 - **Every solved sketch is held against its constraints** and refused, by name, where it misses one
   (`src/sketch/constraint-error.ts`): by more than 0.000001 mm, ten times that for Smooth (the owner's decision). In a sketch
   wider than a metre the measure grows with its extent, since the positions themselves are coarser there. That also
