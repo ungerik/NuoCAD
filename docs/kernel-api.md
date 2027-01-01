@@ -43,8 +43,8 @@ envelope:
 - `spent` is the time by stage, and with a deadline `spent.asked` is how often the kernel looked at it (`0` where it could
   not have stopped). How long a stopped request ran is `afterMs` of the failure kind `stopped`.
 
-There are 80 operations. 77 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
-the six operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
+There are 94 operations. 91 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
+the eight operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
 `tests/kernel-gate/families`, so that two of them can be moved in step KM2 at the same time without meeting in a file;
 `session` has only `kernel/ops/src/family/session.rs`, and its request types live in `kernel/api/src/request.rs`.
 
@@ -56,6 +56,8 @@ the six operation families is one file in `kernel/api/src`, one in `kernel/ops/s
 | `surfaces` | 21 | surface bodies: made, joined, trimmed, extended, blended, matched |
 | `exchange` | 4 | STEP files, and solids from meshes |
 | `sections` | 3 | sections, their regions and silhouettes |
+| `inspection` | 8 | exact measuring of a finished body: what its edges and faces are, its bends, how faces meet along an edge, what a ray strikes, where faces cross, curves laid onto faces |
+| `edits` | 6 | a finished body changed: scaled, faces removed, moved or split, carried along a way (its swept volume), made sound |
 | `session` | 3 | `writeBodies` and `readBodies` (bodies as bytes), `fail` (a failure on request, for tests) |
 
 The app asks through `Kernel` ([`src/kernel/kernel.ts`](../src/kernel/kernel.ts)): `run(request, budget?)` answers the envelope

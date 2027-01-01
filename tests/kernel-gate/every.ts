@@ -163,5 +163,32 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   call({ op: "section", body: holed.body, frame: at([0, 0, 5]), faceAt: [30, 10, 5] });
   call({ op: "sectionRegions", body: holed.body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
   call({ op: "silhouette", body: holed.body, frame: XZ });
+
+  // Exact measuring
+  call({ op: "edgeShapes", body: holed.body });
+  call({ op: "faceForms", body: holed.body });
+  call({ op: "faceForms", body: curved.body });
+  call({ op: "sampleFaces", body: curved.body, faces: "all", across: 4 });
+  call({ op: "tightest", body: holed.body, faces: [0, wall], edges: [rim] });
+  const arris = edgeAt(softened.topology, (p) => Math.abs(p[2] - 5) < 1e-6 && Math.abs(p[0] - 30) < 1e-6 && p[1] > 10);
+  call({ op: "seams", body: softened.body, edges: [arris], samples: 3 });
+  call({ op: "rays", body, rays: [{ from: [5, 5, 10], way: [0, 0, -1] }, { from: [5, 5, 20], way: [0, 0, 1] }], least: 1e-3 });
+  call({ op: "crossings", a: { body, faces: [face(topology, "+z")] }, b: { body: knife.body, faces: [0] } });
+  call({ op: "projectOnto", pieces: [{ kind: "line", from: [5, 5, 30], to: [20, 5, 30], curveId: "p" }], onto: { body, faces: [face(topology, "+z")] }, along: [0, 0, -1] });
+  call({ op: "projectOnto", pieces: [{ kind: "line", from: [5, 5, 12], to: [20, 5, 12], curveId: "p" }], onto: { body, faces: [face(topology, "+z")] } });
+
+  // Changing a finished body
+  call({ op: "scale", body, about: [0, 0, 0], factors: [2, 2, 2] });
+  call({ op: "scale", body: pin.body, about: [0, 0, 0], factors: [1, 2, 1] });
+  call({ op: "removeFaces", source: holed, faces: [wall] });
+  call({ op: "moveFaces", source: box, faces: [face(topology, "+z")], by: { kind: "offset", distance: 2 } });
+  call({ op: "moveFaces", source: box, faces: [face(topology, "+x")], by: { kind: "onto", plane: { origin: [25, 0, 0], normal: [1, 0, 0.1] } } });
+  call({ op: "moveFaces", source: box, faces: [face(topology, "+y")], by: { kind: "motion", matrix: [1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1, 0] } });
+  call({ op: "splitFaces", source: box, faces: [face(topology, "+z")], tools: [{ kind: "plane", origin: [10, 0, 0], normal: [1, 0, 0] }] });
+  call({ op: "splitFaces", source: box, faces: [face(topology, "+z")], tools: [{ kind: "curves", chain: [line([0, 5], [10, 5], "s")], frame: XY, extend: true }] });
+  call({ op: "splitFaces", source: box, faces: [face(topology, "+z")], tools: [], laid: { pieces: [{ kind: "line", from: [-5, 5, 30], to: [40, 9, 30], curveId: "l" }], along: [0, 0, -1] } });
+  call({ op: "carryBody", source: pin, by: { kind: "slide", along: [20, 0, 0] } });
+  call({ op: "carryBody", source: box, by: { kind: "turn", axis: { origin: [40, 0, 0], direction: [0, 0, 1] }, angle: 90 } });
+  call({ op: "repair", source: top, gap: 0.1, patchHoles: true });
   return calls;
 }

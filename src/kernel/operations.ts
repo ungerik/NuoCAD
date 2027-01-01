@@ -756,6 +756,100 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
    *  frame's plane. */
   silhouette: { input: (r) => `along ${at(r.frame.normal)}` },
+
+  // g. Exact measuring
+  /** Every edge of `body` but those without a length (a ball's poles): its curve, its length, its ends and middle (which
+   *  names it to other requests), a circle's or an ellipse's place, and the faces it bounds. */
+  edgeShapes: { input: "the body's edges", mesh: () => [] },
+  /** Every face as the kernel holds it, in face order: its surface with its sizes, its parameters' range, what bounds it. */
+  faceForms: { input: "the body's faces" },
+  /** Places spread over faces with their two principal curvatures (1/mm), positive where the face is hollow as seen from
+   *  outside. At least one place of every face that has a normal anywhere. */
+  sampleFaces: { input: (r) => `${facesWord(r.faces)}, ${r.across} across`, refused: (r, check) => picked(r.body, r.faces, check) },
+  /** The smallest radius of curvature of faces and edges, and where: looked for on a grid and then closed in on, so a dip
+   *  narrower than a 24th of a face or a 128th of an edge may be missed. Null for what is straight or flat. */
+  tightest: {
+    input: (r) => `${r.faces.length} faces and ${r.edges.length} edges`,
+    refused: (r, check) => {
+      picked(r.body, r.faces, check);
+      check.finite(r.edges.flat(), "an edge's middle must be finite");
+    },
+  },
+  /** How the two faces at each edge meet at `samples` places: the gap between them, the angle between their normals, and in
+   *  the section square to the edge each face's curvature, its change and that change's rate, the last two by differences
+   *  over a step of 0.05 mm at most. Null for an edge that bounds one face, or more than two. */
+  seams: { input: (r) => `${r.edges.length} edges at ${r.samples} places`, refused: (r, check) => check.finite(r.edges.flat(), "an edge's middle must be finite") },
+  /** Where each ray first meets a face further away than `least`. */
+  rays: { input: (r) => `${r.rays.length} rays`, refused: (r, check) => check.finite([r.least, ...r.rays.flatMap((x) => [...x.from, ...x.way])], "a ray's start and way must be finite") },
+  /** The curves in which faces of two bodies meet, one list of exact pieces for each. Empty where they don't. */
+  crossings: {
+    input: (r) => `${r.a.faces.length} faces with ${r.b.faces.length}`,
+    refused: (r, check) => {
+      picked(r.a.body, r.a.faces, check);
+      picked(r.b.body, r.b.faces, check);
+    },
+  },
+  /** Curves laid onto faces along a direction, wherever it meets them, or square to the faces: what falls beside the faces is
+   *  left out. */
+  projectOnto: {
+    input: (r) => `${r.pieces.length} pieces onto ${r.onto.faces.length} faces`,
+    refused: (r, check) => {
+      picked(r.onto.body, r.onto.faces, check);
+      check.finite([...r.pieces.flatMap(pieceNumbers), ...(r.along ?? [])], "the curves and their way must be finite");
+    },
+  },
+
+  // h. Changing a finished body
+  /** A body made larger or smaller about a point. The same factor three times keeps planes, cylinders and the rest what they
+   *  are; different ones make B-spline surfaces of the curved ones. */
+  scale: {
+    makes: true, input: (r) => `by ${r.factors.join(" × ")}`,
+    refused: (r, check) => check.finite([...r.factors, ...r.about], "every factor must be above 0"),
+    mesh: (body, { about, factors: [x, y, z] }) => meshBody(mapMesh(body.mesh, (a, b, c) => [about[0] + x * (a - about[0]), about[1] + y * (b - about[1]), about[2] + z * (c - about[2])])),
+  },
+  /** A solid without the picked faces, those round them grown until they meet (OCCT BRepAlgoAPI_Defeaturing). Every other
+   *  face keeps its role. Refused where the gap doesn't close, and where some picked face would stay. */
+  removeFaces: { makes: true, input: (r) => facesWord(r.faces), refused: (r, check) => picked(r.source.body, r.faces, check) },
+  /** Faces of a solid moved one after another, each keeping its role: between a face's old place and its new one, what the
+   *  faces round it enclose on their own surfaces is added or taken away. Refused for a face that runs smoothly into
+   *  another (a round beside it), and where the faces round it don't reach the new place. */
+  moveFaces: {
+    makes: true, input: (r) => `${facesWord(r.faces)}, ${r.by.kind}`,
+    refused: (r, check) => {
+      picked(r.source.body, r.faces, check);
+      if (r.by.kind === "offset") check.finite([r.by.distance], "the distance must not be zero");
+      else if (r.by.kind === "motion") check.finite(r.by.matrix, "a motion has three rows of four numbers");
+      else check.finite([...r.by.plane.origin, ...r.by.plane.normal], "the plane's point and normal must be finite");
+    },
+  },
+  /** Faces of a body cut in pieces along tools; its shape stays as it is. The pieces keep the face's role, numbered by where
+   *  they lie. `laid`: curves laid onto each face as `projectOnto` does, which then cut it. Refused where nothing crosses a
+   *  picked face, and where a cut ends inside it. */
+  splitFaces: {
+    makes: true, input: (r) => `${facesWord(r.faces)} by ${[...r.tools.map((t) => t.kind), ...(r.laid ? ["laid curves"] : [])].join(", ")}`,
+    refused: (r, check) => {
+      picked(r.source.body, r.faces, check);
+      if (r.laid) check.finite([...r.laid.pieces.flatMap(pieceNumbers), ...(r.laid.along ?? [])], "the curves and their way must be finite");
+      for (const tool of r.tools) {
+        if (tool.kind === "faces") {
+          if (tool.faces !== "all" && tool.faces.some((k) => !isPlace(k))) check.refuse("the tool body has no such face");
+        } else cutter(tool.kind === "curves" ? { kind: "curves", chains: [tool.chain], frame: tool.frame, along: tool.frame.normal } : tool, check);
+      }
+    },
+  },
+  /** Everything a solid passes through as it slides or turns (its swept volume), exact: the body where it starts, joined with
+   *  what each part of a face that leads on the way sweeps. Faces keep their roles where the body starts; `end:<face>` is
+   *  that face where the way ends, `swept:<face>` what its border sweeps. Flat faces and balls go any way, cylinders and
+   *  cones slide any way, a ring along or square to its axis; what turns with its own axis sweeps nothing more. Any other face is
+   *  refused by name unless all of it leads or trails. */
+  carryBody: {
+    makes: true, input: (r) => (r.by.kind === "slide" ? "a slide" : `a turn of ${r.by.angle}°`),
+    refused: (r, check) => check.finite(r.by.kind === "slide" ? r.by.along : [...axisNumbers(r.by.axis), r.by.angle], r.by.kind === "slide" ? "the way must not be zero" : "a turn needs an axis and an angle of more than 0 and at most 360°"),
+  },
+  /** An open or faulty body made sound: its parts fixed (OCCT ShapeFix), open edges within `gap` sewn and, with `patchHoles`,
+   *  the loops left closed with a face named `patch`. The other faces keep their roles. `report` says what was found and what
+   *  is left. Refused where there is nothing to repair, and where nothing helped. */
+  repair: { makes: true, input: (r) => `gap ${r.gap}${r.patchHoles ? ", holes patched" : ""}`, refused: (r, check) => check.finite([r.gap], "the gap must be above 0 and 1 mm at most") },
 };
 
 /** Every operation by name: the type of the table keeps it whole. */

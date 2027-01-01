@@ -1,7 +1,9 @@
 //! The requests, handed to the operations. One file per family of kernel/api, so that work on one family touches no file of
 //! another: a family's file names each of its requests that the kernel does, and answers `not_yet` to the rest.
 
+mod edits;
 mod exchange;
+mod inspection;
 mod rounds;
 mod sections;
 mod session;
@@ -21,6 +23,8 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         Family::Surfaces => surfaces::perform(session, request),
         Family::Exchange => exchange::perform(session, request),
         Family::Sections => sections::perform(session, request),
+        Family::Inspection => inspection::perform(session, request),
+        Family::Edits => edits::perform(session, request),
         Family::Session => session::perform(session, request),
     }
 }

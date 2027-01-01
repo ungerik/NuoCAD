@@ -3,7 +3,7 @@
 
 import type { StartModule } from "../../src/kernel/client/instance.js";
 import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
-import type { Answers, Profile, Request, Topology } from "../../src/kernel/generated/api.js";
+import type { Answers, NamedBody, Profile, Request, Topology } from "../../src/kernel/generated/api.js";
 import type { Body, Frame, Vec2, Vec3 } from "../../src/kernel/types.js";
 
 export const FLAT: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -116,12 +116,37 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "section", body, frame: at([0, 0, 5]) });
   ask({ op: "sectionRegions", body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
   ask({ op: "silhouette", body, frame: FLAT });
+  finished(ask, block, { body, topology: cut.topology });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });
   ask({ op: "readBodies", file: bytes });
   return steps;
 }
 
 type Ask = <R extends Request>(request: R) => Answers[R["op"]];
+
+/** Each operation that measures a finished body exactly or changes one. */
+function finished(ask: Ask, block: NamedBody, drilled: NamedBody): void {
+  const { body } = block, one = (t: Topology, role: string) => t.faces.find((f) => f.role === role)!.index;
+  const top = one(block.topology, "+z"), hole = one(drilled.topology, "side"), rim = drilled.topology.edges.find((e) => e.role === "+z|side" || e.role === "side|+z")!.midpoint;
+  const over = { kind: "line", from: [-5, 3, 30], to: [60, 4, 30], curveId: "l" } as const;
+  ask({ op: "edgeShapes", body: drilled.body });
+  ask({ op: "faceForms", body: drilled.body });
+  ask({ op: "sampleFaces", body: drilled.body, faces: [hole], across: 3 });
+  ask({ op: "tightest", body: drilled.body, faces: [top, hole], edges: [rim] });
+  ask({ op: "seams", body: drilled.body, edges: [rim], samples: 3 });
+  ask({ op: "rays", body, rays: [{ from: [3, 3, 50], way: [0, 0, -1] }, { from: [3, 3, 50], way: [0, 0, 1] }], least: 0 });
+  ask({ op: "crossings", a: { body, faces: [top] }, b: { body: drilled.body, faces: [hole] } });
+  ask({ op: "projectOnto", pieces: [over], onto: { body, faces: [top] }, along: [0, 0, -1] });
+  ask({ op: "scale", body, about: [0, 0, 0], factors: [2, 2, 2] });
+  ask({ op: "scale", body: drilled.body, about: [0, 0, 0], factors: [1, 2, 1] });
+  ask({ op: "removeFaces", source: drilled, faces: [hole] });
+  for (const by of [{ kind: "offset", distance: 1 }, { kind: "motion", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1] }, { kind: "onto", plane: { origin: [0, 0, 11], normal: [0.1, 0, 1] } }] as const) ask({ op: "moveFaces", source: block, faces: [top], by });
+  ask({ op: "splitFaces", source: block, faces: [top], tools: [{ kind: "plane", origin: [3, 0, 0], normal: [1, 0, 0] }], laid: { pieces: [over], along: [0, 0, -1] } });
+  ask({ op: "carryBody", source: drilled, by: { kind: "slide", along: [0, 0, 5] } });
+  ask({ op: "carryBody", source: block, by: { kind: "turn", axis: { origin: [0, 0, 0], direction: [0, 0, 1] }, angle: 30 } });
+  // A box without its lid.
+  ask({ op: "repair", source: ask({ op: "unstitch", source: block, faces: [top] }).rest!, gap: 0.1, patchHoles: true });
+}
 
 /** Each operation on surface bodies. */
 function surfaces(ask: Ask): void {

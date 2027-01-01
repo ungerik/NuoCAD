@@ -10,9 +10,11 @@
 
 mod answer;
 mod buffer;
+mod edits;
 mod exchange;
 mod failure;
 mod geometry;
+mod inspection;
 pub mod json;
 mod reproduction;
 mod request;
@@ -25,9 +27,11 @@ mod sweeps;
 
 pub use answer::*;
 pub use buffer::*;
+pub use edits::*;
 pub use exchange::*;
 pub use failure::*;
 pub use geometry::*;
+pub use inspection::*;
 pub use reproduction::*;
 pub use request::*;
 pub use rounds::*;

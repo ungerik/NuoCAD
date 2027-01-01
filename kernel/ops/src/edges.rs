@@ -31,7 +31,7 @@ pub fn known_curve(e: &Shape) -> Result<Option<EdgeCurve>> {
 
 /// The curve of an edge whose pieces can be read. The pole of a ball is an edge without a curve, and to ask OCCT
 /// for it ends the whole kernel.
-fn curve_in_pieces(e: &Shape) -> Result<Option<EdgeCurve>> {
+pub fn curve_in_pieces(e: &Shape) -> Result<Option<EdgeCurve>> {
     let curve = known_curve(e)?;
     Ok(if matches!(curve, Some(EdgeCurve::Other { .. })) && e.is_degenerated()? { None } else { curve })
 }
@@ -49,7 +49,7 @@ pub fn edge_pieces(shape: &Shape, at: Vec3) -> Result<Option<Vec<SpacePiece>>> {
 
 /// An edge's exact pieces: a line, circle or arc as `curve_of` reads it, so that an edge is one thing to every reader, and
 /// any other curve as the Bézier pieces of its B-spline between the edge's ends.
-fn pieces_of(e: &Shape, curve: &EdgeCurve) -> Result<Vec<SpacePiece>> {
+pub fn pieces_of(e: &Shape, curve: &EdgeCurve) -> Result<Vec<SpacePiece>> {
     let curve_id = || "edge".to_owned();
     let round = |center: Vec3, normal: Vec3, from: Vec3, to: Option<Vec3>| {
         let x = unit(sub(from, center));

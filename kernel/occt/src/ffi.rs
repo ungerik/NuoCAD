@@ -109,6 +109,10 @@ pub struct nk_filling {
     _opaque: [u8; 0],
 }
 #[repr(C)]
+pub struct nk_rooms {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct nk_mesh {
     _opaque: [u8; 0],
 }
@@ -314,6 +318,21 @@ unsafe extern "C" {
     pub fn nk_edge_beziers(edge: *const nk_shape, pieces: *mut u32, degree: *mut u32, rational: *mut c_int, poles: *mut f64, weights: *mut f64) -> c_int;
     pub fn nk_is_forward(shape: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_sphere_radius(face: *const nk_shape, out: *mut f64) -> c_int;
+    pub fn nk_edge_conic(edge: *const nk_shape, kind: *mut c_int, center3: *mut f64, axis3: *mut f64, radii2: *mut f64) -> c_int;
+    pub fn nk_edge_bends(edge: *const nk_shape, at: *const f64, count: u32, out9: *mut f64) -> c_int;
+    pub fn nk_face_sizes(face: *const nk_shape, origin3: *mut f64, axis3: *mut f64, sizes2: *mut f64) -> c_int;
+    pub fn nk_face_tolerance(face: *const nk_shape, out: *mut f64) -> c_int;
+    pub fn nk_face_bends(face: *const nk_shape, uv: *const f64, count: u32, out18: *mut f64) -> c_int;
+    pub fn nk_rays(shape: *const nk_shape, rays6: *const f64, count: u32, least: f64, faces: *mut c_int, out4: *mut f64) -> c_int;
+    pub fn nk_projected(wire: *const nk_shape, onto: *const nk_shape, along3: *const f64, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_scaled(shape: *const nk_shape, about3: *const f64, factors3: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_without_faces(solid: *const nk_shape, faces: *const *const nk_shape, count: u32, parts: *const *const nk_shape, part_count: u32, out: *mut *mut nk_shape, now: *mut *mut nk_shapes, counts: *mut u32) -> c_int;
+    pub fn nk_rooms_new(faces: *const *const nk_shape, count: u32, out: *mut *mut nk_rooms) -> c_int;
+    pub fn nk_rooms_shape(made: *mut nk_rooms, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_rooms_image(made: *mut nk_rooms, face: *const nk_shape, out: *mut *mut nk_shapes) -> c_int;
+    pub fn nk_rooms_free(made: *mut nk_rooms);
+    pub fn nk_offset_face(face: *const nk_shape, distance: f64, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_fixed(shape: *const nk_shape, precision: f64, most: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_mesh_new(shape: *const nk_shape, tolerance: f64, angle: f64, how: c_int, out: *mut *mut nk_mesh) -> c_int;
     pub fn nk_mesh_points(mesh: *const nk_mesh, count: *mut u32) -> *const f32;
     pub fn nk_mesh_normals(mesh: *const nk_mesh, count: *mut u32) -> *const f32;
