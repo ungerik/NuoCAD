@@ -31,11 +31,20 @@ const MOST_LINES = 12;
 /** Places as a person reads them; what is no number, though its type says so, as it is. */
 const at = (p: readonly number[]) => `(${p.map((x) => (typeof x === "number" ? Number(x.toPrecision(9)) : String(x))).join(", ")})`;
 
+/** What a difference comes to: the same geometry under other names or in another order, or other geometry (or an answer
+ *  of another kind). */
+export type Moved = "names" | "geometry";
+
 export class Comparison {
   readonly lines: string[] = [];
+  /** The gravest of what differs; null while nothing does. */
+  moved: Moved | null = null;
+  /** Where each face of the first body stands in the second's list, when only its names or its order differ. */
+  private faceOrder: readonly number[] | null = null;
   constructor(readonly tally: Tally = newTally()) {}
 
-  say(line: string): void {
+  say(line: string, moved: Moved = "geometry"): void {
+    if (this.moved !== "geometry") this.moved = moved;
     if (this.lines.length < MOST_LINES) this.lines.push(line);
     else if (this.lines.length === MOST_LINES) this.lines.push("… and more");
   }
@@ -106,24 +115,32 @@ export class Comparison {
   }
 
   /** Two lists of named geometry, place by place: same length, same names, each name at the same place. */
-  private named<T extends { readonly index: number; readonly role: string; readonly of?: string }>(what: string, a: readonly T[], b: readonly T[], place: (x: T) => Vec3): void {
+  private named<T extends { readonly index: number; readonly role: string; readonly of?: string }>(what: string, a: readonly T[], b: readonly T[], place: (x: T) => Vec3, normal: (x: T) => Vec3 | null = () => null): readonly number[] | null {
     const names = (x: T) => { const { index, role, of } = x, { also, mixed } = x as { also?: readonly string[]; mixed?: true }; return { index, role, of, also, mixed }; };
-    if (a.length !== b.length) return void this.say(`${a.length} ${what}s, the second adapter ${b.length}`);
+    if (a.length !== b.length) {
+      this.say(`${a.length} ${what}s, the second adapter ${b.length}`);
+      return null;
+    }
     const far = (p: Vec3, q: Vec3) => p.some((x, i) => !(apart(x, q[i]!) <= TOLERANCES.mm));
     const wrong = a.flatMap((x, i) => (JSON.stringify(names(x)) !== JSON.stringify(names(b[i]!)) || far(place(x), place(b[i]!)) ? [i] : []));
+    let order: readonly number[] | null = null;
     if (wrong.length) {
+      const facing = (x: T, y: T) => { const n = normal(x), m = normal(y); return !n || !m || n.every((v, i) => apart(v, m[i]!) <= TOLERANCES.relative); };
+      order = pairing(a, b, (x, y) => !far(place(x), place(y)) && facing(x, y), (x, y) => x.role === y.role);
+      const moved = order ? "names" : "geometry";
       // What the list differs in, in words: another order, or names on other geometry.
       const places = a.every((x, i) => !far(place(x), place(b[i]!)));
       const twin = (x: T) => b.some((y) => y.role === x.role && !far(place(x), place(y)));
-      this.say(places ? `${what}s in the same places have other names` : a.every(twin) ? `the ${what}s come in another order` : `${what}s lie elsewhere or have other names`);
-      for (const i of wrong) this.say(`${what} ${i}: ${describe(names(a[i]!))} at ${at(place(a[i]!))}, the second adapter ${describe(names(b[i]!))} at ${at(place(b[i]!))}`);
+      this.say(places ? `${what}s in the same places have other names` : a.every(twin) ? `the ${what}s come in another order` : `${what}s lie elsewhere or have other names`, moved);
+      for (const i of wrong) this.say(`${what} ${i}: ${describe(names(a[i]!))} at ${at(place(a[i]!))}, the second adapter ${describe(names(b[i]!))} at ${at(place(b[i]!))}`, moved);
     }
-    a.forEach((x, i) => place(x).forEach((v, k) => this.near(v, place(b[i]!)[k]!, TOLERANCES.mm)));
+    a.forEach((x, i) => place(x).forEach((v, k) => this.near(v, place(b[order ? order[i]! : i]!)[k]!, TOLERANCES.mm)));
+    return order;
   }
 
   topology(a: Topology, b: Topology): void {
-    this.named("face", a.faces, b.faces, (f) => f.center);
-    if (a.faces.length === b.faces.length) a.faces.forEach((f, i) => this.relative(`face ${i} \`${f.role}\`, its normal`, f.normal, b.faces[i]!.normal));
+    const order = (this.faceOrder = this.named("face", a.faces, b.faces, (f) => f.center, (f) => f.normal));
+    if (a.faces.length === b.faces.length) a.faces.forEach((f, i) => this.relative(`face ${i} \`${f.role}\`, its normal`, f.normal, b.faces[order ? order[i]! : i]!.normal));
     this.named("edge", a.edges, b.edges, (e) => e.midpoint);
     if (this.exact("whether corners are listed", !!a.vertices, !!b.vertices)) this.named("corner", a.vertices ?? [], b.vertices ?? [], (v) => v.point);
   }
@@ -163,7 +180,9 @@ export class Comparison {
 
   surfaces(a: readonly FaceSurface[], b: readonly FaceSurface[]): void {
     if (!this.exact("faces with a surface", a.length, b.length)) return;
-    a.forEach((s, i) => this.surface(`face ${i}`, s, b[i]!));
+    // Faces that only come in another order are held to the ones that lie where they do.
+    const order = this.faceOrder?.length === a.length ? this.faceOrder : null;
+    a.forEach((s, i) => this.surface(`face ${i}`, s, b[order ? order[i]! : i]!));
   }
 
   /** Two meshes of one body: every face's and edge's part of it in the same place, each face's triangles facing the same
@@ -259,6 +278,23 @@ type Part = Range & { readonly middle: Vec3 };
  *  (null would count as 0). */
 const apart = (a: number, b: number): number => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) : NaN);
 const diagonal = (box: readonly number[]) => Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!);
+
+/** For each of `a` its own partner in `b`, one that `fits`, and of several rather one that is `alike`; null where one has none. */
+function pairing<T>(a: readonly T[], b: readonly T[], fits: (x: T, y: T) => boolean, alike: (x: T, y: T) => boolean): readonly number[] | null {
+  const free = new Set(b.keys()), order = a.map(() => -1);
+  for (const only of [true, false]) {
+    a.forEach((x, i) => {
+      if (order[i] !== -1) return;
+      for (const j of free) {
+        if (!fits(x, b[j]!) || (only && !alike(x, b[j]!))) continue;
+        order[i] = j;
+        free.delete(j);
+        return;
+      }
+    });
+  }
+  return free.size ? null : order;
+}
 
 const describe = (x: { index: number; role: string; of?: string | undefined; also?: readonly string[] | undefined; mixed?: true | undefined }) => `\`${x.role}\`${x.of === undefined ? "" : ` of ${x.of}`}${x.also ? ` with ${x.also.join(", ")}` : ""}${x.mixed ? " (mixed)" : ""}`;
 const vertex = (xs: Places, k: number): Point => [xs[3 * k]!, xs[3 * k + 1]!, xs[3 * k + 2]!];

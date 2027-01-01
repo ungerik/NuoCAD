@@ -22,7 +22,8 @@ Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-go
 [Reproduction files](#reproduction-files) · [Changes to `GeometryKernel`](#what-changed-in-geometrykernel-and-what-did-not) ·
 [The generated files](#the-generated-files) · [Where KM1 differs from the plan](#where-km1-differs-from-the-plan) ·
 [One name for a module](#one-name-for-a-module) · [Publishing](#publishing-a-module) ·
-[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release)
+[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release) ·
+[Moving to another release of OCCT](#moving-to-another-release-of-occt)
 
 ## Requests
 
@@ -302,6 +303,7 @@ its variant (`…-asan`).
 | `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes (needs Docker, exiting 3 without it, and refuses `NUOCAD_KERNEL_OCCT_SOURCE`); with `--rebuild` it always makes the archive anew and proves that |
 | `scripts/kernel/publish.sh` | packs a release and checks it; uploads only when asked twice |
 | `scripts/kernel/newest.sh` | builds at OCCT's newest release and reports (needs Docker, exiting 3 without it) |
+| `scripts/occt-bump.sh` | moves the pin to another release of OCCT, checks everything and reports ("Moving to another release of OCCT" below) |
 
 No build links OCCT libraries that were built with a patch left out unless `NUOCAD_KERNEL_LEAVE_OUT=1` is set.
 
@@ -358,9 +360,30 @@ the module at the pinned release, and writes `kernel/build/newest.md`. The pin d
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
 
-On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
-pass. Beside the kernel NuoCAD had then (replicad's, on 8.0.1), 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
-liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
-faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
-that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so
-a move of the pin has to settle that first.
+## Moving to another release of OCCT
+
+`scripts/occt-bump.sh` moves the pin to OCCT's newest release, or to the tag it is given, and commits nothing. It
+
+1. writes the release's archive and SHA-256 into the `occt` line of `licenses/sources.txt` and builds the module. A patch of
+   `kernel/occt/patches` that does not fit, or a shim that does not compile, puts the old pin and the old module back;
+2. compares the new module with the one before on the frozen set (`scripts/kernel/compare.ts --with <folder>`);
+3. runs the kernel's lane, the recorded sessions and both sets of BenchCAD cases.
+
+Its report, `kernel/build/occt-bump.md`, sorts what moved:
+
+| What moved | What it means | What to do |
+|---|---|---|
+| nothing | every answer is the same, or differs by rounding | accept the release |
+| geometry within the tolerance | the same part, other digits | accept the release |
+| names | the same faces or edges have other names or another order | find the rule that let OCCT's order or rounding decide, and make it decide by the part (below) |
+| geometry beyond the tolerance | another part | the owner sees each case before the release is accepted |
+
+Golden files are recorded again only for a move that was accepted, with the reason in the commit. The module is another one
+afterwards, so it is published from `main` after the merge ("Publishing a module").
+
+**Places are ordered by steps of 10⁻⁵ mm.** Faces that would share a name are numbered by where they lie (`side`, `side#2` and
+so on). Two releases of OCCT put the same place down with other last digits, about 10⁻⁹ mm apart, and comparing these would
+number the faces differently. So `by_place` (`kernel/geom/src/vec3.rs`) compares the steps the coordinates fall into, first x,
+then y, then z, and the digits only where all three are equal. Before 2027-01-01 it compared digits alone: of two faces that
+mirror each other in y or z, whose x differ by 10⁻¹⁶, rounding chose which was `#2`. The steps are cut off between round numbers, where no drawn
+part lies.

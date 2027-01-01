@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "scripts/kernel/newest.sh"
+      - "scripts/lib/occt-release.sh"
       - ".github/workflows/kernel-newest.yml"
   workflow_dispatch:
     inputs:

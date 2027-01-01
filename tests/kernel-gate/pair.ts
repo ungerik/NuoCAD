@@ -10,7 +10,7 @@ import { isMeshBody } from "../../src/kernel/meshbody.js";
 import type { Body, GeometryKernel } from "../../src/kernel/types.js";
 import type { SecondAdapter } from "./adapter.js";
 import { bodiesIn, exchangeBodies } from "./bodies.js";
-import { compareBodies, Comparison, newTally, outcomeOf, sameEnd, type Outcome, type Reader, type Tally } from "./compare.js";
+import { compareBodies, Comparison, newTally, outcomeOf, sameEnd, type Outcome, type Moved, type Reader, type Tally } from "./compare.js";
 import { RULES } from "./families/index.js";
 import type { Method } from "./methods.js";
 import { methodOf, wrapped } from "./wrapped.js";
@@ -39,19 +39,27 @@ export class OutsideSlice extends Error {
 export class Watch {
   readonly tallies: Tallies = {};
   private differences: string[] = [];
+  private gravest: Moved | null = null;
 
   of(method: Method): MethodTally {
     return (this.tallies[method] ??= newMethodTally());
   }
 
-  report(line: string): void {
+  report(line: string, moved: Moved = "geometry"): void {
     this.differences.push(line);
+    if (this.gravest !== "geometry") this.gravest = moved;
+  }
+
+  /** What the differences that `take` gives next come to; null where there are none. */
+  get moved(): Moved | null {
+    return this.gravest;
   }
 
   /** What differed since the last time it was asked, or null. */
   take(): string | null {
     const found = this.differences;
     this.differences = [];
+    this.gravest = null;
     if (!found.length) return null;
     return `the kernel's adapters differ in ${found.length} call(s):\n${found.slice(0, 5).join("\n")}${found.length > 5 ? `\n… and ${found.length - 5} more` : ""}`;
   }
@@ -100,7 +108,7 @@ export function pair<K extends GeometryKernel>(first: K, second: SecondAdapter, 
       tally.calls++;
       const differs = () => {
         tally.different++;
-        watch.report(`call ${n}, ${m}:\n${c.lines.map((l) => `  ${l}`).join("\n")}`);
+        watch.report(`call ${n}, ${m}:\n${c.lines.map((l) => `  ${l}`).join("\n")}`, c.moved ?? undefined);
       };
       // The second adapter's arguments ahead of the call: the first may not have made a body in them.
       const handed = outcomeOf(() => exchangeBodies(args, other));

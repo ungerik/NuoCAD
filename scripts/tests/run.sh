@@ -1626,7 +1626,7 @@ elif part 11; then
 D="$TMP/kernel-checkout"; K="$D/scripts/kernel"
 mkdir -p "$K" "$D/scripts/lib" "$D/kernel/ops/src" "$D/kernel/sketch" "$D/licenses" "$D/kernel/build/module" "$D/kernel/build/release"
 for f in module-id fetch publish source-archive newest; do cp "$S/kernel/$f.sh" "$K/"; done
-cp "$S/lib/errors.sh" "$D/scripts/lib/"
+cp "$S/lib/errors.sh" "$S/lib/occt-release.sh" "$D/scripts/lib/"; cp "$S/occt-bump.sh" "$D/scripts/"
 printf 'fn main() {}\n' > "$D/kernel/ops/src/lib.rs"; printf '[package]\n' > "$D/kernel/Cargo.toml"; echo text > "$D/kernel/README.md"
 printf 'the library' > "$TMP/occt.tar.gz"
 OCCT_SHA=$(shasum -a 256 "$TMP/occt.tar.gz" | cut -d' ' -f1)
@@ -1761,6 +1761,16 @@ printf '#!/bin/sh\nexit 1\n' > "$TMP/nodocker/docker"; chmod +x "$TMP/nodocker/g
 expect "newest: without a running Docker can't start" 3 "start Docker" -- env PATH="$TMP/nodocker:$PATH" "$K/newest.sh"
 printf '#!/bin/sh\necho occt refs/tags/V8_0_1\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/nodocker/git"
 expect "newest: the pin's own tag is not called the newest release" 0 "" -- sh -c "PATH='$TMP/nodocker:$PATH' '$K/newest.sh' V8_0_1 | grep -qx 'The pin is V8_0_1: nothing to compare.'"
+printf '#!/bin/sh\necho occt refs/tags/V8_0_1\n' > "$TMP/nodocker/git"
+bump() { env PATH="$TMP/nodocker:$PATH" "$D/scripts/occt-bump.sh" "$@"; }
+pin_stays() { kg diff --quiet -- licenses/sources.txt; }
+expect "occt-bump: nothing to move when the pin is the newest release" 0 "The pin is OCCT's newest release, V8_0_1: nothing to move." -- bump
+expect "occt-bump: ... whose checks its tag asks for, which needs a running Docker" 3 "start Docker" -- bump V8_0_1
+expect "occt-bump: a tag OCCT does not have can't start" 3 "OCCT has no tag V7_0_0" -- bump V7_0_0
+expect "occt-bump: takes no OCCT but the pin's" 3 "the pin alone says what is built here" -- env NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$D/scripts/occt-bump.sh"
+expect "occt-bump: --help exits 0" 0 "scripts/occt-bump.sh" -- "$D/scripts/occt-bump.sh" --help
+expect "occt-bump: unknown flag exits 2 with usage" 2 "usage: scripts/occt-bump.sh" -- "$D/scripts/occt-bump.sh" --no-such-flag
+expect "occt-bump: none of these moved the pin" 0 "" -- pin_stays
 expect "source-archive: refuses another OCCT than licenses/sources.txt has" 3 "NUOCAD_KERNEL_OCCT_SOURCE is set" -- env NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$K/source-archive.sh"
 for s in module-id fetch publish source-archive newest; do
   expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help

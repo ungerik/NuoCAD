@@ -12,18 +12,15 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 # shellcheck source=../lib/errors.sh
 . "$HERE/../lib/errors.sh"
+# shellcheck source=../lib/occt-release.sh
+. "$HERE/../lib/occt-release.sh"
 cd "$ROOT"
 case "${1:-}" in
   -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   -*) echo "usage: scripts/kernel/newest.sh [<tag>]" >&2; exit 2 ;;
 esac
 [ $# -le 1 ] || { echo "usage: scripts/kernel/newest.sh [<tag>]" >&2; exit 2; }
-REPO=https://github.com/Open-Cascade-SAS/OCCT
-TAGS=$(git ls-remote --tags "$REPO" 'V*') || { echo "$REPO can't be read" >&2; exit 3; }
-TAG=${1:-$(printf '%s\n' "$TAGS" | sed -n 's|.*refs/tags/\(V[0-9]*_[0-9]*_[0-9]*\)$|\1|p' | sort -t_ -k1.2,1n -k2,2n -k3,3n | tail -1)}
-# An annotated tag has the commit in a line of its own, ending in ^{}.
-COMMIT=$(printf '%s\n' "$TAGS" | awk -v t="refs/tags/$TAG" '$2 == t "^{}" { c = $1 } $2 == t && !c { c = $1 } END { print c }')
-[ -n "$COMMIT" ] || { echo "OCCT has no tag $TAG" >&2; exit 3; }
+occt_release "${1:-}"
 
 mkdir -p kernel/build
 REPORT=kernel/build/newest.md FOLDER=kernel/build/module-newest
@@ -39,13 +36,11 @@ need_tool docker "https://docs.docker.com/get-docker/"
 docker info >/dev/null 2>&1 || fail E_PREREQ "start Docker" "a running Docker"
 need_tool bun "https://bun.sh"
 need_tool node "https://nodejs.org"
-URL=https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/$COMMIT
-curl -fsSL --retry 3 "$URL" -o "$OUT/occt.tar.gz" || { echo "$URL can't be read" >&2; exit 3; }
-SHA=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$OUT/occt.tar.gz"; else shasum -a 256 "$OUT/occt.tar.gz"; fi | cut -d' ' -f1)
-export NUOCAD_KERNEL_OCCT_SOURCE="$SHA $URL"
+occt_source "$OUT"
+export NUOCAD_KERNEL_OCCT_SOURCE="$SOURCE"
 # A patch that does not fit is a line of the report, and not the end of the build.
 export NUOCAD_KERNEL_LEAVE_OUT=1
-say "Module \`$("$HERE/module-id.sh")\`, archive SHA-256 \`$SHA\`."
+say "Module \`$("$HERE/module-id.sh")\`, archive SHA-256 \`${SOURCE%% *}\`."
 
 say "" "## Build" ""
 if ! scripts/kernel/container.sh cargo run -q -p xtask -- occt >"$OUT/occt.log" 2>&1; then

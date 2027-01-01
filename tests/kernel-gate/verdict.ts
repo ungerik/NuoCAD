@@ -3,6 +3,7 @@
 // stands in a file that did not start; nor is one that passed without the harness round its kernel.
 
 import path from "node:path";
+import type { Moved } from "./compare.js";
 import type { FrozenSet } from "./frozen.js";
 import { newMethodTally, type MethodTally } from "./pair.js";
 import type { GateReport } from "./switch.js";
@@ -22,7 +23,7 @@ export interface Verdict {
   readonly ok: boolean;
   readonly passed: number;
   readonly failed: readonly { readonly file: string; readonly name: string; readonly why: string }[];
-  readonly differing: readonly { readonly file: string; readonly name: string; readonly differs: string }[];
+  readonly differing: readonly { readonly file: string; readonly name: string; readonly differs: string; readonly moved: Moved }[];
   /** Members of the set that did not run, as `file: title`. */
   readonly notRun: readonly string[];
   /** Members that passed and that no report of the harness names, as `file: title`: nothing of them was compared. */
@@ -41,7 +42,7 @@ const plain = (title: string): string => title.replaceAll(" > ", " ");
  *  for the whole set. `exit`: how vitest's process ended. */
 export function verdictOf(set: FrozenSet | null, result: VitestResult, reports: readonly GateReport[], files: readonly string[], root: string, exit: number | null): Verdict {
   const all = result.testResults.flatMap((f) => f.assertionResults.map((t) => ({ file: path.relative(root, f.name), ...t })));
-  const differing = reports.flatMap((r) => r.tests.filter((t) => t.differs).map((t) => ({ file: r.file, name: t.name, differs: t.differs! })));
+  const differing = reports.flatMap((r) => r.tests.filter((t) => t.differs).map((t) => ({ file: r.file, name: t.name, differs: t.differs!, moved: t.moved ?? "geometry" })));
   const failed = all.filter((t) => t.status === "failed").map((t) => ({
     file: t.file,
     name: t.fullName,

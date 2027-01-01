@@ -18,6 +18,7 @@ import { behindHandles } from "./kernel-gate/handles.js";
 import { LEFT_OUT, OWN_KERNEL } from "./kernel-gate/left-out.js";
 import { METHODS, SLICE, type Method, type SliceMethod } from "./kernel-gate/methods.js";
 import { disturbance } from "./kernel-gate/module.js";
+import { sorted } from "./kernel-gate/moved.js";
 import { alone, newMethodTally, pair, Watch } from "./kernel-gate/pair.js";
 import { CallRecorder } from "./kernel-gate/recorder.js";
 import { gateFromEnvironment, type GateReport } from "./kernel-gate/switch.js";
@@ -332,6 +333,46 @@ describe("an adapter with one thing wrong is caught:", () => {
     expect(watch.take()).toBeNull();
     must(ops.execute("solid.cylinder", { radius: 4, height: 30, operation: "cut", targets: ["Block"] }, meta(ops, "a hole")));
     expect(watch.take()).toMatch(/call \d+, boolean:\n {2}faces/);
+  });
+});
+
+// What scripts/occt-bump.sh reports of another OCCT (moved.ts).
+describe("what moved, sorted", () => {
+  const moved = (second: SecondAdapter) => {
+    const watch = new Watch();
+    box(pair(kernel, second, watch));
+    return watch.moved;
+  };
+  const order = [1, 0, 2, 3, 4, 5];
+  const reordered = (t: Topology): Topology => ({ ...t, faces: order.map((j, index) => ({ ...t.faces[j]!, index })) });
+
+  it("is nothing for the same answers", () => expect(moved(wrong({}))).toBeNull());
+
+  it("is names where a face is called otherwise, and where the faces come in another order", () => {
+    expect(moved(wrong({ primitive: (r) => ({ ...r, topology: renamed(r.topology, "+x", "-x") }) }))).toBe("names");
+    expect(moved(wrong({ primitive: (r) => ({ ...r, topology: reordered(r.topology) }), topology: reordered, faceSurfaces: (s) => order.map((j) => s[j]!) }))).toBe("names");
+  });
+
+  it("is geometry where a face lies elsewhere, where one in another order has another surface, and for a refusal", () => {
+    const off = (t: Topology): Topology => ({ ...t, faces: t.faces.map((f, i) => (i ? f : { ...f, center: [f.center[0] + 0.1, f.center[1], f.center[2]] })) });
+    expect(moved(wrong({ primitive: (r) => ({ ...r, topology: off(r.topology) }) }))).toBe("geometry");
+    expect(moved(wrong({ topology: reordered }))).toBe("geometry");
+    expect(moved(wrong({ primitive: () => { throw new KernelFailure("box", "no", "x"); } }))).toBe("geometry");
+  });
+
+  it("reads as a report, and only agreement is fine", () => {
+    const tally = { ...newMethodTally(), calls: 2, values: 10, identical: 10 };
+    const all = { ok: true, passed: 3, failed: [], differing: [], notRun: [], notCompared: [], filesFailed: [], methods: { measure: tally } };
+    expect(sorted(all)).toMatchObject({ ok: true, text: expect.stringContaining("Nothing moved") });
+    const bits = sorted({ ...all, methods: { measure: { ...tally, identical: 8, worst: 0.5 } } });
+    expect(bits.ok).toBe(true);
+    expect(bits.text).toContain("| measure | 10 | 2 | 5.0e-1 |");
+    const two = sorted({ ...all, ok: false, failed: [{ file: "a", name: "x y", why: "faces" }, { file: "a", name: "z", why: "expected 1\nto be 2" }], differing: [{ file: "a", name: "x > y", differs: "faces", moved: "names" }] });
+    expect(two.ok).toBe(false);
+    expect(two.text).toContain("**Names, on the same geometry:** in 1 test.");
+    expect(two.text).toContain("**Geometry beyond the tolerance, or another answer:** none.");
+    expect(two.text).toContain("- failed: `a`: z: expected 1");
+    expect(two.text).not.toContain("failed: `a`: x y");
   });
 });
 
