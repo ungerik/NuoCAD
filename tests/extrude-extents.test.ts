@@ -48,7 +48,7 @@ describe("solid.extrude taper", () => {
   // Value: protects=upstream's taper (a real draft of the side walls, positive growing the profile toward the far end) at
   // oracle 05's analytic totals, and the roles of a tapered extrude are a straight one's; fails_when=the walls are scaled
   // instead of drafted (the area moves), the sign flips (the frustum shrinks), or a wall loses its role;
-  // why_new=taper was refused before the extent package; seam=GeometryKernel.extrude's span and BRepOffsetAPI_DraftAngle;
+  // why_new=taper was refused before the extent package; seam=the kernel's extrude's span and BRepOffsetAPI_DraftAngle;
   // no_claim=splines and ellipses (refused below).
   it("drafts the walls outward by a positive taper, at oracle 05's totals", () => {
     const ops = new DesignOps(kernel, solver);

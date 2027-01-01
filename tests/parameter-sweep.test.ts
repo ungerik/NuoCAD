@@ -8,7 +8,7 @@ import { DesignOps } from "../src/ops/cadops.js";
 import { inspectParameterSweep, inspectParameterVariants, type ParameterSweepResult, type ParameterVariantsResult } from "../src/ops/commands/inspect.parameter_sweep.js";
 import { validate } from "../src/ops/schema.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, requestsFor, solver } from "./support.js";
 
 const VARIANTS = "inspect.parameter_variants", SWEEP = "inspect.parameter_sweep";
 const fresh = () => new DesignOps(kernel, solver);
@@ -324,17 +324,17 @@ describe("inspect.parameter_sweep", () => {
     for (let i = 0; i < 6; i++) run(ops, "solid.box", { length: "w", width: 5, height: 5, corner: [0, 10 * i, 0], name: `Box${i}` });
     const { replayer } = ops as unknown as { replayer: { memoSize(): number } };
     const held = replayer.memoSize();
-    const built = vi.spyOn(kernel, "primitive");
+    const built = requestsFor("primitive");
     try {
       // 6 boxes at 40 values is more than the memo keeps.
       expect(sweep(ops, { parameter: "w", from: 11, to: 50, steps: 39 }).summary.ok).toBe(40);
-      expect(built).toHaveBeenCalledTimes(240);
+      expect(built.requests).toHaveLength(240);
       expect(replayer.memoSize()).toBe(held);
-      built.mockClear();
+      built.requests.length = 0;
       box(ops, { name: "Other" });
-      expect(built).not.toHaveBeenCalled();
+      expect(built.requests).toEqual([]);
     } finally {
-      built.mockRestore();
+      built.end();
     }
   });
 });

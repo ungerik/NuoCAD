@@ -81,7 +81,7 @@ describe("the boolean oracle cases, built from their recipes", () => {
   // translator writes (recipe.rs combine and extrude with operation): one body, its volume, area, centre of mass, box and
   // face count; fails_when=a boolean keeps a tool body, cuts the wrong body, or the kernel's fuse leaves split faces
   // (SimplifyResult not run: the face count moves); why_new=the sketch cases build new bodies only; seam=DesignOps.execute,
-  // replay's combine and applyTool, GeometryKernel.boolean; no_claim=14/15/61 (revolve), 43 (a cut that splits a body:
+  // replay's combine and applyTool, the kernel's boolean; no_claim=14/15/61 (revolve), 43 (a cut that splits a body:
   // NuoCAD keeps the pieces as one body), 32 (fillet picks by point).
   for (const name of BOOLEAN_CASES) {
     it(name, () => {

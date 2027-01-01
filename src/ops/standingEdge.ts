@@ -5,7 +5,8 @@
  */
 
 import { dist3, dot, sub, unit } from "../geom/vec3.js";
-import type { Body, EdgeAt, EdgeCurve, GeometryKernel, Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, EdgeAt, EdgeCurve, Vec3 } from "../kernel/types.js";
 
 /** Whether `at` is the middle of the edge. */
 export const middleAt = (at: Vec3) => (e: EdgeAt): boolean => dist3(e.mid, at) <= 1e-6;
@@ -15,10 +16,10 @@ export const middleAt = (at: Vec3) => (e: EdgeAt): boolean => dist3(e.mid, at) <
  * still, else what a cut left on the curve it had, both halves or one. None: no edge passes the point any more, or only
  * others do. A single edge through the point is taken as it is.
  */
-export function standingEdges(kernel: Pick<GeometryKernel, "edgesAt">, was: Body, now: Body, at: Vec3): readonly EdgeAt[] {
-  const there = kernel.edgesAt(now, at);
+export function standingEdges(kernel: Pick<Kernel, "take">, was: Body, now: Body, at: Vec3): readonly EdgeAt[] {
+  const there = kernel.take({ op: "edgesAt", body: now, at });
   if (there.length < 2) return there;
-  const own = kernel.edgesAt(was, at);
+  const own = kernel.take({ op: "edgesAt", body: was, at });
   const had = own.find(middleAt(at)) ?? own[0];
   const like = had ? there.filter((x) => sameCurve(had, x)) : there;
   const uncut = like.find(middleAt(at));

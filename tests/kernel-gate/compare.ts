@@ -1,4 +1,4 @@
-// What "agreeing" means between two adapters of GeometryKernel (docs/plans/2026-12-27-occt-kernel-module.md, "How the gate
+// What "agreeing" means between two kernels (docs/plans/2026-12-27-occt-kernel-module.md, "How the gate
 // is measured is fixed apart from the slice"):
 //
 //   - the same success, or the same failure with the same sentence;
@@ -11,8 +11,8 @@
 
 import { edgeDefects } from "../../src/kernel/tessellation.js";
 import { TOLERANCES } from "../../src/ops/player.js";
-import { KernelFailure, type Body, DisplayTessellation, FaceSurface, GeometryKernel, Measures, Tessellation, Topology, Vec3 } from "../../src/kernel/types.js";
-import type { Method } from "./methods.js";
+import { KernelFailure, type Body, DisplayTessellation, FaceSurface, Measures, Tessellation, Topology, Vec3 } from "../../src/kernel/types.js";
+import type { AnswerOf, Kernel, Op, RequestOf } from "../../src/kernel/kernel.js";
 
 /** The numbers compared: how many, how many of them the same bit for bit, and the most of its tolerance one used up. */
 export interface Tally {
@@ -450,17 +450,17 @@ export function compareBodies(c: Comparison, first: Reader, a: Body, second: Rea
     if (sameEnd(c, x, y)) compare((x as { value: T }).value, y.value);
     if (c.lines.length > had) c.lines.splice(had, 0, `the body's ${what}:`);
   };
-  read("measures", (k, body) => k.measure(body), (x, y) => c.measures(x, y));
-  read("faces, edges and corners", (k, body) => k.topology(body), (x, y) => c.topology(x, y));
-  read("surfaces", (k, body) => k.faceSurfaces(body), (x, y) => c.surfaces(x, y));
+  read("measures", (k, body) => k.take({ op: "measure", body }), (x, y) => c.measures(x, y));
+  read("faces, edges and corners", (k, body) => k.take({ op: "topology", body }), (x, y) => c.topology(x, y));
+  read("surfaces", (k, body) => k.take({ op: "faceSurfaces", body }), (x, y) => c.surfaces(x, y));
 }
 
-export type Reader = Pick<GeometryKernel, "measure" | "topology" | "faceSurfaces">;
+export type Reader = Pick<Kernel, "take">;
 
 /** How two results of a method are compared, beside the bodies in them, which compareBodies reads. The rules stand in one
  *  file for each family of methods (tests/kernel-gate/families/). */
-export type Rule<M extends Method> = (c: Comparison, a: ReturnType<GeometryKernel[M]>, b: ReturnType<GeometryKernel[M]>, args: readonly unknown[]) => void;
-export type Rules<M extends Method> = { readonly [K in M]: Rule<K> };
+export type Rule<O extends Op> = (c: Comparison, a: AnswerOf<RequestOf<O>>, b: AnswerOf<RequestOf<O>>, request: RequestOf<O>) => void;
+export type Rules<O extends Op> = { readonly [K in O]: Rule<K> };
 
 /** The rule of a method that makes one body and names its parts. */
 export const made = (c: Comparison, a: { readonly topology: Topology }, b: { readonly topology: Topology }): void => {

@@ -1491,7 +1491,7 @@ of the input, the refusals of what JSON can't carry (their sentences unchanged),
 | Move | What | Shown by |
 | --- | --- | --- |
 | 1 | `Kernel` beside `GeometryKernel`, both on `ModuleKernel`; the table | the tests as they are; the frozen set, through either |
-| 2 | `src/` asks by request. The calls are rewritten by a script over the syntax tree, so that it can run again after a rebase | the recorded sessions; `scripts/bench.ts` beside `main` |
+| 2 | `src/` asks by request. The calls were rewritten once by a script over the syntax tree | the recorded sessions; `scripts/bench.ts` beside `main` |
 | 3 | `tests/` and the harness of the gate the same; `GeometryKernel` goes | the whole suite; every operation still needs a rule, or `bun run check` fails |
 | 4 | Failures as data: a step that failed keeps the failure and its request; `evaluationFailed` and `kernelFailed` carry kind, parts at fault and debug record; a read command gives the report file; the UI shows the record and saves the file | tests through `DesignOps`, the runtime and MCP; a saved file fails the same way again; a recorded session |
 | 5 | Time limits | a stopped edit leaves the design, its revision and its memos as they were |

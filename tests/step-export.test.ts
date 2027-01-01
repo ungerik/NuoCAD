@@ -90,7 +90,7 @@ describe("file.export_step", () => {
   // and the same design giving the same bytes; fails_when=OCCT's header (its time stamp, "Open CASCADE") stays, a name
   // reaches the file as UTF-8, the schema falls back to AP214, a body's name is lost, or the export's own clock time
   // makes two exports differ; why_new=the STEP port is new;
-  // seam=file.export_step over GeometryKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
+  // seam=file.export_step over the kernel's writeStep and withStepHeader; no_claim=how other CAD reads the file.
   it("writes upstream's header and each body as a named solid", () => {
     const ops = twoBoxes();
     must(ops.execute("document.metadata.set", { values: { author: "Jörg Ünger", organization: "Acme", description: "A test\nbracket" } }, meta(ops, "the design's properties")));
@@ -107,8 +107,8 @@ describe("file.export_step", () => {
     expect(ex.data).not.toContain("Open CASCADE");
     expect(must(ops.file.exportStep({ name: "Bracket" })).data).toBe(ex.data);
     // The kernel's reader takes the file back: two solids of the volumes written.
-    const read = kernel.readStep(bytes(ex.data), "z");
-    expect(read.shapes.map((s) => [s.solid, Math.round(kernel.measure(s.body).volume_mm3!)])).toEqual([[true, 24000], [true, 2000]]);
+    const read = kernel.take({ op: "readStep", file: bytes(ex.data), up: "z", frame: "file" });
+    expect(read.shapes.map((s) => [s.solid, Math.round(kernel.take({ op: "measure", body: s.body }).volume_mm3!)])).toEqual([[true, 24000], [true, 2000]]);
     expect(readStepText(bytes(ex.data)).solidNames).toEqual(["Box", "Peg"]);
   });
 
@@ -160,7 +160,7 @@ describe("file.export_step", () => {
   // Value: protects=a body's name reaches the file whole when it is long (OCCT wraps lines inside strings, even inside
   // one UTF-8 character) and when the body's shape is a compound (a fillet's answer, on which OCCT writes no name);
   // fails_when=a long name reads back with a line break or U+FFFD in it, or a filleted body exports as an unnamed
-  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=GeometryKernel.writeStep,
+  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=the kernel's writeStep,
   // readStepString; no_claim=names on the faces of a body.
   it("keeps long names and the names of filleted bodies", () => {
     const ops = new DesignOps(kernel, solver);
@@ -221,7 +221,7 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     // `name` still names the product; the part number goes with it.
     expect(readStepText(bytes(must(ops.file.exportStep({ name: "Box only", bodies: ["Box"] })).data)).root).toMatchObject({ id: "ASM-9 'Ü'", name: "Box only" });
     // The kernel reads the rewritten file as before.
-    expect(kernel.readStep(bytes(ex.data), "z").shapes).toHaveLength(2);
+    expect(kernel.take({ op: "readStep", file: bytes(ex.data), up: "z", frame: "file" }).shapes).toHaveLength(2);
     // OCCT trims the name it writes and escapes its line breaks: the product keeps its data all the same.
     expect(readStepText(bytes(must(ops.file.exportStep({ name: "  padded  " })).data)).root).toMatchObject({ id: "ASM-9 'Ü'", revision: "C" });
     must(ops.document.metadataSet({ values: { project: "Gear\nbox" } }, meta(ops, "a project of two lines")));
@@ -230,7 +230,7 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     for (const name of ["Plate\u2028#30=PRODUCT_DEFINITION_FORMATION($,$,#7)", "Plate;#31=PRODUCT('x','Plate','',(#1))"]) {
       const ex = must(ops.file.exportStep({ name }));
       expect(readStepText(bytes(ex.data)).root).toMatchObject({ id: "ASM-9 'Ü'", revision: "C" });
-      expect(kernel.readStep(bytes(ex.data), "z").shapes).toHaveLength(2);
+      expect(kernel.take({ op: "readStep", file: bytes(ex.data), up: "z", frame: "file" }).shapes).toHaveLength(2);
     }
   });
 
@@ -268,7 +268,7 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     // The kernel reads the file with the property as before.
     const ops = twoBoxes();
     must(ops.document.metadataSet({ values: { part_number: "Rig" } }, meta(ops, "its number")));
-    expect(kernel.readStep(bytes(must(ops.file.exportStep({ name: "Rig" })).data), "z").shapes).toHaveLength(2);
+    expect(kernel.take({ op: "readStep", file: bytes(must(ops.file.exportStep({ name: "Rig" })).data), up: "z", frame: "file" }).shapes).toHaveLength(2);
     // In an assembly each component's product has its own number, or none.
     const c = must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket"))).component!;
     box(ops, { p0: [80, 0], p1: [90, 10], name: "Tab" });
@@ -277,7 +277,7 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     const both = must(ops.file.exportStep()).data;
     // The design's, the product of the bodies it holds itself (same name), and the component's.
     expect(both.match(/PROPERTY_DEFINITION\('part_number'/gu)).toHaveLength(3);
-    expect(kernel.readStep(bytes(both), "z").shapes.length).toBeGreaterThan(0);
+    expect(kernel.take({ op: "readStep", file: bytes(both), up: "z", frame: "file" }).shapes.length).toBeGreaterThan(0);
     expect(stepPartProperties(readStepText(bytes(both)).root)).toEqual({ part_number: "Rig" });
   });
 

@@ -46,47 +46,47 @@ describe("a mesh body in the kernel", () => {
   it("is a closed MeshBody measured from its triangles", () => {
     expect(isMeshBody(body)).toBe(true);
     expect(body.kind).toBe("body");
-    expect(kernel.openEdges(body)).toBe(0);
-    const m = kernel.measure(body);
+    expect(kernel.take({ op: "openEdges", body })).toBe(0);
+    const m = kernel.take({ op: "measure", body });
     expect(m.closed).toBe(true);
     expect(m.volume_mm3).toBeCloseTo(1000, 9);
     expect(m.area_mm2).toBeCloseTo(600, 9);
   });
 
   it("names no faces or edges, and draws six flat faces", () => {
-    expect(kernel.topology(body)).toEqual({ faces: [], edges: [], vertices: [] });
-    const d = kernel.tessellate(body, "display");
+    expect(kernel.take({ op: "topology", body })).toEqual({ faces: [], edges: [], vertices: [] });
+    const d = kernel.take({ op: "tessellate", body, purpose: "display", tolerance: 0.01 });
     expect(d.faces).toHaveLength(6);
     expect(d.edges).toEqual([]);
   });
 
   it("gives its triangles as its print mesh, and refuses one for a MeshSurface", () => {
-    const p = kernel.tessellate(body, "print");
+    const p = kernel.take({ op: "tessellate", body, purpose: "print", tolerance: 0.01 });
     expect(p.indices.length / 3).toBe(12);
     const open = meshBody({ positions: body.mesh.positions, indices: body.mesh.indices.slice(6) });
     expect(open.kind).toBe("surface");
-    expect(kernel.openEdges(open)).toBeGreaterThan(0);
-    expect(() => kernel.tessellate(open, "print")).toThrow(/mesh surface/);
-    expect(kernel.measure(open).volume_mm3).toBeNull();
+    expect(kernel.take({ op: "openEdges", body: open })).toBeGreaterThan(0);
+    expect(() => kernel.take({ op: "tessellate", body: open, purpose: "print", tolerance: 0.01 })).toThrow(/mesh surface/);
+    expect(kernel.take({ op: "measure", body: open }).volume_mm3).toBeNull();
   });
 
   // Value: protects=the refusals of M2 (fillet and booleans take exact bodies and refuse a mesh with an error value);
   // fails_when=a mesh reaches OCCT as a missing shape and fails with a TypeError; why_new=no mesh body before M2.
   it("refuses fillets, booleans, faces and distances with upstream's words", () => {
-    const solid = kernel.meshToSolid(meshBody(cube(5, [20, 0, 0])), 0.05);
-    expect(kernelFailure(() => kernel.fillet(body, "all", 1)).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
-    expect(kernelFailure(() => kernel.boolean("join", { body: solid.body, faceRoles: [] }, [{ body, faceRoles: [] }])).detail).toMatch(/mesh bodies can only be moved/);
-    expect(kernelFailure(() => kernel.faceSurfaces(body)).operation).toBe("faceSurfaces");
-    expect(kernelFailure(() => kernel.distance(body, solid.body)).detail).toMatch(/mesh bodies/);
+    const solid = kernel.take({ op: "meshToSolid", mesh: meshBody(cube(5, [20, 0, 0])).mesh, tolerance: 0.05 });
+    expect(kernelFailure(() => kernel.take({ op: "fillet", body, edges: "all", radius: 1 })).detail).toBe("fillet needs a solid body; mesh bodies can only be moved, measured and exported");
+    expect(kernelFailure(() => kernel.take({ op: "boolean", operation: "join", target: { body: solid.body, faceRoles: [] }, tools: [{ body, faceRoles: [] }] })).detail).toMatch(/mesh bodies can only be moved/);
+    expect(kernelFailure(() => kernel.take({ op: "faceSurfaces", body })).operation).toBe("faceSurfaces");
+    expect(kernelFailure(() => kernel.take({ op: "distance", a: body, b: solid.body })).detail).toMatch(/mesh bodies/);
   });
 });
 
 describe("mesh.convert's faceted solid", () => {
   it("joins a cube's twelve triangles into six flat faces", () => {
-    const { body, topology } = kernel.meshToSolid(meshBody(cube()), 0.05);
+    const { body, topology } = kernel.take({ op: "meshToSolid", mesh: meshBody(cube()).mesh, tolerance: 0.05 });
     expect(isMeshBody(body)).toBe(false);
     expect(topology.faces).toHaveLength(6);
-    const m = kernel.measure(body);
+    const m = kernel.take({ op: "measure", body });
     expect(m.closed).toBe(true);
     expect(m.volume_mm3).toBeCloseTo(1000, 6);
     expect(m.faces).toBe(6);
@@ -94,7 +94,7 @@ describe("mesh.convert's faceted solid", () => {
   });
 
   it("drops a straight run's extra corners and keeps an L's eight faces", () => {
-    const m = kernel.measure(kernel.meshToSolid(meshBody(lPrism()), 0.05).body);
+    const m = kernel.take({ op: "measure", body: kernel.take({ op: "meshToSolid", mesh: meshBody(lPrism()).mesh, tolerance: 0.05 }).body });
     expect(m.volume_mm3).toBeCloseTo(300 * 5, 6);
     expect(m.faces).toBe(8);
     // The caps keep the L's six corners: the midpoints between two faces on a straight run are dropped.
@@ -103,7 +103,7 @@ describe("mesh.convert's faceted solid", () => {
 
   it("refuses a mesh surface", () => {
     const c = cube();
-    expect(() => kernel.meshToSolid(meshBody({ positions: c.positions, indices: c.indices.slice(6) }), 0.05)).toThrow(/not closed/);
+    expect(() => kernel.take({ op: "meshToSolid", mesh: meshBody({ positions: c.positions, indices: c.indices.slice(6) }).mesh, tolerance: 0.05 })).toThrow(/not closed/);
   });
 
   // Value: protects=an inner skin facing into a void is cut from the solid, not filled in, so the converted body keeps
@@ -113,8 +113,8 @@ describe("mesh.convert's faceted solid", () => {
     // The inner skin faces into the void: its triangles turned round.
     const turned = Uint32Array.from(inner.indices, (_, i) => inner.indices[i - (i % 3) + [0, 2, 1][i % 3]!]! + outer.positions.length / 3);
     const hollow = { positions: Float64Array.from([...outer.positions, ...inner.positions]), indices: Uint32Array.from([...outer.indices, ...turned]) };
-    expect(kernel.measure(meshBody(hollow)).volume_mm3).toBeCloseTo(1000 - 64, 6);
-    expect(kernel.measure(kernel.meshToSolid(meshBody(hollow), 0.05).body).volume_mm3).toBeCloseTo(1000 - 64, 6);
+    expect(kernel.take({ op: "measure", body: meshBody(hollow) }).volume_mm3).toBeCloseTo(1000 - 64, 6);
+    expect(kernel.take({ op: "measure", body: kernel.take({ op: "meshToSolid", mesh: meshBody(hollow).mesh, tolerance: 0.05 }).body }).volume_mm3).toBeCloseTo(1000 - 64, 6);
   });
 
   // Value: protects=a triangle of no area (collinear corners, which STL files carry and the weld keeps) joins a
@@ -131,7 +131,7 @@ describe("mesh.convert's faceted solid", () => {
     const indices = [a, m, t, m, b, t, a, b, m, ...c.indices.slice(3)];
     const mesh = { positions: Float64Array.from(p), indices: Uint32Array.from(indices) };
     expect(meshBody(mesh).kind).toBe("body");
-    const solid = kernel.meshToSolid(meshBody(mesh), 0.05);
-    expect(kernel.measure(solid.body).volume_mm3).toBeCloseTo(1000, 6);
+    const solid = kernel.take({ op: "meshToSolid", mesh: meshBody(mesh).mesh, tolerance: 0.05 });
+    expect(kernel.take({ op: "measure", body: solid.body }).volume_mm3).toBeCloseTo(1000, 6);
   });
 });

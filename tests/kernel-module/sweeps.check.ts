@@ -2,7 +2,8 @@
 // where the faces came from.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { KernelFailure, type Body, type Frame, type GeometryKernel, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
+import { KernelFailure, type Body, type Frame, type ProfileLoop, type Vec3 } from "../../src/kernel/types.js";
 import { FLAT, plate } from "./exercise.js";
 import { failureOf, openModule } from "./module.js";
 
@@ -16,7 +17,7 @@ beforeAll(async () => {
 
 describe("helical bodies", () => {
   it("are told apart by their boxes, without a search of their distance", async () => {
-    const coil = (x: number, turns: number) => kernel.screwSweep(disc(10, 1), { ...AXIAL, origin: [x, 0, 0] }, { origin: [x, 0, 0], direction: [0, 0, 1] }, 3, turns).body;
+    const coil = (x: number, turns: number) => kernel.take({ op: "screwSweep", section: disc(10, 1), frame: { ...AXIAL, origin: [x, 0, 0] }, axis: { origin: [x, 0, 0], direction: [0, 0, 1] }, pitch: 3, turns }).body;
     const a = coil(0, 6), b = coil(100, 3);
     /** How often the last operation searched a distance. Each starts the record anew, and one that fills it would hide some. */
     const searches = () => {
@@ -24,9 +25,9 @@ describe("helical bodies", () => {
       expect(calls[0]!.order).toBe(1);
       return calls.filter((c) => c.text === "nk_distance").reduce((n, c) => n + c.repeats, 0);
     };
-    expect(kernel.meets(a, a)).toBe(true);
+    expect(kernel.take({ op: "meets", a, b: a })).toBe(true);
     expect(searches()).toBe(1);
-    expect(kernel.meets(a, b)).toBe(false);
+    expect(kernel.take({ op: "meets", a, b })).toBe(false);
     expect(searches()).toBe(0);
   });
 });
@@ -38,8 +39,8 @@ describe("a full turn", () => {
     const frame: Frame = { origin: [40, 0, 0], xDir: [-0, -1, 0], yDir: [-0, 0, -1], normal: [1, 0, 0] };
     const plain: Frame = { origin: [40, 0, 0], xDir: [0, -1, 0], yDir: [0, 0, -1], normal: [1, 0, 0] };
     const angles = (f: Frame) => {
-      const { body } = kernel.revolve(ring, f, { origin: [0, 0], direction: [0, 1] }, 360);
-      return kernel.faceSurfaces(body).flatMap((s) => (s.kind === "cylinder" ? [s.angles.map((a) => Math.round(a * 180 / Math.PI))] : []));
+      const { body } = kernel.take({ op: "revolve", section: ring, frame: f, axis: { origin: [0, 0], direction: [0, 1] }, angle: 360 });
+      return kernel.take({ op: "faceSurfaces", body }).flatMap((s) => (s.kind === "cylinder" ? [s.angles.map((a) => Math.round(a * 180 / Math.PI))] : []));
     };
     expect([angles(frame), angles(plain)]).toEqual([[[-360, 0], [0, 360]], [[0, 360], [0, 360]]]);
   });
@@ -55,7 +56,7 @@ describe("a twisted sweep whose path crosses the profile's plane twice", () => {
     const line = (x: number, from: number, to: number) => ({ kind: "line", from: [x, 0, from], to: [x, 0, to], curveId: "p" }) as const;
     const half = (x: number, z: number, radius: number, start: number) => ({ kind: "arc", center: [x, 0, z], x: [1, 0, 0], y: [0, 0, 1], radius, start, end: start + 180, curveId: "p" }) as const;
     const pieces = [line(0, -2, 2), half(-15, 2, 15, 0), line(-30, 2, -2), half(-9, -2, 21, 180), line(12, -2, 2)];
-    expect(kernel.measure(kernel.sweepPath({ frame: FLAT, outer, holes: [] }, { pieces }, "perpendicular", 5).body).volume_mm3).toBeCloseTo(1632.0255, 3);
+    expect(kernel.take({ op: "measure", body: kernel.take({ op: "sweepPath", section: { frame: FLAT, outer, holes: [] }, path: { pieces }, orientation: "perpendicular", twist: 5 }).body }).volume_mm3).toBeCloseTo(1632.0255, 3);
   });
 });
 
@@ -92,10 +93,10 @@ describe("a sweep given what it cannot take", () => {
   const Z = { origin: [0, 0, 0], direction: [0, 0, 1] } as const, Y = { origin: [0, 0], direction: [0, 1] } as const;
   const wall = { origin: [0, 0, 0], axis: [0, 1, 0], radius: 20 } as const;
   const on = (x: number, holes = 0) => ({ frame: { ...FLAT, origin: [0, 0, x] as Vec3 }, profile: plate(10, 10, Array.from({ length: holes }, () => [5, 5, 1])) });
-  type Call = (k: Pick<GeometryKernel, "sweep" | "sweepPath" | "screwSweep" | "revolve" | "revolveProfiles" | "loftProfiles" | "wrap" | "extrude" | "measure">) => { readonly body: Body };
+  type Call = (k: Pick<Kernel, "take">) => { readonly body: Body };
   const refusal = (k: Parameters<Call>[0], call: Call) => {
     try {
-      k.measure(call(k).body);
+      k.take({ op: "measure", body: call(k).body });
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       return { operation: e.operation, detail: e.detail, input: e.inputSummary };
@@ -105,17 +106,17 @@ describe("a sweep given what it cannot take", () => {
 
   // A number that is not finite is refused before the request is sent, and the other fault by the module.
   it.each<[string, unknown, Call]>([
-    ["sweep, no path", { operation: "sweep", detail: "the path and the section need at least one piece each", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweep(disc(10, 1), { frame: FLAT, segments: [] }, [0, 0, NaN])],
-    ["sweepPath, no path", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: disc(NaN, 1), holes: [] }, { pieces: [] }, "perpendicular")],
-    ["sweepPath, no path and no twist", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: disc(10, 1), holes: [] }, { pieces: [] }, "perpendicular", NaN)],
-    ["sweepPath, no section", { operation: "sweep", detail: "every loop of the section needs at least one piece", input: "a 0-piece section along a 1-piece path" }, (k) => k.sweepPath({ frame: FLAT, outer: { segments: [] }, holes: [] }, up, { direction: [0, NaN, 1] })],
-    ["screwSweep, no section", { operation: "coil", detail: "the section needs at least one piece", input: "a 0-piece section, pitch NaN mm, 2 turns" }, (k) => k.screwSweep({ segments: [] }, AXIAL, Z, NaN, 2)],
-    ["revolve, no section", { operation: "revolve", detail: "the section needs at least one piece", input: "a 0-piece section turned NaN°" }, (k) => k.revolve({ segments: [] }, AXIAL, Y, NaN)],
-    ["revolveProfiles, no profile", { operation: "revolve", detail: "no profile to revolve", input: "0 profile(s), 0 curves, from NaN° through 90°" }, (k) => k.revolveProfiles([], AXIAL, Y, { start: NaN, sweep: 90 })],
-    ["loftProfiles, one section", { operation: "loft", detail: "a loft needs two or more sections, one of them a profile", input: "1 sections" }, (k) => k.loftProfiles([{ ...on(NaN) }])],
-    ["loftProfiles, holes that differ", { operation: "loft", detail: "every section needs the same number of holes", input: "2 sections" }, (k) => k.loftProfiles([on(0), on(NaN, 1)])],
-    ["loftProfiles, holes and a point", { operation: "loft", detail: "a loft to a point takes sections without holes", input: "2 sections" }, (k) => k.loftProfiles([on(0, 1), { point: [0, 0, NaN] }])],
-    ["wrap, no profile", { operation: "wrap", detail: "no profile to wrap", input: "0 profile(s), 0 curves, radius NaN to 5 mm round a wall of radius 20 mm" }, (k) => k.wrap([], { ...FLAT, origin: [0, 0, 20] }, wall, NaN, 5)],
+    ["sweep, no path", { operation: "sweep", detail: "the path and the section need at least one piece each", input: "a 1-piece section along a 0-piece path" }, (k) => k.take({ op: "sweep", section: disc(10, 1), path: { frame: FLAT, segments: [] }, binormal: [0, 0, NaN] })],
+    ["sweepPath, no path", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: disc(NaN, 1), holes: [] }, path: { pieces: [] }, orientation: "perpendicular" })],
+    ["sweepPath, no path and no twist", { operation: "sweep", detail: "the path needs 1…1000 segments", input: "a 1-piece section along a 0-piece path" }, (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: disc(10, 1), holes: [] }, path: { pieces: [] }, orientation: "perpendicular", twist: NaN })],
+    ["sweepPath, no section", { operation: "sweep", detail: "every loop of the section needs at least one piece", input: "a 0-piece section along a 1-piece path" }, (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: { segments: [] }, holes: [] }, path: up, orientation: { direction: [0, NaN, 1] } })],
+    ["screwSweep, no section", { operation: "coil", detail: "the section needs at least one piece", input: "a 0-piece section, pitch NaN mm, 2 turns" }, (k) => k.take({ op: "screwSweep", section: { segments: [] }, frame: AXIAL, axis: Z, pitch: NaN, turns: 2 })],
+    ["revolve, no section", { operation: "revolve", detail: "the section needs at least one piece", input: "a 0-piece section turned NaN°" }, (k) => k.take({ op: "revolve", section: { segments: [] }, frame: AXIAL, axis: Y, angle: NaN })],
+    ["revolveProfiles, no profile", { operation: "revolve", detail: "no profile to revolve", input: "0 profile(s), 0 curves, from NaN° through 90°" }, (k) => k.take({ op: "revolveProfiles", profiles: [], frame: AXIAL, axis: Y, span: { start: NaN, sweep: 90 } })],
+    ["loftProfiles, one section", { operation: "loft", detail: "a loft needs two or more sections, one of them a profile", input: "1 sections" }, (k) => k.take({ op: "loftProfiles", sections: [{ ...on(NaN) }] })],
+    ["loftProfiles, holes that differ", { operation: "loft", detail: "every section needs the same number of holes", input: "2 sections" }, (k) => k.take({ op: "loftProfiles", sections: [on(0), on(NaN, 1)] })],
+    ["loftProfiles, holes and a point", { operation: "loft", detail: "a loft to a point takes sections without holes", input: "2 sections" }, (k) => k.take({ op: "loftProfiles", sections: [on(0, 1), { point: [0, 0, NaN] }] })],
+    ["wrap, no profile", { operation: "wrap", detail: "no profile to wrap", input: "0 profile(s), 0 curves, radius NaN to 5 mm round a wall of radius 20 mm" }, (k) => k.take({ op: "wrap", profiles: [], frame: { ...FLAT, origin: [0, 0, 20] }, wall, from: NaN, to: 5 })],
   ])("says the first of two faults: %s", (_, said, call) => {
     expect(refusal(kernel, call)).toEqual(said);
   });
@@ -124,7 +125,7 @@ describe("a sweep given what it cannot take", () => {
     { kind: "bezier", from: [9, 0], to: [11, 0], pieces: [[[9, 0], [10, 2], [11, 0]]], weights: [weights], curveId: "b" }, { kind: "line", from: [11, 0], to: [9, 0], curveId: "l" },
   ] });
   const along = (points: Vec3[], weights: number[]): Call => (k) =>
-    k.sweepPath({ frame: FLAT, outer: disc(0, 1), holes: [] }, { pieces: [{ kind: "bezier", points, weights, curveId: "p" }] }, "perpendicular");
+    k.take({ op: "sweepPath", section: { frame: FLAT, outer: disc(0, 1), holes: [] }, path: { pieces: [{ kind: "bezier", points, weights, curveId: "p" }] }, orientation: "perpendicular" });
 
   it.each<[string, Call]>([
     ["more", along([[0, 0, 0], [0, 0, 10]], [1, 1, 1])],
@@ -138,17 +139,17 @@ describe("a sweep given what it cannot take", () => {
   });
 
   const few: [string, (section: ProfileLoop) => Call][] = [
-    ["sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular")],
-    ["sweepPath round a corner", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, { pieces: [...up.pieces, { kind: "line", from: [10, 0, 20], to: [40, 0, 20], curveId: "q" }] }, "perpendicular")],
-    ["a twisted sweepPath", (s) => (k) => k.sweepPath({ frame: FLAT, outer: s, holes: [] }, up, "perpendicular", 30)],
-    ["screwSweep", (s) => (k) => k.screwSweep(s, AXIAL, Z, 5, 2)],
-    ["revolve", (s) => (k) => k.revolve(s, AXIAL, Y, 90)],
-    ["extrude", (s) => (k) => k.extrude([{ outer: s, holes: [], area: 1 }], FLAT, { type: "distance", distance: 5, direction: "positive" })],
-    ["wrap", (s) => (k) => k.wrap([{ outer: s, holes: [], area: 1 }], { ...FLAT, origin: [0, 0, 20] }, wall, 19, 21)],
+    ["sweepPath", (s) => (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: s, holes: [] }, path: up, orientation: "perpendicular" })],
+    ["sweepPath round a corner", (s) => (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: s, holes: [] }, path: { pieces: [...up.pieces, { kind: "line", from: [10, 0, 20], to: [40, 0, 20], curveId: "q" }] }, orientation: "perpendicular" })],
+    ["a twisted sweepPath", (s) => (k) => k.take({ op: "sweepPath", section: { frame: FLAT, outer: s, holes: [] }, path: up, orientation: "perpendicular", twist: 30 })],
+    ["screwSweep", (s) => (k) => k.take({ op: "screwSweep", section: s, frame: AXIAL, axis: Z, pitch: 5, turns: 2 })],
+    ["revolve", (s) => (k) => k.take({ op: "revolve", section: s, frame: AXIAL, axis: Y, angle: 90 })],
+    ["extrude", (s) => (k) => k.take({ op: "extrude", profiles: [{ outer: s, holes: [], area: 1 }], frame: FLAT, extent: { type: "distance", distance: 5, direction: "positive" } })],
+    ["wrap", (s) => (k) => k.take({ op: "wrap", profiles: [{ outer: s, holes: [], area: 1 }], frame: { ...FLAT, origin: [0, 0, 20] }, wall, from: 19, to: 21 })],
   ];
   it.each(few)("refuses a drawn curve with fewer weights than points: %s", (_, of) => {
     expect(refusal(kernel, of(curved([1, 1]))).detail).toBe("piece b has fewer weights than points");
-    expect(kernel.measure(of(curved([1, 1, 1]))(kernel).body).volume_mm3).toBeGreaterThan(0);
+    expect(kernel.take({ op: "measure", body: of(curved([1, 1, 1]))(kernel).body }).volume_mm3).toBeGreaterThan(0);
   });
 
   it.each(few)("refuses a drawn curve with a part that has no points: %s", (_, of) => {
@@ -159,7 +160,7 @@ describe("a sweep given what it cannot take", () => {
   });
 
   it("refuses a coil of a curve with more weights than points", () => {
-    const call: Call = (k) => k.screwSweep(curved([1, 1, 1, 1]), AXIAL, Z, 5, 2);
+    const call: Call = (k) => k.take({ op: "screwSweep", section: curved([1, 1, 1, 1]), frame: AXIAL, axis: Z, pitch: 5, turns: 2 });
     expect(refusal(kernel, call).detail).toBe("the kernel could not make the wall side:b");
   });
 });

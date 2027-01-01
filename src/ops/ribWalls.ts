@@ -8,7 +8,8 @@
 // rewritten here in TypeScript; see NOTICE and ATTRIBUTION.md).
 
 import { add, cross, dist3, dot, normalize, sub, unit } from "../geom/vec3.js";
-import type { Body, Frame, GeometryKernel, Profile, RoledBody, Topology, Vec2, Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, Frame, Profile, RoledBody, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { KernelFailure } from "../kernel/types.js";
 import { loopPolyline } from "../sketch/profiles.js";
@@ -55,13 +56,13 @@ const roled = (t: Tool): RoledBody => {
 
 /** The walls of `spec` along curves of the sketch `model` lying on `frame`, as one tool. Throws upstream's words when a
  *  wall cannot be built. */
-export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchModel, frame: Frame, supports: readonly RibSupport[]): Tool {
+export function buildWalls(kernel: Kernel, spec: RibSpec, model: SketchModel, frame: Frame, supports: readonly RibSupport[]): Tool {
   // Fine enough that a chord of a round face stays well within what a wall runs into it.
   const chord = Math.max(1e-3, Math.min(0.05, spec.thickness * 0.02));
   const material = new RibMaterial(supports.map((s) => ({
-    ...kernel.triangles(s.body, chord),
+    ...kernel.take({ op: "triangles", body: s.body, tolerance: chord }),
     closed: s.solid || (isMeshBody(s.body) && s.body.kind === "body"),
-    where: s.solid ? (p: Vec3) => kernel.where(s.body, [p])[0]! : null,
+    where: s.solid ? (p: Vec3) => kernel.take({ op: "where", body: s.body, points: [p] })[0]! : null,
   })));
   const solids = supports.filter((s) => s.solid);
   const walls = spec.walls.flatMap((ids): Tool[] => {
@@ -76,26 +77,26 @@ export function buildWalls(kernel: GeometryKernel, spec: RibSpec, model: SketchM
   return united(kernel, walls);
 }
 
-function united(kernel: GeometryKernel, parts: readonly Tool[]): Tool {
+function united(kernel: Kernel, parts: readonly Tool[]): Tool {
   if (parts.length === 1) return parts[0]!;
   const [first, ...rest] = parts.map(roled) as [RoledBody, ...RoledBody[]];
-  const made = kernel.boolean("join", first, rest);
+  const made = kernel.take({ op: "boolean", operation: "join", target: first, tools: rest });
   if (!made.body) throw new KernelFailure("boolean", "the rib made no solid", `${parts.length} walls`);
   return { body: made.body, topology: made.topology };
 }
 
 /** The walls apart: each piece of `walls` that no other touches, with the names its faces have there. */
-export function wallPieces(kernel: GeometryKernel, walls: Tool): Tool[] {
-  const lumps = kernel.lumps(walls.body);
-  return lumps.length < 2 ? [walls] : lumps.map((body) => ({ body, topology: named(kernel.topology(body), walls.topology) }));
+export function wallPieces(kernel: Kernel, walls: Tool): Tool[] {
+  const lumps = kernel.take({ op: "lumps", body: walls.body });
+  return lumps.length < 2 ? [walls] : lumps.map((body) => ({ body, topology: named(kernel.take({ op: "topology", body }), walls.topology) }));
 }
 
 /** A wall cut by every solid in turn, so it ends on their faces. */
-function fitted(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupport[], ids: readonly string[]): Tool {
+function fitted(kernel: Kernel, wall: Tool, solids: readonly RibSupport[], ids: readonly string[]): Tool {
   let out = wall;
   for (const s of solids) {
-    if (!kernel.meets(out.body, s.body)) continue;
-    const made = kernel.boolean("cut", roled(out), [s]);
+    if (!kernel.take({ op: "meets", a: out.body, b: s.body })) continue;
+    const made = kernel.take({ op: "boolean", operation: "cut", target: roled(out), tools: [s] });
     if (!made.body) throw new RangeError(`the wall along \`${ids[0]}\` lies entirely inside the part after trimming to ${s.name}`);
     out = { body: made.body, topology: made.topology };
   }
@@ -150,7 +151,7 @@ function byCurves(wall: Tool, chain: RibChain, model: SketchModel, frame: Frame,
 /** The parts of a wall along the sketch's normal that reach the material from the sketch, where the bodies cut it into
  *  several: what comes out past the part's outer faces goes. The wall as it is when the bodies leave it whole, or when no
  *  part or every part holds one of `probes`. */
-function keptPieces(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupport[], probes: readonly Vec3[]): Tool[] {
+function keptPieces(kernel: Kernel, wall: Tool, solids: readonly RibSupport[], probes: readonly Vec3[]): Tool[] {
   if (!solids.length) return [wall];
   let rest: Tool;
   try {
@@ -159,16 +160,16 @@ function keptPieces(kernel: GeometryKernel, wall: Tool, solids: readonly RibSupp
     if (e instanceof RangeError || e instanceof KernelFailure) return [wall];
     throw e;
   }
-  const lumps = kernel.lumps(rest.body);
+  const lumps = kernel.take({ op: "lumps", body: rest.body });
   if (lumps.length <= 1) return [wall];
   // A few points at a time: mostly one of the first lies in the piece.
   const holdsOne = (l: Body): boolean => {
-    for (let i = 0; i < probes.length; i += 4) if (kernel.where(l, probes.slice(i, i + 4)).includes("in")) return true;
+    for (let i = 0; i < probes.length; i += 4) if (kernel.take({ op: "where", body: l, points: probes.slice(i, i + 4) }).includes("in")) return true;
     return false;
   };
   const kept = lumps.filter(holdsOne);
   if (!kept.length || kept.length === lumps.length) return [wall];
-  return kept.map((body) => ({ body, topology: named(kernel.topology(body), rest.topology) }));
+  return kept.map((body) => ({ body, topology: named(kernel.take({ op: "topology", body }), rest.topology) }));
 }
 
 /** A piece's topology with the names its faces had on the body it was part of. */
@@ -185,23 +186,23 @@ function named(piece: Topology, whole: Topology): Topology {
   };
 }
 
-const extruded = (kernel: GeometryKernel, s: RibWallShape, frame: Frame): Tool => united(kernel, s.profiles.map((p) => kernel.extrude([p], frame, { type: "span", low: s.low, high: s.high })));
+const extruded = (kernel: Kernel, s: RibWallShape, frame: Frame): Tool => united(kernel, s.profiles.map((p) => kernel.take({ op: "extrude", profiles: [p], frame, extent: { type: "span", low: s.low, high: s.high } })));
 
 /** The wall with its two sides leaning `spec.draft` degrees about the plane through its neutral point square to the pull. */
-function drafted(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, normal: boolean): Tool {
+function drafted(kernel: Kernel, spec: RibSpec, shape: RibWallShape, frame: Frame, normal: boolean): Tool {
   if (spec.draft === 0) return extruded(kernel, shape, frame);
   const pull = unit(spec.pull ?? shape.narrows);
   if (!normal) return betweenCaps(kernel, spec, shape, frame, pull);
   if (shape.profiles.length > 1 || shape.profiles[0]!.outer.segments.some((s) => s.kind === "bezier")) return betweenBands(kernel, spec, shape, frame, pull);
   const wall = extruded(kernel, shape, frame);
   const tilted = wall.topology.faces.filter((f) => /^side:.*:(left|right)(#\d+)?$/.test(f.role)).map((f) => {
-    const surface = kernel.faceSurfaces(wall.body)[f.index]!;
+    const surface = kernel.take({ op: "faceSurfaces", body: wall.body })[f.index]!;
     if (surface.kind === "plane") return { index: f.index, pull: within(pull, f.normal) };
     if (surface.kind !== "cylinder" || Math.abs(dot(pull, frame.normal)) < 1 - 1e-9) throw new RangeError("not supported yet: draft: a drafted face is not an extrusion along the pull");
     return { index: f.index, pull };
   });
   try {
-    return kernel.draftFaces(wall.body, wall.topology, tilted, { origin: shape.neutral, normal: pull }, spec.draft);
+    return kernel.take({ op: "draftFaces", source: { body: wall.body, topology: wall.topology }, faces: tilted, neutral: { origin: shape.neutral, normal: pull }, angle: spec.draft });
   } catch (e) {
     // Two stretches of the wall that lean into each other (the legs of a narrow U) are no tilt of its faces: they are
     // built as parts and united. What makes no parts either keeps the first reason.
@@ -219,7 +220,7 @@ function drafted(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, fra
  *  into each other, drafted along that normal: every side moves in step with the height, so the wall is what straight
  *  lines between its outlines at both ends sweep, one face to a side. Where a free-form side ends at a corner it ends elsewhere along its curve at every height, so there
  *  the walls of the curves are built one by one, with a mitre at the corner, and united. */
-function betweenBands(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
+function betweenBands(kernel: Kernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
   const up = dot(pull, frame.normal);
   if (Math.abs(up) < 1 - 1e-9) throw new RangeError("not supported yet: draft: a drafted face is not an extrusion along the pull");
   const lean = Math.tan((spec.draft * Math.PI) / 180) * Math.sign(up), ends = [shape.low, shape.high];
@@ -232,8 +233,8 @@ function betweenBands(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape
 }
 
 /** A wall between its outlines at both ends, its caps named as an extrusion's. */
-function lofted(kernel: GeometryKernel, profiles: readonly Profile[], ends: readonly number[], frame: Frame): Tool {
-  const { body, topology } = kernel.loftProfiles(profiles.map((profile, i) => ({ profile, frame: { ...frame, origin: add(frame.origin, frame.normal, ends[i]!) } })));
+function lofted(kernel: Kernel, profiles: readonly Profile[], ends: readonly number[], frame: Frame): Tool {
+  const { body, topology } = kernel.take({ op: "loftProfiles", sections: profiles.map((profile, i) => ({ profile, frame: { ...frame, origin: add(frame.origin, frame.normal, ends[i]!) } })) });
   const role = (r: string) => (r === "start" ? "bottom" : r === "end" ? "top" : r);
   const names = (r: string) => r.split("|").map(role).sort().join("|");
   return {
@@ -258,7 +259,7 @@ function within(pull: Vec3, n: Vec3): Vec3 {
  * has. The outline is extruded wide enough and cut to a wedge, whose two sloping sides become the wall's `top` and
  * `bottom`.
  */
-function betweenCaps(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
+function betweenCaps(kernel: Kernel, spec: RibSpec, shape: RibWallShape, frame: Frame, pull: Vec3): Tool {
   const along = within(pull, frame.normal), across = cross(along, frame.normal), half = spec.thickness / 2;
   const lean = Math.tan((spec.draft * Math.PI) / 180);
   // Each side turns about where its face meets the plane square to the pull, not square to the way it leans.
@@ -277,17 +278,17 @@ function betweenCaps(kernel: GeometryKernel, spec: RibSpec, shape: RibWallShape,
   if (outline.outer.segments.length > 8 && outline.outer.segments.every((x) => x.kind === "line")) {
     const wall = extruded(kernel, shape, frame);
     const caps = wall.topology.faces.filter((f) => f.role === "top" || f.role === "bottom").map((f) => ({ index: f.index, pull: along }));
-    return kernel.draftFaces(wall.body, wall.topology, caps, { origin: shape.neutral, normal: pull }, spec.draft);
+    return kernel.take({ op: "draftFaces", source: { body: wall.body, topology: wall.topology }, faces: caps, neutral: { origin: shape.neutral, normal: pull }, angle: spec.draft });
   }
   // Past the outline's ends, but not to where the sloping sides would meet.
   const margin = Math.min(1, thin / (4 * Math.abs(lean)));
   const [a, b] = [s0 - margin, s1 + margin], high = Math.max(top(a), top(b)) + 1, low = Math.min(bottom(a), bottom(b)) - 1;
-  const wide = kernel.extrude([outline], frame, { type: "span", low, high });
+  const wide = kernel.take({ op: "extrude", profiles: [outline], frame, extent: { type: "span", low, high } });
   const corners: [Vec2, string][] = [[[a, bottom(a)], "bottom"], [[b, bottom(b)], "end"], [[b, top(b)], "top"], [[a, top(a)], "start"]];
   const wedge: Profile = { outer: { segments: corners.map(([from, curveId], i) => ({ kind: "line", from, to: corners[(i + 1) % 4]![0], curveId })) }, holes: [], area: 1 };
-  const made = kernel.extrude([wedge], { origin: shape.neutral, xDir: along, yDir: frame.normal, normal: cross(along, frame.normal) }, { type: "span", low: w0 - 1, high: w1 + 1 });
+  const made = kernel.take({ op: "extrude", profiles: [wedge], frame: { origin: shape.neutral, xDir: along, yDir: frame.normal, normal: cross(along, frame.normal) }, extent: { type: "span", low: w0 - 1, high: w1 + 1 } });
   const tool = roled(made);
-  const cut = kernel.boolean("intersect", roled(wide), [{ body: tool.body, faceRoles: tool.faceRoles.map((r) => (r === "side:top" ? "top" : r === "side:bottom" ? "bottom" : `wedge ${r}`)) }]);
+  const cut = kernel.take({ op: "boolean", operation: "intersect", target: roled(wide), tools: [{ body: tool.body, faceRoles: tool.faceRoles.map((r) => (r === "side:top" ? "top" : r === "side:bottom" ? "bottom" : `wedge ${r}`)) }] });
   if (!cut.body) throw new KernelFailure("draft", "the draft left nothing of the wall", `${spec.draft}°`);
   return { body: cut.body, topology: cut.topology };
 }

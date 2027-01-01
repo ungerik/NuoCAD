@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { COMMAND_IDS, loadableCommands, loadCadRuntime, parseLog } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers, nodeStepReader } from "../src/lib/mcp-server.js";
@@ -28,7 +28,7 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import { object, validate } from "../src/ops/schema.js";
 import { CadRuntime, type RuntimeSession } from "../src/runtime/runtime.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type ProjectBounds } from "../src/project/container.js";
-import { box, kernel, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, requestsFor, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -132,7 +132,7 @@ describe("file.insert_step", () => {
   // +Y becomes +Z, a second import's names are made unique against the design's bodies, and the import's name names
   // the component without the file's names giving way; fails_when=up turns the wrong way, body_index counts from 1, or a
   // second import's Box collides with the first's; why_new=the STEP port is new; seam=file.insert_step build and
-  // GeometryKernel.readStep's turnYUp; no_claim=surface bodies' order among solids (they follow the solids).
+  // the kernel's readStep's turnYUp; no_claim=surface bodies' order among solids (they follow the solids).
   it("picks one body, turns a Y-up file, and keeps names unique", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the whole file")));
@@ -282,7 +282,7 @@ describe("file.insert_step", () => {
 
   // Value: protects=a file imported twice exports every body under its own name, though the replayer reads the file
   // once and both imports hold the same shapes; fails_when=the second body's name overwrites the first's in the file
-  // and the copies go out unnamed; why_new=review finding (two bodies sharing one OCCT shape); seam=GeometryKernel
+  // and the copies go out unnamed; why_new=review finding (two bodies sharing one OCCT shape); seam=Kernel
   // writeStep's sub-shape names; no_claim=how OCCT orders the solids.
   it("exports a file imported twice with each body's own name", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
@@ -296,7 +296,7 @@ describe("file.insert_step", () => {
   // Value: protects=an import is refused, landing nothing, for a path that is no STEP asset of the design, an asset the
   // design lacks, and bytes the kernel cannot read as STEP; and the asset store takes STEP text but no other text;
   // fails_when=a file path reaches the core (it reads no files), a missing asset lands an empty component, or garbage
-  // lands a failed step; why_new=the STEP port is new; seam=cadops stepFileInfo, AssetStore.add, GeometryKernel.readStep;
+  // lands a failed step; why_new=the STEP port is new; seam=cadops stepFileInfo, AssetStore.add, the kernel's readStep;
   // no_claim=IGES (OCCT's reader here reads STEP only).
   it("refuses a path that is no readable STEP asset, landing nothing", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
@@ -342,7 +342,7 @@ describe("file.insert_step", () => {
   // Value: protects=what a file holds beside its solids and shells (here a wireframe's edge) is left out and said so,
   // each Import step warning and the import's reply saying it once; fails_when=the loose edge is dropped silently, or
   // the reply repeats one warning per body; why_new=the pre-landing review's fix (1dc896f2) had no test;
-  // seam=GeometryKernel.readStep's leftOut, stepNotes (a loose edge of a curve set is a free curve, #37884), the
+  // seam=the kernel's readStep's leftOut, stepNotes (a loose edge of a curve set is a free curve, #37884), the
   // replayer's file.import_body warning, extensionStep's warnings; no_claim=loose faces (counted by leftOut).
   it("says once that it left out the file's loose edges", () => {
     const { ops, asset } = withAsset(withWireframe(twoBoxesStep()));
@@ -354,7 +354,7 @@ describe("file.insert_step", () => {
   // Value: protects=an imported body takes the name of the solid it was made of: the file's entity numbers and OCCT's
   // order are unrelated, so names pair by entity, never by position; fails_when=renumbering the two solids swaps their
   // names (Codex: Pin on the 12000 mm³ body); why_new=the 2026-12-20 outside review (finding 3);
-  // seam=GeometryKernel.readStep's stepEntities, stepBodyNames; no_claim=names of solids repeated in an assembly.
+  // seam=the kernel's readStep's stepEntities, stepBodyNames; no_claim=names of solids repeated in an assembly.
   it("names each body after the solid it was made of, whatever the entity numbers", () => {
     const step = twoBoxesStep();
     const [box, peg] = [/#(\d+) = MANIFOLD_SOLID_BREP\('Box'/u, /#(\d+) = MANIFOLD_SOLID_BREP\('Peg'/u].map((re) => re.exec(step)![1]!);
@@ -377,18 +377,18 @@ describe("file.insert_step", () => {
       return must(src.file.exportStep({ name: `part-${k + 1}` })).data;
     });
     const ops = new DesignOps(kernel, solver);
-    const reads = vi.spyOn(kernel, "readStep");
+    const reads = requestsFor("readStep");
     try {
       for (const [k, data] of files.entries()) {
         const asset = must(ops.addAsset(new TextEncoder().encode(data))).asset;
         must(ops.execute("file.insert_step", { path: asset }, meta(ops, `part ${k + 1}`)));
       }
-      expect(reads).toHaveBeenCalledTimes(10);
+      expect(reads.requests).toHaveLength(10);
       must(ops.execute("document.metadata.set", { values: { author: "A" } }, meta(ops, "an edit elsewhere")));
-      expect(reads).toHaveBeenCalledTimes(10);
+      expect(reads.requests).toHaveLength(10);
       expect(ops.getState().bodies).toHaveLength(10);
     } finally {
-      reads.mockRestore();
+      reads.end();
     }
   });
 
@@ -732,7 +732,7 @@ describe("file.insert_step", () => {
       .replace(brep[0], `#${brep[1]} = SHELL_BASED_SURFACE_MODEL('Box',(${brep[2]}))`)
       .replace(new RegExp(`#${brep[1]},#${sheet[1]}\\)`, "u"), `#${sheet[1]},#${brep[1]})`);
     expect(shells).toContain(`#${sheet[1]},#${brep[1]})`);
-    const read = kernel.readStep(new TextEncoder().encode(shells), "z");
+    const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(shells), up: "z", frame: "file" });
     expect(read.shapes.map((x) => [x.solid, x.entity])).toEqual([[true, Number(brep[1])], [false, Number(sheet[1])]]);
     const { ops, asset } = withAsset(shells);
     const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring both in")));
@@ -741,7 +741,7 @@ describe("file.insert_step", () => {
   });
 
   // Value: protects=each solid of a file with many alike is named after its own entity, in the order they were written;
-  // fails_when=a solid the reader placed is paired with another's entity or with none; seam=GeometryKernel.readStep;
+  // fails_when=a solid the reader placed is paired with another's entity or with none; seam=the kernel's readStep;
   // no_claim=the time a read takes.
   it("names each of sixty equal solids after its own entity", () => {
     const sketch = emptySketch();
@@ -751,10 +751,10 @@ describe("file.insert_step", () => {
     const count = 60;
     const bodies = Array.from({ length: count }, (_, k) => ({
       name: `B${k}`,
-      body: kernel.extrude(profiles, { origin: [(k % 10) * 10, Math.floor(k / 10) * 10, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, { type: "distance", distance: 5, direction: "positive" }).body,
+      body: kernel.take({ op: "extrude", profiles, frame: { origin: [(k % 10) * 10, Math.floor(k / 10) * 10, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, extent: { type: "distance", distance: 5, direction: "positive" } }).body,
     }));
-    const text = kernel.writeStep("Grid", bodies);
-    const read = kernel.readStep(new TextEncoder().encode(text), "z");
+    const text = kernel.take({ op: "writeStep", product: "Grid", bodies });
+    const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(text), up: "z", frame: "file" });
     const named = readStepText(new TextEncoder().encode(text)).named;
     expect(read.shapes.map((x) => named.get(x.entity!))).toEqual(bodies.map((b) => b.name));
   });

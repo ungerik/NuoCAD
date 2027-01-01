@@ -3,7 +3,7 @@
 // tessellation), seen from the app's home view: shaded faces in the theme's body colour with its dark edges, on a
 // transparent background. A small software renderer: orthographic, a depth buffer, three samples a pixel each way.
 
-import type { GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import tokens from "../ui/generated/theme-tokens.json";
@@ -29,7 +29,7 @@ const rgb = (hex: string): V3 => [parseInt(hex.slice(1, 3), 16), parseInt(hex.sl
 /** The design `log` builds, drawn as the gallery shows it: PNG bytes. `assets`: the images its canvases name, opened with
  *  the log as the app opens a project; `section`: the Section Analysis on show, which no log holds. Throws when the log
  *  does not open. */
-export function demoThumbnail(kernel: GeometryKernel, solver: SketchSolver, log: string, assets?: Readonly<Record<string, Uint8Array>>, section: SectionState | null = null): Uint8Array {
+export function demoThumbnail(kernel: Kernel, solver: SketchSolver, log: string, assets?: Readonly<Record<string, Uint8Array>>, section: SectionState | null = null): Uint8Array {
   const rt = new CadRuntime(kernel, solver);
   const r = rt.handle({ kind: "open", log, ...(assets ? { assets } : {}) });
   if (r.kind !== "opened" || !r.ok) throw new Error(`the log does not open: ${r.kind === "opened" && !r.ok ? r.error.what : r.kind}`);

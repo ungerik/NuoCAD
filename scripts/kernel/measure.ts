@@ -11,7 +11,8 @@ import { historyOf, replayLog } from "../../src/ops/player.js";
 import { parseLog } from "../../src/log/file.js";
 import { readProject } from "../../src/project/container.js";
 import { initSketchSolver } from "../../src/sketch/load-solver.js";
-import type { Body, GeometryKernel } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
+import type { Body } from "../../src/kernel/types.js";
 import type { ModuleKernel } from "../../src/kernel/module.js";
 import { FLAT } from "../../tests/kernel-module/exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, openModule } from "../../tests/kernel-module/module.js";
@@ -29,7 +30,7 @@ const block = (text: string) => console.log(`\n\`\`\`\n${text}\n\`\`\``);
 
 if (wants("failures")) {
   const kernel = await openModule();
-  const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+  const { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
   const say = (what: string, f: object) => (console.log(`\n**${what}**`), block(JSON.stringify(f, null, 2)));
   say("A 50 mm fillet on a 10 mm box", failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: "all", radius: 50 }));
   say("A panic in Rust", failureOf(kernel, { op: "fail", how: "panic" }));
@@ -73,7 +74,7 @@ if (wants("bytes")) {
     else if ((x as { __brand?: string } | null)?.__brand === "Body") made.push(x as Body);
     return x;
   };
-  const watched = new Proxy(kernel, { get: (k, m) => (typeof Reflect.get(k, m) === "function" ? (...args: unknown[]) => note((Reflect.get(k, m) as (...a: unknown[]) => unknown).apply(k, args)) : Reflect.get(k, m)) }) as unknown as GeometryKernel;
+  const watched = new Proxy(kernel, { get: (k, m) => (typeof Reflect.get(k, m) === "function" ? (...args: unknown[]) => note((Reflect.get(k, m) as (...a: unknown[]) => unknown).apply(k, args)) : Reflect.get(k, m)) }) as unknown as Kernel;
   const project = readProject(new Uint8Array(fs.readFileSync(path.join(ROOT, "tests/sessions/three-bodies-fillet.nuocad"))));
   if (!project.ok) throw new Error(project.error.what);
   const log = parseLog(project.project.log, loadableCommands(), loadedParamsError);
@@ -81,7 +82,7 @@ if (wants("bytes")) {
   const ops = replayLog(watched, await initSketchSolver(), historyOf(log.log.entries, "everything"));
   const names = ops.getState().bodies.map((b) => b.name);
   console.log(`\nThe session three-bodies-fillet ends with ${names.length} bodies (${names.join(", ")}); its steps made ${made.length}.\n`);
-  const told = (b: Body) => JSON.stringify([kernel.topology(b), kernel.measure(b), kernel.faceSurfaces(b)]);
+  const told = (b: Body) => JSON.stringify([kernel.take({ op: "topology", body: b }), kernel.take({ op: "measure", body: b }), kernel.take({ op: "faceSurfaces", body: b })]);
   let write = 0, read = 0, size = 0, same = 0, again = 0, largest = 0;
   const taken = kernel.instance.memoryTaken, outside: Uint8Array[] = [];
   for (const body of made) {

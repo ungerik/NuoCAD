@@ -22,10 +22,9 @@ import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from ".
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
-import type { Body } from "../src/kernel/types.js";
 import { bodyDiffers, copiedFeatureFailed, copyCheckWork, COPY_CHECK_WORK, probeMesh, probesMatch, probeTolerance, type CopyReads } from "../src/ops/copycheck.js";
 import type { ReplayState } from "../src/ops/replay.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 const CORNER = "side:l1|side:l2";
 
@@ -335,24 +334,24 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
   // Value: protects=the kernel's STEP writer and reader keep a body's faces in its topology order (a box, a filleted
   // body, one with a hole's cylinder wall), so an import's `f<k>` is the k-th face of the body written; fails_when=OCCT
   // reorders faces on the round trip (the snapshot's rebinding then still matches by place, but this property is what
-  // the plan's face numbering assumes) or moves a face's centre; why_new=PN3's face rebinding; seam=GeometryKernel.writeStep
+  // the plan's face numbering assumes) or moves a face's centre; why_new=PN3's face rebinding; seam=the kernel's writeStep
   // and readStep; no_claim=faces split at a seam by the reader (none here).
   it("writes and reads a body's faces back in their order", () => {
     const ops = new DesignOps(kernel, solver);
     const b = box(ops, "Block");
     const check = () => {
       const body = ops.displayBodies().find((x) => x.name === "Block")!.body;
-      const text = kernel.writeStep("Block independent base", [{ name: "Block", body }]);
-      const read = kernel.readStep(new TextEncoder().encode(text), "z");
+      const text = kernel.take({ op: "writeStep", product: "Block independent base", bodies: [{ name: "Block", body }] });
+      const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(text), up: "z", frame: "file" });
       expect(read.shapes.length).toBe(1);
-      const before = kernel.topology(body).faces;
+      const before = kernel.take({ op: "topology", body }).faces;
       const after = read.shapes[0]!.topology.faces;
       expect(after.map((f) => f.role)).toEqual(before.map((_, k) => `f${k + 1}`));
       before.forEach((f, k) => {
         expectClose(after[k]!.center, f.center, 1e-9);
         expectClose(after[k]!.normal, f.normal, 1e-9);
       });
-      expect(read.shapes[0]!.topology.edges.length).toBe(kernel.topology(body).edges.length);
+      expect(read.shapes[0]!.topology.edges.length).toBe(kernel.take({ op: "topology", body }).edges.length);
       return before.length;
     };
     expect(check()).toBe(6);
@@ -1246,7 +1245,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     const ops = new DesignOps(kernel, solver);
     movedLid(ops);
     const replayer = (ops as unknown as { replayer: { kernel: typeof kernel } }).replayer;
-    replayer.kernel = Object.create(kernel, { revolve: { value: () => { throw new Error("no revolve today"); } } }) as typeof kernel;
+    replayer.kernel = standIn({ revolve: () => { throw new Error("no revolve today"); } });
     let pasted: OpResult;
     try {
       pasted = must(ops.component.pasteNew({ component: "Lid", translate: [0, 60, 0] }, meta(ops, "a copy")));
@@ -1529,7 +1528,7 @@ describe("Paste New of moved work (PN6): the copy checked against the original",
       return r;
     };
     const replayer = (ops as unknown as { replayer: { kernel: typeof kernel } }).replayer;
-    replayer.kernel = Object.create(kernel, { measure: { value: (b: Body) => { const m = kernel.measure(b); return { ...m, volume_mm3: m.volume_mm3! * 1.01 }; } } }) as typeof kernel;
+    replayer.kernel = standIn({ measure: (request) => { const m = kernel.take(request); return { ...m, volume_mm3: m.volume_mm3! * 1.01 }; } });
     let why: string;
     try {
       why = refused(ops.component.pasteNew({ component: part }, meta(ops, "a copy")), "BadParams").what;

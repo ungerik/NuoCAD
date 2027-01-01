@@ -7,10 +7,10 @@
 // emboss_offsets_are_not_turned_with_the_profiles, an_emboss_that_changes_nothing_says_so,
 // an_emboss_apart_from_its_body_says_it_left_two_pieces, and the cylinder ones each test names).
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
-import { box, kernel, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, requestsFor, solver } from "./support.js";
 import { heights, type WallFace } from "../src/ops/emboss.js";
 
 const REL = 1e-6;
@@ -71,7 +71,7 @@ describe("solid.emboss", () => {
   // Value: protects=upstream emboss_project_pieces on a picked flat face: the profile's prism cut to the face's slab is
   // raised or sunk by depth, the same volumes as without a face, and the step records the face by role and its body by
   // maker; fails_when=the slab is built on the wrong side, the overlap is left in the volume, or the face is recorded by
-  // index; why_new=new command; seam=GeometryKernel.faceSlab, replay embossOnFace, cadops embossFace; no_claim=curved faces.
+  // index; why_new=new command; seam=the kernel's faceSlab, replay embossOnFace, cadops embossFace; no_claim=curved faces.
   it("embosses and debosses onto a picked flat face", () => {
     for (const [mode, depth, want] of [["emboss", 2, 12200], ["deboss", 3, 11700]] as const) {
       const { ops, block, logo } = blockLogo();
@@ -351,41 +351,41 @@ describe("solid.emboss", () => {
   // OK waiting for its preview (ui-emboss-ok.test.ts).
   it("lands under the build its preview made, without running the boolean again", () => {
     const { ops, logo } = blockLogo();
-    const booleans = vi.spyOn(kernel, "boolean");
+    const booleans = requestsFor("boolean");
     try {
       const params = { sketch: logo.feature, depth: 2 };
       const seen = must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature;
-      expect(booleans).toHaveBeenCalled();
+      expect(booleans.requests).not.toEqual([]);
       // The same preview again builds nothing either.
-      booleans.mockClear();
+      booleans.requests.length = 0;
       expect(must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature).toBe(seen);
-      expect(booleans).not.toHaveBeenCalled();
+      expect(booleans.requests).toEqual([]);
       const r = must(emboss(ops, params));
       landed(r);
       expect(r.feature).toBe(seen);
-      expect(booleans).not.toHaveBeenCalled();
+      expect(booleans.requests).toEqual([]);
       close(volumeOf(ops, "Block"), 12200);
       // Taken once: a preview of the same params on the design it changed is another step.
       must(ops.edit.undo(meta(ops, "undo")));
       const again = must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature;
       expect(again).not.toBe(seen);
       // Changed inputs since the preview: built afresh under a new id.
-      booleans.mockClear();
+      booleans.requests.length = 0;
       const deeper = must(emboss(ops, { ...params, depth: 3 }));
       expect(deeper.feature).not.toBe(again);
-      expect(booleans).toHaveBeenCalled();
+      expect(booleans.requests).not.toEqual([]);
       close(volumeOf(ops, "Block"), 12300);
       // An extrude that joins the block: the same.
       const rim = label(ops, 10, [0, 0], [40, 30], "Rim").feature;
       const join = { sketch: rim, distance: 1, operation: "join" as const };
       const joined = must(ops.preview((m) => ops.solid.extrude(join, m))).result.feature;
-      booleans.mockClear();
+      booleans.requests.length = 0;
       const j = must(ops.solid.extrude(join, meta(ops, "a rim")));
-      expect([j.feature, booleans.mock.calls.length]).toEqual([joined, 0]);
+      expect([j.feature, booleans.requests.length]).toEqual([joined, 0]);
       // The rim's 1 mm over the whole top, less the logo's first mm it covers.
       close(volumeOf(ops, "Block"), 12300 + 1200 - 100);
     } finally {
-      booleans.mockRestore();
+      booleans.end();
     }
     const fresh = DesignOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     close(volumeOf(fresh, "Block"), volumeOf(ops, "Block"));
@@ -484,7 +484,7 @@ describe("solid.emboss round a cylinder wall", () => {
   // a_circle_wraps_and_a_profile_past_the_wall_fails_atomically: on the picked wall a 4 × 5 badge adds 21 (depth 1) and 44
   // (depth 2), takes 19 debossed, a circle of radius 1 adds π·21/20, the step records the face by role, and the body
   // stays one piece; fails_when=the profile is projected flat, the wrap stretches arc length, or the face is recorded by
-  // index; why_new=the wrap is ported; seam=replay embossOnWall, wrapOnWall, GeometryKernel.wrap; no_claim=parameters
+  // index; why_new=the wrap is ported; seam=replay embossOnWall, wrapOnWall, the kernel's wrap; no_claim=parameters
   // as depth (not ported).
   it("wraps a badge and a circle round a picked wall (upstream cylinder_badge)", () => {
     for (const [depth, mode, want] of [[1, "emboss", 21], [2, "emboss", 44], [1, "deboss", -19]] as const) {

@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FAMILIES } from "../src/kernel/generated/api.js";
+import type { KernelRequest, Op } from "../src/kernel/kernel.js";
+import { OPS } from "../src/kernel/operations.js";
 import { initKernel } from "../src/kernel/load-module.js";
 import type { ModuleKernel } from "../src/kernel/module.js";
 import type { Body, Frame } from "../src/kernel/types.js";
@@ -18,7 +20,6 @@ import { SOLIDS } from "./kernel-gate/families/solids.js";
 import { SURFACES } from "./kernel-gate/families/surfaces.js";
 import { SWEEPS } from "./kernel-gate/families/sweeps.js";
 import { behindHandles } from "./kernel-gate/handles.js";
-import { METHODS } from "./kernel-gate/methods.js";
 import { pair, Watch } from "./kernel-gate/pair.js";
 
 const STEP = path.resolve(import.meta.dirname, "fixtures/step/cylinder_twice.step");
@@ -31,11 +32,14 @@ beforeAll(async () => {
   steps = everyCall(kernel, stepFile());
 });
 
-const compared = ({ method, args }: Call, a: unknown, b: unknown): readonly string[] => {
+const compared = ({ request }: Pick<Call, "request">, a: unknown, b: unknown): readonly string[] => {
   const c = new Comparison();
-  (RULES[method] as (c: Comparison, a: unknown, b: unknown, args: readonly unknown[]) => void)(c, a, b, args);
+  (RULES[request.op] as (c: Comparison, a: unknown, b: unknown, request: unknown) => void)(c, a, b, request);
   return c.lines;
 };
+
+/** A call as the rules see it, without what they do not read. */
+const asked = (op: Op, more: object = {}) => ({ request: { op, ...more } as KernelRequest });
 
 /** Every place of a result that holds a value of its own, but those in a mesh and in a body. */
 function* leaves(x: unknown, at: readonly string[] = []): Generator<readonly string[]> {
@@ -56,19 +60,19 @@ describe("the rules", () => {
   it("are one for each method, in the file of its family", () => {
     const files = { solids: SOLIDS, rounds: ROUNDS, sweeps: SWEEPS, surfaces: SURFACES, exchange: EXCHANGE, sections: SECTIONS };
     for (const [family, rules] of Object.entries(files)) expect(Object.keys(rules).sort(), family).toEqual([...FAMILIES[family as keyof typeof files]].sort());
-    expect(Object.keys(RULES).sort()).toEqual([...METHODS].sort());
+    expect(Object.keys(RULES).sort()).toEqual([...OPS].sort());
   });
 
   it("find no difference between a result and itself", () => {
-    for (const s of steps) expect(compared(s, s.result, s.result), s.method).toEqual([]);
+    for (const s of steps) expect(compared(s, s.answer, s.answer), s.request.op).toEqual([]);
   });
 
   it("notice every single value that differs", () => {
     const missed = new Set<string>();
     for (const s of steps) {
       // What a mesh's own rule allows is checked in tests/kernel-gate.test.ts.
-      if (s.method === "tessellate" || s.method === "triangles") continue;
-      for (const at of leaves(s.result)) if (!compared(s, s.result, put(s.result, at, other)).length) missed.add(`${s.method}: ${at.filter((k) => !/^\d+$/.test(k)).join(".")}`);
+      if (s.request.op === "tessellate" || s.request.op === "triangles") continue;
+      for (const at of leaves(s.answer)) if (!compared(s, s.answer, put(s.answer, at, other)).length) missed.add(`${s.request.op}: ${at.filter((k) => !/^\d+$/.test(k)).join(".")}`);
     }
     expect([...missed].sort()).toEqual([]);
   });
@@ -76,22 +80,22 @@ describe("the rules", () => {
   it("notice a list with one entry less and a field that is missing", () => {
     const missed = new Set<string>();
     for (const s of steps) {
-      if (s.method === "tessellate" || s.method === "triangles") continue;
+      if (s.request.op === "tessellate" || s.request.op === "triangles") continue;
       const seen = new Set<string>();
-      for (const at of leaves(s.result)) for (let n = 0; n < at.length; n++) {
+      for (const at of leaves(s.answer)) for (let n = 0; n < at.length; n++) {
         const where = at.slice(0, n), key = where.join(".");
         if (seen.has(key)) continue;
         seen.add(key);
-        const less = put(s.result, where, (x) => (Array.isArray(x) ? x.slice(0, -1) : Object.fromEntries(Object.entries(x as object).slice(0, -1))));
+        const less = put(s.answer, where, (x) => (Array.isArray(x) ? x.slice(0, -1) : Object.fromEntries(Object.entries(x as object).slice(0, -1))));
         const found = (() => {
           try {
-            return compared(s, s.result, less).length > 0;
+            return compared(s, s.answer, less).length > 0;
           } catch {
             // pair.ts reports a result that a rule can't read as a difference.
             return true;
           }
         })();
-        if (!found) missed.add(`${s.method}: ${where.filter((k) => !/^\d+$/.test(k)).join(".")}`);
+        if (!found) missed.add(`${s.request.op}: ${where.filter((k) => !/^\d+$/.test(k)).join(".")}`);
       }
     }
     expect([...missed].sort()).toEqual([]);
@@ -104,13 +108,13 @@ describe("the colours of an assembly's STEP file", () => {
     let text = "";
     return () =>
       (text ||= (() => {
-        const part = (at: number) => kernel.primitive({ kind: "box", size: [10, 10 + at, 10] }, { ...XY, origin: [40 * at, 0, 0] }).body;
+        const part = (at: number) => kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10 + at, 10] }, frame: { ...XY, origin: [40 * at, 0, 0] } }).body;
         const look = (color: string, opacity = 1) => ({ color, opacity }), here = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
         const products = [["#ff0000", "#123456"], ["#00ff00"], ["#abcdef"]].map(([own, face], i) => ({ name: `P${i}`, children: [], bodies: [{ name: `b${i}`, body: part(i), look: look(own!, i ? 1 : 0.5), ...(face ? { faces: [[1, look(face)] as const] } : {}) }] }));
-        return kernel.writeStepAssembly([{ name: "A; #1 'x'", bodies: [], children: products.map((p, i) => ({ product: i + 1, placement: here, name: p.name })) }, ...products], 0);
+        return kernel.take({ op: "writeStepAssembly", products: [{ name: "A; #1 'x'", bodies: [], children: products.map((p, i) => ({ product: i + 1, placement: here, name: p.name })) }, ...products], root: 0 });
       })());
   })();
-  const differs = (a: string, b: string) => compared({ method: "writeStepAssembly", args: [] } as unknown as Call, a, b);
+  const differs = (a: string, b: string) => compared(asked("writeStepAssembly"), a, b);
   const START = /^#(\d+) = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION/gm;
   /** The file with its blocks of colours in the order of `order`, and numbered anew as OCCT would. */
   function reordered(text: string, order: readonly number[]): string {
@@ -163,14 +167,14 @@ describe("the colours of an assembly's STEP file", () => {
   it("leave the rest of the file, and a file of one part, to be the same line by line", () => {
     const text = file();
     expect(differs(text, text.replace("'P1'", "'P9'")).join()).toMatch(/line \d+ of the file's data/);
-    expect(compared({ method: "writeStep", args: [] } as unknown as Call, text, reordered(text, [2, 0, 1])).join()).toMatch(/line \d+ of the file's data/);
+    expect(compared(asked("writeStep"), text, reordered(text, [2, 0, 1])).join()).toMatch(/line \d+ of the file's data/);
   });
 });
 
 describe("triangles in double precision", () => {
   it("are compared as such, however far from the origin", () => {
     const mesh = (by: number) => ({ positions: Float64Array.of(1e6 + by, 0, 0, 1e6 + 1 + by, 0, 0, 1e6 + by, 1, 0), indices: Uint32Array.of(0, 1, 2) });
-    const call = { method: "triangles", args: [null, 0.001] } as unknown as Call;
+    const call = asked("triangles", { tolerance: 0.001 });
     expect(compared(call, mesh(0), mesh(0))).toEqual([]);
     expect(compared(call, mesh(0), mesh(0.025))).not.toEqual([]);
     // Nor does a part near the origin hide behind one far from it.
@@ -184,8 +188,8 @@ describe("triangles in double precision", () => {
 describe("a call of every method on two adapters", () => {
   it("gives no difference where both are the kernel module", () => {
     const watch = new Watch();
-    everyCall(pair(kernel, { name: "the module once more", methods: METHODS, kernel: behindHandles(kernel, METHODS) }, watch), stepFile());
+    everyCall(pair(kernel, { name: "the module once more", ops: OPS, kernel: behindHandles(kernel) }, watch), stepFile());
     expect(watch.take()).toBeNull();
-    for (const m of METHODS) expect(watch.of(m).calls, m).toBeGreaterThan(0);
+    for (const m of OPS) expect(watch.of(m).calls, m).toBeGreaterThan(0);
   });
 });

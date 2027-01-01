@@ -34,7 +34,7 @@ const xz = (y: number, z = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], 
 const xy = (z: number, y = 0): Plane => ({ origin: [0, y, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
 
 /** Whether a point is in, on or outside the design's one body. */
-const where = (ops: DesignOps, p: P3) => kernel.where(ops.displayBodies()[0]!.body, [p])[0]!;
+const where = (ops: DesignOps, p: P3) => kernel.take({ op: "where", body: ops.displayBodies()[0]!.body, points: [p] })[0]!;
 
 /** Upstream's L bracket (7500 mm³): a plate 40 × 20 × 5 and a wall 5 × 20 × 40 on it, with a line from the wall to the
  *  plate on the plane halfway across. */
@@ -249,7 +249,7 @@ describe("solid.rib in the sketch's plane", () => {
       const before = volume(ops);
       must(rib(ops, { thickness, extend: true }));
       expectClose(volume(ops) - before, 52 * 11 * thickness, 1e-6);
-      expect(kernel.topology(ops.displayBodies()[0]!.body).faces).toHaveLength(14);
+      expect(kernel.take({ op: "topology", body: ops.displayBodies()[0]!.body }).faces).toHaveLength(14);
     }
   });
 
@@ -431,7 +431,7 @@ describe("solid.rib along the sketch's normal", () => {
       const ops = design();
       sketch(ops, xy(0), () => run(ops, "sketch.spline.fit_point", { points }));
       must(rib(ops, { curves: ["s1"], thickness, direction: "normal", depth: 1 }));
-      const body = ops.displayBodies()[0]!.body, solid = new RibMaterial([{ ...kernel.triangles(body, 0.01), closed: true, where: null }]);
+      const body = ops.displayBodies()[0]!.body, solid = new RibMaterial([{ ...kernel.take({ op: "triangles", body, tolerance: 0.01 }), closed: true, where: null }]);
       let covered = 0;
       const step = 0.1;
       for (let x = step / 2; x < 40; x += step) for (let y = -15 + step / 2; y < 20; y += step) if (solid.inside([x, y, 0.5])) covered += step * step;

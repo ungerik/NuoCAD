@@ -3,7 +3,7 @@
 // made, is untouched. So whoever keeps a design starts the kernel again and builds the design anew
 // (src/runtime/runtime.ts CadRuntime.request, DesignOps.rebuild).
 
-/** What a kernel offers beside GeometryKernel when it can start again. */
+/** What a kernel offers beside Kernel (kernel.ts) when it can start again. */
 export interface Restarts {
   /** How it crashed; null while it runs. Until it has started again it refuses every call. */
   readonly crashed: string | null;

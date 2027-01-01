@@ -5,8 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
-import type { GeometryKernel } from "../src/kernel/types.js";
-import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 const HALF_IN = (Math.PI * 144 * 20) / 2; // the cylinder's half inside the box
 const BOX = 40 * 40 * 20;
@@ -35,7 +34,7 @@ const volumes = (ops: DesignOps) => Object.fromEntries(ops.getState().bodies.map
 describe("solid.combine", () => {
   // Value: protects=a combine join fuses the tool into the target, removes the tool, and names each face after the body it
   // came from (its maker step, as upstream's F<feature>:<role>); fails_when=the tool body stays, the fuse leaves split faces
-  // (9 faces is oracle 13's count), or a role loses its body; why_new=no command combined bodies; seam=GeometryKernel.boolean
+  // (9 faces is oracle 13's count), or a role loses its body; why_new=no command combined bodies; seam=the kernel's boolean
   // and replay's combine; no_claim=the edge names beyond being unique.
   it("joins the tools into the target, removes them, and names the faces by their bodies", () => {
     const { ops, a, b } = twoBodies();
@@ -605,7 +604,7 @@ describe("booleans after review", () => {
   // corner patch after its corner (upstream F<feature>:blend(<edge>)), so a sketch on a filleted body's face stays on it
   // when the fillet is amended, and a boolean keeps those names; fails_when=the fillet numbers its faces by position again
   // (face:<k>), a sketch on it is refused or moves, or a combine renames a round; why_new=/gstack-ship review (red team:
-  // a filleted body had no stable face after a combine); seam=GeometryKernel.fillet names, replay's fillet; no_claim=the
+  // a filleted body had no stable face after a combine); seam=the kernel's fillet names, replay's fillet; no_claim=the
   // faces of a round that OCCT splits.
   it("names a fillet's faces after what they came from, through an amend and a combine", () => {
     const { ops, a } = twoBodies();
@@ -681,18 +680,13 @@ describe("booleans after review", () => {
   // why_new=/gstack-ship review (adversarial: numberDuplicateRoles can append #n twice); seam=cadops POSITIONAL_ROLE;
   // no_claim=which faces a kernel leaves unexplained.
   it("refuses a face whose role holds a position number with several #n", () => {
-    const unexplained: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
+    const unexplained = standIn({
       // The fillet's top as a kernel that could not explain it, numbered twice over, would name it.
-      fillet: (...a) => {
-        const r = kernel.fillet(...a);
+      fillet: (request) => {
+        const r = kernel.take(request);
         return { ...r, topology: { ...r.topology, faces: r.topology.faces.map((f) => (f.role === "top" ? { ...f, role: `face:${f.index}#2#2` } : f)) } };
       },
-      measure: (b) => kernel.measure(b),
-      topology: (b) => kernel.topology(b),
-      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
-    };
+    });
     const ops = new DesignOps(unexplained, solver);
     const a = box(ops, { p1: [40, 40], distance: 20, name: "A" }).extrude;
     const f = must(ops.solid.fillet({ edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 3 }, meta(ops, "round a corner")));

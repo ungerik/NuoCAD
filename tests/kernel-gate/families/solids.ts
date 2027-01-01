@@ -28,12 +28,12 @@ export const SOLIDS: Rules<Family> = {
   faceSlab: made,
   measure: (c, a, b) => c.measures(a, b),
   topology: (c, a, b) => c.topology(a, b),
-  tessellate: (c, a, b, args) => c.mesh(a, b, typeof args[2] === "number" ? args[2] : 0.01),
-  triangles: (c, a, b, args) => {
+  tessellate: (c, a, b, { tolerance }) => c.mesh(a, b, tolerance),
+  triangles: (c, a, b, { tolerance }) => {
     // One face of a closed mesh: what a print mesh is but for its faces.
     const whole = (m: typeof a) => ({ purpose: "print" as const, positions: m.positions, indices: m.indices, faces: [{ start: 0, count: m.indices.length, center: [0, 0, 0] as const }] });
     c.exact("points in double precision", a.positions instanceof Float64Array, b.positions instanceof Float64Array);
-    c.mesh(whole(a), whole(b), args[1] as number);
+    c.mesh(whole(a), whole(b), tolerance);
   },
   edgeCurve: (c, a, b) => c.like("the curve", a, b, CURVE),
   edgePieces: (c, a, b) => c.like("the pieces", a, b, PIECE),

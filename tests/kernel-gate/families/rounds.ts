@@ -11,10 +11,7 @@ export const ROUNDS: Rules<Family> = {
     made(c, a, b);
     c.mm("the radius", a.radius, b.radius);
   },
-  chamfer: (c, a, b) => {
-    made(c, a, b);
-    c.exact("the notices", a.notices, b.notices);
-  },
+  chamfer: made,
   shell: (c, a, b) => {
     made(c, a, b);
     c.exact("solids", a.pieces, b.pieces);

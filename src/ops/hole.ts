@@ -579,7 +579,7 @@ export function holeRevolveFrame(spot: Vec3, dir: Vec3): Frame {
 
 /**
  * Build the closed half-section `ProfileLoop` in `(r, y)` coordinates (`r >= 0`, `y = 0` at the entry face,
- * `y = +top` above the face, `y = -depth` at the shoulder/bottom) for `GeometryKernel.revolve`.
+ * `y = +top` above the face, `y = -depth` at the shoulder/bottom) for `the kernel's revolve`.
  *
  * Face roles produced by `revolve` (after stripping `side:`):
  * - `bore`: cylindrical hole wall

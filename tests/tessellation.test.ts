@@ -1,7 +1,8 @@
 // Tessellations made for a purpose (step M1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the kernel's
-// `print` tessellation (GeometryKernel.tessellate) and the check of a mesh's edges (src/kernel/tessellation.ts).
+// `print` tessellation (the kernel's tessellate) and the check of a mesh's edges (src/kernel/tessellation.ts).
 // Mesh export (step M4) writes the print tessellation; mesh bodies (step M2) check their kind with edgeDefects.
 
+import type { RequestOf } from "../src/kernel/kernel.js";
 import { describe, expect, it } from "vitest";
 import { edgeDefects } from "../src/kernel/tessellation.js";
 import { KernelFailure, type Body, type Frame, type Tessellation, type Vec2, type Vec3 } from "../src/kernel/types.js";
@@ -20,10 +21,10 @@ function enclosed(t: Tessellation): number {
 }
 
 const at = (origin: Vec3): Frame => ({ origin, xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
-const block = (origin: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(origin));
+const block = (origin: Vec3, size: Vec3) => kernel.take({ op: "primitive", solid: { kind: "box", size }, frame: at(origin) });
 const joined = (a: ReturnType<typeof block>, b: typeof a): Body => {
   const [target, tool] = [a, b].map(({ body, topology }) => ({ body, faceRoles: topology.faces.map((f) => f.role) }));
-  return kernel.boolean("join", target!, [tool!]).body!;
+  return kernel.take({ op: "boolean", operation: "join", target: target!, tools: [tool!] }).body!;
 };
 
 /** A unit cube as 12 triangles facing out, over its 8 corners. */
@@ -38,8 +39,8 @@ describe("tessellate for print", () => {
     const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     const [b] = ops.displayBodies();
-    const print = kernel.tessellate(b!.body, "print");
-    const display = kernel.tessellate(b!.body, "display");
+    const print = kernel.take({ op: "tessellate", body: b!.body, purpose: "print", tolerance: 0.01 });
+    const display = kernel.take({ op: "tessellate", body: b!.body, purpose: "display", tolerance: 0.01 });
     expect(print.purpose).toBe("print");
     expect(display.positions.length / 3).toBe(24); // each face its own four corners, so edges shade sharp
     expect(print.positions.length / 3).toBe(8);
@@ -65,9 +66,9 @@ describe("tessellate for print", () => {
     must(holed.solid.extrude({ distance: 8 }, meta(holed, "thickness")));
     for (const ops of [rounded, holed]) {
       const [b] = ops.displayBodies();
-      const print = kernel.tessellate(b!.body, "print", 0.01);
-      const display = kernel.tessellate(b!.body, "display", 0.01);
-      const m = kernel.measure(b!.body);
+      const print = kernel.take({ op: "tessellate", body: b!.body, purpose: "print", tolerance: 0.01 });
+      const display = kernel.take({ op: "tessellate", body: b!.body, purpose: "display", tolerance: 0.01 });
+      const m = kernel.take({ op: "measure", body: b!.body });
       expect(edgeDefects(print.indices)).toEqual({ open: 0, overShared: 0 });
       expect(print.indices.length).toBeLessThanOrEqual(display.indices.length);
       expect(print.positions.length).toBeLessThan(display.positions.length);
@@ -85,13 +86,13 @@ describe("tessellate for print", () => {
   it("refuses an open shape, and one whose faces meet four at an edge", () => {
     const corners: Vec2[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
     const segments = corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `l${i}` }));
-    const { body: open } = kernel.patchRegions([{ outer: { segments }, holes: [], area: 100 }], at([0, 0, 0]));
-    expect(kernel.tessellate(open, "display").indices.length).toBe(6);
-    expect(() => kernel.tessellate(open, "print")).toThrow(KernelFailure);
+    const { body: open } = kernel.take({ op: "patchRegions", profiles: [{ outer: { segments }, holes: [], area: 100 }], frame: at([0, 0, 0]) });
+    expect(kernel.take({ op: "tessellate", body: open, purpose: "display", tolerance: 0.01 }).indices.length).toBe(6);
+    expect(() => kernel.take({ op: "tessellate", body: open, purpose: "print", tolerance: 0.01 })).toThrow(KernelFailure);
     // Refused by the body's kind before any mesh is made (a surface body, as surface.extrude builds; tests/surfaces.test.ts).
-    expect(() => kernel.tessellate(open, "print")).toThrow(/surface body \(4 open edges\)/);
+    expect(() => kernel.take({ op: "tessellate", body: open, purpose: "print", tolerance: 0.01 })).toThrow(/surface body \(4 open edges\)/);
     const pinched = joined(block([0, 0, 0], [10, 10, 10]), block([10, 10, 0], [10, 10, 10]));
-    expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
+    expect(() => kernel.take({ op: "tessellate", body: pinched, purpose: "print", tolerance: 0.01 })).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
   });
 
   // Value: protects=a body welding collapses to a point (0.1 µm at 1 m, below the 0.48 µm gap there) is refused,
@@ -100,8 +101,8 @@ describe("tessellate for print", () => {
   // probes 002/003); seam=the kernel itself; no_claim=where the weld gap should stop.
   it("refuses a print mesh that welding leaves empty", () => {
     const speck = block([1000, 0, 0], [0.0001, 0.0001, 0.0001]).body;
-    expect(kernel.tessellate(speck, "display").indices.length).toBe(36);
-    expect(() => kernel.tessellate(speck, "print")).toThrow(/the print mesh is empty/);
+    expect(kernel.take({ op: "tessellate", body: speck, purpose: "display", tolerance: 0.01 }).indices.length).toBe(36);
+    expect(() => kernel.take({ op: "tessellate", body: speck, purpose: "print", tolerance: 0.01 })).toThrow(/the print mesh is empty/);
   });
 
   // Value: protects=a 0.3 mm boss on a plate 10 m out keeps its triangles in the print mesh, and a plate 100 m out,
@@ -110,22 +111,21 @@ describe("tessellate for print", () => {
   // 64-step gap; seam=the kernel itself; no_claim=OCCT twin points more than 4 steps apart.
   it("keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance", () => {
     const bossed = (x: number) => joined(block([x, 0, 0], [100, 100, 10]), block([x + 40, 40, 10], [20, 20, 0.3]));
-    const near = kernel.tessellate(bossed(0), "print");
-    const far = kernel.tessellate(bossed(1e4), "print");
+    const near = kernel.take({ op: "tessellate", body: bossed(0), purpose: "print", tolerance: 0.01 });
+    const far = kernel.take({ op: "tessellate", body: bossed(1e4), purpose: "print", tolerance: 0.01 });
     expect(far.positions.length).toBe(near.positions.length); // the boss's corners survive at 10 m
     expect(far.indices.length).toBe(near.indices.length);
     expect(near.positions.length / 3).toBe(16);
-    expect(() => kernel.tessellate(bossed(1e5), "print")).toThrow(/too far from the origin to print within 0.01 mm/);
+    expect(() => kernel.take({ op: "tessellate", body: bossed(1e5), purpose: "print", tolerance: 0.01 })).toThrow(/too far from the origin to print within 0.01 mm/);
   });
 
-  // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
-  // mesh at the default tolerance with a number as its purpose; fails_when=any purpose other than "print" falls
+  // Value: protects=a plain-JS caller with a number as the purpose is told so, rather than handed a display mesh; fails_when=any purpose other than "print" falls
   // through to display; why_new=the purpose parameter of M1 (review finding); seam=the kernel itself; no_claim=none.
   it("refuses a purpose or tolerance it does not know", () => {
     const ops = new DesignOps(kernel, solver);
     box(ops, { distance: 20 });
     const [b] = ops.displayBodies();
-    const untyped = kernel.tessellate.bind(kernel) as (body: Body, purpose: unknown, tolerance?: unknown) => unknown;
+    const untyped = (body: Body, purpose: unknown, tolerance: unknown = 0.01) => kernel.take({ op: "tessellate", body, purpose, tolerance } as RequestOf<"tessellate">);
     expect(() => untyped(b!.body, 0.05)).toThrow(/purpose must be "display" or "print", not 0.05/);
     expect(() => untyped(b!.body, "print", 0)).toThrow(/tolerance must be a positive number/);
     expect(() => untyped(b!.body, "display", Number.NaN)).toThrow(KernelFailure);

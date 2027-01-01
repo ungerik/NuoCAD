@@ -8,9 +8,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AUTO_COMMANDS, DATUM_COMMANDS } from "../src/ops/construct.js";
 import { COMMITTED_LIMIT, DesignOps, MAX_FILLET_REFS, MAX_ID_CHARS, MAX_INTENT_CHARS, MAX_LIST, WARNINGS_LIMIT, type Meta, type OpResult } from "../src/ops/cadops.js";
-import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
+import { KernelFailure } from "../src/kernel/types.js";
 import { unresolvedReference, type Result } from "../src/ops/errors.js";
-import { box, bracket, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
+import { box, bracket, expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 describe("precondition refusals", () => {
   // Value: protects=every precondition refusal is a typed value with sideEffects none and appends nothing;
@@ -516,11 +516,11 @@ describe("pre-landing review fixes", () => {
 
   // Value: protects=a fillet memo hit reports the producer's current body name, and a body is measured once;
   // fails_when=the hit returns the name cached at build time or getState re-measures every body on each call;
-  // why_new=no test renames a filleted body or counts measure calls; seam=none (a counting GeometryKernel);
+  // why_new=no test renames a filleted body or counts measure calls; seam=none (a counting Kernel);
   // no_claim=none beyond protects.
   it("renaming a filleted extrude renames the fillet step's body; measures are computed once per body", () => {
     let measured = 0;
-    const counting = { ...kernelReads(kernel), extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: kernel.tessellate.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
+    const counting = standIn({ measure: (request) => (measured++, kernel.take(request)) });
     const ops = new DesignOps(counting, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round everything")));
@@ -1136,17 +1136,10 @@ describe("Step 11 adversarial review fixes", () => {
   // Value: protects=reads never call the kernel: the bodies a replay ends with are measured during replay, and one the
   // kernel cannot measure fails its step as a value, so get_state and inspect.measure cannot throw; fails_when=reads
   // measure lazily again or a measure failure escapes replay; why_new=Codex adversarial review: a measure that throws
-  // made inspect.measure throw; seam=a GeometryKernel whose measure throws (the seam allows a KernelFailure);
+  // made inspect.measure throw; seam=a Kernel whose measure throws (the seam allows a KernelFailure);
   // no_claim=a real OCCT measurement failure.
   it("turns a measurement failure into a failed step", () => {
-    const broken: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => kernel.fillet(...a),
-      topology: (b) => kernel.topology(b),
-      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
-      measure: () => { throw new KernelFailure("measure", "out of bounds memory access", "body measures"); },
-    };
+    const broken = standIn({ measure: () => { throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } });
     const ops = new DesignOps(broken, solver);
     const { extrude } = box(ops, { name: "Box" });
     expect(extrude.evaluation.status).toBe("failed");
@@ -1188,19 +1181,15 @@ describe("Step 11 adversarial review fixes", () => {
   // Value: protects=a body the kernel cannot measure is a failed, cached build: the body before it stays (the extrude's
   // box), the failing measure is not retried on every replay, and a later step never flips it to ok; fails_when=the
   // measure moves back out of buildBody (the fix review saw the whole body removed and the fillet flip to ok after a
-  // second fillet); why_new=the Step 11 fix review; seam=a GeometryKernel whose measure throws for fillet results;
+  // second fillet); why_new=the Step 11 fix review; seam=a Kernel whose measure throws for fillet results;
   // no_claim=a real OCCT measurement failure.
   it("treats a fillet the kernel cannot measure like a failed build", () => {
     const filleted = new WeakSet<object>();
     let throws = 0;
-    const picky: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
-      topology: (b) => kernel.topology(b),
-      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
-      measure: (b) => { if (filleted.has(b)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.measure(b); },
-    };
+    const picky = standIn({
+      fillet: (request) => { const r = kernel.take(request); filleted.add(r.body); return r; },
+      measure: (request) => { if (filleted.has(request.body)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.take(request); },
+    });
     const ops = new DesignOps(picky, solver);
     const { extrude } = box(ops, { name: "Box" });
     const f1 = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1326" width="1200" height="1326" role="img" aria-labelledby="t d">
   <title id="t">NuoCAD&#x27;s kernels and solver, layer by layer</title>
-  <desc id="d">The app, AI agents and embedding programs ask the CAD runtime. It calls two TypeScript interfaces. GeometryKernel leads to nuocad-kernel.wasm: a Rust kernel over a C++ shim over OpenCascade. SketchSolver leads to nuocad-sketch.wasm: solidcraft&#x27;s Rust sketch solver. Both files share the API in kernel/api. Mesh bodies stay in TypeScript.</desc>
+  <desc id="d">The app, AI agents and embedding programs ask the CAD runtime. It calls two TypeScript interfaces. Kernel leads to nuocad-kernel.wasm: a Rust kernel over a C++ shim over OpenCascade. SketchSolver leads to nuocad-sketch.wasm: solidcraft&#x27;s Rust sketch solver. Both files share the API in kernel/api. Mesh bodies stay in TypeScript.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: #1f2933; }
     .title { font-size: 28px; font-weight: 700; } .sub { font-size: 17px; fill: #52606d; }
@@ -51,7 +51,7 @@
 
   <!-- The interfaces the runtime calls -->
   <rect x="40" y="334" width="720" height="54" rx="8" class="ts"/>
-  <text x="54" y="359" class="name">GeometryKernel: solids and surfaces, 76 methods</text>
+  <text x="54" y="359" class="name">Kernel: solids and surfaces, 75 operations</text>
   <text x="54" y="379" class="path">src/kernel/types.ts</text>
   <rect x="784" y="334" width="376" height="54" rx="8" class="ts"/>
   <text x="798" y="359" class="name">SketchSolver: 2D sketches, 3 methods</text>

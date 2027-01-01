@@ -5,7 +5,7 @@ plan is [docs/plans/2026-12-27-occt-kernel-module.md](../docs/plans/2026-12-27-o
 builds its solids and solves its sketches with it. What is here:
 
 - **Solids:** OpenCascade (OCCT) as one WebAssembly module. The API is complete as types
-  ([docs/kernel-api.md](../docs/kernel-api.md)). `METHODS` in `src/kernel/requests.ts` lists the operations. How each
+  ([docs/kernel-api.md](../docs/kernel-api.md)). `src/kernel/operations.ts` lists the operations and says what each promises. How each
   was carried over from the TypeScript kernel before it: the first ones
   ([docs/kernel-gate-km0.md](../docs/kernel-gate-km0.md)), those for solids and for reading a body ([docs/kernel-km2-solids.md](../docs/kernel-km2-solids.md)), the rounds and walls
   ([docs/kernel-km2-rounds.md](../docs/kernel-km2-rounds.md)), sweeps, revolves and lofts

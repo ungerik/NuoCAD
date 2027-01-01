@@ -8,7 +8,8 @@
 import { applyPoint, IDENTITY_MAT, invertRigid, mulMat, type Mat34 } from "../geom/placement.js";
 import type { Vec3 } from "../geom/types.js";
 import type { DisplayBody } from "../ops/cadops.js";
-import type { Body, DisplayTessellation, GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, DisplayTessellation } from "../kernel/types.js";
 
 export interface PickRef {
   readonly step: string;
@@ -58,7 +59,7 @@ export class Picks {
   private readonly meshes = new WeakMap<Body, Held>();
 
   /** `stepOf`: the NuoCAD step a solidcraft feature became, by the feature's id. */
-  constructor(private readonly kernel: GeometryKernel, private readonly ops: PickSource, private readonly stepOf: (feature: number) => readonly string[]) {}
+  constructor(private readonly kernel: Kernel, private readonly ops: PickSource, private readonly stepOf: (feature: number) => readonly string[]) {}
 
   edge(at: Vec3, o: PickOptions): Picked | null {
     return this.find(at, o, ON_EDGE, (b, p) => {
@@ -73,7 +74,7 @@ export class Picks {
       return (b.topology?.faces ?? []).map((f) => {
         const rough = faceDistance(mesh, f.index, p);
         // A curved face's triangles run beside it: the exact distance decides where they come near.
-        const exact = rough < this.meshOf(b.body).box.size * NEAR_PART ? this.kernel.faceNearest(b.body, f.index, p) : null;
+        const exact = rough < this.meshOf(b.body).box.size * NEAR_PART ? this.kernel.take({ op: "faceNearest", body: b.body, face: f.index, at: p }) : null;
         return { role: f.role, d: exact ? distance(exact.at, p) : rough };
       });
     });
@@ -176,7 +177,7 @@ export class Picks {
   private meshOf(body: Body): Held {
     let got = this.meshes.get(body);
     if (!got) {
-      const mesh = this.kernel.tessellate(body, "display", MESH);
+      const mesh = this.kernel.take({ op: "tessellate", body, purpose: "display", tolerance: MESH });
       this.meshes.set(body, (got = { mesh, box: boxOf(mesh) }));
     }
     return got;

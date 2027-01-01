@@ -10,8 +10,7 @@ import type { BodyId, Budget, Request } from "./generated/api.js";
 import { bodiesOf, type AnswerOf, type Kernel, type KernelRequest, type Outcome } from "./kernel.js";
 import { isMeshBody, meshBody, meshRefusal } from "./meshbody.js";
 import { OPERATIONS, type Check, type Operation } from "./operations.js";
-import { REQUESTS, type Bodies, type Method } from "./requests.js";
-import { KernelFailure, type Body, type GeometryKernel } from "./types.js";
+import { KernelFailure, type Body } from "./types.js";
 
 /** A body of the module: its id there, which a request carries as it is. That it is a body no request says. */
 class ModuleBody implements BodyId {
@@ -251,20 +250,6 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts {
   private refuse(operation: string, detail: string, input: string): never {
     throw KernelFailure.of(this.session.refusal(operation, detail, input));
   }
-}
-
-/** The methods of GeometryKernel, each as its request, until nothing calls them any more. */
-export interface ModuleKernel extends GeometryKernel {}
-const AS_THEY_ARE: Bodies = { id: (body) => body as unknown as BodyId, body: (id) => id as unknown as Body, mesh: (body) => (isMeshBody(body) ? body.mesh : null), meshBody };
-for (const m of Object.keys(REQUESTS) as Method[]) {
-  Object.defineProperty(ModuleKernel.prototype, m, {
-    writable: true, configurable: true,
-    value(this: ModuleKernel, ...args: unknown[]) {
-      const request = (REQUESTS[m].request as (...a: unknown[]) => unknown)(AS_THEY_ARE, ...args) as KernelRequest, r = this.run(request);
-      if (!r.ok) throw KernelFailure.of(r.failure, request);
-      return m === "chamfer" && r.notices.length ? { ...(r.value as object), notices: r.notices } : r.value;
-    },
-  });
 }
 
 export async function initModuleKernel(start: StartModule, source?: ModuleSource, options?: { readonly trace?: boolean }): Promise<ModuleKernel> {

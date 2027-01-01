@@ -39,7 +39,8 @@ import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from ".
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { restartsOf } from "../kernel/restarts.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
@@ -1529,7 +1530,7 @@ export class DesignOps implements CadOps {
   /** Other states of the design and design files, built for a read (inspect.compare_designs). */
   private readonly designs = new DesignStates();
 
-  constructor(private readonly kernel: GeometryKernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
+  constructor(private readonly kernel: Kernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
     this.builtOn = this.kernelStarts;
     this.replayer.valueCheck ??= loadedParamsError;
@@ -1545,7 +1546,7 @@ export class DesignOps implements CadOps {
    * landed) and replayed once. The entries are trusted to be well formed: a file goes through `parseLog`
    * (src/log/file.ts) first. A `head` entry that names no earlier entry throws.
    */
-  static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): DesignOps {
+  static fromEntries(kernel: Kernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): DesignOps {
     const ops = new DesignOps(kernel, solver, options);
     for (const e of entries) ops.log.append(e);
     ops.folded = ops.log.fold();
@@ -2121,7 +2122,7 @@ export class DesignOps implements CadOps {
      * (`position`, or `from_position: true` with `direction`) or at points of a sketch (`sketch` + optional `points`,
      * `flip`, `single`). Supports ISO 273 clearance sizing (`clearance`, `fit`, `head`, `head_gap`) and cosmetic tapped
      * threads (`thread`, `series`, `hand`, `thread_class`, `thread_depth`; cosmetic, or cut with `modeled: true`). Goes through
-     * GeometryKernel.boolean("cut") with stable face roles.
+     * the kernel's boolean("cut") with stable face roles.
      */
     hole: (params: HoleParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.hole", params, meta, () => this.expressed("solid.hole", params, meta, (params, meta) => {

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { frozenFiles, frozenSet } from "../../tests/kernel-gate/frozen.js";
-import { METHODS } from "../../tests/kernel-gate/methods.js";
+import { OPS } from "../../src/kernel/operations.js";
 import moduleIsCurrent, { isCurrent } from "../../tests/kernel-gate/module-current.js";
 import type { GateReport } from "../../tests/kernel-gate/switch.js";
 import { verdictOf, type VitestResult } from "../../tests/kernel-gate/verdict.js";
@@ -75,7 +75,7 @@ function run(): boolean {
   console.log(`second adapter: ${reports[0]?.second ?? "?"}${isAlone ? ", alone" : ""}${disturb ? ", memory disturbed before every call" : ""}`);
   console.log(`${v.passed} tests passed, ${v.failed.length} failed, results differ in ${v.differing.length}\n`);
   console.log("method          calls  refused  differ  bodies      numbers  same bits  worst share of tolerance   meshes  same triangles");
-  for (const m of METHODS) {
+  for (const m of OPS) {
     const t = v.methods[m];
     if (t?.calls) console.log(`${m.padEnd(13)} ${String(t.calls).padStart(7)} ${String(t.refused).padStart(8)} ${String(t.different).padStart(7)} ${String(t.bodies).padStart(7)} ${String(t.values).padStart(12)} ${(t.values ? `${((100 * t.identical) / t.values).toFixed(3)}%` : "").padStart(10)} ${(t.values ? t.worst.toExponential(1) : "").padStart(25)} ${String(t.meshes || "").padStart(8)} ${String(t.meshes ? t.sameMeshes : "").padStart(15)}`);
   }

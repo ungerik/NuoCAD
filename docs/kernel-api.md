@@ -10,7 +10,7 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
 [kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
 module, and step KM4 (removing replicad) took out the kernel before it. The types cover every operation, and since step KM2
-(moving the operations) the module has all 75 methods (`METHODS` in [`src/kernel/requests.ts`](../src/kernel/requests.ts))
+(moving the operations) the module has all 75 operations ([`src/kernel/operations.ts`](../src/kernel/operations.ts))
 and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
 [rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
 [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). Where "built" and "planned" differ below, "planned" is
@@ -43,8 +43,7 @@ envelope:
 - `spent` is the time by stage, and with a deadline `spent.asked` is how often the kernel looked at it (`0` where it could
   not have stopped). How long a stopped request ran is `afterMs` of the failure kind `stopped`.
 
-There are 78 operations. 75 are the methods of `GeometryKernel` (`src/kernel/types.ts`; its 76th, `memoryBytes`, the client
-answers itself), under the same names, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
+There are 78 operations. 75 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
 the six operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
 `tests/kernel-gate/families`, so that two of them can be moved in step KM2 at the same time without meeting in a file;
 `session` has only `kernel/ops/src/family/session.rs`, and its request types live in `kernel/api/src/request.rs`.
@@ -59,12 +58,14 @@ the six operation families is one file in `kernel/api/src`, one in `kernel/ops/s
 | `sections` | 3 | sections, their regions and silhouettes |
 | `session` | 3 | `writeBodies` and `readBodies` (bodies as bytes), `fail` (a failure on request, for tests) |
 
-`src/kernel/requests.ts` has one entry per method: the request it is, and what it returns of the answer. Nothing else in
-TypeScript knows both sides. An operation or input the module does not support yet is refused
+The app asks through `Kernel` ([`src/kernel/kernel.ts`](../src/kernel/kernel.ts)): `run(request, budget?)` answers the envelope
+above, and `take(request)` the value alone, or throws a `KernelFailure` with the failure and the request in it. A request there
+is the module's own with a `Body` in place of a body's id. [`src/kernel/operations.ts`](../src/kernel/operations.ts) has one
+entry per operation: what it promises, the name a user reads, what is refused before the module is asked, and what a mesh body
+answers. Nothing between the two rewrites a request by hand. An operation or input the module does not support yet is refused
 with the kind `refused` and the refusal `unsupported`.
 
-**Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`: they stay as today's
-methods have them, because the methods keep their signatures until step KM7, and the type says which one it is. Faces, edges
+**Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`, and the type says which one it is. Faces, edges
 and corners come in an order the API defines — faces in the order in which OCCT's explorer first meets each one, and the
 edges and corners of a body with names in the order of their roles (`by_role` in `kernel/ops/src/names.rs`) — never in the
 order of a map keyed by addresses. A body is never changed: what an operation needs to change it does on a copy. No name of
@@ -229,7 +230,8 @@ A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
 
-The owner allowed changes to the interface on 2026-12-27:
+`GeometryKernel` was the TypeScript interface with a method for each operation. Step KM7 (the app on the new API) took it
+away on 2027-01-01. Before that, the owner allowed changes to it on 2026-12-27:
 
 | Was | Is | Why |
 |---|---|---|
@@ -267,7 +269,7 @@ around STEP, because a body of a file may be a mesh, and the tessellation, becau
 also checks a call of every method against the types and the schemas.
 
 The generated files and the client in `src/kernel/client/` are under the kernel's licence, MIT or Apache-2.0 at your choice,
-and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `requests.ts` and `types.ts` connect them
+and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `kernel.ts`, `operations.ts` and `types.ts` connect them
 to NuoCAD and are under its Business Source License.
 
 ## Where KM1 differs from the plan

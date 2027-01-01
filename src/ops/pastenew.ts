@@ -180,7 +180,7 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
 
 /** The reads rebinding needs (Replayer.facesAtPoint, .pointInFace and .faceNormal). */
 export interface SnapshotReads {
-  facesAtPoint(body: Body, at: Vec3): number[];
+  facesAtPoint(body: Body, at: Vec3): readonly number[];
   pointInFace(body: Body, index: number): Vec3 | null;
   faceNormal(body: Body, index: number): Vec3 | null;
 }

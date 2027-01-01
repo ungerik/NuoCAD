@@ -9,7 +9,8 @@
 
 import { bezierPoint } from "../geom/bezier.js";
 import { add, dist3, dot, sub } from "../geom/vec3.js";
-import { KernelFailure, type Body, type EdgeTopology, type GeometryKernel, type NamedBody, type PatchContinuity, type SpacePiece, type Topology, type Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import { KernelFailure, type Body, type EdgeTopology, type NamedBody, type PatchContinuity, type SpacePiece, type Topology, type Vec3 } from "../kernel/types.js";
 
 /** Where the faces joined to the rebuilt one no longer face as they did (upstream TURNED). */
 export const TURNED = "the faces joined to the rebuilt one were turned over with it, so that the sheet faces one way: an Offset or a Thicken made on one of them goes to its other side";
@@ -32,7 +33,6 @@ const STATIONS = 32;
 /** How near the rebuilt face an edge it keeps runs (mm): as near as the kernel takes one for the edge it was. */
 const KEPT_MM = 1e-3;
 
-type Kernel = Pick<GeometryKernel, "unstitch" | "matchSurface" | "stitch" | "joinLumps" | "reverseFaces" | "split" | "edgeTopology" | "topology" | "edgePieces" | "faceNearest" | "faceInside" | "facesShare" | "distance" | "openEdges" | "measure">;
 
 export interface Matched {
   readonly body: Body;
@@ -50,12 +50,12 @@ interface Edge {
   readonly pieces: () => readonly SpacePiece[];
 }
 
-function edgesOf(kernel: Kernel, body: Body, topology: EdgeTopology = kernel.edgeTopology(body)): Edge[] {
+function edgesOf(kernel: Kernel, body: Body, topology: EdgeTopology = kernel.take({ op: "edgeTopology", body })): Edge[] {
   const uses = new Array<number>(topology.edges.length).fill(0);
   for (const f of topology.faces) for (const loop of f.loops) for (const e of loop) uses[e]!++;
-  return kernel.topology(body).edges.map((e, k) => {
+  return kernel.take({ op: "topology", body }).edges.map((e, k) => {
     let pieces: readonly SpacePiece[] | undefined;
-    return { mid: e.midpoint, faces: topology.edges[k]!.faces, open: uses[k] === 1, pieces: () => (pieces ??= kernel.edgePieces(body, e.midpoint) ?? []) };
+    return { mid: e.midpoint, faces: topology.edges[k]!.faces, open: uses[k] === 1, pieces: () => (pieces ??= kernel.take({ op: "edgePieces", body, at: e.midpoint }) ?? []) };
   });
 }
 
@@ -106,7 +106,7 @@ const runsAlong = (edges: readonly Edge[], p: Vec3, tol: number) => edges.some((
 
 /** Whether two faces face opposite ways at the point of each nearest `p`; false where one has no way there. */
 function oppose(kernel: Kernel, a: readonly [Body, number], b: readonly [Body, number], p: Vec3): boolean {
-  const n = kernel.faceNearest(a[0], a[1], p)?.normal, m = kernel.faceNearest(b[0], b[1], p)?.normal;
+  const n = kernel.take({ op: "faceNearest", body: a[0], face: a[1], at: p })?.normal, m = kernel.take({ op: "faceNearest", body: b[0], face: b[1], at: p })?.normal;
   return n !== undefined && m !== undefined && dot(n, m) < 0;
 }
 
@@ -118,14 +118,14 @@ function ends(e: unknown): boolean {
 }
 const reason = (e: unknown) => (e as KernelFailure).detail;
 
-/** Face `face` of the surface body `sheet` rebuilt to meet `target`'s edges (GeometryKernel.matchSurface), and with
+/** Face `face` of the surface body `sheet` rebuilt to meet `target`'s edges (the kernel's matchSurface), and with
  *  `keepOthers` the body's other faces beside it, each with its name. The face is matched taken out of the sheet: the side it
  *  keeps goes on as the face itself did, not as another face that shares the edge does. */
 export function matchInSheet(kernel: Kernel, sheet: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity, keepOthers: boolean): Matched {
-  if (sheet.topology.faces.length < 2) return { ...kernel.matchSurface(sheet, face, target, edges, order), notes: [] };
-  const { taken } = kernel.unstitch(sheet, [face]);
-  if (!keepOthers) return { ...kernel.matchSurface({ body: taken.body, topology: { ...taken.topology, edges: sheet.topology.edges } }, 0, target, edges, order), notes: [] };
-  return putBack(kernel, sheet, face, kernel.matchSurface(taken, 0, target, edges, order));
+  if (sheet.topology.faces.length < 2) return { ...kernel.take({ op: "matchSurface", source: sheet, face, target, edges, order }), notes: [] };
+  const { taken } = kernel.take({ op: "unstitch", source: sheet, faces: [face] });
+  if (!keepOthers) return { ...kernel.take({ op: "matchSurface", source: { body: taken.body, topology: { ...taken.topology, edges: sheet.topology.edges } }, face: 0, target, edges, order }), notes: [] };
+  return putBack(kernel, sheet, face, kernel.take({ op: "matchSurface", source: taken, face: 0, target, edges, order }));
 }
 
 /** `made`, face `face` of `sheet` rebuilt, in its place among the sheet's other faces (upstream put_back). Those its shared
@@ -134,17 +134,17 @@ function putBack(kernel: Kernel, sheet: NamedBody, face: number, made: NamedBody
   const was = edgesOf(kernel, sheet.body), count = sheet.topology.faces.length;
   const all = Array.from({ length: count }, (_, k) => k);
   const group = connected(was, face);
-  const beside = group.size < count ? [kernel.unstitch(sheet, [...group]).rest!] : [];
+  const beside = group.size < count ? [kernel.take({ op: "unstitch", source: sheet, faces: [...group] }).rest!] : [];
   const near = [...new Set(was.filter((e) => e.faces.includes(face)).flatMap((e) => e.faces))].filter((f) => f !== face);
   const shared = (g: number) => was.filter((e) => e.faces.includes(face) && e.faces.includes(g));
   const notes: string[] = [];
   let out: NamedBody, joined = false, reach = 0;
   if (group.size === 1) out = sideBySide(kernel, [made, ...beside]);
   else {
-    const own = kernel.unstitch(sheet, all.filter((f) => f === face || !group.has(f))).rest!;
+    const own = kernel.take({ op: "unstitch", source: sheet, faces: all.filter((f) => f === face || !group.has(f)) }).rest!;
     reach = reachOf(kernel, sheet.body, face, made.body, near.map((g) => [g, shared(g)] as const));
     try {
-      const sewn = kernel.stitch([made, own], reach, { staysSurface: true });
+      const sewn = kernel.take({ op: "stitch", parts: [made, own], tolerance: reach, countSeams: false, staysSurface: true });
       if (!holdsOnce(sewn.topology, [made, own])) throw new KernelFailure("match", "the sewn sheet does not hold every face once", "stitch");
       out = turned(kernel, sheet, made, sewn);
       if (beside.length) out = sideBySide(kernel, [out, ...beside]);
@@ -177,7 +177,7 @@ function putBack(kernel: Kernel, sheet: NamedBody, face: number, made: NamedBody
     if (ends(e)) throw e;
     notes.push(`whether the rebuilt face crosses the body's other faces could not be checked (${reason(e)})`);
   }
-  const against = (f: number, from: readonly [Body, number]) => oppose(kernel, [out.body, nowOf(f)], from, kernel.faceInside(from[0], from[1])!);
+  const against = (f: number, from: readonly [Body, number]) => oppose(kernel, [out.body, nowOf(f)], from, kernel.take({ op: "faceInside", body: from[0], face: from[1] })!);
   const joinedTo = near.filter((g) => is.some((e) => e.faces.includes(now) && e.faces.includes(nowOf(g))));
   if (joinedTo.some((g) => against(g, [sheet.body, g]))) notes.push(TURNED);
   if (against(face, [made.body, 0])) notes.push(AGAINST);
@@ -186,7 +186,7 @@ function putBack(kernel: Kernel, sheet: NamedBody, face: number, made: NamedBody
 
 /** The distance a stitch sews at when it is told none (the kernel's own rule). */
 function defaultReach(kernel: Kernel, body: Body): number {
-  const { min, max } = kernel.measure(body).bbox;
+  const { min, max } = kernel.take({ op: "measure", body }).bbox;
   return dist3(min, max) * 1e-6 + 1e-6;
 }
 
@@ -194,7 +194,7 @@ function defaultReach(kernel: Kernel, body: Body): number {
  *  face off an edge it still runs along; at least twice what a cut face is cut again at. */
 function reachOf(kernel: Kernel, sheet: Body, face: number, made: Body, near: readonly (readonly [number, readonly Edge[]])[]): number {
   let most = defaultReach(kernel, sheet);
-  const off = (body: Body, f: number, p: Vec3) => dist3(kernel.faceNearest(body, f, p)!.at, p);
+  const off = (body: Body, f: number, p: Vec3) => dist3(kernel.take({ op: "faceNearest", body, face: f, at: p })!.at, p);
   for (const [g, edges] of near)
     for (const e of edges) {
       const at = stations(e), kept = Math.max(...at.map((p) => off(made, 0, p)));
@@ -212,7 +212,7 @@ const holdsOnce = (t: Topology, pieces: readonly NamedBody[]): boolean => {
 function sideBySide(kernel: Kernel, pieces: readonly NamedBody[]): NamedBody {
   if (pieces.length === 1) return pieces[0]!;
   const named = pieces.flatMap((p) => p.topology.edges.map((e) => ({ at: e.midpoint, role: e.role })));
-  return kernel.joinLumps(pieces.map((p) => ({ body: p.body, faceRoles: [...p.topology.faces].sort((a, b) => a.index - b.index).map((f) => f.role) })), { named, within: 1e-6 });
+  return kernel.take({ op: "joinLumps", lumps: pieces.map((p) => ({ body: p.body, faceRoles: [...p.topology.faces].sort((a, b) => a.index - b.index).map((f) => f.role) })), edges: { named, within: 1e-6 } });
 }
 
 /** The sewn faces turned so that the rebuilt one faces as the match made it, those joined to it with it, and a sheet that
@@ -228,9 +228,9 @@ function turned(kernel: Kernel, sheet: NamedBody, made: NamedBody, sewn: NamedBo
     for (const g of group) seen.add(g);
     if (!edges.some((e) => e.open && group.has(e.faces[0]!))) continue;
     const from = f.role === rebuilt ? ([made.body, 0] as const) : ([sheet.body, before.get(f.role)!] as const);
-    if (oppose(kernel, [sewn.body, f.index], from, kernel.faceInside(from[0], from[1])!)) over.push(...group);
+    if (oppose(kernel, [sewn.body, f.index], from, kernel.take({ op: "faceInside", body: from[0], face: from[1] })!)) over.push(...group);
   }
-  return over.length ? kernel.reverseFaces(sewn, over) : sewn;
+  return over.length ? kernel.take({ op: "reverseFaces", source: sewn, faces: over }) : sewn;
 }
 
 /** Whether the rebuilt face `now` of `out` crosses another face of the body or ends on one, but along the edges it shares
@@ -239,18 +239,18 @@ function crosses(kernel: Kernel, out: NamedBody, now: number, edges: readonly Ed
   const others = out.topology.faces.map((f) => f.index).filter((f) => f !== now);
   const near = new Set(edges.filter((e) => e.faces.includes(now)).flatMap((e) => e.faces));
   const far = others.filter((f) => !near.has(f));
-  const met = far.length && kernel.distance(out.body, out.body, [now], far).distance <= tol ? far.filter((f) => kernel.distance(out.body, out.body, [now], [f]).distance <= tol) : [];
-  const alone = (f: number): NamedBody => (out.topology.faces.length === 1 ? out : kernel.unstitch(out, [f]).taken);
+  const met = far.length && kernel.take({ op: "distance", a: out.body, b: out.body, aFaces: [now], bFaces: far }).distance <= tol ? far.filter((f) => kernel.take({ op: "distance", a: out.body, b: out.body, aFaces: [now], bFaces: [f] }).distance <= tol) : [];
+  const alone = (f: number): NamedBody => (out.topology.faces.length === 1 ? out : kernel.take({ op: "unstitch", source: out, faces: [f] }).taken);
   let rebuilt: NamedBody | undefined;
   for (const g of [...others.filter((f) => near.has(f)), ...met]) {
-    if (kernel.facesShare(out.body, now, out.body, g) !== null) return true;
+    if (kernel.take({ op: "facesShare", a: out.body, face: now, b: out.body, other: g }) !== null) return true;
     const along = [...edges.filter((e) => e.faces.includes(now) && e.faces.includes(g)), ...(left.get(g) ?? [])];
     const clear = (p: Vec3) => !runsAlong(along, p, tol);
     // The boundary of each where it lies on the other.
     for (const [a, b] of [[now, g], [g, now]] as const)
       for (const e of edges) {
         if (!e.faces.includes(a) || along.includes(e)) continue;
-        if (stations(e).some((p) => clear(p) && dist3(kernel.faceNearest(out.body, b, p)!.at, p) <= tol)) return true;
+        if (stations(e).some((p) => clear(p) && dist3(kernel.take({ op: "faceNearest", body: out.body, face: b, at: p })!.at, p) <= tol)) return true;
       }
     const cuts = [cutBy(kernel, (rebuilt ??= alone(now)), out.body, g), cutBy(kernel, alone(g), out.body, now)];
     if (cuts.some((c) => c !== "ends" && c.some(clear))) return true;
@@ -264,7 +264,7 @@ function crosses(kernel: Kernel, out: NamedBody, now: number, edges: readonly Ed
 function cutBy(kernel: Kernel, piece: NamedBody, tool: Body, g: number): Vec3[] | "ends" {
   const own = new Set(piece.topology.edges.map((e) => e.midpoint.join()));
   try {
-    const { edges } = kernel.split(piece, [{ tool: { kind: "faces", body: tool, faces: [g] }, role: "cut", refusal: null }]);
+    const { edges } = kernel.take({ op: "split", source: piece, cuts: [{ tool: { kind: "faces", body: tool, faces: [g] }, role: "cut", refusal: null }] });
     return edges.named.filter((e) => e.role.startsWith("cut:") && !own.has(e.at.join())).map((e) => e.at);
   } catch (e) {
     if (e instanceof KernelFailure && e.detail === "the cut ends inside the body") return "ends";

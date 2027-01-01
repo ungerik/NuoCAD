@@ -70,22 +70,22 @@ describe("the basic solids", () => {
     const params = { length: "len = 10", width: "wide = len / 2", height: "wide - 1 mm", name: "Box" };
     const shown = must(ops.preview((m) => ops.solid.box(params, m)));
     expect(shown.result.created_bodies).toEqual(["Box"]);
-    expectClose(kernel.measure(shown.bodies.find((b) => b.name === "Box")!.body).volume_mm3, 200, 1e-9);
+    expectClose(kernel.take({ op: "measure", body: shown.bodies.find((b) => b.name === "Box")!.body }).volume_mm3, 200, 1e-9);
     // Each reading the one before it several times: its value goes in, not its text, which would grow fourfold each time.
     const mean = (n: string) => `(${n} + ${n} + ${n} + ${n}) / 4`;
     const chain = { length: "d1 = 10", width: `d2 = ${mean("d1")}`, height: `d3 = ${mean("d2")}`, corner: [`d4 = ${mean("d3")}`, `d5 = ${mean("d4")}`, `d6 = ${mean("d5")} / 3`], name: "Chain" };
     const long = must(ops.preview((m) => ops.solid.box(chain as never, m))).bodies.find((b) => b.name === "Chain")!;
-    expectClose(kernel.measure(long.body).bbox.max, [20, 20, 10 + 10 / 3], 1e-9);
+    expectClose(kernel.take({ op: "measure", body: long.body }).bbox.max, [20, 20, 10 + 10 / 3], 1e-9);
     // A name read without a sign beside another parameter is multiplied, as in the call.
     must(ops.parameters.add({ name: "factor", expression: "2", unit: "" }, meta(ops, "a factor")));
     const beside = { length: "side = 10", width: "factor side", height: 2, name: "Beside" };
     const product = must(ops.preview((m) => ops.solid.box(beside, m))).bodies.find((b) => b.name === "Beside")!;
-    expectClose(kernel.measure(product.body).volume_mm3, 400, 1e-9);
+    expectClose(kernel.take({ op: "measure", body: product.body }).volume_mm3, 400, 1e-9);
     // A parameter the design has already, defined the same, keeps its own unit: 2, not 2 mm.
     must(ops.parameters.add({ name: "q", expression: "2", unit: "" }, meta(ops, "a number")));
     const again = { length: "q = 2", width: "q * 5 mm", height: 1, name: "Again" };
     const reread = must(ops.preview((m) => ops.solid.box(again, m))).bodies.find((b) => b.name === "Again")!;
-    expectClose(kernel.measure(reread.body).volume_mm3, 20, 1e-9);
+    expectClose(kernel.take({ op: "measure", body: reread.body }).volume_mm3, 20, 1e-9);
     // One that reads a later definition is refused by both.
     const backwards = { length: "long = broad * 2", width: "broad = 5", height: 4 };
     expect(refused(ops.preview((m) => ops.solid.box(backwards, m)), "BadParams").what).toContain("unknown parameter `broad`");
@@ -314,7 +314,7 @@ describe("a basic solid on the bodies there are", () => {
     expectClose(measured(ops, "Ring").volume_mm3, whole, 1e-6);
     const { faces, vertices } = topologyOf(ops, "Ring");
     expect([faces.map((f) => f.role.split(":").at(-1)), vertices!.length]).toEqual([["side"], 1]);
-    expect(kernel.tessellate(ops.displayBodies()[0]!.body, "print", 0.05).indices.length).toBeGreaterThan(1000);
+    expect(kernel.take({ op: "tessellate", body: ops.displayBodies()[0]!.body, purpose: "print", tolerance: 0.05 }).indices.length).toBeGreaterThan(1000);
     // Two quarters, one of them the part joined back, half a ring's height, and a box the ring reaches out of on one side.
     for (const box of [
       { length: 14, width: 14, height: 4, corner: [-14, 0, 0] },
@@ -548,7 +548,7 @@ describe("a basic solid carried on", () => {
     run(ops, "solid.torus", { major: 6, minor: 1, center: [0, 0, 2], name: "Ring" });
     const pin = run(ops, "solid.cylinder", { radius: 3, height: 4, base: [40, 0, 0], name: "Pin" }).feature;
     run(ops, "solid.chamfer", { edges: [{ step: pin, role: "side|top" }], distance: 1 });
-    const faces = (name: string) => kernel.faceDescriptors(ops.displayBodies().find((b) => b.name === name)!.body);
+    const faces = (name: string) => kernel.take({ op: "faceDescriptors", body: ops.displayBodies().find((b) => b.name === name)!.body });
     const [ring] = faces("Ring");
     expect(ring!.type).toBe("torus");
     expectClose([ring!.radius!, ring!.area], [6, 4 * PI * PI * 6], 1e-6);
@@ -578,14 +578,14 @@ describe("a basic solid carried on", () => {
   it("goes out as STEP and comes back whole; its display mesh closes", () => {
     const ops = fresh();
     for (const [id, params] of EACH) run(ops, id, params);
-    const read = kernel.readStep(new TextEncoder().encode(must(ops.file.exportStep({ name: "Four" })).data), "z");
+    const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(must(ops.file.exportStep({ name: "Four" })).data), up: "z", frame: "file" });
     expect(read.shapes).toHaveLength(4);
     expect(read.leftOut).toBe(0);
     const sort = (xs: number[]) => xs.sort((a, b) => a - b);
-    expectClose(sort(read.shapes.map((s) => kernel.measure(s.body).volume_mm3!)), sort(EACH.map((e) => e[2])), 1e-9);
+    expectClose(sort(read.shapes.map((s) => kernel.take({ op: "measure", body: s.body }).volume_mm3!)), sort(EACH.map((e) => e[2])), 1e-9);
     // Every edge of the display mesh lies between two triangles, across the seams and at the sphere's poles too.
     for (const { body } of ops.displayBodies()) {
-      const { positions, indices } = kernel.tessellate(body, "print", 0.05);
+      const { positions, indices } = kernel.take({ op: "tessellate", body, purpose: "print", tolerance: 0.05 });
       const at = (i: number) => [0, 1, 2].map((k) => Math.round(positions[3 * i + k]! * 1e4)).join();
       const count = new Map<string, number>();
       for (let t = 0; t < indices.length; t += 3) {
@@ -776,7 +776,7 @@ describe("a basic solid carried on", () => {
     const params = { radius: 5, height: 20, axis: ["slope = 1", 1, 0], name: "Pin" };
     const seen = must(ops.preview((m) => ops.execute("solid.cylinder", params, m)));
     run(ops, "solid.cylinder", params);
-    expectClose(measured(ops, "Pin").bbox.max, kernel.measure(seen.bodies[0]!.body).bbox.max, 1e-9);
+    expectClose(measured(ops, "Pin").bbox.max, kernel.take({ op: "measure", body: seen.bodies[0]!.body }).bbox.max, 1e-9);
     must(ops.parameters.change({ name: "slope", expression: "0" }, meta(ops, "along Y")));
     expectClose(measured(ops, "Pin").bbox.max, [5, 20, 5], 1e-6);
   });

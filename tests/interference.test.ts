@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
 import { KernelFailure } from "../src/kernel/types.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. C overlaps A by 5 × 30 × 20 (x 35..50). B touches C's far side (x 50..60). Far is
  *  well away. */
@@ -137,16 +137,10 @@ describe("inspect.interference, after review", () => {
     const { ops } = design();
     must(ops.solid.combine({ target: "A", tools: ["C"], keep_tools: true }, meta(ops, "join C, keeping it")));
     // The same log replayed on a kernel whose join fails: the Combine is in the log but builds nothing.
-    const failing = new Proxy(kernel, {
-      get(target, key) {
-        if (key === "boolean") {
-          return (op: Parameters<typeof kernel.boolean>[0], ...rest: unknown[]) => {
-            if (op !== "intersect") throw new KernelFailure("boolean", "the join failed", "A and C");
-            return (kernel.boolean as (...a: unknown[]) => unknown).call(target, op, ...rest);
-          };
-        }
-        const v = Reflect.get(target, key) as unknown;
-        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    const failing = standIn({
+      boolean: (request) => {
+        if (request.operation !== "intersect") throw new KernelFailure("boolean", "the join failed", "A and C");
+        return kernel.take(request);
       },
     });
     const fresh = DesignOps.fromEntries(failing, solver, ops.entries().map((e) => e.entry));

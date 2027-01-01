@@ -2,14 +2,15 @@
 // through DesignOps.read as an agent calls it. The oracle values are exact for boxes: a gap is the distance between
 // parallel faces, an overlap the volume of the shared box.
 
-import { describe, expect, it, vi } from "vitest";
+import type { Kernel, RequestOf } from "../src/kernel/kernel.js";
+import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
 import { directionalGap, GAP_STEPS, GAP_TRAVEL_MM, measureGap, type GapReads } from "../src/ops/clearance.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { KernelFailure, type Body, type BodyDistance, type Vec3 } from "../src/kernel/types.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, requestsFor, solver, standIn } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
  *  further along y so it stays clear of B). */
@@ -26,7 +27,7 @@ describe("inspect.clearance", () => {
   // Value: protects=upstream's near list: a pair closer than `clearance` is listed with its exact distance and closest
   // points, and NuoCAD names the faces there by step and role; fails_when=the distance is measured on a mesh, a clearance
   // of 2 lists a pair 2 apart (upstream's test is strict), or the faces are not A's +x side and B's -x side;
-  // why_new=no command measured between bodies; seam=GeometryKernel.distance, Replayer.facesNamedAt; no_claim=the order of
+  // why_new=no command measured between bodies; seam=the kernel's distance, Replayer.facesNamedAt; no_claim=the order of
   // faces at an edge.
   it("lists a pair closer than the clearance with its distance, closest points and faces", () => {
     const { ops, a, b } = design();
@@ -52,7 +53,7 @@ describe("inspect.clearance", () => {
 
   // Value: protects=upstream's overlaps: volume, box and centre of the shared part, and a pair that only touches is contact
   // (not near at clearance 0, near at 0 with a clearance); fails_when=an overlap is reported as near, or contact as an
-  // overlap; why_new=as above; seam=Replayer.overlapOf (GeometryKernel.boolean intersect); no_claim=area beyond positive.
+  // overlap; why_new=as above; seam=Replayer.overlapOf (the kernel's boolean intersect); no_claim=area beyond positive.
   it("measures an overlap's volume, box and centre, and counts touching as contact", () => {
     const { ops } = design();
     box(ops, { p0: [35, 0], p1: [50, 30], name: "C" });
@@ -107,11 +108,11 @@ describe("inspect.clearance", () => {
     for (const [p0, p1] of [[[-20, -20], [-15, 90]], [[-15, -20], [100, -15]]] as [[number, number], [number, number]][]) must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a leg")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.execute("solid.extrude", { distance: 10, name: "L" }, meta(ops, "the L")));
-    const measured = vi.spyOn(kernel, "distance");
+    const measured = requestsFor("distance");
     const names = clearance(ops, { nearest: 1 }).nearest;
     const pairs = (places.length * (places.length + 1)) / 2;
-    expect(measured.mock.calls.length).toBeLessThan(pairs / 2);
-    measured.mockRestore();
+    expect(measured.requests.length).toBeLessThan(pairs / 2);
+    measured.end();
     const bodies = Object.keys(names);
     for (const nearest of [1, 3, bodies.length]) {
       const got = clearance(ops, { nearest }).nearest;
@@ -151,19 +152,19 @@ describe("inspect.clearance", () => {
 
   // Value: protects=the kernel seam's face narrowing: a distance between chosen faces ignores the rest of each body;
   // fails_when=the faces are ignored (the shortest gap comes back) or an index past the body is accepted; why_new=the seam
-  // gained distance(a, b, aFaces, bFaces); seam=GeometryKernel.distance; no_claim=closest points at ties.
+  // gained distance(a, b, aFaces, bFaces); seam=the kernel's distance; no_claim=closest points at ties.
   it("measures between chosen faces only, and refuses a face the body does not have", () => {
     const { ops } = design();
     const bodies = new Map(ops.displayBodies().map((x) => [x.name, x.body]));
     const a = bodies.get("A")!, b = bodies.get("B")!;
-    const top = kernel.topology(a).faces.find((f) => Math.abs(f.center[2] - 20) < 1e-9)!.index;
-    const bottom = kernel.topology(b).faces.find((f) => Math.abs(f.center[2]) < 1e-9)!.index;
-    expectClose(kernel.distance(a, b).distance, 2);
+    const top = kernel.take({ op: "topology", body: a }).faces.find((f) => Math.abs(f.center[2] - 20) < 1e-9)!.index;
+    const bottom = kernel.take({ op: "topology", body: b }).faces.find((f) => Math.abs(f.center[2]) < 1e-9)!.index;
+    expectClose(kernel.take({ op: "distance", a, b }).distance, 2);
     // A's top (z 20, x 0..40) and B's bottom (z 0, x 42..60): 2 across and 20 down.
-    expectClose(kernel.distance(a, b, [top], [bottom]).distance, Math.hypot(2, 20));
-    expect(() => kernel.distance(a, b, [99])).toThrow(/has no face 99/);
+    expectClose(kernel.take({ op: "distance", a, b, aFaces: [top], bFaces: [bottom] }).distance, Math.hypot(2, 20));
+    expect(() => kernel.take({ op: "distance", a, b, aFaces: [99] })).toThrow(/has no face 99/);
     // `shift` measures a moved: 1 mm toward B leaves 1 mm.
-    expectClose(kernel.distance(a, b, undefined, undefined, [1, 0, 0]).distance, 1);
+    expectClose(kernel.take({ op: "distance", a, b, shift: [1, 0, 0] }).distance, 1);
   });
 
   // Value: protects=NuoCAD's `evidence`: each overlap carries the shared volume's triangles, inside the overlap's box, for
@@ -235,12 +236,12 @@ describe("inspect.gap", () => {
     const step = run("solid.box", { length: 60, width: 10, height: 10, name: "Plate" }).feature;
     for (let i = 0; i < 6; i++) run("solid.box", { length: 4, width: 4, height: 1 + i, corner: [3 + 10 * i, 3, 9 - i], operation: "cut", targets: ["Plate"] });
     run("solid.box", { length: 60, width: 10, height: 1, corner: [0, 0, 12], name: "Lid" });
-    const compared = vi.spyOn(kernel, "facesShare");
+    const compared = requestsFor("facesShare");
     try {
       expectClose(gap(ops, { a: "Plate", b: "Lid", a_faces: [{ step, role: "+z" }] }).gap_mm!, 2);
-      expect(compared).toHaveBeenCalledTimes(1);
+      expect(compared.requests).toHaveLength(1);
     } finally {
-      compared.mockRestore();
+      compared.end();
     }
   });
 
@@ -668,15 +669,7 @@ describe("inspect.gap", () => {
 });
 
 /** The real kernel with its distance replaced: what a kernel that cannot measure, or measures nonsense, answers. */
-function kernelWithDistance(distance: (...args: Parameters<typeof kernel.distance>) => BodyDistance): typeof kernel {
-  return new Proxy(kernel, {
-    get(target, key) {
-      if (key === "distance") return distance;
-      const v = Reflect.get(target, key) as unknown;
-      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
-    },
-  });
-}
+const kernelWithDistance = (distance: (request: RequestOf<"distance">) => BodyDistance): Kernel => standIn({ distance });
 
 /** Reads for measureGap around one distance answer (and a directional gap), two 10 mm cubes apart. */
 function stubReads(distance: () => BodyDistance, gapAlong: GapReads["gapAlong"] = () => ({ unknown: "not used" })): { reads: GapReads; state: ReplayState } {

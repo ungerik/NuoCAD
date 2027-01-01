@@ -17,7 +17,7 @@
 
 import { internal } from "../ops/errors.js";
 import type { OpsOptions } from "../ops/cadops.js";
-import type { GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { lateKernel, needsKernel } from "./lateKernel.js";
 import { isTagged, PROTOCOL, type Envelope, type Hello, type KernelArrival, type Push, type Request, type Response } from "./protocol.js";
@@ -35,7 +35,7 @@ type PortEnd = WorkerScope & { start?(): void; addEventListener(type: "close", l
 
 /** What a runtime is made of, each loading: the kernel module behind the kernel, the sketch solver's file behind the solver. */
 export interface RuntimeParts {
-  readonly kernel: Promise<GeometryKernel>;
+  readonly kernel: Promise<Kernel>;
   readonly solver: Promise<SketchSolver>;
 }
 

@@ -425,7 +425,7 @@ describe("a step that a later one has to be built before", () => {
     ];
     const state = new Replayer(kernel, solver).replay({ steps, retracted: new Set(), resolutions: new Map() });
     expect(state.steps.filter((s) => s.status !== "ok").map((s) => s.stepId)).toEqual(["fillet"]);
-    expectClose(kernel.measure(state.bodies.get("D")!.body).volume_mm3!, 40 * 30 * 20 + 10 * 10 * 20);
+    expectClose(kernel.take({ op: "measure", body: state.bodies.get("D")!.body }).volume_mm3!, 40 * 30 * 20 + 10 * 10 * 20);
   });
 
   it("fails where it would undo the later step's change, and says so", () => {

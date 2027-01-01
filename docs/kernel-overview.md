@@ -5,7 +5,7 @@ switch) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md), solids are
 
 ## The layers
 
-![The app, AI agents and embedding programs ask the CAD runtime. Its GeometryKernel interface leads to nuocad-kernel.wasm, a Rust kernel over a C++ shim over OpenCascade; its SketchSolver interface leads to nuocad-sketch.wasm, solidcraft's Rust sketch solver.](kernel-layers.svg)
+![The app, AI agents and embedding programs ask the CAD runtime. Its Kernel interface leads to nuocad-kernel.wasm, a Rust kernel over a C++ shim over OpenCascade; its SketchSolver interface leads to nuocad-sketch.wasm, solidcraft's Rust sketch solver.](kernel-layers.svg)
 
 - **Solids and surfaces:** OpenCascade (OCCT) does most of the geometry. NuoCAD's Rust kernel in front of it names faces and
   edges, refuses, checks, and computes what OpenCascade lacks.
@@ -19,8 +19,8 @@ in the picture ([library.md](library.md), "The kernel by itself").
 
 ![A request names its operation in op; its answer is a result with value, history, notices and spent, or a failure. Below, the operations by family and the six kinds of failure.](kernel-api.svg)
 
-Both WebAssembly files take requests of this form. Today's app reaches them through the two TypeScript interfaces of the first
-picture; step KM7 (the app on the new API) is to call requests directly.
+Both WebAssembly files take requests of this form. The app sends its requests for solids through `Kernel` as they are, and
+reaches the sketch solver through `SketchSolver`.
 
 ## Where to read on
 

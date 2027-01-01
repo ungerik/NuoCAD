@@ -12,7 +12,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Body, GeometryKernel } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
+import type { Body } from "../../src/kernel/types.js";
 import { readFlags } from "./args.js";
 
 const USAGE = `usage: node --import tsx scripts/kernel/timing.ts [--second <file>]... [--runs <n>] [--json <file>]
@@ -74,7 +75,7 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
   const solver = await initSketchSolver();
   // What an adapter's missing methods were asked for: the app takes some refusals for an answer and goes on.
   let missed: () => string | null = () => null;
-  let name = "the kernel module that ships", kernel: GeometryKernel, emptyCall: (() => void) | undefined, importing: number, loading: number;
+  let name = "the kernel module that ships", kernel: Kernel, emptyCall: (() => void) | undefined, importing: number, loading: number;
   if (file === SHIPS) {
     const t0 = performance.now();
     const { initKernel } = await import("../../src/kernel/load-module.js");
@@ -148,13 +149,13 @@ async function open(file: string): Promise<{ loaded: Loaded; run: (first: boolea
     const step = extrude.value.feature;
     const fillet = time(() => command("solid.fillet", { edges: { all: step }, radius: 2 }));
     const filleted = body();
-    const mesh = time(() => timed.tessellate(filleted, "display", 0.01));
+    const mesh = time(() => timed.take({ op: "tessellate", body: filleted, purpose: "display", tolerance: 0.01 }));
     const amend = time(() => {
       const r = must(ops.amend(step, { distance: 12 }, meta()));
       if (r.evaluation.status === "failed") throw new Error(`amend: ${r.evaluation.error?.what}`);
     });
 
-    const { volume_mm3: volume } = kernel.measure(filleted), { volume_mm3: amended } = kernel.measure(body()), m = mesh.value;
+    const { volume_mm3: volume } = kernel.take({ op: "measure", body: filleted }), { volume_mm3: amended } = kernel.take({ op: "measure", body: body() }), m = mesh.value;
     const without = missed();
     if (without) throw new Error(without);
     if (volume === null || amended === null) throw new Error("the body has no volume");

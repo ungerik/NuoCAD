@@ -306,7 +306,7 @@ function edgesByBody(c: Context, x: Json): { readonly refs: PickRef[]; readonly 
     const index = body?.topology?.faces.find((f) => f.role === face.role)?.index;
     if (!body || index === undefined) continue;
     const roles = c.picks.edgesOf(body);
-    c.kernel.edgeTopology(body.body).edges.forEach((e, k) => {
+    c.kernel.take({ op: "edgeTopology", body: body.body }).edges.forEach((e, k) => {
       if (e.faces.includes(index) && roles[k]) add({ step: body.step, role: roles[k] }, -1);
     });
   }
@@ -518,7 +518,7 @@ function bodiesOf(c: Context, steps: readonly string[]): string[] {
 
 /** Where a turn about the bodies' own centre goes: the centre of their box here, and `beside` it. */
 function turnPoint(c: Context, names: readonly string[], beside: Vec3, had: readonly Expression[] | undefined): Expression[] | undefined {
-  const bodies = builtDesign(c.ops).bodies, boxes = names.map((n) => c.kernel.measure(bodies.get(n)!.body).bbox);
+  const bodies = builtDesign(c.ops).bodies, boxes = names.map((n) => c.kernel.take({ op: "measure", body: bodies.get(n)!.body }).bbox);
   if (!boxes.length) return had && [...had];
   const at = ([0, 1, 2] as const).map((k) => (Math.min(...boxes.map((b) => b.min[k])) + Math.max(...boxes.map((b) => b.max[k]))) / 2 + beside[k]);
   return had && at.every((v, k) => Math.abs(v - c.num(had[k])) < 1e-6) ? [...had] : at;
@@ -602,10 +602,10 @@ function splitKeeping(c: Context, params: Params, place: number | null, componen
   if (r.created_bodies.length > 1 ? place > 0 || !largest : place === largest) return r;
   const bodies = builtDesign(c.ops).bodies, piece = bodies.get(r.created_bodies[0]!)?.body;
   const others = [String(params["body"]), ...r.created_bodies.slice(1)].map((n) => bodies.get(n)?.body);
-  const faces = piece ? c.kernel.topology(piece).faces : [];
+  const faces = piece ? c.kernel.take({ op: "topology", body: piece }).faces : [];
   for (const i of faces.keys()) {
-    const at = c.kernel.faceInside(piece!, i);
-    if (!at || others.some((b) => b && c.kernel.holds(b, at))) continue;
+    const at = c.kernel.take({ op: "faceInside", body: piece!, face: i });
+    if (!at || others.some((b) => b && c.kernel.take({ op: "holds", body: b, at }))) continue;
     return c.takeBack() ? c.attempt("solid.split_body", { ...params, keep_name_at: at }, component) : r;
   }
   return r;
@@ -924,8 +924,8 @@ export function separatePieces(c: Context, x: Json): void {
   const splits = type !== "combine" || op !== "join";
   const step = c.steps.get(Number(x["id"]))?.at(-1), names = c.bodyNames.filter((n) => n !== undefined && !c.makers.has(n));
   for (const [body, b] of [...builtDesign(c.ops).bodies]) {
-    if (b.step !== step || c.kernel.openEdges(b.body) !== 0) continue;
-    const now = c.kernel.lumps(b.body).length;
+    if (b.step !== step || c.kernel.take({ op: "openEdges", body: b.body }) !== 0) continue;
+    const now = c.kernel.take({ op: "lumps", body: b.body }).length;
     const more = now > (c.pieces.get(b.maker) ?? 1);
     if (more && splits) separate(c, body, names);
     else c.pieces.set(b.maker, now);
@@ -937,11 +937,11 @@ const MAX_PIECES = 100;
 
 function separate(c: Context, body: string, names: (string | undefined)[], depth = 0, root?: string): void {
   const held = builtDesign(c.ops).bodies.get(body);
-  const lumps = held && c.kernel.openEdges(held.body) === 0 ? c.kernel.lumps(held.body) : [];
+  const lumps = held && c.kernel.take({ op: "openEdges", body: held.body }) === 0 ? c.kernel.take({ op: "lumps", body: held.body }) : [];
   if (!held || lumps.length < 2) return;
   // The side the plane's normal points to keeps the name. Upstream has the second piece along the axis first, then the
   // first one, then the others in order.
-  const gap = depth < MAX_PIECES ? gapBetween(lumps.map((l) => c.kernel.measure(l).bbox), depth === 0 ? 1 : -1) : null;
+  const gap = depth < MAX_PIECES ? gapBetween(lumps.map((l) => c.kernel.take({ op: "measure", body: l }).bbox), depth === 0 ? 1 : -1) : null;
   const upstream = root ?? [...c.makers].find(([, maker]) => maker === held.maker)?.[0] ?? body;
   const next = names.shift() ?? Array.from({ length: MAX_PIECES }, (_, i) => `${upstream} (${i + 1})`).find((n) => !c.makers.has(n));
   // In the body's own component, which a feature of another one can have cut it in.

@@ -50,7 +50,7 @@ function wallAndSheet(ops: DesignOps): { wall: string; skirt: string; seam: { st
 /** Where the plane z = 15 cuts `name`: its points, from the end on the X axis round to the far end. */
 function midSection(ops: DesignOps, name: string): Vec3[] {
   const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body;
-  const curves = kernel.section(body, { origin: [0, 0, HEIGHT / 2], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
+  const curves = kernel.take({ op: "section", body, frame: { origin: [0, 0, HEIGHT / 2], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } });
   expect(curves).toHaveLength(1);
   const c = curves[0]!;
   if (c.kind !== "other") throw new Error(`a free-form section, not a ${c.kind}`);
@@ -77,7 +77,7 @@ describe("surface.match", () => {
   // wall's edge, leaves along the wall's tangent plane, the far side stays on the original edge, the interior stays
   // near the original sheet, the body keeps its name and roles; undo, redo and a fresh replay follow; fails_when=the
   // wrong side is moved, the seam is a crease, the normal is turned against the wall's, or the face is written into the
-  // source step's body; why_new=T5 of the surfaces plan; seam=GeometryKernel.matchSurface through DesignOps;
+  // source step's body; why_new=T5 of the surfaces plan; seam=the kernel's matchSurface through DesignOps;
   // no_claim=upstream's g2 and g3 curvature oracles (refused here) and its exact interior stray (OCCT's filling).
   it("meets a wall's edge along its tangent plane, the far side kept", () => {
     const ops = new DesignOps(kernel, solver);

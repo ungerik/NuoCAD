@@ -57,7 +57,7 @@ export const inspectDistanceToBody = defineCommand({
     const b = world.bodies.get(p.body);
     if (!b) return fail({ ...unresolvedReference(p.body, p.body, [...world.bodies.keys()], "bodies"), context: { pointer: "/body", ref: p.body, candidates: [...world.bodies.keys()] } });
     if (isMeshBody(b.body) || !doc.replayer.measure(b.body).closed) return fail(badParams(ID, "/body", "a closed exact body: signed distance requires a closed exact body with faces", p.body));
-    let found: PointToSkin[];
+    let found: readonly PointToSkin[];
     try {
       found = doc.replayer.signedDistances(b.body, p.points);
     } catch (e) {

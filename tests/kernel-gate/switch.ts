@@ -7,7 +7,7 @@
 //   KERNEL_SET=frozen          only the tests of the frozen set, the others skipped
 //   KERNEL_DISTURB=1           unrelated memory is allocated before every call
 //   KERNEL_REPORT=<directory>  what was compared, one file per test file
-//   KERNEL_RECORD=<directory>  which methods each test calls, one file per test file (recorder.ts)
+//   KERNEL_RECORD=<directory>  which operations each test asks for, one file per test file (recorder.ts)
 //
 // scripts/kernel/compare.ts sets them.
 
@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import type { ModuleKernel } from "../../src/kernel/module.js";
-import type { GeometryKernel } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
 import { openSecond } from "./adapter.js";
 import type { Moved } from "./compare.js";
 import { frozenSet, inFrozenSet } from "./frozen.js";
@@ -34,7 +34,7 @@ export interface GateReport {
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const ADAPTERS = ["second", "both"] as const;
 
-export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { kernel(ships: ModuleKernel): Promise<GeometryKernel>; hook(): void } | null {
+export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { kernel(ships: ModuleKernel): Promise<Kernel>; hook(): void } | null {
   const { KERNEL: which, KERNEL_SET: only, KERNEL_REPORT: report, KERNEL_RECORD: record } = env;
   if (which !== undefined && !ADAPTERS.includes(which as never)) throw new Error(`KERNEL is ${ADAPTERS.join(" or ")}, or not set, not ${which}`);
   if (only !== undefined && only !== "frozen") throw new Error(`KERNEL_SET is frozen or not set, not ${only}`);

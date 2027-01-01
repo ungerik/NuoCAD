@@ -11,10 +11,10 @@ const cube = { op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, fram
 
 describe("a failure", () => {
   it("is a KernelFailure with the module's record behind it", async () => {
-    const kernel = await openModule(), { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+    const kernel = await openModule(), { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
     const why = (() => {
       try {
-        return kernel.fillet(body, "all", 50);
+        return kernel.take({ op: "fillet", body, edges: "all", radius: 50 });
       } catch (e) {
         return e;
       }
@@ -26,13 +26,13 @@ describe("a failure", () => {
   // The boolean of tests/primitives.test.ts that "takes the whole body". A body with a ball's face is copied another way.
   it.each([["a cylinder", false], ["one with a ball's dent", true]])("of a boolean names the faces of %s that OCCT blames", async (_, dented) => {
     const kernel = await openModule();
-    const box = (corner: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(corner));
+    const box = (corner: Vec3, size: Vec3) => kernel.take({ op: "primitive", solid: { kind: "box", size }, frame: at(corner) });
     const cut = (target: { body: Body; topology: Topology }, tool: { body: Body; topology: Topology }) => {
-      const { body, topology } = kernel.boolean("cut", roled(target), [roled(tool)]);
+      const { body, topology } = kernel.take({ op: "boolean", operation: "cut", target: roled(target), tools: [roled(tool)] });
       return { body: body!, topology };
     };
-    let part = kernel.primitive({ kind: "cylinder", radius: 10, height: 6 }, FLAT);
-    if (dented) part = cut(part, kernel.primitive({ kind: "sphere", radius: 1 }, at([5, 5, 0])));
+    let part = kernel.take({ op: "primitive", solid: { kind: "cylinder", radius: 10, height: 6 }, frame: FLAT });
+    if (dented) part = cut(part, kernel.take({ op: "primitive", solid: { kind: "sphere", radius: 1 }, frame: at([5, 5, 0]) }));
     part = cut(part, box([-11, 0, 0], [22, 11, 4]));
     const why = (() => {
       try {
@@ -97,14 +97,14 @@ describe("a failure", () => {
     const half = failureOf(kernel, { op: "fail", how: "panicHalfway" });
     expect(half).toMatchObject({ kind: { type: "internal", unusable: true }, debug: { panic: { message: "asked to panic halfway" } } });
     expect(kernel.instance.crash!.message).toBe(half.detail);
-    expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow("restart the process before building again");
+    expect(() => kernel.take({ op: "primitive", solid: { kind: "sphere", radius: 1 }, frame: FLAT })).toThrow("restart the process before building again");
   });
 
   it("by a trap ends the instance: its calls are refused, its notes can be read, others go on", async () => {
     const kernel = await openModule(), other = await openModule();
-    const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
     const id = kernel.idOf(body);
-    kernel.measure(body);
+    kernel.take({ op: "measure", body });
     const trapped = failureOf(kernel, { op: "fail", how: "trap" });
     expect(trapped.kind).toEqual({ type: "crashed", retried: false });
     // What the dead instance's memory says: the operation, and the call that did not come back.
@@ -122,8 +122,8 @@ describe("a failure", () => {
     const later = failureOf(kernel, { op: "topology", body: id });
     expect(later.kind).toEqual({ type: "crashed", retried: false });
     expect(later.detail).toBe(`the OCCT module trapped earlier (${crash.message}); restart the process before building again`);
-    expect(() => kernel.measure(body)).toThrow(expect.objectContaining({ operation: "measure", detail: later.detail, inputSummary: "module state" }));
-    expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow(later.detail);
-    expect(other.measure(other.primitive({ kind: "box", size: [2, 2, 2] }, FLAT).body).volume_mm3).toBeCloseTo(8, 9);
+    expect(() => kernel.take({ op: "measure", body })).toThrow(expect.objectContaining({ operation: "measure", detail: later.detail, inputSummary: "module state" }));
+    expect(() => kernel.take({ op: "primitive", solid: { kind: "sphere", radius: 1 }, frame: FLAT })).toThrow(later.detail);
+    expect(other.take({ op: "measure", body: other.take({ op: "primitive", solid: { kind: "box", size: [2, 2, 2] }, frame: FLAT }).body }).volume_mm3).toBeCloseTo(8, 9);
   });
 });

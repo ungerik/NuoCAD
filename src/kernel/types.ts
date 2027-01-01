@@ -1,6 +1,6 @@
-// The GeometryKernel seam (plan §7). The pilot slice exposes the operations the ported commands need (extrude, fillet,
-// boolean, and the reads); the full seam (revolve, loft, sweep, shell, draft, …) is authored with D3. No kernel
-// type leaks through this interface: a Body is opaque to everything above the kernel adapter.
+// What the kernel's requests and answers are made of, for everything above it. The requests themselves are in kernel.ts, and what
+// each operation promises is said at its entry in operations.ts. No type of OCCT leaks through: a Body is opaque to everything
+// above the kernel.
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import type * as api from "./generated/api.js";
@@ -289,7 +289,7 @@ export type SplitLump = Held<api.SplitLump>;
  *  how near an edge's midpoint must be to one of them to be it. None for a solid, whose edges are named by their faces. */
 export type SplitEdges = Held<api.SplitEdges>;
 
-/** What the cuts of a split left (GeometryKernel.split): how many connected pieces the body was in before, the pieces there
+/** What the cuts of a split left (the kernel's split): how many connected pieces the body was in before, the pieces there
  *  are now, and what joinLumps needs to name a surface piece's edges. The pieces are bodies as any other: they take the
  *  kernel's memory until nothing holds them any more, also once joinLumps has copied them (docs/kernel-api.md, "Bodies"). */
 export type SplitLumps = Held<api.SplitLumps>;
@@ -297,12 +297,6 @@ export type SplitLumps = Held<api.SplitLumps>;
 /** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
  *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
 export type ExtendMode = Held<api.ExtendMode>;
-
-/** What a stitch does beside sewing (GeometryKernel.stitch). */
-export interface StitchOptions {
-  readonly staysSurface?: boolean;
-  readonly countSeams?: boolean;
-}
 
 /** How far an extension goes (upstream ExtendLimit): a distance across the surface, up to a tool (a plane, a face's
  *  surface, a whole body), or back to the surface's own bounds. */
@@ -450,10 +444,10 @@ export type StepUp = Held<api.StepUp>;
 /** Why a fillet or chamfer refuses a body without a solid; `resolve` looks for it in the step's error. */
 export const OPEN_BODY = "the body is a surface body (open edges), not a solid: thicken it first";
 
-/** A basic solid by its sizes in mm (GeometryKernel.primitive): a box's along the frame's x, y and normal. */
+/** A basic solid by its sizes in mm (the kernel's primitive): a box's along the frame's x, y and normal. */
 export type PrimitiveSolid = Held<api.PrimitiveSolid>;
 
-/** One of several faces of a body asked of together (GeometryKernel.facesAmong). `round`: which of the others, by their
+/** One of several faces of a body asked of together (the kernel's facesAmong). `round`: which of the others, by their
  *  place in what was asked, lie in its holes: on its surface, within its outer boundary, as the disc in a round groove is
  *  wherever in the face the groove is. Not told of a hole that crosses the seam of a round wall. Of a torus's face: which
  *  lie in its box. `axes`: the unit directions its surface's two parameters run in at one place of them, wherever the
@@ -461,367 +455,10 @@ export type PrimitiveSolid = Held<api.PrimitiveSolid>;
  *  none (a cone at its tip). */
 export type FaceAmong = Held<api.FaceAmong>;
 
-/** What picked faces of a body close in: a pocket, hole or boss as solids of its own (GeometryKernel.faceSetTool). */
+/** What picked faces of a body close in: a pocket, hole or boss as solids of its own (the kernel's faceSetTool). */
 export type FaceSetTool = Held<api.FaceSetTool>;
 
 /** Why picked faces are nothing to copy: they do not close with their neighbours (`open`), hold no volume (`empty`), or
  *  are partly a recess and partly raised (`mixed`). */
 export type FaceSetRefusal = Held<api.FaceSetRefusal>;
 
-export interface GeometryKernel {
-  /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
-   *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
-   *  wall split in two takes `#2`, `#3`… in position order: a two-sided taper whose sides lean differently has two walls
-   *  per curve). A tapered side is a real draft (OCCT BRepOffsetAPI_DraftAngle on the straight prism, its neutral plane
-   *  the frame's), not a scaled profile; a taper that closes the profile before the far end is a KernelFailure. */
-  extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
-  /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
-   *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend` of the role of the
-   *  edge it replaced and a corner patch of the corner's (upstream `F<feature>:blend(<edge>)`); a face the
-   *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`.
-   *  Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left of
-   *  such an edge now is rounded, every piece of it. A hole or pocket the round runs over stays, open on the round; one that
-   *  lies wholly in the material the round takes goes with it. A KernelFailure for a surface body, when a given edge is
-   *  gone or takes no fillet (a seam, faces that meet smoothly), and, naming the edge, when the round does not fit: it would
-   *  drop a boss or fill a hole, or runs into another part of the body or another round. A round OCCT gives up on fails
-   *  with OCCT's own error, which names no edge. */
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
-  /** The end faces[1] of a solid made one half round between its parallel sides faces[0] and faces[2] (indices; upstream
-   *  full_round), and the round's radius, half the distance between them. The end is flat with four straight edges, and may
-   *  slope between the sides; its two other neighbours are flat and square to the edges taken away. The round takes
-   *  `names.blend` of the end's role, every other face keeps its role; a hole the round runs over stays, open on it. A
-   *  KernelFailure for other faces, a surface body, and where the round would not take the whole end or leave both sides. */
-  fullRound(body: Body, faces: readonly [number, number, number], names?: FilletNames): { body: Body; topology: Topology; radius: number };
-  /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
-   *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
-   *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
-   *  of such an edge now is chamfered, every piece of it. `size.corner` says how three bevels meet at a corner; one asked
-   *  to run to a point stays flat, with the notice `cornerFlat`, where the kernel cannot build the point. A
-   *  KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a seam, faces that meet
-   *  smoothly) or the size does not fit. */
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology; notices?: readonly Notice[] };
-  /** The body hollowed out, the faces in `open` (indices) left open; none leaves a closed cavity. The walls' faces meet at
-   *  their intersections, sharp. The outer side of a wall keeps the role of the body's face, also where the walls grew
-   *  outward, its inner side takes `names.inner` of that role, and the rim round an opening the opened face's own role, numbered
-   *  where it falls apart; the opening has a side of its own, `names.opening` of the role, only where the opened face runs
-   *  smoothly into a wall. Every wall is checked to be `thickness` thick: a KernelFailure says why it cannot be (a round of
-   *  just that radius, a body too thin), and refuses a surface body, a modeled thread, and opening every face. A body
-   *  in several pieces is hollowed in the pieces with an opened face, in all when none is opened; `pieces` counts the
-   *  result's, which a cavity can cut apart. */
-  shell(body: Body, open: readonly number[], options: ShellOptions, names?: ShellNames): { body: Body; topology: Topology; pieces: number };
-  /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
-   *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
-   *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure
-   *  when the operation fails or leaves an invalid shape. */
-  boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult;
-  /** The pockets, holes or bosses that `faces` (indices) of a solid are the walls of, each closed where it opens on the
-   *  faces round it: on such a face's own surface where the opening is a hole in the face, else (a slot that runs out at
-   *  the side of a plate) by the surfaces beside it, extended. Faces on one surface side by side count as one. Where the
-   *  picked faces do not close, they grow over the faces beside them to the openings (`added`). `roles`: the body's face
-   *  roles, by index. */
-  faceSetTool(body: Body, faces: readonly number[], roles: readonly string[]): FaceSetTool | FaceSetRefusal;
-  /** The separate solids of a body, each a body of its own (what a cut left in several pieces, upstream Body::lumps); a
-   *  mesh body is one. Empty for a surface body. */
-  lumps(body: Body): Body[];
-  /** The body's triangles within `tolerance` mm of its surface, in doubles, but with corners rounded to
-   *  single precision (about 0.0005 mm at 10 m from the origin): what a rib's rays are cast at. */
-  triangles(body: Body, tolerance: number): { readonly positions: Float64Array; readonly indices: Uint32Array };
-  /** Where each of `points` lies against a solid's exact faces: in its material, on its skin (within the kernel's
-   *  tolerance), or outside. A mesh body and a surface body are refused. */
-  where(body: Body, points: readonly Vec3[]): ("in" | "on" | "out")[];
-  /** The body with some of its flat, cylindrical and conical faces tilted `degrees` about where each meets the `neutral`
-   *  plane, leaning in along `pull` and out against it (positive): a face's own `pull` is the direction in it that stays
-   *  square to the line it turns about. Every face keeps its role. A KernelFailure when a face cannot be tilted so. */
-  draftFaces(body: Body, topology: Topology, faces: readonly { readonly index: number; readonly pull: Vec3 }[], neutral: { readonly origin: Vec3; readonly normal: Vec3 }, degrees: number): { body: Body; topology: Topology };
-  /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
-   *  other). */
-  meets(a: Body, b: Body): boolean;
-  /** A copy of `body` moved by `m`, a row-major 3×4 matrix (geom/placement.ts): a rigid placement, or a reflection, whose
-   *  result is a valid body the right way out (an occurrence's place in the world, an opposite-hand mirror). Faces keep
-   *  their order, so a topology read of the copy names the same faces. */
-  transform(body: Body, m: readonly number[]): Body;
-  /** The shortest distance between `a` and `b` on their exact faces and edges (OCCT BRepExtrema_DistShapeShape), or between
-   *  only the faces of each listed by index (`aFaces`, `bFaces`: the body's own face order); a list that is absent means
-   *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
-   *  keeping the moved copy. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
-  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance;
-  /** Where each of `points` lies to the skin of `body`, a closed solid: how far off it, negative inside the material and 0
-   *  on the skin (within 1e-6 mm), with the closest point of the skin and the index of a face there (the body's own face
-   *  order). A KernelFailure for a surface body, and when the kernel cannot measure it. */
-  signedDistances(body: Body, points: readonly Vec3[]): PointToSkin[];
-  /** How many bytes the kernel's memory takes now; it never shrinks, and what was freed in it is used again. OCCT's ends
-   *  at 4 GB, and the kernel with it. */
-  memoryBytes(): number;
-  /** Whether face `i` of `a` and face `j` of `b` have an area in common: "same" where they face the same way there,
-   *  "opposite" where they do not (a ball's outside and the wall of a hollow of its size), null for faces that only meet.
-   *  A KernelFailure when the kernel can't tell. */
-  facesShare(a: Body, i: number, b: Body, j: number): "same" | "opposite" | null;
-  /** Whether one and the same part of face `i` of `a` lies on face `j` of `b` and, for each of `between`, on one of its
-   *  `faces`. A KernelFailure when the kernel can't tell. */
-  faceStays(a: Body, i: number, b: Body, j: number, between: readonly { readonly body: Body; readonly faces: readonly number[] }[]): boolean;
-  /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
-   *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a
-   *  profile traced counter-clockwise. Roles: `side:<curveId>` per wall; an edge two walls share `<roleA>|<roleB>`, a
-   *  circle's wall's seam `seam:<role>`, an open edge its wall's role with `bottom` (the start plane), `top` (the far plane) or `end` (a chain's end), sorted
-   *  and joined with `|`; `#2`, `#3`… in position order where a role repeats. */
-  extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
-  /** A surface body grown into a solid along its faces' normals by `thickness` (negative: against them), or half each way
-   *  when `symmetric` (upstream thicken). `roles` is the surface's topology, which names the result: the skin a face R
-   *  becomes on the side its normal points to keeps R, the skin on the other side is `opposite:R`, and the wall on an
-   *  open edge E is `wall:E`; edges are named by their two faces, a seam `seam:<face role>`. Refused for a body that is closed already, and when the result would not close (an offset
-   *  that reaches a face's radius of curvature collapses it). */
-  thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology };
-  /** Surface bodies sewn along edges that coincide within `tolerance` mm (upstream stitch; 0: the bodies' size × 1e-6 +
-   *  1e-6): one body, a solid when its shells close (OCCT BRepBuilderAPI_Sewing, then a solid made of each closed shell and
-   *  turned outward). Faces keep their roles (`parts`' topologies, already told apart by the caller); an edge sewn between
-   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges.
-   *  `staysSurface`: a result whose shells close stays a surface body, its faces turned outward. `countSeams`: `seams`
-   *  counts the edges a face of one part shares with a face of another (upstream sewn_seams), else it is null. Counting
-   *  open edges misses a seam where one edge is longer: the stitch splits the longer one where the shorter ends. */
-  stitch(parts: readonly NamedBody[], tolerance: number, options?: StitchOptions): { body: Body; topology: Topology; open: number; seams: number | null };
-  /** A body's faces taken apart (upstream unstitch): the faces listed (by index; every face for "all") taken out into
-   *  one surface body, each face a sheet of its own in it (owner, 2026-12-20: one body per step, where upstream makes one
-   *  per face), and the faces left one surface body (null when none is left). A solid comes apart into surfaces. Faces
-   *  and edges keep their roles, but only an edge already open in the source keeps its name: an edge the cut opens is
-   *  named `open:<face>` on each side, so the two bodies never share an edge's role. */
-  unstitch(source: NamedBody, faces: readonly number[] | "all"): { taken: { body: Body; topology: Topology }; rest: { body: Body; topology: Topology } | null };
-  /** A surface body with the listed faces turned over (upstream reverse_faces): their normals point the other way. A
-   *  solid is refused (its faces face out). Roles are kept. */
-  reverseFaces(source: NamedBody, faces: readonly number[] | "all"): { body: Body; topology: Topology };
-  /** The listed faces of a body offset by `distance` mm along their normals into a new surface body (upstream
-   *  offset_surface; 0 copies them): each face its exact offset, neighbours joined where their offsets meet within
-   *  `tolerance` mm. `chain`: each listed face's smooth chain of faces (neighbours meeting it tangent) with it. An offset
-   *  that would fold a curved face over (past its radius of curvature) is refused. Each face keeps the role of the face it
-   *  is the offset of; edges are named by their faces, an open one `open:<face>`. `solid`: a result whose shells close
-   *  becomes a solid (upstream stays_surface false); otherwise it stays a surface. */
-  offsetFaces(source: NamedBody, faces: readonly number[], distance: number, tolerance: number, chain: boolean, solid: boolean): { body: Body; topology: Topology };
-  /** Sketch regions filled with their plane (upstream patch_region): one flat face per region, all in one body (owner,
-   *  2026-12-20: one body per step, where upstream makes one per region), each `patch` (`patch#2`… in position order),
-   *  their edges named `patch|side:<curveId>` after the sketch curve each lies on. */
-  patchRegions(profiles: readonly Profile[], frame: Frame): { body: Body; topology: Topology };
-  /** A closed loop of edges filled with one face (upstream patch_edges): the loop's edges are found on `sources` (the
-   *  named body first, then the other surface bodies the loop may run across) by a point on each; the face is the plane
-   *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
-   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size, in one
-   *  smooth rise of the loop's own shape, level along it). A loop of fewer than three corners, and a crowned one, is a
-   *  height field over the loop's plane where it has one. The face is `patch`; its edges
-   *  `patch|<role of the edge filled>`. */
-  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
-  /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
-   *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
-   *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
-   *  A solid is refused (Trim cuts sheets). */
-  trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology };
-  /** A solid or surface body cut apart by `cuts`, one after another (upstream split_body), into its connected pieces.
-   *  `sides`, when given, are the keys (SplitLump.key) there may be: a cut that would make only another one is not made
-   *  there. Faces keep their roles, those along a cut take `cut.role`. */
-  split(source: NamedBody, cuts: readonly SplitCut[], sides?: readonly string[]): SplitLumps;
-  /** Pieces of one split made one body, whose faces and edges are named as any body's are. It shares no face or edge with
-   *  them, the body they were cut from or another such body. `edges`: the split's. */
-  joinLumps(lumps: readonly RoledBody[], edges: SplitEdges): { body: Body; topology: Topology };
-  /** Face `face` of a body with holes taken away (upstream untrim): the inner loops with an edge through a point of
-   *  `holes` (each point on one), or every one; `outer` also gives the face its surface's whole span back (a free-form
-   *  surface's own bounds, an analytic surface's span of the face). `inPlace`: the face replaced in the body (a surface
-   *  body only), else the face alone as a new surface body. The face keeps its role; a new boundary edge is
-   *  `untrim:<face>`. Refused when there is nothing to take away. */
-  untrim(source: NamedBody, face: number, holes: readonly Vec3[] | "all", outer: boolean, inPlace: boolean): { body: Body; topology: Topology };
-  /** A surface body grown past open edges (upstream extend_surface), each given by its midpoint: in `natural`, `tangent`
-   *  and `curvature` mode each edge's face continued across it, `limit` far (a distance across the surface, up to a
-   *  tool, or the surface's bounds); in `law` mode a ruled strip off the edges at `angle` radians to the surface
-   *  (positive toward the side its normal points to). `neighbours` (a planar face's straight edges): the edges beside a
-   *  moved edge lengthened to meet it, else the extension's sides square to it. Faces keep their roles (an extended face
-   *  grows under its own role); a strip of its own is `extend:<edge>`. `solid`: a result whose shells close becomes a
-   *  solid (upstream stays_surface false). `meets`, for an extension by a distance outside `law` mode: that it runs back
-   *  through the face it extends ("own"), that this could not be read ("unread"), or that it runs through another face
-   *  of the body ("other"). */
-  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology; meets?: "own" | "unread" | "other" };
-  /** A strip hanging off a chain of the body's edges (upstream ruled_surface), each edge given by its midpoint, open or
-   *  closed: one strip per edge, ruled by straight lines `distance` long in the direction `mode` sets. A straight edge
-   *  with one ruling all along is a plane, mitred at a sharp corner of the chain (its far edge extended or cut back to
-   *  meet its neighbour's); an arc whose rulings keep their angle to its axis a cylinder, cone or plane ring; any other
-   *  edge the ruled surface to a far curve fitted through the rulings' ends. Strips are named `ruled(<edge>)`. */
-  ruled(source: NamedBody, edges: readonly Vec3[], options: RuledOptions): { body: Body; topology: Topology };
-  /** A surface spanning two open chains of edges (upstream surface_blend): a sheet bounded by both chains and the two
-   *  straight lines that join their ends (start to start, unless a seam says otherwise, the pairing that does not twist),
-   *  meeting the faces beside each chain as its continuity asks. A loop in one plane met at g0, or at g1 and up along faces
-   *  in that plane, is that plane exactly. The face is `blend`; the chain edges `blend|<face beside>`. */
-  blend(from: BlendSide, to: BlendSide): { body: Body; topology: Topology };
-  /** A boundary patch through a loop of one sketch's curves (upstream surface.boundary's loop): two curves are the sides
-   *  of a bridge (the straight lines joining their ends close it), three or four run round the loop end to end. The patch
-   *  is the loop's flat face in the sketch's plane, facing along its normal; with `crown` (two curves only) its middle
-   *  bows along the normal, leaving each curve along the plane as its continuity asks (g0: touching it only). The face is `boundary`, its edges on the curves
-   *  `boundary|side:<curve>`. */
-  boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology };
-  /** A surface through a network of curves (upstream boundary_surface): `u` alone lofted through; with `v`, crossing
-   *  every u-curve, the surface through all of them (two each way a Coons patch on the four, more a surface also passing
-   *  through the inner ones), between the outer curves, however far a curve runs past the ones it crosses. A pair that
-   *  misses by more than 0.01 mm is refused, by name. `off`: why the surface does not run along an outer curve, or null. */
-  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology; off: string | null };
-  /** A round or bevel where two bodies meet (upstream surface_fillet and surface_chamfer): each surface is cut where the
-   *  other meets it, the kept pieces (CornerSide.keep) are sewn, and every seam between them rounded or bevelled. What
-   *  comes back follows `trim`: both, one body of both surfaces and the rounds; first, or with a solid on either side,
-   *  the surface cut back and sewn to the rounds; none, the rounds alone (rounds that do not meet, pieces of one body). A round is
-   *  `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`. Not both solids; a seam where the ball or bevel does not fit
-   *  is refused, named by a point on it. */
-  surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology };
-  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side running along the chain of
-   *  `target`'s edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
-   *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
-   *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
-   *  face was, turned to face the way the target does at the seam, its holes and the cuts into its other two sides where
-   *  they were. */
-  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
-  /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
-   *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
-   *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
-   *  vertex and their names; only the surfaces under the faces change. A face that is not a B-spline is refused by
-   *  index; one whose held rows are its whole net is left as it is. */
-  fairFaces(source: NamedBody, faces: readonly number[] | "all", options: FairOptions): { body: Body; topology: Topology; report: FairReport };
-  /** How many edges bound a face on one side only (upstream open_edge_count): a body with any is a surface body. A
-   *  face's periodic seam is used twice and is not open. */
-  openEdges(body: Body): number;
-  measure(body: Body): Measures;
-  /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
-  topology(body: Body): Topology;
-  /** The body's triangles for `purpose`, within `tolerance` mm of the exact surface. A `print` tessellation that is
-   *  not closed, is empty, or whose weld gap (`weld_gap` in kernel/geom/src/mesh.rs) passes `tolerance` is refused (a
-   *  KernelFailure), never returned. */
-  tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
-  /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
-  edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
-  /** The exact curve of the edge of `body` through `at`, as pieces end to end the way the edge's own curve runs: a line, an
-   *  arc or whole circle, or the Bézier pieces of anything else. Null when no edge passes there. */
-  edgePieces(body: Body, at: Vec3): SpacePiece[] | null;
-  /** Every edge of `body` through `at`, each as edgeCurve and edgePieces give one, with its midpoint and whether it ends at
-   *  `at`. */
-  edgesAt(body: Body, at: Vec3): EdgeAt[];
-  /** Both ends of every edge of `body` that has a curve, with the way it runs there (as edgePieces has it) and its
-   *  midpoint, by which edgePieces finds it again. */
-  edgeEnds(body: Body): EdgeEnds[];
-  /** The point of face `index` of `body`, as it is trimmed, nearest `at`, and which way the face faces there, out of a
-   *  solid; null when the body has no such face. */
-  faceNearest(body: Body, index: number, at: Vec3): { readonly at: Vec3; readonly normal: Vec3 } | null;
-  /** Face `index` of `body` and every face joined to it across smooth edges, one after another. */
-  smoothFaces(body: Body, index: number): number[];
-  /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
-   *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
-  faceInside(body: Body, index: number): Vec3 | null;
-  /** How the faces `indices` of `body` lie to one another, in their order. */
-  facesAmong(body: Body, indices: readonly number[]): FaceAmong[];
-  /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
-  faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
-  /** The surface of each face of `body`, in face order (the order its Topology indexes). */
-  faceSurfaces(body: Body): FaceSurface[];
-  /** How the body's edges and faces hang together (EdgeTopology). A mesh body has neither: both lists are empty. */
-  edgeTopology(body: Body): EdgeTopology;
-  /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
-  faceDescriptors(body: Body): FaceDescriptor[];
-  /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
-   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them.
-   *  `within` (mm) instead of that distance. */
-  facesAt(body: Body, at: Vec3, within?: number): number[];
-  /** Whether `at` is in a solid of `body` or on one of its faces (within 1e-5 mm); of a surface body, on a face. */
-  holds(body: Body, at: Vec3): boolean;
-  /** Which way face `index` of `body` faces at the point of it nearest to `at`, out of a solid; null when the body has no
-   *  such face. */
-  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null;
-  /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
-   *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
-   *  is a KernelFailure. */
-  faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology };
-  /** Profiles on `frame`, a plane tangent to the wall of `wall`, wrapped round that wall as upstream's cylinder emboss lays
-   *  them (emboss.rs emboss_cylinder): a sketch point `x` mm across the axis from the line the plane touches lands
-   *  `x / wall.radius` radians round the axis from it, at its own height along the axis, so lengths along the wall are
-   *  kept. The solid fills the wrapped profiles from radius `from` to radius `to` (0 < `from` < `to`), its side walls
-   *  running straight out from the axis: faces `outer` (at `to`), `inner` (at `from`) and `side:<curveId>` for the wall
-   *  each profile curve grows. Profiles that reach a whole turn round are a KernelFailure. */
-  wrap(profiles: readonly Profile[], frame: Frame, wall: CylinderAxis, from: number, to: number): { body: Body; topology: Topology };
-  /** A closed section swept along a path into a solid, its y axis held on `binormal` (OCCT BRepOffsetAPI_MakePipeShell in
-   *  binormal mode): along a path in a plane square to `binormal` the section stays upright, as a tool held square to a
-   *  face does. The section is in its own coordinates at the path's start: x along the path's tangent × binormal (the
-   *  right-hand side, seen from the binormal's tip), y along the binormal. Faces: `side:<curveId>` for the face each section
-   *  piece sweeps (`#2`, `#3`… along a path of several pieces), `start` and `end` for the caps of an open path. A sweep
-   *  that crosses itself (a path bending tighter than the section is wide) is a KernelFailure, never an invalid body. */
-  sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology };
-  /** A region swept along a path in space into a solid (upstream sweep_with, here OCCT BRepOffsetAPI_MakePipeShell): the
-   *  section is used where it lies, so the body passes through it and covers the whole path (a section part-way along
-   *  is carried back to the start); it turns by `orientation`, and every corner of the path is a mitre: the walls run on
-   *  and meet in the plane that halves the corner, and stretches of the path that pass through each other are joined.
-   *  Faces: the section's `wallRole` of the curve per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
-   *  the caps of an open path (a closed path has none), and `mitre` for a part of a corner's plane that no other stretch
-   *  covers. A sweep that crosses itself, or sweeps no volume, is a
-   *  KernelFailure, never an invalid body. `twist` (degrees, within 1440 either way): the section turns that much about
-   *  the path over its length, evenly along it, right-handed about the way the path leaves the section; the walls are then
-   *  the exact surfaces of the motion to 1e-6 mm, with the roles they have without the twist (one for each piece of the
-   *  path, also where the plain sweep has one flat wall over several). Refused along a path with corners (but for
-   *  orientation parallel), and where the twisted sweep would cross itself or, round a closed path, not
-   *  come back to its first section. */
-  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation, twist?: number): { body: Body; topology: Topology };
-  /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times
-   *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
-   *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The
-   *  section stays off the axis and clear of its own next turn: one that reaches the axis, folds over itself or runs into
-   *  the turn before is a KernelFailure. Faces: `side:<curveId>` for the walls of each section piece, the first turn's first,
-   *  `#2`, `#3`… after it: one wall a turn, but one for each Bézier piece of a spline a turn; `start` and `end` for the
-   *  caps. */
-  screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology };
-  /** A basic solid on `frame` (OCCT BRepPrimAPI): a box from the frame's origin along its three axes, a cylinder along its
-   *  normal, a sphere and a torus about its origin. Faces (upstream lineage.rs): a box's `+x`, `-x`, `+y`, `-y`, `+z` and
-   *  `-z` by the frame's axes, a cylinder's `side`, `bottom` and `top`, a sphere's and a torus's `side`; the seams of a
-   *  round face `seam:side` (a torus's second, round the tube, `seam:side#2`). */
-  primitive(solid: PrimitiveSolid, frame: Frame): { body: Body; topology: Topology };
-  /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
-   *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
-   *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and
-   *  `end` for the caps of a turn short of 360. */
-  revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology };
-  /** Profiles on `frame` turned about an axis in its plane into a solid (upstream solid.revolve, the sketch_normal
-   *  convention): the turn's positive sense carries the first profile's centre toward +frame.normal, it starts `span.start`
-   *  degrees round from the sketch plane and runs `span.sweep` degrees (a negative sweep turns the other way; 0 < |sweep|
-   *  ≤ 360). The profiles lie on one side of the axis (a piece may lie on it). Faces: `side:<curveId>` for the face each
-   *  profile piece turns, `start` and `end` for the caps of a turn short of 360. */
-  revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology };
-  /** Chains of sketch curves on `frame` turned about an axis in its plane into a surface body (upstream surface.revolve):
-   *  each chain turns toward +frame.normal from its point farthest from the axis, `span` as revolveProfiles. `faced`: each
-   *  face faces as Surface Extrude's would (the curve's direction crossed with the sketch normal); otherwise along OCCT's
-   *  own normal. `solid`: a turn whose shells close becomes a solid. Faces `side:<curveId>`; an open edge `<face>|start`,
-   *  `<face>|end` (the turn's ends) or `<face>|rim` (the circle a chain's end turns). */
-  revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
-  /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), carried along
-   *  the path as `options` says, sharp corners mitred; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
-   *  `|rim`; a closed chain's seams `seam:<face>`. */
-  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepSheetOptions): { body: Body; topology: Topology };
-  /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
-   *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
-   *  the first section's curves), `start`, `end`. `crosses`: a smooth loft's flat walls pass through each other between
-   *  the sections, which OCCT builds as a wrong body it calls valid (upstream refuse_crossing_walls). */
-  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology; crosses: boolean };
-  /** A surface lofted through chains of curves (upstream surface.loft), ruled between two, smooth through more; all
-   *  open or all closed; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>` by the first section's curves;
-   *  open edges `<face>|start`, `|end`, `|rim`; a closed loft's seam `seam:<face>`. */
-  loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
-  /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
-  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
-  /** The separate regions where a plane cuts a solid body, from its exact faces: largest first, none where it misses. A
-   *  plane within 1e-6 mm of a flat face, on either side, measures that face. */
-  sectionRegions(body: Body, plane: { readonly origin: Vec3; readonly normal: Vec3 }): SectionRegion[];
-  /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
-   *  frame's plane. */
-  silhouette(body: Body, frame: Frame): EdgeCurve[];
-  /** The bodies a STEP file holds (OCCT STEPControl_Reader, lengths in mm whatever unit the file is in), turned `up`. A
-   *  file OCCT cannot read, or one with no face in it, is a KernelFailure. */
-  readStep(bytes: Uint8Array, up: StepUp, frame?: StepFrame): StepRead;
-  /** STEP text (AP242, mm) of `bodies` as named solids (or surface models) of one product named `product` (OCCT
-   *  STEPCAFControl_Writer), the flat structure of upstream's step_export_bodies. The header is OCCT's: the caller writes
-   *  its own (src/ops/step.ts). */
-  writeStep(product: string, bodies: readonly StepBody[]): string;
-  /** STEP text (AP242, mm) of an assembly (OCCT STEPCAFControl_Writer with XCAF components): `products[root]` and the
-   *  products placed in it, each product written once however often it is placed, each placement a
-   *  NEXT_ASSEMBLY_USAGE_OCCURRENCE named after its instance. A product with bodies and children holds its bodies as a
-   *  part of its own name placed where it stands. A product with neither is left out. The header is OCCT's. */
-  writeStepAssembly(products: readonly StepProduct[], root: number): string;
-  /** A closed mesh body rebuilt as a solid (mesh.convert, decision 44): its coplanar triangles joined into flat faces,
-   *  sewn within `tolerance` mm, voids kept. A KernelFailure for a body that is no closed mesh, or a solid OCCT cannot
-   *  make of it. */
-  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology };
-}

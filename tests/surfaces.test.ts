@@ -60,10 +60,10 @@ describe("surface.extrude", () => {
     expectClose(m.area_mm2, 50, 1e-12);
     expectClose([...m.bbox.min, ...m.bbox.max], [0, 0, 0, 10, 0, 5], 1e-9);
     const body = ops.displayBodies()[0]!.body;
-    expect(kernel.openEdges(body)).toBe(4);
-    expect(kernel.tessellate(body, "display").indices.length).toBeGreaterThan(0);
-    expect(() => kernel.tessellate(body, "print")).toThrow(KernelFailure);
-    expect(() => kernel.tessellate(body, "print")).toThrow(/surface body \(4 open edges\).*Thicken/);
+    expect(kernel.take({ op: "openEdges", body })).toBe(4);
+    expect(kernel.take({ op: "tessellate", body, purpose: "display", tolerance: 0.01 }).indices.length).toBeGreaterThan(0);
+    expect(() => kernel.take({ op: "tessellate", body, purpose: "print", tolerance: 0.01 })).toThrow(KernelFailure);
+    expect(() => kernel.take({ op: "tessellate", body, purpose: "print", tolerance: 0.01 })).toThrow(/surface body \(4 open edges\).*Thicken/);
   });
 
   // Value: protects=a profile's boundary sweeps by default, walls facing out (outer loop counter-clockwise, its hole
@@ -142,7 +142,7 @@ describe("surface.extrude", () => {
     const m = measures(ops, "Loop");
     expect(m.closed).toBe(false);
     expect(m.faces).toBe(4);
-    expect(kernel.openEdges(ops.displayBodies()[0]!.body)).toBe(8);
+    expect(kernel.take({ op: "openEdges", body: ops.displayBodies()[0]!.body })).toBe(8);
     // One way round: thickening by 1 is all outward (220) or all inward (180), never a mix.
     must(ops.surface.thicken({ bodies: ["Loop"], thickness: 1, name: "Wall" }, meta(ops, "a wall")));
     expectClose(measures(ops, "Wall").volume_mm3, 220, 1e-9);
@@ -1028,7 +1028,7 @@ describe("surface bodies beside the rest of replay and the kernel", () => {
   // Value: protects=the wrap's and the sweep's tiny-piece checks read an arc's chord, as before surfaces: a nearly closed
   // arc (ends 1e-7 apart) is refused by name rather than handed to OCCT's three-point arc; only extrudeSheet measures
   // along the arc, and splits such an arc; fails_when=the shared length helper measures along the arc; why_new=code
-  // review of the rebase (engrave sweeps with it); seam=GeometryKernel.sweep.
+  // review of the rebase (engrave sweeps with it); seam=the kernel's sweep.
   it("refuses a nearly closed arc as a sweep's path", () => {
     const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
     const square = { segments: [
@@ -1038,6 +1038,6 @@ describe("surface bodies beside the rest of replay and the kernel", () => {
       { kind: "line" as const, from: [-1, 0] as [number, number], to: [-1, -2] as [number, number], curveId: "left" },
     ] };
     const loop = { kind: "arc" as const, from: [10, 0] as [number, number], to: [10, 1e-7] as [number, number], center: [0, 0] as [number, number], mid: [-10, 0] as [number, number], ccw: true, curveId: "a1" };
-    expect(() => kernel.sweep(square, { frame, segments: [loop] }, [0, 0, 1])).toThrow(/piece a1 is shorter than/);
+    expect(() => kernel.take({ op: "sweep", section: square, path: { frame, segments: [loop] }, binormal: [0, 0, 1] })).toThrow(/piece a1 is shorter than/);
   });
 });

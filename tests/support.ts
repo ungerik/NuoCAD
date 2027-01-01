@@ -1,9 +1,11 @@
 // Shared test helpers for the pilot slice: the kernel and solver (loaded once per test file), the Meta triad,
 // Result unwrapping, refusals, tolerant comparison, and the sketch → rectangle → finish → extrude box.
 
-import { beforeAll, expect } from "vitest";
+import { beforeAll, expect, vi } from "vitest";
 import { initKernel } from "../src/kernel/load-module.js";
-import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
+import type { Budget } from "../src/kernel/generated/api.js";
+import type { Kernel, KernelRequest, Op, RequestOf } from "../src/kernel/kernel.js";
+import { KernelFailure } from "../src/kernel/types.js";
 import { initSketchSolver } from "../src/sketch/load-solver.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError, type Meta, type OpResult } from "../src/ops/cadops.js";
@@ -11,8 +13,9 @@ import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
 import type { ToolContext } from "../src/mcp/context.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { gateFromEnvironment } from "./kernel-gate/switch.js";
+import { withStandIns, type StandIns } from "./kernel-gate/wrapped.js";
 
-export let kernel: GeometryKernel;
+export let kernel: Kernel;
 export let solver: Awaited<ReturnType<typeof initSketchSolver>>;
 
 beforeAll(async () => {
@@ -105,156 +108,6 @@ export function box(ops: DesignOps, o: BoxOptions = {}): { sketch: OpResult; rec
   return { sketch, rect, extrude };
 }
 
-/** The kernel's calls a fake kernel built around the real one passes through: what a projection or a section asks, a
- *  boolean, and the kernel calls no fake stands in for (among them extrudeSheet, thicken and openEdges). */
-export function kernelReads(k: typeof kernel): Pick<
-  typeof kernel,
-  | "edgeCurve"
-  | "faceInside"
-  | "facesAmong"
-  | "faceGeometry"
-  | "section" | "sectionRegions"
-  | "silhouette"
-  | "boolean"
-  | "lumps"
-  | "faceSetTool"
-  | "meets"
-  | "distance"
-  | "faceSurfaces"
-  | "faceDescriptors"
-  | "edgeTopology"
-  | "facesShare"
-  | "signedDistances"
-  | "faceStays"
-  | "facesAt"
-  | "faceNormal"
-  | "edgePieces"
-  | "edgesAt"
-  | "edgeEnds"
-  | "faceNearest"
-  | "smoothFaces"
-  | "faceSlab"
-  | "wrap"
-  | "sweep"
-  | "sweepPath"
-  | "screwSweep"
-  | "primitive"
-  | "revolve"
-  | "extrudeSheet"
-  | "thicken"
-  | "openEdges"
-  | "readStep"
-  | "writeStep"
-  | "meshToSolid"
-  | "writeStepAssembly"
-  | "transform"
-  | "stitch"
-  | "unstitch"
-  | "reverseFaces"
-  | "offsetFaces"
-  | "patchRegions"
-  | "patchEdges"
-  | "trim"
-  | "untrim"
-  | "extend"
-  | "revolveProfiles"
-  | "revolveSheet"
-  | "sweepSheet"
-  | "loftProfiles"
-  | "loftSheet"
-  | "ruled"
-  | "blend"
-  | "boundaryLoop"
-  | "boundaryNetwork"
-  | "surfaceCorner"
-  | "chamfer"
-  | "fullRound"
-  | "split"
-  | "joinLumps"
-  | "memoryBytes"
-  | "holds"
-  | "shell"
-  | "fairFaces"
-  | "matchSurface"
-  | "triangles"
-  | "where"
-  | "draftFaces"
-> {
-  return {
-    edgeCurve: k.edgeCurve.bind(k),
-    faceInside: k.faceInside.bind(k),
-    facesAmong: k.facesAmong.bind(k),
-    faceGeometry: k.faceGeometry.bind(k),
-    section: k.section.bind(k),
-    sectionRegions: k.sectionRegions.bind(k),
-    silhouette: k.silhouette.bind(k),
-    boolean: k.boolean.bind(k),
-    lumps: k.lumps.bind(k),
-    faceSetTool: k.faceSetTool.bind(k),
-    meets: k.meets.bind(k),
-    triangles: k.triangles.bind(k),
-    where: k.where.bind(k),
-    draftFaces: k.draftFaces.bind(k),
-    distance: k.distance.bind(k),
-    faceSurfaces: k.faceSurfaces.bind(k),
-    faceDescriptors: k.faceDescriptors.bind(k),
-    edgeTopology: k.edgeTopology.bind(k),
-    facesShare: k.facesShare.bind(k),
-    signedDistances: k.signedDistances.bind(k),
-    faceStays: k.faceStays.bind(k),
-    facesAt: k.facesAt.bind(k),
-    faceNormal: k.faceNormal.bind(k),
-    edgePieces: k.edgePieces.bind(k),
-    edgesAt: k.edgesAt.bind(k),
-    edgeEnds: k.edgeEnds.bind(k),
-    faceNearest: k.faceNearest.bind(k),
-    smoothFaces: k.smoothFaces.bind(k),
-    faceSlab: k.faceSlab.bind(k),
-    wrap: k.wrap.bind(k),
-    sweep: k.sweep.bind(k),
-    sweepPath: k.sweepPath.bind(k),
-    screwSweep: k.screwSweep.bind(k),
-    primitive: k.primitive.bind(k),
-    revolve: k.revolve.bind(k),
-    extrudeSheet: k.extrudeSheet.bind(k),
-    thicken: k.thicken.bind(k),
-    openEdges: k.openEdges.bind(k),
-    readStep: k.readStep.bind(k),
-    writeStep: k.writeStep.bind(k),
-    meshToSolid: k.meshToSolid.bind(k),
-    writeStepAssembly: k.writeStepAssembly.bind(k),
-    transform: k.transform.bind(k),
-    stitch: k.stitch.bind(k),
-    unstitch: k.unstitch.bind(k),
-    reverseFaces: k.reverseFaces.bind(k),
-    offsetFaces: k.offsetFaces.bind(k),
-    patchRegions: k.patchRegions.bind(k),
-    patchEdges: k.patchEdges.bind(k),
-    trim: k.trim.bind(k),
-    untrim: k.untrim.bind(k),
-    revolveProfiles: k.revolveProfiles.bind(k),
-    revolveSheet: k.revolveSheet.bind(k),
-    sweepSheet: k.sweepSheet.bind(k),
-    loftProfiles: k.loftProfiles.bind(k),
-    loftSheet: k.loftSheet.bind(k),
-    ruled: k.ruled.bind(k),
-    blend: k.blend.bind(k),
-    boundaryLoop: k.boundaryLoop.bind(k),
-    boundaryNetwork: k.boundaryNetwork.bind(k),
-    surfaceCorner: k.surfaceCorner.bind(k),
-    chamfer: k.chamfer.bind(k),
-    fullRound: k.fullRound.bind(k),
-    split: k.split.bind(k),
-    joinLumps: k.joinLumps.bind(k),
-    memoryBytes: k.memoryBytes.bind(k),
-    holds: k.holds.bind(k),
-    shell: k.shell.bind(k),
-    fairFaces: k.fairFaces.bind(k),
-    matchSurface: k.matchSurface.bind(k),
-    extend: k.extend.bind(k),
-  };
-}
-
 /** The outline of the plan's bracket fixture (docs/plans/2026-11-21-agent-interface.md, stage 1 acceptance): an L of six
  *  points, 60 × 40 with legs 10 wide. */
 export const L_OUTLINE: [number, number][] = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
@@ -276,4 +129,17 @@ export function bracket(ops: DesignOps, o: { circle?: boolean } = {}): { sketch:
   must(ops.sketch.dimension({ entities: ["l5"], value: 10 }, meta(ops, "the short leg's end is 10")));
   if (o.circle !== false) must(ops.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(ops, "a bolt hole")));
   return { sketch };
+}
+
+/** The shared kernel with `standIns` for the operations they name: each answers in its place as `take` does. */
+export const standIn = (standIns: StandIns): Kernel => withStandIns(kernel, standIns);
+
+/** Notes the requests for `op` that the shared kernel gets from now on, until `end`. */
+export function requestsFor<O extends Op>(op: O): { readonly requests: RequestOf<O>[]; end(): void } {
+  const requests: RequestOf<O>[] = [], run = kernel.run.bind(kernel);
+  const spy = vi.spyOn(kernel, "run").mockImplementation(((request: KernelRequest, budget?: Budget) => {
+    if (request.op === op) requests.push(request as RequestOf<O>);
+    return run(request, budget);
+  }) as Kernel["run"]);
+  return { requests, end: () => spy.mockRestore() };
 }

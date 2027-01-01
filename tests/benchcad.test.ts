@@ -7,19 +7,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Body, GeometryKernel } from "../src/kernel/types.js";
+import type { Body, StepRead } from "../src/kernel/types.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { casesIn, CORE, describeCase, describeScorer, FIXTURES, MAX_CORE, OPTIONAL, readCase } from "./bench/checks.js";
 import { benchcadIou, exactIou, gridIou, readReference } from "./bench/score.js";
-import { box, kernel, solver, type BoxOptions } from "./support.js";
+import { box, kernel, solver, standIn, type BoxOptions } from "./support.js";
 
 describe("BenchCAD's core cases", () => {
   // Value: protects=parts NuoCAD did not design and their edits, exactly: volume, area, box, place, faces and edges
   // against BenchCAD's STEP files, and that an edit keeps every step building and every other face named;
   // fails_when=a command builds another shape than CadQuery does from the same dimensions, an amend or retract breaks a
   // later step, or a face loses its name; why_new=the recordings' golden files only hold what NuoCAD itself built;
-  // seam=the project file → LogPlayer → GeometryKernel.readStep and boolean; no_claim=how an agent would edit the part (B4).
+  // seam=the project file → LogPlayer → the kernel's readStep and boolean; no_claim=how an agent would edit the part (B4).
   for (const id of casesIn(CORE)) describeCase(CORE, id);
 });
 
@@ -77,15 +77,13 @@ describe("the BenchCAD scorer", () => {
   // fails on.
   it("refuses an IoU the sample points contradict", () => {
     // The intersection empty and the cuts taking nothing away: in agreement with each other, and wrong.
-    const blind = Object.create(kernel) as GeometryKernel;
-    blind.boolean = (operation, target) => ({ body: operation === "intersect" ? null : target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 });
+    const blind = standIn({ boolean: ({ operation, target }) => ({ body: operation === "intersect" ? null : target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 }) });
     expect(() => exactIou(blind, cube(0), cube(5))).toThrow(/the booleans are wrong/);
     // The intersection hands back its target, as if the two were one: the sample points send it to the cuts.
-    const same = Object.create(kernel) as GeometryKernel;
-    same.boolean = (operation, target, tools) => (operation === "intersect" ? { body: target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 } : kernel.boolean(operation, target, tools));
+    const same = standIn({ boolean: (request) => (request.operation === "intersect" ? { body: request.target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 } : kernel.take(request)) });
     expect(exactIou(same, cube(0), cube(5)).iou).toBeCloseTo(1 / 3, 9);
     // Two parts of equal volume, area, box and face count, 2% apart: a 1 mm square hole moved by 2 mm.
-    const holed = (x: number) => kernel.boolean("cut", { body: cube(0), faceRoles: [] }, [{ body: boxOf({ p0: [x, 4], p1: [x + 1, 5], distance: 10 }), faceRoles: [] }]).body!;
+    const holed = (x: number) => kernel.take({ op: "boolean", operation: "cut", target: { body: cube(0), faceRoles: [] }, tools: [{ body: boxOf({ p0: [x, 4], p1: [x + 1, 5], distance: 10 }), faceRoles: [] }] }).body!;
     expect(exactIou(same, holed(3), holed(5)).iou).toBeCloseTo(980 / 1000, 9);
   });
 
@@ -94,14 +92,12 @@ describe("the BenchCAD scorer", () => {
   // why_new=the booleans above agree with each other; seam=exactIou over a kernel with chosen booleans; no_claim=which
   // parts OCCT fails on.
   it("believes two booleans that agree, never one alone", () => {
-    const failing = (fails: (operation: string) => boolean) => {
-      const k = Object.create(kernel) as GeometryKernel;
-      k.boolean = (operation, target, tools) => {
-        if (fails(operation)) throw new Error("the kernel failed");
-        return kernel.boolean(operation, target, tools);
-      };
-      return k;
-    };
+    const failing = (fails: (operation: string) => boolean) => standIn({
+      boolean: (request) => {
+        if (fails(request.operation)) throw new Error("the kernel failed");
+        return kernel.take(request);
+      },
+    });
     const [a, half] = [cube(0), cube(5)];
     expect(exactIou(failing((o) => o === "intersect"), a, half).iou).toBeCloseTo(1 / 3, 9);
     expect(() => exactIou(failing((o) => o === "cut"), a, half)).toThrow(/disagree on the volume in common \([\d.]+ mm³\); by sample points the IoU is 0\.33/);
@@ -113,11 +109,11 @@ describe("the BenchCAD scorer", () => {
   // are all valid; seam=readReference over a kernel with a chosen STEP read; no_claim=how the kernel reads a STEP file.
   it("refuses a file that is not one closed solid", () => {
     const reading = (count: number, leftOut: number, measured: object = {}) => {
-      const k = Object.create(kernel) as GeometryKernel;
       const body = cube(0);
-      k.readStep = () => ({ shapes: Array.from({ length: count }, () => ({ body })), leftOut }) as unknown as ReturnType<GeometryKernel["readStep"]>;
-      k.measure = (b) => ({ ...kernel.measure(b), ...measured });
-      return k;
+      return standIn({
+        readStep: () => ({ shapes: Array.from({ length: count }, () => ({ body })), leftOut }) as unknown as StepRead,
+        measure: (request) => ({ ...kernel.take(request), ...measured }),
+      });
     };
     const bytes = new Uint8Array();
     // A case may say its part is several solids: exactly so many, and apart (two in one place join to one).

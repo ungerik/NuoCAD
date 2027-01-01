@@ -95,7 +95,7 @@ export const inspectSectionMeasure = defineCommand({
         // A body the plane misses is listed only when asked for by name.
         if (!regions.length && !named) continue;
         const sum = (k: "area_mm2" | "perimeter_mm") => regions.reduce((n, r) => n + r[k], 0);
-        bodies.push({ body: b.name, area_mm2: sum("area_mm2"), perimeter_mm: sum("perimeter_mm"), region_count: regions.length, regions });
+        bodies.push({ body: b.name, area_mm2: sum("area_mm2"), perimeter_mm: sum("perimeter_mm"), region_count: regions.length, regions: [...regions] });
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
         unmeasured.push({ body: b.name, reason: e.message });

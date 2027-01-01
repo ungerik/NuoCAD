@@ -18,7 +18,7 @@
 // The names an import gives its bodies follow upstream's `names: auto` (crates/engine/src/cmd/file.rs insert_step at the
 // same commit): a solid's own name where it is meaningful, else its product's, a placeholder (empty, a bare number, an
 // exporter's "translator" or "Open CASCADE" name) giving way. OCCT's reader keeps no names, so they are read from the text
-// by entity number, and the kernel says which entity each body came from (GeometryKernel.readStep).
+// by entity number, and the kernel says which entity each body came from (the kernel's readStep).
 
 /** The most bodies one file.insert_step brings: the most steps a builder may generate (cadops.ts MAX_GENERATED_STEPS,
  *  held equal by tests/step-import.test.ts), so a larger file is refused with its count rather than the builder's limit. */

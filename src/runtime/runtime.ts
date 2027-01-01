@@ -2,7 +2,8 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, DisplayTessellation, FaceSurface, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
 import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
@@ -116,7 +117,7 @@ export class CadRuntime {
   private untold: string | null = null;
 
   constructor(
-    private readonly kernel: GeometryKernel,
+    private readonly kernel: Kernel,
     private readonly solver: SketchSolver,
     private readonly options: OpsOptions = {},
   ) {
@@ -828,9 +829,9 @@ export class CadRuntime {
   }
 
   /** The surface of each face of `body` (cylinder walls for the Emboss handles, planes a basic solid is placed on); none when the kernel cannot read them. */
-  private surfacesOf(body: Body): FaceSurface[] {
+  private surfacesOf(body: Body): readonly FaceSurface[] {
     try {
-      return this.unlessItCrashes("faces", body, () => this.kernel.faceSurfaces(body));
+      return this.unlessItCrashes("faces", body, () => this.kernel.take({ op: "faceSurfaces", body }));
     } catch {
       return [];
     }
@@ -870,7 +871,7 @@ export class CadRuntime {
       const tolerance = this._ops.displayTolerance(body);
       let mesh: DisplayTessellation;
       try {
-        mesh = this.unlessItCrashes(`mesh ${tolerance}`, body, () => this.kernel.tessellate(body, "display", tolerance));
+        mesh = this.unlessItCrashes(`mesh ${tolerance}`, body, () => this.kernel.take({ op: "tessellate", body, purpose: "display", tolerance }));
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };

@@ -4,11 +4,11 @@
 // face-set-tool.test.ts. What NuoCAD adds: a face of a copy is named by the copy's place (step K5 of
 // docs/plans/2026-11-18-extensions-mesh-assemblies.md).
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../src/kernel/types.js";
 import type { EntityRef } from "../src/log/document.js";
 import { DesignOps, type OpResult } from "../src/ops/cadops.js";
-import { kernel, meta, must, reopened, solver } from "./support.js";
+import { kernel, meta, must, reopened, requestsFor, solver } from "./support.js";
 
 type P = Record<string, unknown>;
 const RECT = "solid.pattern.rectangular", RING = "solid.pattern.circular";
@@ -133,12 +133,12 @@ describe("a pattern of picked faces", () => {
     // The third pocket ends 80 mm from where the first begins.
     run(ops, RECT, { faces, dir1: [-1, 0, 0], count1: 3, distance1: "count_total", extent1: 80 });
     expect(volume(ops)).toBeCloseTo(144000 - 3 * 800, 3);
-    const spy = vi.spyOn(kernel, "faceSetTool");
+    const spy = requestsFor("faceSetTool");
     try {
       run(ops, "solid.box", { length: 5, width: 5, height: 5, corner: [100, 0, 0], name: "Apart" });
-      expect(spy).not.toHaveBeenCalled();
+      expect(spy.requests).toEqual([]);
     } finally {
-      spy.mockRestore();
+      spy.end();
     }
   });
 

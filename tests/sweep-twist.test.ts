@@ -3,6 +3,7 @@
 // tests' (crates/engine/tests/unit/cmd/sweep_options_tests.rs, crates/kernel-solidcore/src/sweep_path.rs and
 // smlib_sweeps.rs), or follow from them: a twist about the path leaves the volume at area × length.
 
+import type { AnswerOf, RequestOf } from "../src/kernel/kernel.js";
 import { describe, expect, it } from "vitest";
 import { twistMotion } from "../src/kernel/twist.js";
 import { DesignOps } from "../src/ops/cadops.js";
@@ -19,7 +20,7 @@ const state = (ops: DesignOps) => (ops as unknown as { state: ReplayState }).sta
 const built = (ops: DesignOps, body: string): Body => state(ops).bodies.get(body)!.body;
 const topology = (ops: DesignOps, body: string): Topology => state(ops).steps.find((s) => s.stepId === state(ops).bodies.get(body)!.step)!.topology!;
 /** The surface kinds of a body's faces: plane, cylinder, or OCCT's name of another. */
-const kinds = (ops: DesignOps, body: string) => kernel.faceSurfaces(built(ops, body)).map((f) => (f.kind === "other" ? f.type : f.kind));
+const kinds = (ops: DesignOps, body: string) => kernel.take({ op: "faceSurfaces", body: built(ops, body) }).map((f) => (f.kind === "other" ? f.type : f.kind));
 const roles = (ops: DesignOps, body: string) => topology(ops, body).faces.map((f) => f.role).sort();
 const near = (actual: number, wanted: number, within = 1e-6) => expect(Math.abs(actual - wanted) / wanted).toBeLessThan(within);
 /** The XZ plane with its y up world Z. */
@@ -58,7 +59,7 @@ function setup(ops = fresh()) {
 
 /** The points of a body's outline at height z, corner after corner (its walls cut by a level plane, each a curve). */
 function outlineAt(ops: DesignOps, body: string, z: number): Vec3[] {
-  return kernel.section(built(ops, body), { origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] })
+  return kernel.take({ op: "section", body: built(ops, body), frame: { origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } })
     .flatMap((c) => (c.kind === "line" || c.kind === "arc" ? [c.a, c.b] : c.kind === "other" ? [...c.points] : []));
 }
 /** How far a point lies turned about Z from `from`, in degrees. */
@@ -397,12 +398,12 @@ describe("solid.sweep with a twist", () => {
     const frame = (z: number) => ({ origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }) as const;
     const prism = (half: number, x: number, z: number, long: number, twist: number): RoledBody => {
       const corners = [[x - half, -half], [x + half, -half], [x + half, half], [x - half, half]] as [number, number][];
-      const made = kernel.sweepPath({ frame: frame(z), outer: { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) }, holes: [] }, { pieces: [{ kind: "line", from: [x, 0, z], to: [x, 0, z + long], curveId: "p" }] }, "perpendicular", twist);
+      const made = kernel.take({ op: "sweepPath", section: { frame: frame(z), outer: { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) }, holes: [] }, path: { pieces: [{ kind: "line", from: [x, 0, z], to: [x, 0, z + long], curveId: "p" }] }, orientation: "perpendicular", twist });
       return { body: made.body, faceRoles: made.topology.faces.map((f) => f.role) };
     };
-    const more = kernel.boolean("join", prism(0.05, 0, 400_000, 1, 0), [prism(0.001, 10, 400_000, 0.002, 0)]);
-    const whole = kernel.boolean("join", prism(0.05, 0, 0, 400_000, 90), [{ body: more.body!, faceRoles: more.topology!.faces.map((f) => f.role) }]);
-    near(kernel.measure(whole.body!).volume_mm3!, 4000.01);
+    const more = kernel.take({ op: "boolean", operation: "join", target: prism(0.05, 0, 400_000, 1, 0), tools: [prism(0.001, 10, 400_000, 0.002, 0)] });
+    const whole = kernel.take({ op: "boolean", operation: "join", target: prism(0.05, 0, 0, 400_000, 90), tools: [{ body: more.body!, faceRoles: more.topology!.faces.map((f) => f.role) }] });
+    near(kernel.take({ op: "measure", body: whole.body! }).volume_mm3!, 4000.01);
   }, 60_000);
 
   it("does not take a fault in a wall's triangles for a loss", () => {
@@ -449,10 +450,10 @@ describe("solid.sweep with a twist", () => {
     // The kernel runs for minutes on such a pair, or for ever. Uneven points turn the bar unevenly along the curve's parameter.
     const corners: [number, number][] = [[-5, -5], [5, -5], [5, 5], [-5, 5]], outer = { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
     const bar = (twist: number) => {
-      const made = kernel.sweepPath({ frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, outer, holes: [] }, { pieces: [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 5], [0, 0, 18], [0, 0, 40]], curveId: "b" }] }, "perpendicular", twist);
+      const made = kernel.take({ op: "sweepPath", section: { frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, outer, holes: [] }, path: { pieces: [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 5], [0, 0, 18], [0, 0, 40]], curveId: "b" }] }, orientation: "perpendicular", twist });
       return { body: made.body, faceRoles: made.topology.faces.map((f) => f.role) };
     };
-    expect(() => kernel.boolean("intersect", bar(224), [bar(-112)])).toThrow(/opposite hands/);
+    expect(() => kernel.take({ op: "boolean", operation: "intersect", target: bar(224), tools: [bar(-112)] })).toThrow(/opposite hands/);
   });
 
   it("joins a coil wound flush on a rod, which share a round wall", () => {
@@ -601,7 +602,7 @@ describe("solid.sweep with a twist", () => {
     must(ops.solid.extrude({ distance: 5, operation: "new", name: "Wavy" } as never, meta(ops, "a wavy disc")));
     const rim = topology(ops, "Wavy").edges.filter((e) => /\bend\b|\btop\b/.test(e.role));
     expect(rim.length).toBeGreaterThan(0);
-    for (const e of rim) expect(kernel.edgeCurve(built(ops, "Wavy"), e.midpoint)!.kind).toBe("other");
+    for (const e of rim) expect(kernel.take({ op: "edgeCurve", body: built(ops, "Wavy"), at: e.midpoint })!.kind).toBe("other");
   });
 
   it("has straight and round edges at its ends, which a sketch can project, with a twist as without", () => {
@@ -616,7 +617,7 @@ describe("solid.sweep with a twist", () => {
     const half = () => ops.sketch.arcCenterPoint({ center: [30, 0], start: [33, 0], end: [27, 0] } as never, meta(ops, "a half round"));
     sketch(ops, "Half", "XY", half, line(ops, [[27, 0], [33, 0]]));
     const d = must(ops.solid.sweep({ sketch: "Half", path_sketch: "P", path: [up], twist: 40, name: "Half" }, meta(ops, "half a rod")));
-    const curves = topology(ops, "Half").edges.filter((e) => e.role.startsWith("end|")).map((e) => kernel.edgeCurve(built(ops, "Half"), e.midpoint)!);
+    const curves = topology(ops, "Half").edges.filter((e) => e.role.startsWith("end|")).map((e) => kernel.take({ op: "edgeCurve", body: built(ops, "Half"), at: e.midpoint })!);
     expect(curves.map((c) => c.kind).sort()).toEqual(["arc", "line"]);
     for (const c of curves) if (c.kind === "arc") {
       expectClose(Math.hypot(c.a[0] - c.center[0], c.a[1] - c.center[1]), 3, 1e-6);
@@ -650,14 +651,14 @@ describe("twistMotion's paths in the kernel", () => {
 
   it("refuses a path that runs back by 0.004 mm between two of the places it is looked at", () => {
     const points: Vec3[] = [[0, 0, 0], [0, 0, 265.769140625], [0.0666666667, 0, 15.91328125], [0.2, 0, 250.432421875]];
-    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "parallel", 0.1)).toThrow(/crosses itself/);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: [{ kind: "bezier", points, curveId: "b" }] }, orientation: "parallel", twist: 0.1 })).toThrow(/crosses itself/);
   });
 
   it("refuses a path with a small loop between two far ends", () => {
     // It comes back to its own point at 0.5625 ± 0.035 of its parameter.
     const points: Vec3[] = [[0, 0, 0], [-1620, 0, 50561], [-1800, 0, 11122], [-540, 0, 41683]];
     const ends = corners.map(([x, y]): [number, number] => [x / 4, y / 4]), small = { segments: ends.map((from, i) => ({ kind: "line" as const, from, to: ends[(i + 1) % 4]!, curveId: `c${i}` })) };
-    expect(() => kernel.sweepPath({ frame, outer: small, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "perpendicular", 15)).toThrow(/crosses itself/);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer: small, holes: [] }, path: { pieces: [{ kind: "bezier", points, curveId: "b" }] }, orientation: "perpendicular", twist: 15 })).toThrow(/crosses itself/);
   });
 
   it("sees that a large disc turns back through itself close to where the path starts", () => {
@@ -665,7 +666,7 @@ describe("twistMotion's paths in the kernel", () => {
     const k = Math.SQRT1_2, disc = { segments: [{ kind: "circle" as const, center: [0, 1199.37] as [number, number], r: 1200, curveId: "c" }] };
     const leaning = { origin: [0, 0, 0], xDir: [k, 0, k], yDir: [0, 1, 0], normal: [-k, 0, k] } as const;
     const pieces: SpacePiece[] = [{ kind: "line", from: [0, 0, 0], to: [0, 0, 0.001], curveId: "p" }];
-    expect(() => kernel.sweepPath({ frame: leaning, outer: disc, holes: [] }, { pieces }, "perpendicular", 0.095)).toThrow(/crosses itself/);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame: leaning, outer: disc, holes: [] }, path: { pieces }, orientation: "perpendicular", twist: 0.095 })).toThrow(/crosses itself/);
   });
 
   it("gives each wall its name by where the plain sweep's lies, also where a tube's bend goes on in a short straight end", () => {
@@ -673,7 +674,7 @@ describe("twistMotion's paths in the kernel", () => {
     const end: Vec3 = [-20 + 20 * Math.cos(a), 0, 20 * Math.sin(a)], on: Vec3 = [end[0] - Math.sin(a), 0, end[2] + Math.cos(a)];
     const pieces: SpacePiece[] = [{ kind: "arc", center, x, y, radius: 20, start: 0, end: 240, curveId: "bend" }, { kind: "line", from: end, to: on, curveId: "short" }];
     const round = { segments: [{ kind: "circle" as const, center: [1, 0] as [number, number], r: 17, curveId: "c" }] };
-    const [plain, twisted] = [0, 0.01].map((twist) => kernel.sweepPath({ frame, outer: round, holes: [] }, { pieces }, "perpendicular", twist).topology.faces);
+    const [plain, twisted] = [0, 0.01].map((twist) => kernel.take({ op: "sweepPath", section: { frame, outer: round, holes: [] }, path: { pieces }, orientation: "perpendicular", twist }).topology.faces);
     expect(plain!.map((f) => f.role).sort()).toEqual(["end", "side:c", "side:c#2", "start"]);
     for (const f of plain!) {
       const same = twisted!.find((g) => g.role === f.role)!;
@@ -688,7 +689,7 @@ describe("twistMotion's paths in the kernel", () => {
       { kind: "line", from: [20, 0, 20], to: [40, 0, 20], curveId: "b" },
       { kind: "arc", center: [40, 20, 20], radius: 20, x: [0, -1, 0], y: [1, 0, 0], start: 0, end: 90, curveId: "c" }];
     const bored = { frame, outer, holes: [{ segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] }] };
-    const [plain, twisted] = [0, 0.01].map((twist) => kernel.sweepPath(bored, { pieces }, "perpendicular", twist).topology.faces) as [Topology["faces"], Topology["faces"]];
+    const [plain, twisted] = [0, 0.01].map((twist) => kernel.take({ op: "sweepPath", section: bored, path: { pieces }, orientation: "perpendicular", twist }).topology.faces) as [Topology["faces"], Topology["faces"]];
     expect(twisted.length).toBeGreaterThan(plain.length);
     const far = (f: { center: Vec3 }, g: { center: Vec3 }) => Math.hypot(...f.center.map((x, i) => x - g.center[i]!));
     for (const f of plain) {
@@ -704,8 +705,8 @@ describe("twistMotion's paths in the kernel", () => {
     for (let i = 0; i < 20000; i++) { const a = at(i / 20000), b = at((i + 1) / 20000); length += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); }
     const pieces: SpacePiece[] = [{ kind: "bezier", points, curveId: "b" }];
     for (const twist of [90, -720]) {
-      const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", twist);
-      near(kernel.measure(made.body).volume_mm3!, 16 * length, 1e-6);
+      const made = kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces }, orientation: "perpendicular", twist });
+      near(kernel.take({ op: "measure", body: made.body }).volume_mm3!, 16 * length, 1e-6);
       expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:c0", "side:c1", "side:c2", "side:c3", "start"]);
     }
   });
@@ -720,8 +721,8 @@ describe("twistMotion's paths in the kernel", () => {
       { kind: "line" as const, from: [12, 8] as const, to: [0, 8] as const, curveId: "c" },
       { kind: "arc" as const, from: [0, 8] as const, mid: [-8, 0] as const, to: [0, -8] as const, center: [0, 0] as const, ccw: true, curveId: "d" },
     ] };
-    expect(() => kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(10.5) }, "perpendicular", 10)).toThrow(/crosses itself/);
-    expect(kernel.sweepPath({ frame, outer: arch, holes: [] }, { pieces: bend(30) }, "perpendicular", 10).topology.faces).toHaveLength(6);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer: arch, holes: [] }, path: { pieces: bend(10.5) }, orientation: "perpendicular", twist: 10 })).toThrow(/crosses itself/);
+    expect(kernel.take({ op: "sweepPath", section: { frame, outer: arch, holes: [] }, path: { pieces: bend(30) }, orientation: "perpendicular", twist: 10 }).topology.faces).toHaveLength(6);
   });
 
   it("refuses two stretches of the sweep that run into each other, and builds a near miss", () => {
@@ -731,11 +732,11 @@ describe("twistMotion's paths in the kernel", () => {
       { kind: "arc", center: [15, 0, 60], x: [-1, 0, 0], y: [0, 0, 1], radius: 15, start: 0, end: 270, curveId: "p2" },
       { kind: "line", from: [15, 0, 45], to: [x, 0, 45], curveId: "p3" },
     ];
-    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(-20) }, "perpendicular", 90)).toThrow(/two stretches/);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: loop(-20) }, orientation: "perpendicular", twist: 90 })).toThrow(/two stretches/);
     // A round profile about the path too, which the twist does not change.
     const rod = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 2, curveId: "c" }] };
-    expect(() => kernel.sweepPath({ frame, outer: rod, holes: [] }, { pieces: loop(-20) }, "perpendicular", 90)).toThrow(/two stretches/);
-    near(kernel.measure(kernel.sweepPath({ frame, outer, holes: [] }, { pieces: loop(5) }, "perpendicular", 90).body).volume_mm3!, 16 * (70 + 22.5 * Math.PI));
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer: rod, holes: [] }, path: { pieces: loop(-20) }, orientation: "perpendicular", twist: 90 })).toThrow(/two stretches/);
+    near(kernel.take({ op: "measure", body: kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: loop(5) }, orientation: "perpendicular", twist: 90 }).body }).volume_mm3!, 16 * (70 + 22.5 * Math.PI));
   });
 
   it("sees a crossing on a path of a hundred pieces", () => {
@@ -748,13 +749,13 @@ describe("twistMotion's paths in the kernel", () => {
       { kind: "arc", center: [10, 0, 75], x: [0, 0, -1], y: [-1, 0, 0], radius: 30, start: 0, end: 90, curveId: "p4" },
       ...last,
     ];
-    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces }, "perpendicular", 90)).toThrow(/two stretches/);
+    expect(() => kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces }, orientation: "perpendicular", twist: 90 })).toThrow(/two stretches/);
   });
 
   it("gives each path piece a wall where the plain sweep of a bored bar has one flat side over both", () => {
     const pieces: SpacePiece[] = [...bend(20), { kind: "line", from: [20, 0, 20], to: [40, 0, 20], curveId: "q" }];
     const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
-    const names = (twist: number) => kernel.sweepPath({ frame, outer, holes: [bore] }, { pieces }, "perpendicular", twist).topology.faces.map((f) => f.role).filter((r) => r.startsWith("side:c")).sort();
+    const names = (twist: number) => kernel.take({ op: "sweepPath", section: { frame, outer, holes: [bore] }, path: { pieces }, orientation: "perpendicular", twist }).topology.faces.map((f) => f.role).filter((r) => r.startsWith("side:c")).sort();
     expect(names(0)).toEqual(["side:c0", "side:c1", "side:c1#2", "side:c2", "side:c3", "side:c3#2"]);
     expect(names(180)).toEqual([0, 1, 2, 3].flatMap((i) => [`side:c${i}`, `side:c${i}#2`]));
   });
@@ -762,15 +763,15 @@ describe("twistMotion's paths in the kernel", () => {
   it("carries a profile drawn at the far end of a bend back to the path's start untwisted (smlib_sweeps.rs at_path_start)", () => {
     // The square across the end of a quarter bend of radius 20, where the path runs towards +x.
     const far = { origin: [20, 0, 20], xDir: [0, 0, -1], yDir: [0, 1, 0], normal: [1, 0, 0] } as const;
-    const made = kernel.sweepPath({ frame: far, outer, holes: [] }, { pieces: bend(20) }, "perpendicular", 45);
-    near(kernel.measure(made.body).volume_mm3!, 160 * Math.PI);
+    const made = kernel.take({ op: "sweepPath", section: { frame: far, outer, holes: [] }, path: { pieces: bend(20) }, orientation: "perpendicular", twist: 45 });
+    near(kernel.take({ op: "measure", body: made.body }).volume_mm3!, 160 * Math.PI);
     const at = made.topology.vertices!.map((v) => v.point), has = (p: Vec3) => expect(Math.min(...at.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]))), p.join(", ")).toBeLessThan(1e-5);
     for (const [x, y] of corners) has([x, y, 0]);
     has([20, 0, 20 - Math.sqrt(8)]);
   });
 
   it("turns a profile carried parallel about the path's direction, not about its own normal", () => {
-    const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [{ kind: "line", from: [0, 0, 0], to: [10, 0, 20], curveId: "p" }] }, "parallel", 90);
+    const made = kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: [{ kind: "line", from: [0, 0, 0], to: [10, 0, 20], curveId: "p" }] }, orientation: "parallel", twist: 90 });
     // The corner (2, 2, 0) turned a quarter about (1, 0, 2)/√5, by Rodrigues' formula, and carried to the path's end.
     const k = [1 / Math.sqrt(5), 0, 2 / Math.sqrt(5)] as const, along = 2 * k[0];
     const wanted: Vec3 = [10 - 2 * k[2] + k[0] * along, 2 * k[2], 20 + 2 * k[0] + k[2] * along];
@@ -779,8 +780,8 @@ describe("twistMotion's paths in the kernel", () => {
 
   it("follows a weighted Bézier curve as the arc it is", () => {
     const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 0, 20]], weights: [1, Math.SQRT1_2, 1], curveId: "p" }];
-    const [curve, arc] = [pieces, bend(20)].map((p) => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: p }, "perpendicular", 90)) as [ReturnType<typeof kernel.sweepPath>, ReturnType<typeof kernel.sweepPath>];
-    near(kernel.measure(curve.body).volume_mm3!, 160 * Math.PI);
+    const [curve, arc] = [pieces, bend(20)].map((p) => kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: p }, orientation: "perpendicular", twist: 90 })) as [AnswerOf<RequestOf<"sweepPath">>, AnswerOf<RequestOf<"sweepPath">>];
+    near(kernel.take({ op: "measure", body: curve.body }).volume_mm3!, 160 * Math.PI);
     const wanted = arc.topology.vertices!.map((v) => v.point);
     for (const { point: q } of curve.topology.vertices!) expect(Math.min(...wanted.map((p) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])))).toBeLessThan(1e-5);
   });
@@ -788,7 +789,7 @@ describe("twistMotion's paths in the kernel", () => {
   it("ends at the whole angle where a heavy weight takes the curve through most of its length at once", () => {
     // A straight line, by weights that run through it in a hundredth of its parameter.
     const piece: SpacePiece = { kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [0, 0, 40]], weights: [1, 200, 1], curveId: "p" };
-    const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [piece] }, "perpendicular", 90);
+    const made = kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: [piece] }, orientation: "perpendicular", twist: 90 });
     for (const { point: q } of made.topology.vertices!) for (const x of [q[0], q[1]]) expect(Math.abs(Math.abs(x) - 2)).toBeLessThan(1e-6);
   });
 
@@ -803,11 +804,11 @@ describe("twistMotion's paths in the kernel", () => {
   it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {
     const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]], curveId: "b" }];
     const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
-    const volume = (holes: (typeof bore)[], orientation: "perpendicular" | { direction: Vec3 }) => kernel.measure(kernel.sweepPath({ frame, outer, holes }, { pieces }, orientation, 90).body).volume_mm3!;
+    const volume = (holes: (typeof bore)[], orientation: "perpendicular" | { direction: Vec3 }) => kernel.take({ op: "measure", body: kernel.take({ op: "sweepPath", section: { frame, outer, holes }, path: { pieces }, orientation, twist: 90 }).body }).volume_mm3!;
     near(volume([bore], { direction: [0, 1, 0] }), volume([], "perpendicular") * (1 - Math.PI / 16), 1e-5);
     // A round outline about the path too, whether or not a hole beside the middle shows the twist.
     const ring = (x: number, r: number) => ({ segments: [{ kind: "circle" as const, center: [x, 0] as const, r, curveId: `o${x}` }] }), rod = ring(0, 2);
-    const round = (holes: (typeof rod)[]) => kernel.measure(kernel.sweepPath({ frame, outer: rod, holes }, { pieces }, { direction: [0, 1, 0] }, 90).body).volume_mm3!;
+    const round = (holes: (typeof rod)[]) => kernel.take({ op: "measure", body: kernel.take({ op: "sweepPath", section: { frame, outer: rod, holes }, path: { pieces }, orientation: { direction: [0, 1, 0] }, twist: 90 }).body }).volume_mm3!;
     near(round([]), (volume([], "perpendicular") * Math.PI) / 4, 1e-5);
     // The hole beside the middle runs a little further or shorter than the path.
     near(round([ring(1, 0.3)]), (volume([], "perpendicular") * Math.PI * (4 - 0.09)) / 16, 1e-3);

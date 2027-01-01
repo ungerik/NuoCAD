@@ -8,7 +8,8 @@
 // profiles are the standards' basic ones: ISO 68-1 (60°) and ISO 228-1 (55°).
 
 import { add, cross, dot, normalize, scale, sub } from "../geom/vec3.js";
-import type { Body, FaceSurface, Frame, GeometryKernel, ProfileLoop, RoledBody, Vec2, Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, FaceSurface, Frame, ProfileLoop, RoledBody, Vec2, Vec3 } from "../kernel/types.js";
 import { KernelFailure, MIN_LENGTH_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { MAX_CUT_TURNS } from "./coil.js";
@@ -239,9 +240,9 @@ function wallFrame(w: Pick<ThreadWall, "origin" | "axis">): Frame {
   return { origin: w.origin, xDir, yDir: w.axis, normal: cross(xDir, w.axis) };
 }
 
-function ringBody(k: GeometryKernel, w: Pick<ThreadWall, "origin" | "axis">, r: Ring): { body: Body; roles: string[] } {
+function ringBody(k: Kernel, w: Pick<ThreadWall, "origin" | "axis">, r: Ring): { body: Body; roles: string[] } {
   const pts: [Vec2, string][] = [[[r.r0, r.z0], "low"], [[r.r1, r.z0], "outside"], [[r.r1, r.z1], "high"], [[r.r0, r.z1], "inside"]];
-  const made = k.revolve({ segments: pts.map(([from, curveId], i) => ({ kind: "line" as const, from, to: pts[(i + 1) % 4]![0], curveId })) }, wallFrame(w), { origin: [0, 0], direction: [0, 1] }, 360);
+  const made = k.take({ op: "revolve", section: { segments: pts.map(([from, curveId], i) => ({ kind: "line" as const, from, to: pts[(i + 1) % 4]![0], curveId })) }, frame: wallFrame(w), axis: { origin: [0, 0], direction: [0, 1] }, angle: 360 });
   const roles: string[] = [];
   for (const f of made.topology.faces) roles[f.index] = f.role.replace(/^side:/, "");
   return { body: made.body, roles };
@@ -271,7 +272,7 @@ function spanOn(s: FaceSurface, origin: Vec3, axis: Vec3, radius: number, tol: n
 
 /** The wall `surfaces[picked]` belongs to, or null when that face is no cylinder. Its pieces (a cross hole or a relief
  *  groove cuts a bore apart) count as one wall where nothing stands between them (upstream pieces_span). */
-export function threadWall(k: GeometryKernel, body: Body, surfaces: readonly FaceSurface[], picked: number): ThreadWall | null {
+export function threadWall(k: Kernel, body: Body, surfaces: readonly FaceSurface[], picked: number): ThreadWall | null {
   const s = surfaces[picked];
   if (s?.kind !== "cylinder") return null;
   const { origin, axis, radius } = s, internal = !s.convex;
@@ -285,13 +286,13 @@ export function threadWall(k: GeometryKernel, body: Body, surfaces: readonly Fac
   const clear = (z0: number, z1: number): boolean => {
     const e = Math.min(1e-4, (z1 - z0) / 4), er = Math.min(Math.max(radius * 1e-3, 1e-4), radius / 4);
     const at = { origin, axis };
-    if (internal) return !k.meets(body, ringBody(k, at, { r0: 0, r1: radius - er, z0: z0 + e, z1: z1 - e }).body);
-    if (k.meets(body, ringBody(k, at, { r0: radius + er, r1: radius + Math.max(radius / 4, 0.5), z0: z0 + e, z1: z1 - e }).body)) return false;
+    if (internal) return !k.take({ op: "meets", a: body, b: ringBody(k, at, { r0: 0, r1: radius - er, z0: z0 + e, z1: z1 - e }).body });
+    if (k.take({ op: "meets", a: body, b: ringBody(k, at, { r0: radius + er, r1: radius + Math.max(radius / 4, 0.5), z0: z0 + e, z1: z1 - e }).body })) return false;
     // Two shafts facing each other over a gap are two: one piece of the body must fill the core from end to end.
     const core = ringBody(k, at, { r0: 0, r1: radius - er, z0: z0 + e, z1: z1 - e });
-    const kept = k.boolean("intersect", { body, faceRoles: [] }, [{ body: core.body, faceRoles: core.roles }]);
+    const kept = k.take({ op: "boolean", operation: "intersect", target: { body, faceRoles: [] }, tools: [{ body: core.body, faceRoles: core.roles }] });
     if (!kept.body || kept.pieces !== 1) return false;
-    const zs = k.topology(kept.body).faces.map((f) => dot(sub(f.center, origin), axis));
+    const zs = k.take({ op: "topology", body: kept.body }).faces.map((f) => dot(sub(f.center, origin), axis));
     return Math.min(...zs) < z0 + 2 * e && Math.max(...zs) > z1 - 2 * e;
   };
   let i = merged.findIndex(([a, b]) => a <= s.along[0] + 1e-6 && b >= s.along[1] - 1e-6), j = i;
@@ -322,12 +323,12 @@ export interface ThreadAsk {
 }
 
 /** Where the thread runs on the wall and how its ends meet the part (upstream thread_on_in). A RangeError refuses. */
-export function planThread(k: GeometryKernel, body: Body, w: ThreadWall, g: ThreadGroove, ask: ThreadAsk): ThreadPlan {
+export function planThread(k: Kernel, body: Body, w: ThreadWall, g: ThreadGroove, ask: ThreadAsk): ThreadPlan {
   const P = g.pitch, e = P * 1e-3, lo = w.start, hi = w.end;
   // The radii a tool past an end sweeps: beyond the wall into the air, and the groove's own.
   const beyond: readonly [number, number] = w.internal ? [Math.max(0, Math.min(w.radius, g.crestR) - g.reach), w.radius] : [w.radius, Math.max(w.radius, g.crestR) + g.reach];
   const band: readonly [number, number] = [Math.min(w.radius, g.rootR, g.crestR), Math.max(w.radius, g.rootR, g.crestR)];
-  const material = ([r0, r1]: readonly [number, number], z0: number, z1: number) => r1 - r0 > 3 * e && k.meets(body, ringBody(k, w, { r0: r0 > 0 ? r0 + e : 0, r1: r1 - e, z0, z1 }).body);
+  const material = ([r0, r1]: readonly [number, number], z0: number, z1: number) => r1 - r0 > 3 * e && k.take({ op: "meets", a: body, b: ringBody(k, w, { r0: r0 > 0 ? r0 + e : 0, r1: r1 - e, z0, z1 }).body });
   const past = (side: 0 | 1, a: number, b: number): [number, number] => (side === 0 ? [lo - b, lo - a] : [hi + a, hi + b]);
   const known: (boolean | undefined)[] = [undefined, undefined];
   const free = (side: 0 | 1) => (known[side] ??= !material(beyond, ...past(side, e, 1.5 * P)) && !material(band, ...past(side, P, 1.5 * P)));
@@ -380,7 +381,7 @@ const AT_SIZE_MM = 1e-6;
 
 /** The target with the wall set to the groove's crest radius: a shaft turned down or a hole bored out by a ring, or filled
  *  in by one. The new wall keeps the old one's role `wallRole`; `own` names the ring's other faces. */
-export function sizedWall(k: GeometryKernel, target: RoledBody, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, wallRole: string, own: (role: string) => string, designation: string): RoledBody {
+export function sizedWall(k: Kernel, target: RoledBody, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, wallRole: string, own: (role: string) => string, designation: string): RoledBody {
   if (Math.abs(w.radius - g.crestR) <= AT_SIZE_MM) return target;
   const P = g.pitch, fills = w.internal ? g.crestR < w.radius : g.crestR > w.radius;
   const place = w.internal ? "hole" : "shaft", which = w.internal ? "minor" : "major";
@@ -393,11 +394,11 @@ export function sizedWall(k: GeometryKernel, target: RoledBody, w: ThreadWall, g
   const ring = ringBody(k, w, { r0, r1, z0: w.start - past(0), z1: w.end + past(1) });
   const wall = w.internal === fills ? "inside" : "outside";
   // A ring that fills a hole or turns a shaft down leaves its inner wall on the part, the others their outer one.
-  const made = k.boolean(fills ? "join" : "cut", target, [{ body: ring.body, faceRoles: ring.roles.map((r) => (r === wall ? wallRole : own(`sized:${r}`))) }]);
+  const made = k.take({ op: "boolean", operation: fills ? "join" : "cut", target, tools: [{ body: ring.body, faceRoles: ring.roles.map((r) => (r === wall ? wallRole : own(`sized:${r}`))) }] });
   // By volume, not by the number of solids: a body may stand in several pieces before the thread. The ring moves no more
   // than what lies between the two radii, and one that fills a whole wall no less.
-  const between = Math.PI * Math.abs(g.crestR ** 2 - w.radius ** 2), before = k.measure(target.body).volume_mm3 ?? 0;
-  const moved = made.body ? ((k.measure(made.body).volume_mm3 ?? 0) - before) * (fills ? 1 : -1) : 0;
+  const between = Math.PI * Math.abs(g.crestR ** 2 - w.radius ** 2), before = k.take({ op: "measure", body: target.body }).volume_mm3 ?? 0;
+  const moved = made.body ? ((k.take({ op: "measure", body: made.body }).volume_mm3 ?? 0) - before) * (fills ? 1 : -1) : 0;
   const most = between * (w.end - w.start + past(0) + past(1)), off = 1e-3 * most + 1e-6 * before;
   if (!made.body || moved <= 0 || moved > most + off || (fills && moved < most - off)) throw new RangeError(`the kernel could not set this ${show(2 * w.radius)} mm ${place} to ${show(2 * g.crestR)} mm, the ${designation} thread's ${which} diameter; make it that size where it is made, or make the thread cosmetic`);
   const faceRoles: string[] = [];
@@ -431,14 +432,14 @@ export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, star
  *  material beside the groove's run into the air). `own` names their faces: `root`, `lower` and `upper` (toward the
  *  wall's start and end), a turn after the first `#2` and on, a thread of several starts `start<n>:` before each. A
  *  RangeError refuses. */
-export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
+export function threadTools(k: Kernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
   const P = g.pitch, lead = P * starts, { loop, open } = grooveSection(g);
   const { from: s0, to: s1, turns: total } = threadRun(w, g, plan, starts);
   const frame = wallFrame(w), start = w.across ?? frame.xDir, dir = hand === "left" ? scale(w.axis, -1) : w.axis, base = add(w.origin, w.axis, s0);
   const tools: RoledBody[] = [];
   for (let j = 0; j < starts; j++) {
     const a = (2 * Math.PI * j) / starts, x = add(scale(start, Math.cos(a)), cross(w.axis, start), Math.sin(a));
-    const made = k.screwSweep(loop, { origin: base, xDir: x, yDir: w.axis, normal: cross(x, w.axis) }, { origin: base, direction: dir }, hand === "left" ? -lead : lead, (s1 - s0) / lead);
+    const made = k.take({ op: "screwSweep", section: loop, frame: { origin: base, xDir: x, yDir: w.axis, normal: cross(x, w.axis) }, axis: { origin: base, direction: dir }, pitch: hand === "left" ? -lead : lead, turns: (s1 - s0) / lead });
     const roles: string[] = [];
     for (const f of made.topology.faces) roles[f.index] = own(`${starts > 1 ? `start${j + 1}:` : ""}${f.role.replace(/^side:/, "")}`);
     let tool: RoledBody = { body: made.body, faceRoles: roles };
@@ -446,7 +447,7 @@ export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, p
       // What runs past a shoulder's plane is taken off, so that the cut leaves the shoulder whole.
       const reach = Math.max(open, g.rootR) + P;
       const slab = ringBody(k, w, { r0: 0, r1: reach, z0: plan.ends[0] === "shoulder" ? w.start : s0 - 2 * P, z1: plan.ends[1] === "shoulder" ? w.end : s1 + 2 * P });
-      const kept = k.boolean("intersect", tool, [{ body: slab.body, faceRoles: slab.roles.map((r) => own(`shoulder:${r}`)) }]);
+      const kept = k.take({ op: "boolean", operation: "intersect", target: tool, tools: [{ body: slab.body, faceRoles: slab.roles.map((r) => own(`shoulder:${r}`)) }] });
       if (!kept.body) throw new KernelFailure("thread", "the groove could not be cut down to the shoulder", `${show(total)} turns`);
       const names: string[] = [];
       for (const f of kept.topology.faces) names[f.index] = f.role;

@@ -1,7 +1,8 @@
-// The kernel's sweep along a path in space (GeometryKernel.sweepPath), against upstream's oracles in
+// The kernel's sweep along a path in space (the kernel's sweepPath), against upstream's oracles in
 // crates/kernel-solidcore/src/sweep_path.rs and smlib_sweeps_tests.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e; round
 // sharp corners, against the volumes upstream's app gives at 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
 
+import type { AnswerOf, RequestOf } from "../src/kernel/kernel.js";
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, SpacePiece, SweepSection, Vec3 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
@@ -18,24 +19,24 @@ const square = (h: number, id = "q"): ProfileLoop => {
   return { segments: c.map((p, i) => ({ kind: "line" as const, from: p, to: c[(i + 1) % 4]!, curveId: `${id}${i + 1}` })) };
 };
 const on = (frame: Frame, outer: ProfileLoop, holes: ProfileLoop[] = []): SweepSection => ({ frame, outer, holes });
-const volume = (b: ReturnType<typeof kernel.sweepPath>) => kernel.measure(b.body).volume_mm3!;
+const volume = (b: AnswerOf<RequestOf<"sweepPath">>) => kernel.take({ op: "measure", body: b.body }).volume_mm3!;
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
 
 describe("sweepPath", () => {
   it("sweeps a circle round an L with a mitred corner (SP:387 sweeps_along_3d_paths)", () => {
     const path = { pieces: [line([0, 0, 0], [0, 0, 20], "a"), line([0, 0, 20], [20, 0, 20], "b")] };
-    const made = kernel.sweepPath(on(XY, circle(2)), path, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(XY, circle(2)), path, orientation: "perpendicular" });
     expect(rel(volume(made), Math.PI * 4 * 40)).toBeLessThan(1e-9);
     const roles = made.topology.faces.map((f) => f.role).sort();
     expect(roles).toEqual(["end", "side:c", "side:c#2", "start"]);
-    const m = kernel.measure(made.body);
+    const m = kernel.take({ op: "measure", body: made.body });
     expect(m.bbox.min.map((x) => +x.toFixed(6))).toEqual([-2, -2, 0]);
     expect(m.bbox.max.map((x) => +x.toFixed(6))).toEqual([20, 2, 22]);
   });
 
   it("cuts the section's holes from it (SP:387: a ±3 square with a ±1 hole round the L)", () => {
     const path = { pieces: [line([0, 0, 0], [0, 0, 20]), line([0, 0, 20], [20, 0, 20])] };
-    const made = kernel.sweepPath(on(XY, square(3), [square(1, "h")]), path, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(XY, square(3), [square(1, "h")]), path, orientation: "perpendicular" });
     expect(rel(volume(made), 32 * 40)).toBeLessThan(1e-9);
     const roles = new Set(made.topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
     expect([...roles].sort()).toEqual(["end", "side:h1", "side:h2", "side:h3", "side:h4", "side:q1", "side:q2", "side:q3", "side:q4", "start"]);
@@ -44,14 +45,14 @@ describe("sweepPath", () => {
   it("follows an exact arc (4π·10π for a quarter of radius 20, upstream sketch_3d_frame_tests.rs:495)", () => {
     const arc: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 20, start: 0, end: 90, curveId: "a" };
     const frame: Frame = { origin: [20, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
-    const made = kernel.sweepPath(on(frame, circle(2)), { pieces: [arc] }, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(frame, circle(2)), path: { pieces: [arc] }, orientation: "perpendicular" });
     expect(rel(volume(made), 4 * Math.PI * 10 * Math.PI)).toBeLessThan(1e-6);
   });
 
   it("closes round a closed path with no caps (a torus, upstream tests.rs:5400)", () => {
     const ring: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 10, start: 0, end: 360, curveId: "r" };
     const frame: Frame = { origin: [10, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
-    const made = kernel.sweepPath(on(frame, circle(2)), { pieces: [ring] }, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(frame, circle(2)), path: { pieces: [ring] }, orientation: "perpendicular" });
     expect(rel(volume(made), 2 * Math.PI ** 2 * 10 * 4)).toBeLessThan(1e-6);
     expect(made.topology.faces.map((f) => f.role)).toEqual(["side:c"]);
   });
@@ -59,9 +60,9 @@ describe("sweepPath", () => {
   it("uses a section drawn part-way along the path where it lies (smlib_sweeps_tests.rs:726)", () => {
     const path = { pieces: [line([0, 0, 0], [0, 0, 20]), line([0, 0, 20], [20, 0, 20])] };
     const mid: Frame = { ...XY, origin: [0, 0, 10] };
-    const made = kernel.sweepPath(on(mid, circle(2)), path, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(mid, circle(2)), path, orientation: "perpendicular" });
     expect(rel(volume(made), Math.PI * 4 * 40)).toBeLessThan(1e-9);
-    expect(kernel.measure(made.body).bbox.min[2]).toBeCloseTo(0, 6);
+    expect(kernel.take({ op: "measure", body: made.body }).bbox.min[2]).toBeCloseTo(0, 6);
   });
 
   it("meets a slanted section at every mitre (SP:427 a_slanted_profile_meets_itself_at_every_mitre)", () => {
@@ -69,7 +70,7 @@ describe("sweepPath", () => {
     const pieces = points.slice(1).map((p, i) => line(points[i]!, p, `s${i}`));
     const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i]![0], p[2] - points[i]![2])), length = lengths.reduce((a, b) => a + b);
     // The section lies on XY, at a slant to the first piece.
-    const slant = 1 / lengths[0]!, made = kernel.sweepPath(on(XY, square(2)), { pieces }, "perpendicular");
+    const slant = 1 / lengths[0]!, made = kernel.take({ op: "sweepPath", section: on(XY, square(2)), path: { pieces }, orientation: "perpendicular" });
     expect(rel(volume(made), 16 * slant * length)).toBeLessThan(1e-6);
     const roles = made.topology.faces.map((f) => f.role);
     expect(roles.filter((r) => r === "start")).toHaveLength(1);
@@ -77,56 +78,56 @@ describe("sweepPath", () => {
     expect(roles.every((r) => r === "start" || r === "end" || r.startsWith("side:q"))).toBe(true);
     // Square to the path: the section's area times the path's length.
     const t = points[1]!, across: Frame = { origin: [0, 0, 0], xDir: [t[2] * slant, 0, -t[0] * slant], yDir: [0, 1, 0], normal: [t[0] * slant, 0, t[2] * slant] };
-    expect(rel(volume(kernel.sweepPath(on(across, square(2)), { pieces }, "perpendicular")), 16 * length)).toBeLessThan(1e-5);
+    expect(rel(volume(kernel.take({ op: "sweepPath", section: on(across, square(2)), path: { pieces }, orientation: "perpendicular" })), 16 * length)).toBeLessThan(1e-5);
   });
 
   it("keeps a parallel section square to its normal (orientation parallel, sweep_options_tests.rs:131)", () => {
-    const made = kernel.sweepPath(on(XY, square(5)), { pieces: [line([0, 0, 0], [20, 0, 40])] }, "parallel");
+    const made = kernel.take({ op: "sweepPath", section: on(XY, square(5)), path: { pieces: [line([0, 0, 0], [20, 0, 40])] }, orientation: "parallel" });
     expect(rel(volume(made), 4000)).toBeLessThan(1e-9);
-    const m = kernel.measure(made.body);
+    const m = kernel.take({ op: "measure", body: made.body });
     expect(m.bbox.min[2]).toBeCloseTo(0, 6);
     expect(m.bbox.max[2]).toBeCloseTo(40, 6);
     // Round a corner too: the section's area times the height.
-    const bent = kernel.sweepPath(on(XY, square(5)), { pieces: [line([0, 0, 0], [20, 0, 40], "a"), line([20, 0, 40], [0, 0, 80], "b")] }, "parallel");
+    const bent = kernel.take({ op: "sweepPath", section: on(XY, square(5)), path: { pieces: [line([0, 0, 0], [20, 0, 40], "a"), line([20, 0, 40], [0, 0, 80], "b")] }, orientation: "parallel" });
     expect(rel(volume(bent), 8000)).toBeLessThan(1e-9);
-    expect(kernel.measure(bent.body).bbox.max[2]).toBeCloseTo(80, 6);
+    expect(kernel.take({ op: "measure", body: bent.body }).bbox.max[2]).toBeCloseTo(80, 6);
   });
 
   it("refuses a parallel sweep along a path that turns into the section's plane (SP:557)", () => {
     const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: 90, curveId: "a" };
-    expect(() => kernel.sweepPath(on(XY, square(3)), { pieces: [quarter] }, "parallel")).toThrow(/kept parallel, the profile would lie along the sweep path/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(3)), path: { pieces: [quarter] }, orientation: "parallel" })).toThrow(/kept parallel, the profile would lie along the sweep path/);
     const eighth: SpacePiece = { ...quarter, end: 45 };
-    const made = kernel.sweepPath(on(XY, square(3)), { pieces: [eighth] }, "parallel");
+    const made = kernel.take({ op: "sweepPath", section: on(XY, square(3)), path: { pieces: [eighth] }, orientation: "parallel" });
     expect(rel(volume(made), 36 * 30 * Math.sin(Math.PI / 4))).toBeLessThan(5e-3);
   });
 
   it("follows a direction along a quarter circle (SP:590 direction_orientation_follows_the_vector)", () => {
     const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: 90, curveId: "a" };
-    const made = kernel.sweepPath(on(XY, square(3)), { pieces: [quarter] }, { direction: [0, 1, 0] });
+    const made = kernel.take({ op: "sweepPath", section: on(XY, square(3)), path: { pieces: [quarter] }, orientation: { direction: [0, 1, 0] } });
     expect(rel(volume(made), 36 * ((30 * Math.PI) / 2))).toBeLessThan(5e-3);
-    const m = kernel.measure(made.body);
+    const m = kernel.take({ op: "measure", body: made.body });
     expect(Math.max(Math.abs(m.bbox.min[1]), Math.abs(m.bbox.max[1]))).toBeLessThanOrEqual(3 + 1e-6);
-    expect(() => kernel.sweepPath(on(XY, square(3)), { pieces: [line([0, 0, 0], [0, 0, 40])] }, { direction: [0, 0, 1] })).toThrow(/runs along the orientation direction/);
-    expect(() => kernel.sweepPath(on(XY, square(3)), { pieces: [quarter] }, { direction: [0, 0, 0] })).toThrow(/non-zero vector/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(3)), path: { pieces: [line([0, 0, 0], [0, 0, 40])] }, orientation: { direction: [0, 0, 1] } })).toThrow(/runs along the orientation direction/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(3)), path: { pieces: [quarter] }, orientation: { direction: [0, 0, 0] } })).toThrow(/non-zero vector/);
   });
 
   it("follows a cubic Bézier piece (smlib_sweeps_tests.rs:647: a 4 × 4 square along a cubic on XZ)", () => {
     const cubic: SpacePiece = { kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 0, 20], [20, 0, 40]], curveId: "s" };
-    const made = kernel.sweepPath(on(XY, square(2)), { pieces: [cubic] }, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on(XY, square(2)), path: { pieces: [cubic] }, orientation: "perpendicular" });
     expect(rel(volume(made), 16 * 46.220575543)).toBeLessThan(1e-3);
   });
 
   it("refuses a section along the path where it starts, an empty path and a piece of no length", () => {
     const xz: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
-    expect(() => kernel.sweepPath(on(xz, square(2)), { pieces: [line([0, 0, 0], [0, 0, 20])] }, "perpendicular")).toThrow(/the profile lies along the path where the sweep starts/);
-    expect(() => kernel.sweepPath(on(XY, square(2)), { pieces: [] }, "perpendicular")).toThrow(KernelFailure);
-    expect(() => kernel.sweepPath(on(XY, square(2)), { pieces: [line([0, 0, 0], [0, 0, 0])] }, "perpendicular")).toThrow(/a path segment has no direction/);
-    expect(() => kernel.sweepPath(on(XY, square(2)), { pieces: [line([0, 0, 0], [0, 0, Number.NaN])] }, "perpendicular")).toThrow(/finite/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(xz, square(2)), path: { pieces: [line([0, 0, 0], [0, 0, 20])] }, orientation: "perpendicular" })).toThrow(/the profile lies along the path where the sweep starts/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(2)), path: { pieces: [] }, orientation: "perpendicular" })).toThrow(KernelFailure);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(2)), path: { pieces: [line([0, 0, 0], [0, 0, 0])] }, orientation: "perpendicular" })).toThrow(/a path segment has no direction/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, square(2)), path: { pieces: [line([0, 0, 0], [0, 0, Number.NaN])] }, orientation: "perpendicular" })).toThrow(/finite/);
   });
 
   it("names the walls with the section's own rule (a pipe's side and inner)", () => {
     const pipe: SweepSection = { frame: XY, outer: circle(5, "side"), holes: [circle(3, "inner")], wallRole: { before: "", after: "" } };
-    const made = kernel.sweepPath(pipe, { pieces: [line([0, 0, 0], [0, 0, 50])] }, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: pipe, path: { pieces: [line([0, 0, 0], [0, 0, 50])] }, orientation: "perpendicular" });
     expect(rel(volume(made), Math.PI * 16 * 50)).toBeLessThan(1e-9);
     expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "inner", "side", "start"]);
   });
@@ -178,20 +179,20 @@ describe("sweepPath round sharp corners", () => {
     ["a disc into a spline in space", on(XY, circle(6)), [...route([0, 0], [0, 4]), spline([0, 0, 4], [20, 0, 10], [40, 0, 40], [60, 10, 40])], 8632.42],
   ])("%s has upstream's volume", (_, section, pieces, want) => {
     // Upstream's are read to 0.01 mm³.
-    expect(Math.abs(volume(kernel.sweepPath(section, { pieces }, "perpendicular")) - want)).toBeLessThan(0.006 + 1e-6 * want);
+    expect(Math.abs(volume(kernel.take({ op: "sweepPath", section, path: { pieces }, orientation: "perpendicular" })) - want)).toBeLessThan(0.006 + 1e-6 * want);
   });
 
   it("names a part of a mitre's plane no other stretch covers, and the walls by the pieces of the path", () => {
-    const roles = (section: SweepSection, pieces: SpacePiece[]) => kernel.sweepPath(section, { pieces }, "perpendicular").topology.faces.map((f) => f.role).sort();
+    const roles = (section: SweepSection, pieces: SpacePiece[]) => kernel.take({ op: "sweepPath", section, path: { pieces }, orientation: "perpendicular" }).topology.faces.map((f) => f.role).sort();
     expect(roles(on(XY, circle(12)), zigzag)).toEqual(["end", "mitre", "side:c", "side:c#2", "side:c#3", "start"]);
     expect(roles(on(XY, circle(3)), zigzag)).toEqual(["end", "side:c", "side:c#2", "side:c#3", "start"]);
   });
 
   it("is the same body for a section drawn part-way along the path, and for a closed path from any place on it", () => {
     const mid: Frame = { ...XY, origin: [0, 0, 5] };
-    expect(rel(volume(kernel.sweepPath(on(mid, circle(12)), { pieces: zigzag }, "perpendicular")), 33385.54)).toBeLessThan(1e-6);
+    expect(rel(volume(kernel.take({ op: "sweepPath", section: on(mid, circle(12)), path: { pieces: zigzag }, orientation: "perpendicular" })), 33385.54)).toBeLessThan(1e-6);
     // From inside a leg, where no mitre parts the first stretch from the last: 34 + 30 + 34 + 30 long.
-    const ring = kernel.sweepPath(on(XY, circle(6)), { pieces: route([0, 0], [0, 4], [30, 4], [30, -30], [0, -30], [0, 0]) }, "perpendicular");
+    const ring = kernel.take({ op: "sweepPath", section: on(XY, circle(6)), path: { pieces: route([0, 0], [0, 4], [30, 4], [30, -30], [0, -30], [0, 0]) }, orientation: "perpendicular" });
     expect(rel(volume(ring), 36 * Math.PI * 128)).toBeLessThan(1e-6);
     expect(ring.topology.faces.map((f) => f.role).sort()).toEqual(["side:c", "side:c#2", "side:c#3", "side:c#4"]);
   });
@@ -210,7 +211,7 @@ describe("sweepPath round sharp corners", () => {
     ];
     for (const [frame, pieces] of starts) {
       for (const [r, bore] of [[6, 0], [19, 0], [19, 15]] as const) {
-        const made = kernel.sweepPath(on(frame, circle(r), bore ? [circle(bore, "h")] : []), { pieces }, "perpendicular");
+        const made = kernel.take({ op: "sweepPath", section: on(frame, circle(r), bore ? [circle(bore, "h")] : []), path: { pieces }, orientation: "perpendicular" });
         expect(rel(volume(made), Math.PI * (r * r - bore * bore) * long)).toBeLessThan(1e-6);
         expect(made.topology.faces.filter((f) => !f.role.startsWith("side:")).map((f) => f.role)).toEqual([]);
       }
@@ -222,7 +223,7 @@ describe("sweepPath round sharp corners", () => {
   it("carries a section drawn on a later leg back to the start", () => {
     for (const [w, want] of [[20, 3360], [10, 2280]] as const) {
       const down: Frame = { origin: [w, 0, 20], xDir: [-1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, -1] };
-      expect(rel(volume(kernel.sweepPath(on(down, rectangle(2, -5, 6, 5)), { pieces: route([0, 0], [0, 40], [w, 40], [w, 0]) }, "perpendicular")), want)).toBeLessThan(1e-6);
+      expect(rel(volume(kernel.take({ op: "sweepPath", section: on(down, rectangle(2, -5, 6, 5)), path: { pieces: route([0, 0], [0, 40], [w, 40], [w, 0]) }, orientation: "perpendicular" })), want)).toBeLessThan(1e-6);
     }
   });
 
@@ -230,7 +231,7 @@ describe("sweepPath round sharp corners", () => {
   // what two rods of radius 3 that cross square to each other share, 16/3·27. The bend makes that a little more than exact.
   it("counts a crossing in a bend once", () => {
     const pieces = route([0, 0], [0, 60], [20, 60], [20, 40], [[0, 20], [-20, 40]]), long = pieces.reduce((sum, p) => sum + pieceLength(p), 0);
-    expect(Math.abs(volume(kernel.sweepPath(on(XY, circle(3)), { pieces }, "perpendicular")) - (9 * Math.PI * long - 144))).toBeLessThan(2);
+    expect(Math.abs(volume(kernel.take({ op: "sweepPath", section: on(XY, circle(3)), path: { pieces }, orientation: "perpendicular" })) - (9 * Math.PI * long - 144))).toBeLessThan(2);
   });
 
   // A turn of less than 0.001 rad is no corner: 40 of them in a row bow the path 4 mm off the line between its ends.
@@ -238,14 +239,14 @@ describe("sweepPath round sharp corners", () => {
     const bow: Vec3[] = [[0, 0, 0]];
     for (let i = 0; i < 40; i++) bow.push([bow[i]![0] + 25 * Math.sin(9e-4 * i), 0, bow[i]![2] + 25 * Math.cos(9e-4 * i)]);
     const [x, , z] = bow[40]!, points: Vec3[] = [...bow, [x + 10, 0, z], [x + 4, 0, z + 22], [x + 40, 0, z + 3]];
-    const { faces } = kernel.sweepPath(on(XY, circle(12)), { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, "perpendicular").topology;
+    const { faces } = kernel.take({ op: "sweepPath", section: on(XY, circle(12)), path: { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, orientation: "perpendicular" }).topology;
     const middle = bow[20]!.map((v, k) => (v + bow[21]![k]!) / 2);
     expect(Math.min(...faces.map((f) => Math.hypot(...f.center.map((v, k) => v - middle[k]!))))).toBeLessThan(0.05);
   });
 
   it("a tube round a bend of 25 straight steps: section times length", () => {
     const step = Math.PI / 50, points: Vec3[] = [[0, 0, -30], ...Array.from({ length: 26 }, (_, i): Vec3 => [20 * (1 - Math.cos(step * i)), 0, 20 * Math.sin(step * i)])];
-    const made = kernel.sweepPath(on({ ...XY, origin: points[0]! }, circle(10), [circle(9, "h")]), { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, "perpendicular");
+    const made = kernel.take({ op: "sweepPath", section: on({ ...XY, origin: points[0]! }, circle(10), [circle(9, "h")]), path: { pieces: points.slice(1).map((p, i) => line(points[i]!, p)) }, orientation: "perpendicular" });
     expect(rel(volume(made), 19 * Math.PI * (30 + 25 * 40 * Math.sin(step / 2)))).toBeLessThan(1e-6);
   });
 
@@ -253,7 +254,7 @@ describe("sweepPath round sharp corners", () => {
     const back = spline([0, 0, 0], [20, 0, 40], [-20, 0, 40], [0, 0, 0]), l = Math.hypot(1, 2);
     const across: Frame = { origin: [0, 0, 0], xDir: [2 / l, 0, -1 / l], yDir: [0, 1, 0], normal: [1 / l, 0, 2 / l] };
     for (const [holes, area] of [[[], 2.25 * Math.PI], [[circle(1, "h")], 1.25 * Math.PI]] as const) {
-      const made = kernel.sweepPath(on(across, circle(1.5), [...holes]), { pieces: [back] }, "perpendicular");
+      const made = kernel.take({ op: "sweepPath", section: on(across, circle(1.5), [...holes]), path: { pieces: [back] }, orientation: "perpendicular" });
       // The path's length by 64 chords, a little short.
       expect(rel(volume(made), area * pieceLength(back))).toBeLessThan(2e-3);
       expect(made.topology.faces.some((f) => f.role === "start" || f.role === "end")).toBe(false);
@@ -281,14 +282,14 @@ describe("sweepPath round sharp corners", () => {
     ["a disc a fifth of a degree off square", 1.91 ** 2, 0.2, on(slanted(-0.2), circle(1.91)), intoArc(14.7, 1, 12.9, 69)],
   ])("%s goes round a corner of a few degrees into an arc", (_, r2, tilt, section, pieces) => {
     const long = pieces.reduce((sum, p) => sum + pieceLength(p), 0);
-    expect(rel(volume(kernel.sweepPath(section, { pieces }, "perpendicular")), Math.PI * r2 * Math.cos(tilt * (Math.PI / 180)) * long)).toBeLessThan(1e-5);
+    expect(rel(volume(kernel.take({ op: "sweepPath", section, path: { pieces }, orientation: "perpendicular" })), Math.PI * r2 * Math.cos(tilt * (Math.PI / 180)) * long)).toBeLessThan(1e-5);
   });
 
   // Such a body lies evenly about a line, and its walls are measured by an integration that refines until every moment is
   // right to a share of itself. A moment of zero took it seconds a body, at every rebuild of a design.
   it("measures a slanted disc round a corner: its volume, its middle, and without delay", () => {
     const leg = 12, turn = 80 * (Math.PI / 180), pieces = route([0, 0], [0, leg], [leg * Math.sin(turn), leg + leg * Math.cos(turn)]);
-    const { body } = kernel.sweepPath(on(slanted(30, 90), circle(1)), { pieces }, "perpendicular"), begun = performance.now(), m = kernel.measure(body);
+    const { body } = kernel.take({ op: "sweepPath", section: on(slanted(30, 90), circle(1)), path: { pieces }, orientation: "perpendicular" }), begun = performance.now(), m = kernel.take({ op: "measure", body });
     // Far from either: about 20 ms now, 4 s before.
     expect(performance.now() - begun).toBeLessThan(1500);
     expect(rel(m.volume_mm3!, Math.PI * Math.cos(Math.PI / 6) * 2 * leg)).toBeLessThan(1e-6);
@@ -300,12 +301,12 @@ describe("sweepPath round sharp corners", () => {
   });
 
   it("turns with a flat path when it is held toward a direction square to it", () => {
-    expect(rel(volume(kernel.sweepPath(on(XY, circle(12)), { pieces: zigzag }, { direction: [0, 1, 0] })), 33385.54)).toBeLessThan(1e-6);
+    expect(rel(volume(kernel.take({ op: "sweepPath", section: on(XY, circle(12)), path: { pieces: zigzag }, orientation: { direction: [0, 1, 0] } })), 33385.54)).toBeLessThan(1e-6);
   });
 
   it("refuses a path that turns back on itself and a section no leg has room for", () => {
-    expect(() => kernel.sweepPath(on(XY, circle(3)), { pieces: route([0, 0], [0, 40], [0.01, 0]) }, "perpendicular")).toThrow(/the path turns back on itself at a corner, at \(0, 0, 40\)/);
-    expect(() => kernel.sweepPath(on(XY, rectangle(12, -5, 14, 5)), { pieces: route([0, 0], [0, 40], [10, 40], [10, 0]) }, "perpendicular")).toThrow(/the corners of the path leave nothing of the sweep along its line at \(0, 0, 40\)/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, circle(3)), path: { pieces: route([0, 0], [0, 40], [0.01, 0]) }, orientation: "perpendicular" })).toThrow(/the path turns back on itself at a corner, at \(0, 0, 40\)/);
+    expect(() => kernel.take({ op: "sweepPath", section: on(XY, rectangle(12, -5, 14, 5)), path: { pieces: route([0, 0], [0, 40], [10, 40], [10, 0]) }, orientation: "perpendicular" })).toThrow(/the corners of the path leave nothing of the sweep along its line at \(0, 0, 40\)/);
   });
 });
 

@@ -8,7 +8,7 @@ import { type Frame, type RoledBody, type Topology, type Vec3 } from "../src/ker
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 const at = (origin: Vec3): Frame => ({ origin, xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
-const block = (origin: Vec3, size: Vec3) => kernel.primitive({ kind: "box", size }, at(origin));
+const block = (origin: Vec3, size: Vec3) => kernel.take({ op: "primitive", solid: { kind: "box", size }, frame: at(origin) });
 const roled = (x: { body: RoledBody["body"]; topology: Topology }): RoledBody => ({ body: x.body, faceRoles: x.topology.faces.map((f) => f.role) });
 /** The faces of `t` level at `z` that face up, by index. */
 const level = (t: Topology, z: number) => t.faces.filter((f) => f.normal[2] > 0.99 && Math.abs(f.center[2] - z) < 1e-6).map((f) => f.index);
@@ -19,21 +19,21 @@ describe("a face that stays through the steps between", () => {
   it("is the part that was on every body between, not material put back in its place", () => {
     const plate = block([0, 0, 0], [40, 20, 10]);
     const [top] = level(plate.topology, 10);
-    const cut = kernel.boolean("cut", roled(plate), [roled(block([0, 0, 9], [20, 20, 1]))]);
-    const joined = kernel.boolean("join", { body: cut.body!, faceRoles: cut.topology.faces.map((f) => f.role) }, [roled(block([5, 8, 9], [3, 3, 1]))]);
+    const cut = kernel.take({ op: "boolean", operation: "cut", target: roled(plate), tools: [roled(block([0, 0, 9], [20, 20, 1]))] });
+    const joined = kernel.take({ op: "boolean", operation: "join", target: { body: cut.body!, faceRoles: cut.topology.faces.map((f) => f.role) }, tools: [roled(block([5, 8, 9], [3, 3, 1]))] });
     const between = [{ body: cut.body!, faces: level(cut.topology, 10) }];
     expect(between[0]!.faces).toHaveLength(1);
     const now = level(joined.topology, 10);
     expect(now).toHaveLength(2);
     const [boss, half] = [...now].sort((a, b) => joined.topology.faces[a]!.center[0] - joined.topology.faces[b]!.center[0]) as [number, number];
     expectClose(joined.topology.faces[half]!.center, [30, 10, 10]);
-    expect(kernel.facesShare(joined.body!, boss, plate.body, top!)).toBe("same");
-    expect(kernel.faceStays(joined.body!, half, plate.body, top!, between)).toBe(true);
-    expect(kernel.faceStays(joined.body!, boss, plate.body, top!, between)).toBe(false);
+    expect(kernel.take({ op: "facesShare", a: joined.body!, face: boss, b: plate.body, other: top! })).toBe("same");
+    expect(kernel.take({ op: "faceStays", a: joined.body!, face: half, b: plate.body, other: top!, between })).toBe(true);
+    expect(kernel.take({ op: "faceStays", a: joined.body!, face: boss, b: plate.body, other: top!, between })).toBe(false);
     // With no body between, a part in common is enough.
-    expect(kernel.faceStays(joined.body!, boss, plate.body, top!, [])).toBe(true);
-    expect(() => kernel.faceStays(joined.body!, 99, plate.body, top!, [])).toThrow(expect.objectContaining({ name: "Error", operation: "faceStays", detail: "no such face", inputSummary: "face 99 of one body on faces of 1 others" }));
-    expect(() => kernel.faceStays(joined.body!, half, plate.body, 99, [])).toThrow("faceStays: no such face");
+    expect(kernel.take({ op: "faceStays", a: joined.body!, face: boss, b: plate.body, other: top!, between: [] })).toBe(true);
+    expect(() => kernel.take({ op: "faceStays", a: joined.body!, face: 99, b: plate.body, other: top!, between: [] })).toThrow(expect.objectContaining({ name: "Error", operation: "faceStays", detail: "no such face", inputSummary: "face 99 of one body on faces of 1 others" }));
+    expect(() => kernel.take({ op: "faceStays", a: joined.body!, face: half, b: plate.body, other: 99, between: [] })).toThrow("faceStays: no such face");
   });
 
   it("is lost to a gap measured from it once only such material is left", () => {

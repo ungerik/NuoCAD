@@ -29,23 +29,23 @@ describe("an assembly's STEP file", () => {
 describe("an assembly asked for as the app does", () => {
   it("takes no notice of what nothing places, broken numbers and another kernel's bodies included", async () => {
     const kernel = await openModule(), other = await openModule();
-    const [mine, its] = [kernel, other].map((k) => k.primitive({ kind: "box", size: [10, 10, 10] }, FLAT).body);
+    const [mine, its] = [kernel, other].map((k) => k.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT }).body);
     const part = { name: "Part", bodies: [{ name: "Block", body: mine! }], children: [] };
     const stray = { name: "Stray", bodies: [{ name: "Its", body: its! }], children: [{ product: -1, placement: [], name: "" }] };
-    expect(kernel.writeStepAssembly([part, stray], 0)).toContain("MANIFOLD_SOLID_BREP('Block'");
-    expect(() => kernel.writeStepAssembly([part, stray], 1)).toThrow(/a product is placed that is not in the list \(-1\)/);
+    expect(kernel.take({ op: "writeStepAssembly", products: [part, stray], root: 0 })).toContain("MANIFOLD_SOLID_BREP('Block'");
+    expect(() => kernel.take({ op: "writeStepAssembly", products: [part, stray], root: 1 })).toThrow(/a product is placed that is not in the list \(-1\)/);
   });
 });
 
 describe("the bodies a STEP file is written from", () => {
   it("stay as they were, to the byte", async () => {
     const kernel = await openModule();
-    const { body } = kernel.primitive({ kind: "box", size: [10, 20, 30] }, FLAT), was = kernel.writeBodies([body]);
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 20, 30] }, frame: FLAT }), was = kernel.writeBodies([body]);
     const look = { color: "#ff0000", opacity: 1 };
-    kernel.writeStep("Box", [{ name: "Box", body, look, faces: [[2, look]] }]);
+    kernel.take({ op: "writeStep", product: "Box", bodies: [{ name: "Box", body, look, faces: [[2, look]] }] });
     expect(kernel.writeBodies([body])).toEqual(was);
     const at = (x: number) => ({ product: 0, placement: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0], name: "Box" });
-    kernel.writeStepAssembly([{ name: "Box", bodies: [{ name: "Box", body }], children: [] }, { name: "Two", bodies: [], children: [at(0), at(50)] }], 1);
+    kernel.take({ op: "writeStepAssembly", products: [{ name: "Box", bodies: [{ name: "Box", body }], children: [] }, { name: "Two", bodies: [], children: [at(0), at(50)] }], root: 1 });
     expect(kernel.writeBodies([body])).toEqual(was);
   });
 });
@@ -53,8 +53,8 @@ describe("the bodies a STEP file is written from", () => {
 describe("one body twice in a STEP file", () => {
   it("is written under both names, the second without a coordinate of -0", async () => {
     const kernel = await openModule(), zero = { origin: [-0, -0, -0], xDir: [-1, -0, -0], yDir: [-0, -1, -0], normal: [-0, -0, 1] } as const;
-    const { body } = kernel.primitive({ kind: "cylinder", radius: 4, height: 30 }, zero);
-    const text = kernel.writeStep("Two", [{ name: "First", body }, { name: "Second", body }]);
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "cylinder", radius: 4, height: 30 }, frame: zero });
+    const text = kernel.take({ op: "writeStep", product: "Two", bodies: [{ name: "First", body }, { name: "Second", body }] });
     for (const name of ["First", "Second"]) expect(text).toContain(`MANIFOLD_SOLID_BREP('${name}'`);
     // Points in space, which have three numbers: those on a face, in its two parameters, are not moved.
     const [first, second] = text.split("MANIFOLD_SOLID_BREP('Second'").map((t) => [...t.matchAll(/CARTESIAN_POINT\('',\(([^,()]*,[^,()]*,[^,()]*)\)\)/g)].some((m) => /-0\.(,|$)/.test(m[1]!)));
@@ -64,7 +64,7 @@ describe("one body twice in a STEP file", () => {
 
 describe("a mesh in a STEP file", () => {
   it("is written also where the kernel holds it as a body, a face without a surface", async () => {
-    const kernel = await openModule(), text = kernel.writeStep("Mesh", [{ name: "Mesh", body: savedBody(kernel, "mesh_face") }]);
+    const kernel = await openModule(), text = kernel.take({ op: "writeStep", product: "Mesh", bodies: [{ name: "Mesh", body: savedBody(kernel, "mesh_face") }] });
     expect(text).toContain("TRIANGULATED_FACE");
     expect(text.replace(/\s/g, "")).toContain("((0.,0.,0.),(10.,0.,0.),(0.,10.,0.))");
   });
@@ -72,7 +72,7 @@ describe("a mesh in a STEP file", () => {
   it("is written with one form of zero", async () => {
     const kernel = await openModule();
     const body = meshBody({ positions: Float64Array.of(-0, 0, 0, 1, -0, 0, 0, 1, 0), indices: Uint32Array.of(0, 1, 2) });
-    const text = kernel.writeStep("Mesh", [{ name: "Mesh", body }]);
+    const text = kernel.take({ op: "writeStep", product: "Mesh", bodies: [{ name: "Mesh", body }] });
     expect(text.replace(/\s/g, "")).toContain("((0.,0.,0.),(1.,0.,0.),(0.,1.,0.))");
   });
 
@@ -83,7 +83,7 @@ describe("a mesh in a STEP file", () => {
     expect(text.split(triangle)).toHaveLength(2);
     for (const wrong of ["99", "0"]) {
       const broken = text.replace(triangle, triangle.replace("1", wrong));
-      expect(() => kernel.readStep(new TextEncoder().encode(broken), "z")).toThrow(/^readStep: the file is broken: a triangle names a point that its face has not/);
+      expect(() => kernel.take({ op: "readStep", file: new TextEncoder().encode(broken), up: "z", frame: "file" })).toThrow(/^readStep: the file is broken: a triangle names a point that its face has not/);
     }
   });
 });
@@ -100,7 +100,7 @@ describe("a solid from a mesh", () => {
     const kernel = await openModule();
     const tetrahedron = [0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2], flat = [4, 5, 6, 4, 6, 5];
     const positions = [0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10, 20, 0, 0, 21, 0, 0, 22, 0, 0];
-    const solid = (indices: number[]) => kernel.meshToSolid(meshBody({ positions: Float64Array.from(positions), indices: Uint32Array.from(indices) }), 0.01);
+    const solid = (indices: number[]) => kernel.take({ op: "meshToSolid", mesh: meshBody({ positions: Float64Array.from(positions), indices: Uint32Array.from(indices) }).mesh, tolerance: 0.01 });
     expect(() => solid([...tetrahedron, ...flat])).toThrow(/^meshToSolid: some triangles of the mesh enclose nothing/);
     expect(solid(tetrahedron).topology.faces).toHaveLength(4);
   });

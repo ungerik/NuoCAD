@@ -21,14 +21,15 @@
 //   sample spacing of a region does not count: surfaces pass through the tolerance at every region's edge.
 
 import { isMeshBody, type MeshBody } from "../kernel/meshbody.js";
-import { KernelFailure, type Body, type DisplayTessellation, type GeometryKernel, type Measures, type Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import { KernelFailure, type Body, type DisplayTessellation, type Measures, type Vec3 } from "../kernel/types.js";
 import { compareMeshes, enclosedVolume, inflated, joinedBox, MAX_SEARCH_WORK, ROUGH_WITHIN, treeOf, type Box, type CompareMesh, type MeshComparison, type MeshDeviation, type MeshRegion, type RegionSurface, type Side, type TriangleTree } from "../mesh/compare.js";
 import { meshFaces } from "../mesh/display.js";
 import { triangleCount } from "../mesh/trimesh.js";
 import type { EvidenceMesh } from "./replay.js";
 
 /** The parts of the kernel a comparison uses. */
-export type CompareKernel = Pick<GeometryKernel, "boolean" | "lumps" | "measure" | "tessellate" | "transform" | "faceSurfaces">;
+export type CompareKernel = Pick<Kernel, "take">;
 
 export interface CompareBodiesOptions {
   /** Distances up to this are agreement (mm). */
@@ -98,7 +99,7 @@ const trianglesOf = (t: { readonly indices: ArrayLike<number> }) => t.indices.le
 type FaceKind = "flat" | "straight" | "round" | "free";
 function faceKinds(kernel: CompareKernel, body: Body): FaceKind[] {
   if (isMeshBody(body)) return [];
-  return kernel.faceSurfaces(body).map((s) => (s.kind === "plane" ? "flat" : s.kind === "cylinder" || s.type === "CONE" ? "straight" : ROUND.has(s.type) ? "round" : "free"));
+  return kernel.take({ op: "faceSurfaces", body }).map((s) => (s.kind === "plane" ? "flat" : s.kind === "cylinder" || s.type === "CONE" ? "straight" : ROUND.has(s.type) ? "round" : "free"));
 }
 
 /** The furthest OCCT's meshes are taken to leave a surface, in chords: a sphere's was measured at 2.1 whatever the chord. */
@@ -164,7 +165,7 @@ function meshBoth(kernel: CompareKernel, bodies: readonly [Body, Body], given: r
   const kinds = bodies.map((b) => faceKinds(kernel, b));
   // The kernel's meshes are held in single precision: no closer than they can tell apart.
   const target = Math.max(want, size * 1e-6);
-  const mesh = (chord: number) => bodies.map((b, k) => given[k] ?? kernel.tessellate(b, "display", chord)) as unknown as [BodyMesh, BodyMesh];
+  const mesh = (chord: number) => bodies.map((b, k) => given[k] ?? kernel.take({ op: "tessellate", body: b, purpose: "display", tolerance: chord })) as unknown as [BodyMesh, BodyMesh];
   const on = (meshes: readonly BodyMesh[], which: (kind: string) => boolean) => meshes.reduce((n, m, k) => n + m.faces.reduce((s, f, i) => s + (which(kinds[k]![i] ?? "flat") ? f.count / 3 : 0), 0), 0);
   // The first chord is the same whatever the tolerance: MAX_CUT_FREEFORM counts on it.
   let chord = size / 500;
@@ -213,10 +214,10 @@ function together(p: Piece, q: Piece): Piece {
 
 /** The solids of `from` − `tool`, measured. A KernelFailure when the cut fails or one of them has no volume. */
 function cutPieces(kernel: CompareKernel, from: Body, tool: Body): Piece[] {
-  const made = kernel.boolean("cut", { body: from, faceRoles: [] }, [{ body: tool, faceRoles: [] }]);
+  const made = kernel.take({ op: "boolean", operation: "cut", target: { body: from, faceRoles: [] }, tools: [{ body: tool, faceRoles: [] }] });
   if (!made.body) return [];
-  return kernel.lumps(made.body).map((body) => {
-    const m = kernel.measure(body);
+  return kernel.take({ op: "lumps", body: made.body }).map((body) => {
+    const m = kernel.take({ op: "measure", body });
     if (m.volume_mm3 === null || !m.center_of_mass || !(m.volume_mm3 >= 0)) throw new KernelFailure("boolean", "a piece of the result encloses no volume", "a cut");
     return { volume: m.volume_mm3, center: m.center_of_mass, bbox: m.bbox, boxes: [m.bbox], bodies: [body] };
   }).filter((p) => p.volume > 0);
@@ -232,7 +233,7 @@ function farFrom(kernel: CompareKernel): FarFrom {
   return (p) => {
     const own = p.bodies.map((body, k) => {
       let t = trees.get(body);
-      if (!t) trees.set(body, (t = treeOf(kernel.tessellate(body, "display", Math.max(diagonal(p.boxes[k]!) * 2e-3, 1e-3)), search)));
+      if (!t) trees.set(body, (t = treeOf(kernel.take({ op: "tessellate", body, purpose: "display", tolerance: Math.max(diagonal(p.boxes[k]!) * 2e-3, 1e-3) }), search)));
       return t;
     });
     return (x, y, z) => own.reduce((d, t) => Math.min(d, t.nearest(x, y, z)), Infinity);
@@ -454,14 +455,14 @@ export function compareBodies(kernel: CompareKernel, a: Body, b: Body, o: Compar
   // A mesh body's triangles are known before anything is made of them.
   const held = [a, b].reduce((n, x) => n + (isMeshBody(x) ? triangleCount(x.mesh) : 0), 0);
   if (held > MAX_COMPARED_TRIANGLES) throw tooMany(held, "bodies' meshes have");
-  const measures = [kernel.measure(a), kernel.measure(b)] as const;
+  const measures = [kernel.take({ op: "measure", body: a }), kernel.take({ op: "measure", body: b })] as const;
   const all = joinedBox(measures[0].bbox, measures[1].bbox);
   // Compared about the middle of both, moved there by whole millimetres: the kernel's meshes are held in single precision,
   // too coarse far from the origin. Copies, so that the meshes the app draws stay as they are and the answer does not depend on how
   // a body was meshed before.
   const origin = all.min.map((x, k) => Math.round((x + all.max[k]!) / 2)) as unknown as Vec3;
   const near = [1, 0, 0, -origin[0], 0, 1, 0, -origin[1], 0, 0, 1, -origin[2]];
-  const bodies = [kernel.transform(a, near), kernel.transform(b, near)] as const;
+  const bodies = [kernel.take({ op: "transform", body: a, matrix: near }), kernel.take({ op: "transform", body: b, matrix: near })] as const;
   const own = [a, b].map((x, k) => (isMeshBody(x) ? ownMesh(x, bodies[k] as MeshBody) : null));
   let meshed = meshBoth(kernel, bodies, own, o.tolerance / 4, diagonal(all));
   const given = bodies.every(isMeshBody), freeform = meshed.freeform;
@@ -620,7 +621,7 @@ function evidenceOf(kernel: CompareKernel, p: Piece, origin: Vec3): EvidenceMesh
   const positions: number[] = [], indices: number[] = [];
   try {
     for (const body of p.bodies) {
-      const t = kernel.tessellate(body, "display", Math.max(diagonal(p.bbox) * 2e-3, 1e-3));
+      const t = kernel.take({ op: "tessellate", body, purpose: "display", tolerance: Math.max(diagonal(p.bbox) * 2e-3, 1e-3) });
       const first = positions.length / 3;
       t.positions.forEach((v, k) => positions.push(Math.round((v + origin[k % 3]!) * 1e4) / 1e4));
       t.indices.forEach((v) => indices.push(v + first));

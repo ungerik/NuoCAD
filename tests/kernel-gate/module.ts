@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ModuleSource, StartModule } from "../../src/kernel/client/instance.js";
+import { OPS } from "../../src/kernel/operations.js";
 import { initModuleKernel, type ModuleKernel } from "../../src/kernel/module.js";
 import type { SecondAdapter } from "./adapter.js";
-import { METHODS } from "./methods.js";
 
 export const MODULE_FOLDER = path.resolve(import.meta.dirname, "../..", process.env.NUOCAD_KERNEL_MODULE ?? "kernel/build/module");
 
@@ -39,5 +39,5 @@ export function disturbance(kernel: ModuleKernel): () => void {
 
 export async function openAdapter(): Promise<SecondAdapter> {
   const kernel = await openModule();
-  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}`, methods: METHODS, kernel, disturb: disturbance(kernel), emptyCall: () => kernel.instance.emptyCall() };
+  return { name: `NuoCAD's kernel module ${kernel.instance.build.id}`, ops: OPS, kernel, disturb: disturbance(kernel), emptyCall: () => kernel.instance.emptyCall() };
 }

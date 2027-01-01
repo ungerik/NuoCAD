@@ -5,9 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { DesignOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
-import type { GeometryKernel } from "../src/kernel/types.js";
 import type { ErrorBase } from "../src/ops/errors.js";
-import { box, expectClose, kernel, kernelReads, meta, must, refused, reopened, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, reopened, solver, standIn } from "./support.js";
 
 /** The open (or named) sketch as the UI draws it. */
 function view(ops: DesignOps, id?: string): SketchView {
@@ -158,7 +157,7 @@ describe("sketch.project", () => {
   // (the ring's area exact), and the bottom face, whose loops run the other way, lands on the same geometry (adds nothing);
   // the face is found though its centre lies in the hole (kernel FaceInfo.inside); fails_when=an arc whose normal faces
   // away is not reversed, or the face is looked up at its centre and reported gone; why_new=every face test so far has
-  // straight edges and no centred hole; seam=projectedGeometry.ts projectCurve arcs, GeometryKernel.faceInside; no_claim=arcs seen edge-on.
+  // straight edges and no centred hole; seam=projectedGeometry.ts projectCurve arcs, the kernel's faceInside; no_claim=arcs seen edge-on.
   it("projects a rounded face with a hole at its centre, either side alike", () => {
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a rounded plate")));
@@ -739,7 +738,7 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
   // after the edge it replaced, upstream F<feature>:blend(<edge>)), so they are taken as a sketch plane and a projection
   // reference, and a position number is not a role of it; fails_when=the fillet numbers its faces by position again, or a
   // reference to its round is refused; why_new=/ship review (outside voice), then the fillet's names (red team);
-  // seam=GeometryKernel.fillet names, cadops NAMED_STEPS; no_claim=a round OCCT splits in two.
+  // seam=the kernel's fillet names, cadops NAMED_STEPS; no_claim=a round OCCT splits in two.
   it("takes a fillet's faces and edges by their roles", () => {
     const ops = new DesignOps(kernel, solver);
     const { extrude } = plate(ops);
@@ -1021,16 +1020,11 @@ describe("sketch.intersect and sketch.include_3d", () => {
   // seam=projectedGeometry.ts readLink face; no_claim=a real kernel removing a face (a stub kernel stands in, as for a sketch on one).
   it("refuses to intersect a face a step before it removed, as gone", () => {
     const filleted = new WeakSet<object>();
-    const gone: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
-      measure: (b) => kernel.measure(b),
-      topology: (b) => kernel.topology(b),
-      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
+    const gone = standIn({
+      fillet: (request) => { const r = kernel.take(request); filleted.add(r.body); return r; },
       // The front face (y = 0) is gone from a filleted body.
-      faceGeometry: (b, at) => (filleted.has(b) && Math.abs(at[1]) < 1e-9 ? null : kernel.faceGeometry(b, at)),
-    };
+      faceGeometry: (request) => (filleted.has(request.body) && Math.abs(request.at[1]) < 1e-9 ? null : kernel.take(request)),
+    });
     const ops = new DesignOps(gone, solver);
     const { extrude } = plate(ops);
     must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l3|top" }], radius: 2 }, meta(ops, "round the back top edge")));
@@ -1122,16 +1116,11 @@ describe("a sketch on a face, and sketch.redefine", () => {
   // fillet a face away whole); no_claim=a face only split by a later step.
   it("makes a sketch on a face a step before it removed a conflict, which a rebind answers", () => {
     const filleted = new WeakSet<object>();
-    const gone: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
-      measure: (b) => kernel.measure(b),
-      topology: (b) => kernel.topology(b),
-      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
+    const gone = standIn({
+      fillet: (request) => { const r = kernel.take(request); filleted.add(r.body); return r; },
       // The front face (y = 0) is gone from a filleted body.
-      faceGeometry: (b, at) => (filleted.has(b) && Math.abs(at[1]) < 1e-9 ? null : kernel.faceGeometry(b, at)),
-    };
+      faceGeometry: (request) => (filleted.has(request.body) && Math.abs(request.at[1]) < 1e-9 ? null : kernel.take(request)),
+    });
     // Live: the sketch is refused as it lands, naming the faces still there.
     const live = new DesignOps(gone, solver);
     const { extrude } = plate(live);

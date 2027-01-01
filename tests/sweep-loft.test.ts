@@ -69,7 +69,7 @@ describe("solid.sweep", () => {
   // Value: protects=a profile carried along a straight and a bent path keeps its section (A·L), the path runs from its
   // end nearest the profile whichever way it was drawn, and the faces are named by the profile's curve with start and
   // end caps; fails_when=the path is followed from the far end or the faces lose their curve roles; why_new=T3 of the
-  // surfaces plan; seam=Replayer.sweep, GeometryKernel.sweepPath.
+  // surfaces plan; seam=Replayer.sweep, the kernel's sweepPath.
   it("carries a profile along a path", () => {
     const ops = new DesignOps(kernel, solver);
     const d = disc(ops);
@@ -148,7 +148,7 @@ describe("solid.sweep", () => {
   });
 });
 
-describe("GeometryKernel sweepSheet at a corner", () => {
+describe("Kernel sweepSheet at a corner", () => {
   // Value: protects=a path whose line meets its arc at a corner (a drag that broke their tangency) still sweeps into a
   // surface: OCCT's mitre fails there, so the sweep is built again with the curve carried round the corner as
   // transformed; fails_when=the fallback is dropped and such a path is refused as crossing itself; why_new=T3 (found recording the
@@ -166,16 +166,16 @@ describe("GeometryKernel sweepSheet at a corner", () => {
       { kind: "line" as const, from: [0, 0] as P2, to: e, curveId: "l" },
       { kind: "arc" as const, from: e, to: on(π / 4), center: c, mid: on(π / 8), ccw: true, curveId: "a" },
     ];
-    const made = kernel.sweepSheet([circle], yz, { frame: xy, segments }, { orientation: "perpendicular", faced: true, solid: false });
+    const made = kernel.take({ op: "sweepSheet", chains: [circle], frame: yz, path: { frame: xy, segments }, options: { orientation: "perpendicular", faced: true, solid: false } });
     // About the circle's length along the path's (10 + r·π/4), within the corner's few mm².
-    expectClose(kernel.measure(made.body).area_mm2, 2 * π * (Math.hypot(...e) + (r * π) / 4), 0.05);
+    expectClose(kernel.take({ op: "measure", body: made.body }).area_mm2, 2 * π * (Math.hypot(...e) + (r * π) / 4), 0.05);
   });
 });
 
 describe("surface.sweep", () => {
   // Value: protects=curves swept along a path make walls without caps (L·length), a closed curve an open tube that
   // stays a surface, and stays_surface false is refused when the shells do not close, nor a path bending too tight;
-  // fails_when=caps are added or the faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=GeometryKernel.sweepSheet.
+  // fails_when=caps are added or the faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=the kernel's sweepSheet.
   it("sweeps curves into a surface", () => {
     const ops = new DesignOps(kernel, solver);
     const wall = sketch(ops, "Wall", { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (o) => must(o.sketch.line({ points: [[0, 0], [2, 0]] }, meta(o, "a strip"))));
@@ -371,7 +371,7 @@ describe("solid.loft", () => {
   // Value: protects=a loft through two sections is ruled (a frustum), through three smooth, closes at a point section
   // in an apex, lofts each hole through and cuts it, and names its walls by the first section's curves; fails_when=two
   // sections are smoothed, the apex is lost, or holes fill in; why_new=T3; seam=Replayer.loftStep,
-  // GeometryKernel.loftProfiles.
+  // the kernel's loftProfiles.
   it("lofts through sections", () => {
     const ops = new DesignOps(kernel, solver);
     const square = (z: number, h: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-h, -h], p1: [h, h] }, meta(o, name))));
@@ -405,7 +405,7 @@ describe("solid.loft", () => {
   // rounded_rectangle_loft_refuses_..., a_loft_of_a_step_whose_corner_passes_the_wall_below_it_builds, ..._narrowing_to_
   // nearly_nothing_builds, a_loft_of_a_twisted_square_builds, with their volumes): refused as the loft lands or is edited,
   // while a saved one keeps opening with the words as a warning; fails_when=a groove whose sides cross builds in silence,
-  // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=GeometryKernel
+  // or a step, a twist or a narrow groove is refused; why_new=OCCT calls the crossed body valid; seam=Kernel
   // loftProfiles, Replayer.loftStep, refusedAsItLands; no_claim=curved walls that cross.
   it("refuses a loft whose walls cross between its sections, and no other", () => {
     type Section = (o: DesignOps) => unknown;
@@ -534,7 +534,7 @@ describe("a loft's picks in the log", () => {
 describe("surface.loft", () => {
   // Value: protects=a surface lofted through open chains is a ruled sheet between two, through closed ones an open tube
   // without caps that stays a surface, and open and closed sections together are refused; fails_when=caps are added or
-  // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=GeometryKernel.loftSheet.
+  // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=the kernel's loftSheet.
   it("lofts curves into a surface", () => {
     const ops = new DesignOps(kernel, solver);
     const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, name))));

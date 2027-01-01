@@ -33,7 +33,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
   /** What `measure` says of a body of the design, and the integration apart from it. */
   const both = (ops: DesignOps, name: string) => {
     const { body } = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!;
-    return { m: module.kernel.measure(body), gk: module.gaussKronrod(body) };
+    return { m: module.kernel.take({ op: "measure", body }), gk: module.gaussKronrod(body) };
   };
 
   it("agrees on a smooth loft, whose walls it integrates by fixed order", () => {
@@ -99,7 +99,7 @@ describe.skipIf(CHECKED_BUILD)("measure, beside OCCT's Gauss–Kronrod integrati
 
 describe.skipIf(CHECKED_BUILD)("what the module holds of OCCT", () => {
   it.each<PrimitiveSolid>([{ kind: "box", size: [3, 4, 5] }, { kind: "cylinder", radius: 2, height: 5 }, { kind: "sphere", radius: 3 }, { kind: "torus", major: 8, minor: 2 }])("is one shape for a $kind, and nothing once that is released", (solid) => {
-    const before = module.liveObjects(), { body } = module.kernel.primitive(solid, FLAT);
+    const before = module.liveObjects(), { body } = module.kernel.take({ op: "primitive", solid, frame: FLAT });
     expect(module.liveObjects()).toBe(before + 1);
     const { session, serial } = module.kernel.idOf(body);
     module.kernel.instance.release(session, serial);

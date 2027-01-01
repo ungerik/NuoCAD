@@ -248,7 +248,7 @@ An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groo
 the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
 (`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
 spline).
-A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` with a single revolved tool per hole
+A hole (`solid.hole`, 2026-12-18) cuts through the kernel's `boolean("cut")` with a single revolved tool per hole
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
@@ -652,7 +652,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
+- `Kernel` (`src/kernel/kernel.ts`; its operations in `src/kernel/operations.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
   tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
@@ -675,7 +675,7 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and f
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
 loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
-  takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
+  takes angles in degrees, while requests to the kernel take radians or degrees as typed in `kernel/api`
   and adapters convert. Names an operation gives are rules as data (`NameRule`: a text before the replaced name and one
   after it), never functions, and what a user should hear of a result is a `Notice` in its `notices` (2026-12-28).
   Implementation: `ModuleKernel` (`src/kernel/module.ts`), where every method is a request to NuoCAD's own kernel module

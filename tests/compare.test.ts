@@ -3,6 +3,7 @@
 // NuoCAD adds: bodies in every position to each other, a kernel whose cut is wrong, the limits on size, and pairs of
 // parts from the BenchCAD corpus whose volumes are known.
 
+import type { RequestOf } from "../src/kernel/kernel.js";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,7 +15,8 @@ import { compareBodies, MAX_CUT_FACES, MAX_CUT_FREEFORM, TRIANGLE_BUDGET } from 
 import { MAX_COMPONENT_DEPTH, MAX_COMPONENT_NAME } from "../src/ops/components.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { validate } from "../src/ops/schema.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { withStandIns } from "./kernel-gate/wrapped.js";
+import { box, expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 type P3 = [number, number, number];
 
@@ -64,11 +66,12 @@ const CRESCENT = (Math.PI * 2.5 ** 2 - 2 * 2.5 ** 2 * Math.acos(2 / 5) + (4 * 2.
 /** The kernel, its cuts passed through `cut`. */
 function cutting(cut: (made: BooleanResult, nth: number, target: BooleanResult["body"]) => BooleanResult): typeof kernel {
   let n = 0;
-  const boolean: typeof kernel.boolean = (operation, target, tools) => {
-    const made = kernel.boolean(operation, target, tools);
-    return operation === "cut" ? cut(made, n++, target.body) : made;
-  };
-  return Object.assign(Object.create(kernel) as typeof kernel, { boolean });
+  return standIn({
+    boolean: (request) => {
+      const made = kernel.take(request);
+      return request.operation === "cut" ? cut(made, n++, request.target.body) : made;
+    },
+  });
 }
 
 /** Two bodies compared by a kernel whose cuts pass through `cut`: the design is built by the real one. */
@@ -84,8 +87,7 @@ function compareBy(k: typeof kernel, ops: DesignOps, a: string, b: string, optio
 
 /** `k`, its display meshes passed through `mesh`. */
 function meshing(mesh: (t: DisplayTessellation) => DisplayTessellation, k = kernel): typeof kernel {
-  const tessellate = (body: Parameters<typeof kernel.tessellate>[0], _: "display", chord?: number) => mesh(k.tessellate(body, "display", chord));
-  return Object.assign(Object.create(k) as typeof kernel, { tessellate });
+  return withStandIns(k, { tessellate: (request) => mesh(k.take(request) as DisplayTessellation) });
 }
 
 /** A mesh without its flat top or underside: what a face the kernel could not mesh leaves. */
@@ -340,7 +342,7 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
   });
 
   it("refuses mesh bodies of too many triangles before it moves or meshes anything", () => {
-    const untouched = Object.assign(Object.create(kernel) as typeof kernel, {
+    const untouched = standIn({
       measure: () => { throw new Error("measured"); },
       transform: () => { throw new Error("moved"); },
       tessellate: () => { throw new Error("meshed"); },
@@ -350,8 +352,8 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
   });
 
   it("refuses, naming both bodies, when the kernel cannot read the faces it is to name", () => {
-    let topology: typeof kernel.topology = (body) => kernel.topology(body);
-    const ops = new DesignOps(Object.assign(Object.create(kernel) as typeof kernel, { topology: (body: Parameters<typeof kernel.topology>[0]) => topology(body) }), solver);
+    let topology = (request: RequestOf<"topology">) => kernel.take(request);
+    const ops = new DesignOps(standIn({ topology: (request) => topology(request) }), solver);
     block(ops, "A", [0, 0, 0], [40, 30, 10]);
     block(ops, "B", [0, 0, 1], [40, 30, 10]);
     topology = () => { throw new KernelFailure("topology", "a face could not be read", "1 body"); };
@@ -391,12 +393,12 @@ describe("inspect.compare: bodies the kernel cannot mesh well", () => {
       must(ops.solid.extrude({ distance: 10, name }, meta(ops, "a pin")));
     }
     let closer = 0;
-    const refined = (change: (t: DisplayTessellation) => DisplayTessellation) => Object.assign(Object.create(kernel) as typeof kernel, {
-      tessellate: (body: Parameters<typeof kernel.tessellate>[0], _: "display", chord: number) => {
-        const t = kernel.tessellate(body, "display", chord);
-        return chord < 0.0024 && t.positions.some((x) => x > 20.005) ? (closer++, change(t)) : t;
+    const refined = (change: (t: DisplayTessellation) => DisplayTessellation) => standIn({
+      tessellate: (request) => {
+        const t = kernel.take(request) as DisplayTessellation;
+        return request.tolerance < 0.0024 && t.positions.some((x) => x > 20.005) ? (closer++, change(t)) : t;
       },
-    }) as typeof kernel;
+    });
     const fails = (): DisplayTessellation => { throw new KernelFailure("tessellate", "out of memory", "1 body"); };
     for (const change of [(t: DisplayTessellation) => without("top", t), (t: DisplayTessellation) => ({ ...t, indices: new Uint32Array(3 * 1_100_000) }), fails]) {
       closer = 0;
@@ -622,13 +624,13 @@ describe("inspect.compare: what its first version got wrong", () => {
     combine(ops, "join", "Bosses", [30, 20, 10.001], [4, 5, 0.999]);
     const [right] = compareBy(kernel, ops, "Plain", "Bosses").regions;
     expect(right!.measuredBy).toBe("boolean");
-    const short = Object.assign(Object.create(kernel) as typeof kernel, {
-      measure: (b: Parameters<typeof kernel.measure>[0]) => {
-        const m = kernel.measure(b);
+    const short = standIn({
+      measure: (request) => {
+        const m = kernel.take(request);
         // Bodies are compared about their middle, x 20.
-        return m.volume_mm3! > 1000 ? m : { ...m, bbox: { ...m.bbox, max: [31 - 20, ...m.bbox.max.slice(1)] } };
+        return m.volume_mm3! > 1000 ? m : { ...m, bbox: { ...m.bbox, max: [31 - 20, m.bbox.max[1], m.bbox.max[2]] } };
       },
-    }) as typeof kernel;
+    });
     const { regions, warnings } = compareBy(short, ops, "Plain", "Bosses");
     expect(regions.map((r) => r.measuredBy)).toEqual(["sampled"]);
     expectClose([...regions[0]!.center!], [...right!.center!], 0.15);
@@ -991,8 +993,8 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
     const right = compareBy(kernel, ops, "A", "B", { tolerance: 1 });
     expect(right.regions.map((r) => r.measuredBy)).toEqual(["boolean", "boolean"]);
     for (const r of right.regions) expectClose(r.volume, 3000, 1e-6);
-    const whole = Object.assign(Object.create(kernel) as typeof kernel, { boolean: (_: string, target: { body: unknown }) => ({ body: target.body }) });
-    const wrong = compareBy(whole as typeof kernel, ops, "A", "B", { tolerance: 1 });
+    const whole = standIn({ boolean: ({ target }) => ({ body: target.body }) as BooleanResult });
+    const wrong = compareBy(whole, ops, "A", "B", { tolerance: 1 });
     expect(wrong.regions.map((r) => r.measuredBy)).toEqual(["sampled", "sampled"]);
     for (const r of wrong.regions) expectClose(r.volume, 3000, 30);
   });
@@ -1037,7 +1039,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
     expect(right.regions.length).toBeGreaterThan(0);
     expectClose(right.regions.reduce((v, r) => v + r.volume!, 0), 2 * 13 * 119 * 0.05 * 2, 1e-4);
     // Nor one that lost most of it: of its thirteen solids, only the first is left.
-    const one = (made: BooleanResult) => ({ ...made, body: kernel.lumps(made.body!)[0]! });
+    const one = (made: BooleanResult) => ({ ...made, body: kernel.take({ op: "lumps", body: made.body! })[0]! });
     for (const cut of [(made: BooleanResult, _: number, target: BooleanResult["body"]) => ({ ...made, body: target }), one]) {
       const wrong = compareWith(ops, "A", "B", cut);
       expect(wrong.regions.filter((r) => r.measuredBy === "boolean")).toEqual([]);
@@ -1053,12 +1055,12 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
     }
     must(ops.solid.move({ bodies: ["A", "B"], axis: [0, 0, 1], angle: 45 }, meta(ops, "turned")));
     // Of its solids, only the two at either end are left, which reach as far as all of them.
-    const ends = Object.assign(Object.create(kernel) as typeof kernel, {
-      lumps: (b: Parameters<typeof kernel.lumps>[0]) => {
-        const all = kernel.lumps(b).map((body) => ({ body, x: kernel.measure(body).bbox.min[0] })).sort((p, q) => p.x - q.x).map((p) => p.body);
+    const ends = standIn({
+      lumps: (request) => {
+        const all = kernel.take(request).map((body) => ({ body, x: kernel.take({ op: "measure", body }).bbox.min[0] })).sort((p, q) => p.x - q.x).map((p) => p.body);
         return all.length > 2 ? [all[0]!, all.at(-1)!] : all;
       },
-    }) as typeof kernel;
+    });
     const c = compareBy(ends, ops, "A", "B");
     expect(c.regions.filter((r) => r.measuredBy === "boolean")).toEqual([]);
     expect(c.warnings).toContainEqual(expect.stringContaining("does not have the volume the surfaces enclose"));
@@ -1068,8 +1070,8 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
     const ops = twoBoxes();
     combine(ops, "cut", "B", [10, 10, 9.5], [10, 8, 0.5]);
     const bodies = (ops as unknown as { state: { bodies: Map<string, { body: Parameters<typeof compareBodies>[1] }> } }).state.bodies;
-    const counted = Object.assign(Object.create(kernel) as typeof kernel, {
-      measure: (b: Parameters<typeof kernel.measure>[0]) => ({ ...kernel.measure(b), faces: MAX_CUT_FACES }),
+    const counted = standIn({
+      measure: (request) => ({ ...kernel.take(request), faces: MAX_CUT_FACES }),
       boolean: () => { throw new Error("cut"); },
     });
     const c = compareBodies(counted, bodies.get("A")!.body, bodies.get("B")!.body, { tolerance: 0.01, spacing: 0.5, maxPoints: 100_000, maxRegions: 50, measure: true, evidence: false });
@@ -1086,11 +1088,11 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
       const last = t.faces.at(-1)!, more = 3 * MAX_CUT_FREEFORM;
       return { ...t, indices: Uint32Array.from([...t.indices, ...new Array<number>(more).fill(t.indices[last.start]!)]), faces: [...t.faces.slice(0, -1), { ...last, count: last.count + more }] };
     });
-    const k = Object.assign(detailed, {
-      faceSurfaces: (b: Parameters<typeof kernel.faceSurfaces>[0]) => kernel.faceSurfaces(b).map((x) => ({ ...x, kind: "other", type: "BSPLINE_SURFACE" }) as never),
+    const k = withStandIns(detailed, {
+      faceSurfaces: (request) => kernel.take(request).map((x) => ({ ...x, kind: "other", type: "BSPLINE_SURFACE" }) as never),
       boolean: () => { throw new Error("cut"); },
     });
-    const c = compareBy(k as typeof kernel, ops, "A", "B");
+    const c = compareBy(k, ops, "A", "B");
     expect(c.regions[0]!.measuredBy).toBe("sampled");
     expectClose(c.regions[0]!.volume, 40, 0.01);
     expect(c.warnings).toEqual(["the bodies' free-form faces are too detailed for an exact cut in reasonable time: the regions' volumes are estimated by sampling"]);
@@ -1200,7 +1202,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
   it("numbers a mesh body's faces as it is drawn", () => {
     const ops = new DesignOps(kernel, solver);
     for (const [name, z] of [["Low", 10], ["High", 12]] as const) meshOf(ops, name, [[[0, 0, 0], [10, 10, z]]]);
-    const topOf = (name: string, z: number) => kernel.tessellate(ops.displayBodies().find((b) => b.name === name)!.body, "display").faces.findIndex((f) => Math.abs(f.center[2] - z) < 1e-6);
+    const topOf = (name: string, z: number) => kernel.take({ op: "tessellate", body: ops.displayBodies().find((b) => b.name === name)!.body, purpose: "display", tolerance: 0.01 }).faces.findIndex((f) => Math.abs(f.center[2] - z) < 1e-6);
     const r = compare(ops, { a: "Low", b: "High" });
     expect(r.regions).toHaveLength(1);
     expect(r.regions[0]!.faces_a[0]).toBe(topOf("Low", 10));
@@ -1220,7 +1222,7 @@ describe("inspect.compare: when the kernel's cut cannot be relied on", () => {
       const { asset } = must(ops.addAsset(new TextEncoder().encode([...corners, ...sides].join("\n"))));
       must(ops.execute("file.insert_mesh", { path: asset, name, units: "mm", gap: 0 }, meta(ops, "a prism")));
     }
-    const drawn = (name: string) => kernel.tessellate(ops.displayBodies().find((b) => b.name === name)!.body, "display").faces.length;
+    const drawn = (name: string) => kernel.take({ op: "tessellate", body: ops.displayBodies().find((b) => b.name === name)!.body, purpose: "display", tolerance: 0.01 }).faces.length;
     const r = compare(ops, { a: "Here", b: "There" });
     expect(new Set(r.regions.flatMap((g) => g.faces_a)).size).toBe(drawn("Here"));
     expect(new Set(r.regions.flatMap((g) => g.faces_b)).size).toBe(drawn("There"));

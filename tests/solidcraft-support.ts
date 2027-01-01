@@ -36,7 +36,7 @@ export async function converted(bytes: Uint8Array, by: SketchSolver = solver) {
   if (!read.ok) throw new Error(read.what);
   const ops = new DesignOps(kernel, by);
   const report = await convertSolidcraft(read.file, ops, kernel);
-  const measures = Object.fromEntries(ops.displayBodies().map((b) => [b.name, kernel.measure(b.body)]));
+  const measures = Object.fromEntries(ops.displayBodies().map((b) => [b.name, kernel.take({ op: "measure", body: b.body })]));
   const volumes = Object.fromEntries(Object.entries(measures).map(([name, m]) => [name, m.volume_mm3]));
   /** The steps by command, in order. */
   const steps = (command: string) => ops.getState().steps.filter((s) => s.command === command);

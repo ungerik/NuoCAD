@@ -29,7 +29,6 @@ on:
       - "src/kernel/meshbody.ts"
       - "src/kernel/module.ts"
       - "src/kernel/operations.ts"
-      - "src/kernel/requests.ts"
       - "src/kernel/types.ts"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"

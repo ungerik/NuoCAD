@@ -97,7 +97,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
   the extensions plan (the point-list loft is left; `solid.mirror` landed 2026-12-22; `solid.loft` and `solid.revolve` landed 2026-12-20 with
   slice T3 of the surfaces plan; extrude, fillet and the booleans exist: `solid.combine` and
-  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
+  the extrude's join, cut and intersect landed 2026-12-13, seam the kernel's `boolean`); K4 (`solid.hole`, landed
   2026-12-18 with both face-point and sketch-point placement); the extrude extents above; ~~M2 (`MeshBody`,
   `MeshSurface`)~~ **Done** 2026-12-20 (see "Mesh bodies: what the 2026-12-20 port left"). M4 (mesh export, `file.save_mesh`) is done for STL
   and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
@@ -502,7 +502,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Surfaces and thicken (the plan)
 
-- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, with join/cut/intersect through `GeometryKernel.boolean`, which landed 2026-12-13) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
+- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, with join/cut/intersect through the kernel's `boolean`, which landed 2026-12-13) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
 - **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
@@ -2425,7 +2425,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   depth, offsets and angle.
 - **Why:** Lettering on a knob with a flat cut, across a rounded edge, or on a domed lid.
 - **Context:** `src/ops/emboss.ts` (`planWrap`, `WallNotPorted`), `src/ops/replay.ts` (`embossOnWall`, `wrapOnWall`),
-  `GeometryKernel.wrap` and `faceSurfaces`' `holes` (`kernel/ops/src/sweeps/wrap.rs`, `surfaces.rs`), at `0d753a90`.
+  the kernel's `wrap` and `faceSurfaces`' `holes` (`kernel/ops/src/sweeps/wrap.rs`, `surfaces.rs`), at `0d753a90`.
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — A feature dialog's build ahead: what T-4536 has that NuoCAD does not

@@ -22,7 +22,7 @@ describe("solid.hole: oracle and analytic geometry", () => {
   // Value: protects=upstream oracle case 55-tapped-hole-cosmetic (40x30x15 block, M8x1.25 6H blind depth 12, 118 deg tip):
   // volume, area, COM, face count and cosmetic thread record; fails_when=tap drill diameter, drill-point cone, or cosmetic
   // thread metadata drifts from upstream; why_new=55's recipe uses solid.thread in upstream while NuoCAD models cosmetic
-  // tapped holes through solid.hole; seam=DesignOps.solid.hole -> Replayer.hole -> GeometryKernel.boolean; no_claim=modeled threads.
+  // tapped holes through solid.hole; seam=DesignOps.solid.hole -> Replayer.hole -> the kernel's boolean; no_claim=modeled threads.
   it("matches upstream oracle 55-tapped-hole-cosmetic to 1e-4 and records cosmetic thread metadata", () => {
     const ops = new DesignOps(kernel, solver);
     plate(ops, 40, 30, 15, "Block");
@@ -364,7 +364,7 @@ describe("solid.hole: sketch placement, face roles and downstream features", () 
 
   // Value: protects=hole faces and edges carry stable roles usable by downstream solid.fillet and sketch.create;
   // fails_when=solid.hole is missing from NAMED_STEPS or boolean drops hole face roles; why_new=single-boolean role contract;
-  // seam=GeometryKernel.boolean + NAMED_STEPS + solid.fillet + sketch.create; no_claim=none.
+  // seam=the kernel's boolean + NAMED_STEPS + solid.fillet + sketch.create; no_claim=none.
   it("supports downstream sketch on counterbore floor and fillet on hole rim edge", () => {
     const ops = new DesignOps(kernel, solver);
     const { extrude } = plate(ops, 50, 50, 20, "Block");

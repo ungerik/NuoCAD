@@ -380,7 +380,7 @@ describe("mesh.convert", () => {
   // Value: protects=decision 44: a closed mesh body becomes a solid of flat faces under its name, which booleans then
   // take; it is refused outside the mesh's component, for upstream's reconstruct, and on a body that is no longer a
   // mesh; fails_when=the solid gets another name or face count, a cut still refuses the converted body, or a second
-  // convert lands; why_new=mesh.convert is new; seam=cadops mesh.convert, GeometryKernel.meshToSolid; no_claim=a rename
+  // convert lands; why_new=mesh.convert is new; seam=cadops mesh.convert, the kernel's meshToSolid; no_claim=a rename
   // of the mesh before its conversion (convertBinding).
   it("rebuilds a closed mesh body as a solid that a cut then takes", () => {
     const { ops, asset } = withAsset(cubeStl(10, [5, 5, 5]));
@@ -567,7 +567,7 @@ describe("mesh bodies in STEP files", () => {
   // Value: protects=step M5: a mesh body goes out in a STEP file as AP242 tessellated geometry beside the exact solids,
   // and a STEP file's tessellated solid comes back in as a mesh body (not as a solid of OCCT's surface-less faces);
   // fails_when=a mesh body is left out of the export, written as a B-rep, or read back as a solid or with another volume;
-  // why_new=step M5; seam=GeometryKernel.writeStep and readStep through file.export_step and file.insert_step.
+  // why_new=step M5; seam=the kernel's writeStep and readStep through file.export_step and file.insert_step.
   it("writes a mesh body as a tessellated solid and reads it back as one", () => {
     const { ops, asset } = withAsset(cubeStl(10, [20, 0, 0]));
     must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));

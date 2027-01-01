@@ -6,7 +6,8 @@ import { framePoint } from "../geom/frame.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
 import { crashOf, restartsOf } from "../kernel/restarts.js";
-import type { GeometryKernel, Vec2 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Vec2 } from "../kernel/types.js";
 import { builtDesign, type DesignOps } from "../ops/cadops.js";
 import { unitInfo } from "../ops/expr.js";
 import { usableId, type InsertedConstraint, type InsertedCurve, type InsertedPoint } from "../sketch/insertGeometry.js";
@@ -58,7 +59,7 @@ const TELL_EVERY = 500;
 
 /** Builds the design of `file` on `ops`, a new empty document. Waits only where the solver did not take a sketch.
  *  `progress` hears of a long conversion now and then: how many of the file's features are done. */
-export async function convertSolidcraft(file: SolidcraftFile, ops: DesignOps, kernel: GeometryKernel, progress?: (done: number, features: number) => void): Promise<SolidcraftReport> {
+export async function convertSolidcraft(file: SolidcraftFile, ops: DesignOps, kernel: Kernel, progress?: (done: number, features: number) => void): Promise<SolidcraftReport> {
   const c = new Context(file, ops, kernel);
   const leftOut: LeftOutEntry[] = [];
   const leave = (feature: string, type: string, why: string) => void leftOut.push({ feature, type, why });

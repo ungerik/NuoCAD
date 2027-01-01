@@ -172,10 +172,10 @@ export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: 
     const { value, history } = result;
     return { op, value: op.startsWith("writeStep") ? written(value as Uint8Array) : value, history };
   });
-  const cube: { body: Body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+  const cube: { body: Body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
   let said = "";
   try {
-    kernel.fillet(cube.body, "all", 50);
+    kernel.take({ op: "fillet", body: cube.body, edges: "all", radius: 50 });
   } catch (e) {
     said = (e as Error).message;
   }

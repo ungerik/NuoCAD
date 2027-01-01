@@ -100,12 +100,12 @@ describe("bodies that nothing holds", () => {
 
   it("leave those of another runtime, and those made for none, on the same kernel", async () => {
     const { kernel, rt, execute } = await start(), other = new CadRuntime(kernel, solver);
-    const own = kernel.primitive({ kind: "box", size: [1, 2, 3] }, { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }).body;
+    const own = kernel.take({ op: "primitive", solid: { kind: "box", size: [1, 2, 3] }, frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } }).body;
     execute("solid.box", { length: 20, width: 20, height: 10, corner: [0, 0, 0] });
     other.handle({ kind: "new" });
     rt.handle({ kind: "new" });
     other.tidy(true);
-    expect(kernel.measure(own).volume_mm3).toBeCloseTo(6);
+    expect(kernel.take({ op: "measure", body: own }).volume_mm3).toBeCloseTo(6);
   });
 });
 
