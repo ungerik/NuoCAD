@@ -1,6 +1,7 @@
 name: docs-check
 
-# The check lane on every pull request. A push to main gets the same checks from deploy.yml, before its release.
+# The check lane on every pull request. A push to main gets the same checks from deploy.yml before its
+# release, unless they passed here for the same files (scripts/checked-already.sh).
 on:
   pull_request:
 

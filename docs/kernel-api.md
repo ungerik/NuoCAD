@@ -344,8 +344,13 @@ runtime take only a published module, because they link its release as the place
 The site has the source archive among its own too (`fetch.sh --source`). Tests need none: `kernel-module.yml` gets the
 published module for a run or, where there is none, builds it once and hands it to the run's jobs in the cache.
 
-So a pull request that changes the module is checked without publishing anything. After its merge the deployment stops at
-"the kernel module of these sources is not published". Publish from `main` as above, then re-run the failed jobs.
+So a pull request that changes the module is checked without publishing anything. After its merge the deployment waits up to 15
+minutes for the module: publish it from `main` as above, at once. Later than that, the deployment has stopped at "the kernel
+module of these sources is not published": publish it, then re-run the failed jobs.
+
+The module comes out a few bytes different on another machine (three modules compared, 2027-01-01). So after such a merge the
+deployment runs the full checks again, on the published one; after other merges it skips them when they passed on the pull
+request for the same files and the same module.
 
 The module has no line of its own in `licenses/sources.txt`. That file is in the source archive, so a line with the archive's
 hash would change the archive it names. The app names the module's release by the module's name instead.

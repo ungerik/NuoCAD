@@ -99,8 +99,10 @@ No step here departs from a decided section.
 
 ### EL4 in more detail: hosting and licences
 
-- **Where downloads live.** Only GitHub Releases of `ungerik/NuoCAD`: the assets of a version tag's release, which the
-  release workflow creates as a draft, fills, and then publishes. electron-updater reads the same releases (EL5).
+- **Where downloads live.** Only GitHub Releases of `ungerik/NuoCAD`: the assets of a version tag's release, which
+  `.github/workflows/publish.yml` publishes with the package and `.github/workflows/desktop.yml` then fills with the desktop
+  files (marking it as the latest once all of them are up; built first in one release workflow below). electron-updater reads
+  the same releases (EL5).
 - **LGPL 2.1 §6.** The app conveys OCCT (through replicad-opencascadejs) and PlaneGCS as WASM, as nuocad.com does.
   Since the download sits on GitHub Releases, the `lgpl-sources-<hash>` release of the same repository is §6(d)'s
   "equivalent access to copy the above specified materials from the same place". So the desktop build carries the
@@ -123,6 +125,9 @@ No step here departs from a decided section.
   one archives' release, and a library update starts a new one. Every release whose files can still be downloaded
   keeps its archives' release up, not only the latest. The desktop build never uses `build:distribution`, which would
   put the archives beside the app (§6(a)) and make each download far bigger.
+- **Since 2027-01-01 the desktop app has a workflow of its own** *(Owner)*, `.github/workflows/desktop.yml`, which starts once the
+  version is published with its package; `docs/release.md`, "What the merge does", says how and why. What follows is how it was
+  built first, in one release workflow.
 - **The release workflow** (`.github/workflows/release.yml`): for each version, called by `deploy.yml` when
   a pull request is merged (`docs/release.md`), or on a version tag, the package check and one desktop job
   per system (`macos-15`, `windows-latest`, `ubuntu-latest`, each running `bun run package:desktop --<system>

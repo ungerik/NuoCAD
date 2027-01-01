@@ -1,12 +1,12 @@
 # NuoCAD Desktop Reference
 
-Technical specification for NuoCAD's Electron desktop edition (`src/electron/`, `scripts/electron-package.ts`, `.github/workflows/release.yml`). It wraps the same browser CAD application (`dist/app`) in a sandboxed Electron window with a main-process compute host, a local MCP listener, automatic updates, and `.nuocad` file associations.
+Technical specification for NuoCAD's Electron desktop edition (`src/electron/`, `scripts/electron-package.ts`, `.github/workflows/desktop.yml`). It wraps the same browser CAD application (`dist/app`) in a sandboxed Electron window with a main-process compute host, a local MCP listener, automatic updates, and `.nuocad` file associations.
 
 For conceptual background and security trade-offs, see the [Desktop Architecture & Security Explanation](explanation.md). For step-by-step tasks, see the [Desktop How-To Guides](howto.md) or the [Getting Started Tutorial](tutorial.md).
 
 ## Platforms and Release Assets
 
-The release workflow (`.github/workflows/release.yml`) builds one installer per platform on GitHub-hosted runners and publishes version-free asset names to GitHub Releases so `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>` always resolves to the newest release (`src/ui/desktop.ts`).
+The desktop workflow (`.github/workflows/desktop.yml`) builds one installer per platform on GitHub-hosted runners and puts them on the version's GitHub release under version-free asset names, then marks that release as the latest when it is the highest version with all of them, so `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>` always resolves to the newest release that has them (`src/ui/desktop.ts`).
 
 | Platform | Architecture | Installer / Package | Update Assets | Runner | Signing |
 |---|---|---|---|---|---|
@@ -83,7 +83,7 @@ Exit codes: `0` success, `1` check failed or trust cancelled, `2` usage error, `
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | `scripts/electron-package.ts` (macOS) | Base64-encoded Developer ID `.p12` certificate and password. When set, enables `hardenedRuntime: true`, `forceCodeSigning: true`, notarization, and `"install"` update mode. Empty strings are stripped. |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `scripts/electron-package.ts` (macOS) | App Store Connect API `.p8` key file path, Key ID, and Issuer ID for notarization. |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | `scripts/electron-package.ts` (macOS) | Alternative Apple ID notarization credentials. |
-| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `.github/workflows/release.yml` | GitHub repository secrets mapped onto the macOS packaging job when a version is published. |
+| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | `.github/workflows/desktop.yml` | GitHub repository secrets mapped onto the macOS packaging job when a version is published. |
 | `NUOCAD_GOOGLE_DESKTOP_SECRET` | `vite.electron.config.ts` | Client secret of NuoCAD's "Desktop app" client at Google, compiled into `main.js`; without it the app has no Google Drive sign-in. From the environment, `.env.local`, or for a published version the repository secret of the same name. |
 
 ## Origin, Security Policy, Permissions, and Fuses

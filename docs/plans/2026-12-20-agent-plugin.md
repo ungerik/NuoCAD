@@ -67,7 +67,7 @@ three manifests carry the same name, version, description and licence; the test 
   Windows). A start killed mid-install leaves an `.install-*` folder that a later start removes once it is an hour
   old; `codex.mcp.json` gives the first start 300 s. `scripts/plugin-runtime-lock.sh <version>` writes both files
   and sets the version in the manifests, after a release and in its own commit: the lockfile needs the published
-  tarball, so the plugin pins a released version at or below `package.json`'s, and the release workflow refuses to
+  tarball, so the plugin pins a released version at or below `package.json`'s, and `.github/workflows/publish.yml` refuses to
   replace a published tarball whose bytes differ. The test holds the pins to the installed packages.
 - **The environment under Codex.** Codex starts an MCP server with a cleared environment (an allowlist plus the
   names in `env_vars`), so `codex.mcp.json` passes every variable the launcher reads (`PWD` among them, which is how it

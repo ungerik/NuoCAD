@@ -2,8 +2,8 @@
 // in it (the preload's `window.nuocadDesktop`, src/electron/api.ts), and, in the web edition, where to download it.
 //
 // Downloads come from GitHub Releases (owner, 2026-12-20). An asset's name carries no version, so
-// `releases/latest/download/<asset>` always answers the newest release's file: the release workflow publishes a release
-// only once every file is on it (EL4), so the link never answers 404 while CI still builds.
+// `releases/latest/download/<asset>` answers the file of the newest release that has them all: the desktop workflow
+// marks a release as the latest only then (docs/release.md), so the link never answers 404 while CI still builds.
 
 import { REPOSITORY } from "./about";
 import type { DesktopApi } from "../electron/api.js";

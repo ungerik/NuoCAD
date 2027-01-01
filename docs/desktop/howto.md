@@ -198,7 +198,7 @@ Build installable desktop packages or an unpacked app bundle in `dist/desktop/`,
 
 ## How to Cut a Signed Desktop Release on GitHub
 
-Publish macOS (signed & notarized), Windows, and Linux desktop installers alongside the `nuocad` npm tarball via `.github/workflows/release.yml`.
+Publish macOS (signed & notarized), Windows, and Linux desktop installers on the release that holds the version's `nuocad` npm tarball, via `.github/workflows/desktop.yml`.
 
 ### Prerequisites
 
@@ -210,17 +210,18 @@ Publish macOS (signed & notarized), Windows, and Linux desktop installers alongs
   - `APPLE_API_ISSUER` — App Store Connect Issuer UUID
 - One more secret for the Google Drive sign-in, on every system (without it the app asks for an access token there, and the workflow warns):
   - `NUOCAD_GOOGLE_DESKTOP_SECRET` — The client secret of the "Desktop app" client in NuoCAD's Google Cloud project
-- The kernel module for the commit's sources published as a `kernel-<name>` GitHub release with its source archive ([kernel-api.md](../kernel-api.md#publishing-a-module)); `release.yml` fetches only a published module.
+- The kernel module for the commit's sources published as a `kernel-<name>` GitHub release with its source archive ([kernel-api.md](../kernel-api.md#publishing-a-module)); `desktop.yml` fetches only a published module.
 
 ### Steps
 
 1. Merge a pull request with its version bumped ([release.md](../release.md)). There is no tag to push: publishing makes it.
 
-2. Monitor the `deploy` workflow on GitHub Actions. After the checks and the `lgpl-sources-<hash>` release it calls `release.yml`, which runs:
+2. Monitor the `deploy` workflow on GitHub Actions until it has published the version with its package. It then starts the `desktop` workflow on the version's tag, a run of its own, which runs:
    - `solver` and `kernel` (gets the sketch solver and fetches the published kernel module, checking that its source archive is present)
-   - `package` (`scripts/package-check.sh`, `npm pack`)
    - `desktop` matrix (`macos-15`, `windows-latest`, `ubuntu-latest` running `bun run package:desktop --<system> --release`)
-   - `publish` (verifies the `lgpl-sources-<hash>` release is public, uploads all assets to a draft release, then publishes it and marks it **Latest** only if it is the highest `vX.Y.Z` tag).
+   - `publish` (uploads the desktop files to the version's release, then marks it **Latest** if it is the highest `vX.Y.Z` that has them all).
+
+   When GitHub has no macOS runner it gives that job up after 15 minutes. `desktop.yml`'s last job then starts `desktop-retry`, which re-runs jobs that got no runner, up to ten attempts.
 
 ### Verification
 
@@ -232,9 +233,9 @@ curl -sI https://github.com/ungerik/NuoCAD/releases/latest/download/NuoCAD-mac-a
 
 ### Troubleshooting
 
-- **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** `deploy.yml` publishes them before it calls `release.yml`, so this happens only for a tag pushed by hand. Let the `deploy` run for the commit on `main` finish, then re-run the `publish` job.
-- **`publish` refuses to upload missing desktop files to an already-published release:** Because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes, delete the partial desktop assets from the release manually and re-run `publish`.
-- **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it builds unsigned artifacts and skips `publish`. It still requires a published kernel module for the branch's sources.
+- **`publish` of a version fails with "the source archives' release `lgpl-sources-...` is not published":** `deploy.yml` publishes them before it publishes the version, so this happens only for a tag pushed by hand. Let the `deploy` run for the commit on `main` finish, then re-run the `publish` job.
+- **A version has no desktop files:** Look at the `desktop` run of its tag. Re-run its failed jobs, or (for versions after `v0.24.0`, as GitHub takes the workflow from that tag) start it again with `gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`. A release that lacks some of the files gets the whole set of the new build (old `latest*.yml` files are removed first and uploaded last, because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes); a release that has them all keeps them.
+- **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it checks everything, builds unsigned artifacts and skips `publish`. **Actions › desktop › Run workflow** on a branch builds the desktop app alone. It still requires a published kernel module for the branch's sources.
 
 ---
 

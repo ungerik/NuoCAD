@@ -14,7 +14,7 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 describe("the version", () => {
   // Value: protects=the tarball's name, npm's version of the package and the version the app shows are one;
   // fails_when=a release bumps VERSION or package.json alone; why_new=VERSION is new; seam=the two files;
-  // no_claim=that the tag matches (.github/workflows/release.yml checks it).
+  // no_claim=that the tag matches (.github/workflows/package.yml checks it).
   it("is the VERSION file's, which package.json repeats", () => {
     const file = fs.readFileSync(VERSION_FILE, "utf8");
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string };

@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.24.1 (2027-01-01): a merge is online sooner
+
+This is no port iteration, so it names no solidcraft commit. NuoCAD itself does not change.
+
+### Changed
+
+- **The desktop apps of a version come a little after its website and package**, mostly by a few minutes. Until then the
+  download links and the updates of installed apps stay at the version before.
+
+### For developers of NuoCAD
+
+- **A merge no longer repeats checks that passed for the same files.** Once all checks of a pull request pass, `checks.yml`
+  leaves the artifact `tested` (the git tree of all tested files and the SHA-256 of the kernel module's and sketch solver's
+  files with their licence texts), and the deployment skips the checks only when the newest `docs-check` run of the pull
+  request's last commit passed and its note matches the commit on `main` (`scripts/checked-already.sh`).
+- **Pull request checks use the published kernel module when there is one** (`kernel-module.yml`), falling back to a cached
+  or fresh build only for sources without a published module.
+- **A missing macOS runner no longer stops a deployment.** The desktop apps are built in a run of their own
+  (`.github/workflows/desktop.yml`), whose last job starts `.github/workflows/desktop-retry.yml` to re-run jobs that got no
+  runner.
+- **After a change of the kernel the deployment waits up to 15 minutes for the published module** instead of failing at once.
+- **The site and the package are built side by side, and while the checks still run.** Publishing waits for the checks as
+  before.
+- `release.yml` is for tags pushed by hand and for trials. A trial now runs its checks over several machines instead of one.
+
 ## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
 
 This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named

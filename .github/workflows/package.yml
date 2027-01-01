@@ -1,0 +1,69 @@
+name: package
+
+# The npm package of one version (docs/library.md): checks the tarball in a fresh npm project with only Node, and hands it on
+# as the run's artifact `package`. deploy.yml and release.yml call it; publish.yml puts the tarball on the version's release.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The version it is built for, vX.Y.Z; empty for a trial
+        default: ""
+        type: string
+      kernel-key:
+        description: What to restore the published kernel module from the cache with (kernel-module.yml's output)
+        required: true
+        type: string
+      solver:
+        description: The run's artifact with the sketch solver's file
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    # About a minute.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag names the VERSION file's version
+        if: inputs.tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(cat VERSION)
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG, VERSION $version" >&2; exit 1; }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: The kernel module
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kernel/build/module
+          key: ${{ inputs.kernel-key }}
+          fail-on-cache-miss: true
+      - name: The sketch solver's file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.solver }}
+          path: kernel/build/sketch
+      - name: Package check (fresh npm project, Node only)
+        run: scripts/package-check.sh
+      # The package check built dist/lib and dist/types (prepack); packing them again without building ships the
+      # files it checked.
+      - name: Pack
+        run: npm pack --silent --ignore-scripts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: nuocad-*.tgz
+          if-no-files-found: error

@@ -48,7 +48,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     does: large exports can hold much memory. Cap the bytes kept as the pictures already are.
   - Test Connection for This computer shows each adapter's whole command line (`health()` in
     `src/bridge/adapters.ts`, as the bridge's /v1/health does): a credential passed as an argument would show.
-  - No CI job starts the real app: the release workflow packages and publishes without a `--smoke` run. Add
+  - No CI job starts the real app: the desktop workflow packages and publishes without a `--smoke` run. Add
     `node node_modules/electron/install.js` and the smoke tests (`xvfb-run` on Linux) to the desktop job.
   - A macOS build signed ad hoc (every build until the Apple secrets are in) has a new signature each time, so where
     an HF token is kept the keychain asks for its password again after every update (or local build) before the app
