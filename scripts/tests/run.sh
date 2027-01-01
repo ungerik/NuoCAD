@@ -1429,7 +1429,7 @@ unset FAKE_APP_LOG
 if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
 
 elif part 9; then
-# --- whether a merge's files were checked already (scripts/checked-already.sh, which deploy.yml asks) ---------------------
+# --- whether a merge's files were checked already (scripts/checked-already.sh, which deploy.yml and kernel-occt.yml ask) -----
 CA="$TMP/checked"; mkdir -p "$CA/repo/scripts/lib" "$CA/repo/kernel/build/module" "$CA/repo/kernel/build/sketch" "$CA/bin"
 cp "$S/checked-already.sh" "$CA/repo/scripts/"; cp "$S/lib/errors.sh" "$CA/repo/scripts/lib/"
 cg() { git -C "$CA/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
@@ -1438,22 +1438,27 @@ for f in module/nuocad-kernel.js module/nuocad-kernel.wasm module/LICENCES.txt s
 CA_SHA=$(cg rev-parse HEAD)
 "$CA/repo/scripts/checked-already.sh" --note HEAD > "$CA/same.txt"
 "$CA/repo/scripts/checked-already.sh" --note HEAD^ > "$CA/files.txt"
+"$CA/repo/scripts/checked-already.sh" --kernel --note HEAD > "$CA/tree.txt"
+"$CA/repo/scripts/checked-already.sh" --kernel --note HEAD^ > "$CA/tree-before.txt"
 sed 's/^[0-9a-f]*\(  .*kernel\.wasm\)$/0000\1/' "$CA/same.txt" > "$CA/kernel.txt"
 sed 's/^[0-9a-f]*\(  .*sketch.LICENCES\.txt\)$/0000\1/' "$CA/same.txt" > "$CA/licences.txt"
-# GitHub's answers: a merged pull request #7, the newest run of whose last commit passed and left the note $CA_NOTE.
+# GitHub's answers: a merged pull request #7, the newest run of whose last commit passed and left the note $CA_NOTE. The
+# workflow $CA_OF has such runs, any other none.
 cat > "$CA/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1 $2 $3" = "run download 5" ]; then cp "$CA/${CA_NOTE:-same}.txt" "${@: -1}/tested.txt" 2>/dev/null; exit; fi
 case "$2" in
   */commits/"$CA_SHA"/pulls) j='[{"number":7,"merged_at":"x","merge_commit_sha":"'${CA_MERGE:-$CA_SHA}'","head":{"sha":"head7"}},{"number":8,"merged_at":null,"merge_commit_sha":"'$CA_SHA'","head":{"sha":"head8"}}]' ;;
-  */docs-check.yml/runs\?head_sha=head7*) j='{"workflow_runs":['${CA_RUNS-'{"run_number":2,"conclusion":"'${CA_RUN:-success}'","id":5,"html_url":"u"},{"run_number":1,"conclusion":"success","id":4,"html_url":"u"}'}']}' ;;
+  */"${CA_OF:-docs-check}".yml/runs\?head_sha=head7*) j='{"workflow_runs":['${CA_RUNS-'{"run_number":2,"conclusion":"'${CA_RUN:-success}'","id":5,"html_url":"u"},{"run_number":1,"conclusion":"success","id":4,"html_url":"u"}'}']}' ;;
   *) echo "gh: $2 (HTTP 404)" >&2; exit 1 ;;
 esac
 jq -r "$4" <<<"$j"
 EOF
 chmod +x "$CA/bin/gh"; export CA CA_SHA
-checked() { env PATH="$CA/bin:$PATH" NUOCAD_CHECKED_WAIT=0 "$@" "$CA/repo/scripts/checked-already.sh" "$CA_SHA"; }
+checked() { env PATH="$CA/bin:$PATH" NUOCAD_CHECKED_WAIT=0 "$@" "$CA/repo/scripts/checked-already.sh" ${CA_ASK:-} "$CA_SHA"; }
 refused() { checked "$@" | grep '^passed=false$' >&2; }
+kernel_checked() { CA_ASK=--kernel checked CA_OF=kernel-occt CA_NOTE=tree "$@"; }
+kernel_refused() { kernel_checked "$@" | grep '^passed=false$' >&2; }
 # Value: protects=no version and no site is published from files whose checks did not run; fails_when=the script says
 # passed=true although the checks ran on other files or another WebAssembly build, or did not pass; why_new=deploy.yml skips the
 # checks on its word (2027-01-01); seam=gh; no_claim=what GitHub's API really answers.
@@ -1466,9 +1471,21 @@ expect "checked-already: ... it tested other files, for another branch or before
 expect "checked-already: ... it ran on another build of the kernel module" 0 "^< 0000 .*nuocad-kernel.wasm" -- refused CA_NOTE=kernel
 expect "checked-already: ... it had other licence texts of the sketch solver" 0 "^< 0000 .*sketch/LICENCES.txt" -- refused CA_NOTE=licences
 rm "$CA/repo/kernel/build/module/nuocad-kernel.wasm"
+# Value: protects=the kernel module's checks run after a merge unless all of them passed on its pull request for the same files;
+# fails_when=kernel-occt.yml is told passed=true by a run of other files, by one that failed or is not over, by one without a
+# note (a job of it did not pass) or by the other checks' run; why_new=the owner allowed to skip them (2027-01-01); seam=gh;
+# no_claim=as above, and that the workflow leaves the note only after every job (tests/shards.test.ts).
+expect "checked-already --kernel: the files that a pull request's newest run tested, without a kernel module here" 0 "^passed=true" -- kernel_checked
+expect "checked-already --kernel: ... it tested other files" 0 "^< files" -- kernel_refused CA_NOTE=tree-before
+expect "checked-already --kernel: ... its newest run failed, and an older one passed" 0 "the kernel-occt run of head7 did not pass (failure)" -- kernel_refused CA_RUN=failure
+expect "checked-already --kernel: ... its newest run is not over" 0 "did not pass (null)" -- kernel_refused CA_RUNS='{"run_number":2,"conclusion":null,"id":5,"html_url":"u"}'
+expect "checked-already --kernel: ... the run left no note" 0 "what the run tested can't be read" -- kernel_refused CA_NOTE=none
+expect "checked-already --kernel: ... only the other checks ran" 0 "no kernel-occt run of head7" -- kernel_refused CA_OF=docs-check
+expect "checked-already --kernel: ... no pull request made the commit" 0 "not one merged pull request made" -- kernel_refused CA_MERGE=other
 expect "checked-already: ... there is no kernel module here" 0 "nuocad-kernel.wasm is missing" -- refused
 expect "checked-already: a note without it exits 3" 3 "nuocad-kernel.wasm is missing" -- "$CA/repo/scripts/checked-already.sh" --note HEAD
 expect "checked-already: a short sha exits 2 with usage" 2 "not a full commit sha: abc" -- "$S/checked-already.sh" abc
+expect "checked-already: --kernel alone exits 2 with usage" 2 "usage: scripts/checked-already.sh" -- "$S/checked-already.sh" --kernel
 expect "checked-already: --help" 0 "no note to print" -- "$S/checked-already.sh" --help
 
 # --- the release of nuocad.com (scripts/build-release.sh, docs/deploy.md) --------------------------------------------

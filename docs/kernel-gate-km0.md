@@ -89,11 +89,19 @@ name the same source, so the one line serves both until step KM5 (following OCCT
 checked builds. Compiling OCCT takes 20 to 26 min on the runners' cores; its static libraries are cached under a hash of the pin, the patches, the
 flags, CMake's options and the Emscripten version. With the cache all four jobs were done after 41 minutes
 ([run 52188427144](https://github.com/ungerik/NuoCAD/actions/runs/52188427144), all green); the longest is the release job, which runs the
-frozen set three times. Since 2027-01-01 there are eight jobs: the module as it would ship is checked by two, the build with the address sanitizer by
+frozen set three times. Since 2027-01-01 there are nine jobs: the module as it would ship is checked by three, the build with the address sanitizer by
 four (`lane-occt.sh --part`, `--shard`), and the other two builds by one each.
 
-**The module is not published.** It is built inside each job and ends with it: the workflow uploads no artifact, and the cache
-holds OCCT's libraries, never a linked module. Locally it lies in `kernel/build/`, which git ignores. For the same reason
+*(Owner, 2027-01-01.)* After a merge the workflow skips these checks when all of them passed on the pull request for exactly the
+same files; where the files differ or the earlier result can't be read, they run. Once every job passed, the pull request's
+run leaves the git tree of the files it tested as the artifact `tested`, and the run on `main` compares it with the merged commit's
+(`scripts/checked-already.sh --kernel`). The modules the jobs check are built from those files, so their bytes are not compared.
+A run on `main` that skips the checks still sees to it that `main`'s cache has OCCT's libraries of all three builds, and compiles those it
+lacks: other pull requests can read only `main`'s cache and their own, and would each compile them after a change of OCCT.
+Started by hand, the workflow always runs everything.
+
+**The module is not published.** It is built inside each job and ends with it: none of the workflow's artifacts holds a module. Only
+the cache does, which others can't read, beside OCCT's libraries. Locally it lies in `kernel/build/`, which git ignores. For the same reason
 the release job measured the sizes itself, until 2026-12-29; since then `scripts/kernel/size.ts` does it by hand only.
 
 ### Today's nine patches

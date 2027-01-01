@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
+
+This is no port iteration, so it names no solidcraft commit. The app does not change.
+
+### For developers of NuoCAD
+
+- **CI runs vitest in ten shares instead of eight, divided by measured time** (`tests/shards.ts`). The long tests of the divided
+  files and the long whole files go out by time, the longest first, each to the share that has the least; before, a whole
+  file's share came from a hash of its name. Files that start a browser go to different shares. New files and tests need
+  no entry. `scripts/shard-times.ts` writes the times (`tests/shard-times.ts`) from a run of the whole suite.
+- **After a merge the kernel module's checks are skipped when all of them passed on the pull request for exactly the same files**
+  (owner's decision, `.github/workflows/kernel-occt.yml`, `scripts/checked-already.sh --kernel`). Otherwise they run. A run
+  that skips them still fills `main`'s cache with OpenCascade's compiled libraries, which other pull requests use.
+- **The release build's comparison with disturbed memory has a machine of its own**, apart from the module's own checks.
+
 ## v0.24.2 (2027-01-01): shorter checks of a pull request
 
 This is no port iteration, so it names no solidcraft commit. The app does not change.

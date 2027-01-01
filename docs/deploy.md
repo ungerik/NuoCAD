@@ -17,7 +17,7 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 - **tested** and **checks**: **tested** asks `scripts/checked-already.sh` whether the newest `docs-check` run of the pull
   request's last commit passed on the same files and the same WebAssembly files with their licence texts
   ([release.md](release.md#what-the-merge-does)). If so, **checks** is skipped; otherwise it runs the full check lane
-  (`scripts/test.sh --all`) over nine runners at once (`.github/workflows/checks.yml`, which `docs-check` runs on pull
+  (`scripts/test.sh --all`) over eleven runners at once (`.github/workflows/checks.yml`, which `docs-check` runs on pull
   requests too), after two that get the sketch solver's file (`.github/workflows/sketch-solver.yml`: from its release, or
   built from the sources) and the kernel module (`.github/workflows/kernel-module.yml`). A pull request takes the published
   module first and builds it only when none is published; here only a published one will do. The builds run beside it, but

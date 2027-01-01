@@ -72,7 +72,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `src/kernel/kernel.ts`, `src/kernel/operations.ts`,
   `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/`, `tests/shards.ts`,
-  `tests/shard-runner.ts`, `tests/shard-sequencer.ts` or `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
+  `tests/shard-times.ts`, `tests/shard-runner.ts`, `tests/shard-sequencer.ts` or `tests/kernel-module/`. CI runs it in
+  `.github/workflows/kernel-occt.yml`, after a merge only when it did not pass on the pull request for the same files; `.github/workflows/kernel-newest.yml` reports
   weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive, after a
   merge and by hand, not on pull requests.
   *(Owner, 2026-12-31.)* The kernel module and the sketch solver's file are parts of the product: after a merge that changes
@@ -89,11 +90,13 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   answer, change its copy too, then rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- CI (`.github/workflows/checks.yml`) runs `--all` as nine jobs: eight shares of vitest
-  (`scripts/test.sh --vitest --shard <i>/8`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch
+- CI (`.github/workflows/checks.yml`) runs `--all` as eleven jobs: ten shares of vitest
+  (`scripts/test.sh --vitest --shard <i>/10`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch
   solver's file (`sketch-solver.yml`) and the kernel module (`kernel-module.yml`) for them. A failing share runs the same
   way locally. The longest test files (`LONGEST` in `tests/shards.ts`) and the kernel module's own checks
   (`tests/kernel-module/*.check.ts`) are divided over the shares by test, so a test in them builds on no other test of its file.
+  What takes long goes to the shares by its time; when they come out uneven over several runs, `scripts/shard-times.ts`
+  says how to measure the times again.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,
   `scripts/bench-startup.ts` (first paint to first solid). Compare only runs made side by side on one machine; a faster
   way must give the same answers (the golden sessions, and the old code beside the new one on recorded sketches).
