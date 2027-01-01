@@ -264,7 +264,8 @@ jobs:
       tag: ${{ needs.version.outputs.tag }}
 
   # The version's desktop app, in a run of its own on the tag: the site does not wait for it. Also for a version published
-  # before, when its desktop files are missing: a run that broke off in between and was started again as a whole.
+  # before, when its desktop files are missing or it was never marked as the latest: a run that broke off in between and was
+  # started again as a whole.
   desktop:
     if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.version.outputs.published == 'true') }}
     needs: [version, publish]
@@ -281,7 +282,11 @@ jobs:
         run: |
           # The latest*.yml go up last, so with them all files are there.
           have=$(gh release view "$TAG" --json assets -q '[.assets[].name | select(test("^latest.*[.]yml$"))] | length')
-          [ "$have" -lt 3 ] || { echo "$TAG has its desktop files"; exit 0; }
+          # desktop.yml marks the release as the latest after that, unless a higher version is it. If it broke off before, it has
+          # to run again, or the download links and installed apps stay at the version before.
+          latest=$(gh release view --json tagName -q .tagName)
+          newest=$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)
+          if [ "$have" -ge 3 ] && [ "$newest" = "$latest" ]; then echo "$TAG has its desktop files, and $latest is the latest"; exit 0; fi
           gh workflow run desktop.yml --ref "$TAG" -f publish=true
 
   # The only job that holds the deploy key: it runs no repository code, it sends the tar the build job made, once the

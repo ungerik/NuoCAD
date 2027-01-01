@@ -86,8 +86,8 @@ the current commit and replaces the draft's files. An existing tag must point at
 pins the tarball's hash. Release a new patch for changes.
 
 **By hand,** a tag `v` and the file's version, pushed to a commit, publishes that commit the same way, after the full
-checks (`.github/workflows/release.yml`). The desktop apps of a version alone:
-`gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`. It is for repairs only, such as publishing a version while deploys are off.
+checks (`.github/workflows/release.yml`). It is for repairs only, such as publishing a version while deploys are off. The
+desktop apps of a published version alone: `gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`.
 
 ## Moving the agent plugin to a version
 

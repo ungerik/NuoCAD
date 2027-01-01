@@ -14,8 +14,8 @@
 //             GitHub Releases (EL5: installed in place, or on an ad hoc signed macOS build announced with their
 //             download); without it a local build keeps the developer wording and never updates itself
 //
-// into dist/desktop/. The asset names carry no version, so releases/latest/download/<name> is always the newest
-// (src/ui/desktop.ts DESKTOP_ASSETS links them); the latest*.yml files tell installed apps about updates (EL5).
+// into dist/desktop/. The asset names carry no version, so releases/latest/download/<name> is that of the newest
+// release that has them all (src/ui/desktop.ts DESKTOP_ASSETS links them); the latest*.yml files tell installed apps about updates (EL5).
 //
 // The app is staged in dist/desktop-app/ first: the browser app built with the desktop's licences.txt
 // (VITE_EDITION=desktop, vite.config.ts) in app/, the main process and the preload in electron/, Chromium's licences
