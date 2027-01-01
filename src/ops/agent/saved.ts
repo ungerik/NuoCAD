@@ -46,6 +46,13 @@ export function revertSaved(h: AgentHost, p: RevertParams, meta: Meta): Result<O
   const commands = new Map(mine.flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : [])));
   const row = (e: LogEntry, known = commands) => ({ revision: e.revision, change: label(e.entry, known), intent: e.entry.intent });
   const aside = path.slice(common), back = saved.slice(common), theirCommands = new Map(theirs.flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : [])));
+  /** Where to come back to: the state before this change, and before the whole batch where it is part of one. */
+  const startOf = (): number => {
+    const now = h.entries(), unit = now.at(-1)?.entry.unit;
+    let k = from;
+    while (unit !== undefined && k > 0 && now[k - 1]!.entry.unit === unit) k--;
+    return k;
+  };
   const tell = (r: OpResult, unchanged: boolean) => ok({
     ...r,
     at: { ...(p.design !== undefined ? { design: p.design } : {}), revision: log.revision },
@@ -56,7 +63,7 @@ export function revertSaved(h: AgentHost, p: RevertParams, meta: Meta): Result<O
     brought_back: back.slice(0, ASIDE).map((e) => row(e, theirCommands)),
     brought_back_count: back.length,
     impact: impactOf(before, h.now(), h.replayer()),
-    ...(unchanged ? {} : { recover: { tool: "execute", id, params: { revision: from } } }),
+    ...(unchanged ? {} : { recover: { tool: "execute", id, params: { revision: startOf() } } }),
   } as unknown as OpResult);
   if (!aside.length && !back.length) {
     const r = h.unchanged(meta);

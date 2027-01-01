@@ -24442,7 +24442,7 @@
                     "past_edges"
                   ],
                   "x-kind": "object",
-                  "description": "of an offset the call asks for: samples, so none past the edges is no proof that none is"
+                  "description": "of an offset the call asks for. None past the edges is proof only between flat faces where the other one is a polygon without notches; else the claim is no more than \"sampled\""
                 },
                 "off_at_least": {
                   "type": "number",

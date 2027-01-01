@@ -161,9 +161,10 @@ function parallel(net: FaceNet, from: FaceNet, face: SurfaceOver): Iv | null {
   const near = 1e-9, straight = turn < 1e-12, lean = kind === "cone" ? Math.abs(a.sizes[1] * facing - b.sizes[1]) : 0, wide = kind === "torus" ? Math.abs(a.sizes[0] - b.sizes[0]) : 0;
   const astray = kind === "plane" ? 0 : kind === "sphere" || kind === "torus" ? len(way) : aside;
   if (!(astray < near && wide < near && lean < 1e-12 && (straight || kind === "sphere"))) return null;
-  // As far as the face reaches from where the two meet, which is what a turn of the axis is carried over.
+  // As far as the face reaches from where the two meet, which is what a turn of the axis is carried over. Twice what they
+  // differ by: the one place looked at may be off by all of it one way, and the place across from it the other way.
   const all = face.cells.map((c) => face.at(...(boxJets(c) as [Jet, Jet])).s), reach = Math.max(...all.map((s) => Math.hypot(...s.map((x, k) => Math.max(Math.abs(x.v[0] - b.origin[k]!), Math.abs(x.v[1] - b.origin[k]!))))));
-  const off = outOf(from, face.at(...(boxJets(point(face.cells[0]!)) as [Jet, Jet])).s)?.v, slack = astray + wide + (kind === "sphere" ? 0 : turn + lean) * 2 * reach;
+  const off = outOf(from, face.at(...(boxJets(point(face.cells[0]!)) as [Jet, Jet])).s)?.v, slack = 2 * (astray + wide + (kind === "sphere" ? 0 : turn + lean) * 2 * reach);
   return off && Number.isFinite(slack) ? [off[0] - slack, off[1] + slack] : null;
 }
 

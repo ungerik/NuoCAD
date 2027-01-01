@@ -12,7 +12,7 @@ import { heldBodies } from "../ops/held.js";
 import { ASSET_COMMANDS, bodySteps, loadableCommands, loadedParamsError, DesignOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, designNotBuilt, disabled, internal, kernelCrashed, stoppedAtLimit, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
-import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
+import { type EntityRef, type Entry, REVERT_COMMAND, revertedFrom, ROOT_COMPONENT } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered, registeredImporters } from "../ops/commands/index.js";
@@ -636,7 +636,7 @@ export class CadRuntime {
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
         this.replay = { session, histories, player, shown: player.at(histories.everything, 0), at: { history: "everything", upTo: 0 }, file: req.log !== undefined ? ++this.watched : null, nth: ++this.replays };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
-        const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
+        const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : revertedFrom(e) !== undefined ? { command: REVERT_COMMAND } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
       }
       case "replay.show": {

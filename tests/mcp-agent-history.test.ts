@@ -72,6 +72,42 @@ describe("history commands through the MCP server", () => {
     expect(missing["error"].context.pointer).toBe("/params/steps/1/params/path");
   });
 
+  it("tells two files that changed places, and refuses params that are none", async () => {
+    const dir = folder(), s = await server(dir), at = (name: string) => path.join(dir, name);
+    for (const [name, file] of [["A", "a.nuocad"], ["B", "b.nuocad"]] as const) {
+      const one = await server(dir);
+      await one.run(...box(name, 10));
+      await one.save({ path: file });
+    }
+    await s.run(...box("Mine", 10));
+    const back = (design: string) => ({ id: "file.revert_saved", params: { design } });
+    const both = (await s.read("edit.try", { steps: [back("a.nuocad"), back("b.nuocad")] }))["apply"];
+    expect(both.arguments.expected_files).toHaveLength(2);
+    const a = fs.readFileSync(at("a.nuocad"));
+    fs.copyFileSync(at("b.nuocad"), at("a.nuocad"));
+    fs.writeFileSync(at("b.nuocad"), a);
+    expect((await s.change(both.tool, both.arguments))["error"]).toMatchObject({ code: "Conflict", context: { pointer: "/expected_files" } });
+    expect(await s.bodies()).toEqual(["Mine"]);
+    await s.save({ path: "mine.nuocad" });
+    await s.run(...box("More", 20));
+    expect((await s.change("batch", { steps: [{ id: "file.revert_saved", params: null }] }))["error"]).toMatchObject({ code: "BadParams" });
+    expect(await s.bodies()).toEqual(["Mine", "More"]);
+  });
+
+  it("says of a call sent again that it landed, also where its file changed since", async () => {
+    const dir = folder(), part = await server(dir), s = await server(dir);
+    await part.run(...box("Bar", 40));
+    await part.save({ path: "bar.nuocad" });
+    const { tool, arguments: args } = (await s.read("edit.try", { id: "component.insert_design", params: { path: "bar.nuocad", name: "Linked" } }))["apply"];
+    const landed = await s.change(tool, { ...args, operationId: "once" });
+    expect(landed["error"]).toBeUndefined();
+    await part.run(...box("More", 5));
+    await part.save({});
+    const e = (await s.change(tool, { ...args, operationId: "once" }))["error"];
+    expect(e).toMatchObject({ code: "Conflict", context: { pointer: "/operationId", revision: landed["revision"] } });
+    expect(e.recovery).toMatch(/nothing is left to send/);
+  });
+
   it("applies a trial to the design it was tried on alone, and to files that still say what they said", async () => {
     const dir = folder(), part = await server(dir), s = await server(dir);
     await part.run(...box("Original", 40));

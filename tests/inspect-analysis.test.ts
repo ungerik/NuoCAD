@@ -199,6 +199,15 @@ describe("inspect.accessibility", () => {
     }
   });
 
+  it("names no cover for a place that only faces away", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "Block" });
+    run(ops, "solid.box", { corner: [-1, -1, -1.0002], length: 12, width: 12, height: 1, name: "Plate" });
+    const below = facing(ops, "Block", [0, 0, -1]).index, of = (from: number[][]) => read(ops, "inspect.accessibility", { bodies: ["Block"], from }).faces.find((x: any) => x.index === below).regions;
+    expect(of([[0, 0, 1]])).toMatchObject([{ why: "facing_away", blockers: [] }]);
+    expect(of([[0, 0, -1]])).toMatchObject([{ why: "blocked", blockers: [{ body: "Plate" }] }]);
+  });
+
   it("gives a tool its width: a ball does not get into the corners, a flat end leaves the floor's rim alone", () => {
     const { ops } = pocket(), floor = read(ops, "model.faces", { body: "Block" }).faces.find((f: any) => Math.abs(f.centroid[2] - 5) < 1e-6).index;
     const thin = read(ops, "inspect.accessibility", { tool: { diameter: 2 } }), wide = read(ops, "inspect.accessibility", { tool: { diameter: 8 } }), big = read(ops, "inspect.accessibility", { tool: { diameter: 15 } });

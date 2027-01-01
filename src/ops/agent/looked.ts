@@ -5,7 +5,7 @@
 import { boxOf, grow, type Box } from "../../geom/box.js";
 import { IDENTITY_FRAME } from "../../geom/frame.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, mulMat, placeFrame, type Mat34 } from "../../geom/placement.js";
-import { add, cross, dist3, dot, scale, sub, unit } from "../../geom/vec3.js";
+import { add, cross, dot, scale, sub, unit } from "../../geom/vec3.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
 import { piecePoint } from "../../kernel/spacePath.js";
 import type { Body, Vec3 } from "../../kernel/types.js";
@@ -97,19 +97,24 @@ export function faceBox(doc: Pick<Scene, "replayer">, body: Body, face: number):
 
 const middle = (b: Box): Vec3 => scale(add(b.min, b.max), 0.5);
 
-/** Three directions no design is laid out along, each with waves of about 9 mm on it. */
-const SPREAD: readonly Vec3[] = [[0.0719, 0.0433, 0.0671], [-0.0587, 0.0809, 0.0311], [0.0353, -0.0617, 0.0863]];
+/** Three directions no design is laid out along. */
+const SPREAD: readonly Vec3[] = [[0.719, 0.433, 0.671], [-0.587, 0.809, 0.311], [0.353, -0.617, 0.863]];
 
 /** Numbers that say how `points` lie to one another, in the axes of what stands at `world`: the same wherever all of them
  *  are moved to together and in whatever order they come, others once some of them lie elsewhere. Sizes alone miss that:
- *  a face of 10 × 10 mm and one of 20 × 5 have the same area and as many edges. */
+ *  a face of 10 × 10 mm and one of 20 × 5 have the same area and as many edges. First how far they spread, along each axis
+ *  and across two, then waves as long as they spread, which tell apart what is as wide. All in mm. */
 function patternOf(points: readonly Vec3[], world: Mat34): number[] {
   if (!points.length) return [];
-  const back = invertRigid(world), own = points.map((p) => applyPoint(back, p)), mean = scale(own.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / own.length);
-  return [Math.sqrt(own.reduce((s, p) => s + dist3(p, mean) ** 2, 0) / own.length), ...SPREAD.map((d) => own.reduce((s, p) => {
-    const at = dot(d, sub(p, mean)) + 0.3;
-    return s + Math.abs(at - Math.floor(at) - 0.5);
-  }, 0) / own.length)];
+  const n = points.length, back = invertRigid(world), all = points.map((p) => applyPoint(back, p)), mean = scale(all.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / n), own = all.map((p) => sub(p, mean));
+  const size = Math.sqrt(own.reduce((s, p) => s + dot(p, p), 0) / n);
+  if (size < 1e-9) return [size];
+  const sum = (f: (p: Vec3) => number) => (own.reduce((s, p) => s + f(p), 0) / n) * size;
+  const pairs = [[0, 0], [1, 1], [2, 2], [0, 1], [1, 2], [2, 0]] as const;
+  return [size, ...pairs.map(([i, j]) => sum((p) => (p[i] / size) * (p[j] / size))), ...SPREAD.map((d) => sum((p) => {
+    const at = dot(d, p) / size + 0.3;
+    return Math.abs(at - Math.floor(at) - 0.5);
+  }))];
 }
 
 /** Places that tell one body from another of its size: a mesh's corners, else the middles of its faces and edges. */

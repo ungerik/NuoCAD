@@ -142,6 +142,15 @@ describe("timeline.delete", () => {
     expect(timeline(b.ops)).toContain(b.move);
   });
 
+  it("takes no body's name for a use of a step", () => {
+    const ops = new DesignOps(kernel, solver), put = (name: string, x: number) => run(ops, "solid.box", { corner: [x, 0, 0], length: 1, width: 1, height: 1, name }).feature as string;
+    const a = put("A", 0), b = put(a, 5);
+    run(ops, "timeline.suppress", { feature: b });
+    expect(run(ops, "timeline.delete", { features: [a], dependents: "delete" })).toMatchObject({ also_deleted: [], unbuilt: [] });
+    run(ops, "timeline.suppress", { feature: b, suppressed: false });
+    expect(ops.getState().bodies).toHaveLength(1);
+  });
+
   it("names a feature that used what is gone and is built all the same", () => {
     const { ops, hole } = plate();
     // A pattern's fillet on the hole's rim goes with the hole; the second body does not.
@@ -336,6 +345,13 @@ describe("file.revert_saved", () => {
     put("B", 2);
     must(ops.batch([add("C", 4), { command: "file.revert_saved", params: { revision: a } }, add("D", 6)], meta(ops, "all at once")));
     expect(names()).toEqual(["A", "D"]);
+    const ended = must(ops.batch([add("G", 12), { command: "file.revert_saved", params: { revision: a } }], meta(ops, "and back"))) as any, back = ended.batch[1].recover.params;
+    expect(ended.revision).toBe(ops.revision);
+    expect(names()).toEqual(["A"]);
+    run(ops, "file.revert_saved", back);
+    expect(names()).toEqual(["A", "D"]);
+    for (const k of [1, 2]) must(ops.undo(meta(ops, `again ${k}`)));
+    expect(names()).toEqual(["A", "D"]);
     const through = (from: DesignOps) => {
       const now = () => from.getState().bodies.map((b) => b.name);
       must(from.undo(meta(from, "u1")));
@@ -379,6 +395,18 @@ describe("file.revert_saved", () => {
     expect((read(other, "document.inspect", { history: true })["redo_history"] as { label: string }[]).map((r) => r.label)).toEqual(["file.revert_saved"]);
     must(other.redo(meta(other, "B again")));
     expect(other.getState().bodies.map((b) => b.name)).toEqual(["A", "B"]);
+    // A checkpoint gone back to from beside it: what the revert set aside is no part of what comes back.
+    const third = new DesignOps(kernel, solver), one = (name: string, x: number) => run(third, "solid.box", add(name, x).params);
+    one("A", 0), one("B", 2), one("B2", 3);
+    run(third, "file.revert_saved", { revision: 1 });
+    one("C", 4);
+    const { checkpoint } = run(third, "edit.checkpoint", {}) as any;
+    must(third.undo(meta(third, "no C")));
+    one("D", 6);
+    run(third, "edit.restore_checkpoint", { checkpoint });
+    expect((read(third, "document.inspect", { history: true })["redo_history"] as { intent: string }[]).map((r) => r.intent)).toEqual(["solid.box"]);
+    must(third.redo(meta(third, "D")));
+    expect(third.getState().bodies.map((b) => b.name)).toEqual(["A", "D"]);
     // To the empty design and back.
     run(ops, "file.revert_saved", { revision: 0 });
     expect(names()).toEqual([]);

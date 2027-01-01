@@ -7,6 +7,7 @@
 
 import type { CompareDesignsResult } from "../ops/commands/inspect.compare_designs";
 import type { HistoryLine } from "../ops/cadops";
+import { REVERT_COMMAND } from "../log/document";
 import { errorText } from "../util/error";
 import { pickFile, type FileAccept } from "./file";
 import { parseMm } from "./interference";
@@ -73,7 +74,7 @@ export function historyOptions(entries: readonly HistoryLine[]): (readonly [stri
       case "amend": return `Edit ${made.get(e.stepId) ?? "a step"}`;
       case "retract": return `Delete ${made.get(e.stepId) ?? "a step"}`;
       case "resolution": return "Resolve a conflict";
-      case "head": return "Undo or redo";
+      case "head": return e.from !== undefined ? commandLabel(REVERT_COMMAND) : "Undo or redo";
       case "requirement": return "Requirement";
     }
   };

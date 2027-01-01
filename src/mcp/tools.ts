@@ -186,7 +186,7 @@ const META_PROPERTIES = {
 } as const;
 /** For the calls that read files. */
 const FILES_PROPERTY = {
-  expected_files: { type: "array", items: { type: "string" }, description: "Optional: what the files the call names held when it was decided on, as edit.try's `apply` gives it. A file that says something else by now is refused as a Conflict" },
+  expected_files: { type: "array", items: { type: "string" }, description: "Optional: what the files the call names held when it was decided on, in the order it names them, as edit.try's `apply` gives it. A file that says something else by now is refused as a Conflict" },
 } as const;
 
 /** Whether a server built with these options runs the command: inside the pick, and a file-io or external one only
@@ -201,6 +201,8 @@ export function commandServed(options: Pick<NuocadToolsOptions, "commands" | "fi
 interface Loaded {
   /** The assets put in for it, to let go again when it is refused. */
   readonly added: string[];
+  /** What each file the call names holds, in the order it names them: the asset of that content. */
+  readonly held: string[];
   readonly told: Told[];
   readonly notes: string[];
 }
@@ -219,7 +221,7 @@ function asGiven(r: Result<ReadAnswer>, loaded: Loaded): Result<ReadAnswer> {
   const back = (v: unknown): unknown => (Array.isArray(v) ? v.map(back) : !isRecord(v) ? v : ran.get(JSON.stringify(v)) ?? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])));
   const apply = back(r.value.value["apply"]) as { tool?: unknown; arguments?: unknown };
   // An asset is named by what it holds, so the names say whether the files still hold what was tried.
-  const held = loaded.added.length && isRecord(apply.arguments) ? { ...apply, arguments: { ...apply.arguments, expected_files: [...new Set(loaded.added)] } } : apply;
+  const held = loaded.held.length && isRecord(apply.arguments) ? { ...apply, arguments: { ...apply.arguments, expected_files: [...loaded.held] } } : apply;
   return { ok: true, value: { ...r.value, value: { ...r.value.value, apply: held, ...(loaded.notes.length ? { file_warnings: [...loaded.notes] } : {}) } } };
 }
 
@@ -281,14 +283,17 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const meta = { ...ctx.meta(intent, rev), ...limit.value, ...(typeof design === "string" ? { designId: design } : {}) };
     return typeof op === "string" ? { ...meta, operationId: op } : meta;
   };
-  /** Why the files a call read (`added`) are not those it was decided on, or null. */
-  const otherFiles = (tool: string, args: Record<string, unknown>, added: readonly string[]): ErrorBase | null => {
+  /** Why the files a call read (`held`, what each holds) are not those it was decided on, or null. */
+  const otherFiles = async (ctx: ToolContext, tool: string, args: Record<string, unknown>, held: readonly string[]): Promise<ErrorBase | null> => {
     const expected = args["expected_files"];
     if (expected === undefined) return null;
     if (!Array.isArray(expected) || !expected.every((n) => typeof n === "string")) return badParams(tool, "/expected_files", "the list edit.try's `apply` gives, or absent", expected);
-    const now = new Set(added);
-    if (now.size === new Set(expected).size && expected.every((n: string) => now.has(n))) return null;
-    return { code: "Conflict", what: `${tool}: a file the call names says something else than when the change was tried (\`expected_files\`)`, recovery: "try the change again (edit.try), look at what it does now, and send what that gives", sideEffects: "none", context: { pointer: "/expected_files", expected: [...expected], found: [...now] } };
+    // In the order the call names them: two files that changed places hold the same as before, and say something else.
+    if (held.length === expected.length && expected.every((n: string, i) => n === held[i])) return null;
+    // Sent again after it landed: trying it anew would make the change twice.
+    const op = args["operationId"], done = typeof op === "string" ? await ctx.request({ kind: "operation", operationId: op }) : null;
+    if (done?.kind === "operation" && done.operation.status === "committed") return { code: "Conflict", what: `${tool}: the call with operationId ${JSON.stringify(op)} landed at revision ${done.operation.revision}, and a file it names says something else since`, recovery: `nothing is left to send: ${nameOf("get_operation")} says what came of it; take a fresh operationId for another change`, sideEffects: "none", context: { pointer: "/operationId", revision: done.operation.revision } };
+    return { code: "Conflict", what: `${tool}: a file the call names says something else than when the change was tried (\`expected_files\`)`, recovery: "try the change again (edit.try), look at what it does now, and send what that gives", sideEffects: "none", context: { pointer: "/expected_files", expected: [...expected], found: [...held] } };
   };
   const isError = (v: ToolMeta | ErrorBase): v is ErrorBase => "code" in v;
   // A Result, not params-or-error: the agent's params may have any keys, `code` and `recovery` among them.
@@ -311,7 +316,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  its bytes put in the design's assets, and the params naming the asset. A new STEP or mesh import (`nameFromFile`;
    *  an amend keeps the name it has) is named after the file when the params give no name. Other params come back as
    *  they are; `added` names the asset put in (dropped again when the call is refused). */
-  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true, linked = false): Promise<Result<{ params: Record<string, unknown>; added: string | null; notes?: readonly string[] }>> => {
+  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true, linked = false): Promise<Result<{ params: Record<string, unknown>; added: string | null; held?: string; notes?: readonly string[] }>> => {
     const stl = typeof id === "string" && STL_INPUT_COMMANDS.has(id);
     const stepInput = typeof id === "string" && STEP_INPUT_COMMANDS.has(id);
     const step = typeof id === "string" && (STEP_PATH_COMMANDS.has(id) || stepInput);
@@ -351,7 +356,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const held = stl || stepInput ? `assets/${sha256Bytes(read.bytes)}.${stl ? "stl" : "step"}` : null;
     if (held) {
       const has = await ctx.request({ kind: "asset", name: held });
-      if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null } };
+      if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null, held } };
     }
     const r = await ctx.request({ kind: "asset.add", bytes }), tool = nameOf(stl || stepInput ? "read" : "execute");
     if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(tool, pointer, step ? "a STEP file the runtime takes" : design ? "a design file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
@@ -374,7 +379,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf(id === "inspect.compare_picture" ? "read" : "execute"), pointer, "a PNG or JPEG image", file) };
     }
-    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset, ...(notes.length ? { notes } : {}) } };
+    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset, held: r.asset.asset, ...(notes.length ? { notes } : {}) } };
   };
   /** A mesh file as the design can keep it (the runtime's file.convert), with the files it names read by
    *  `beside`: null when it goes in as it is. */
@@ -456,7 +461,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  the call. `amended`: the params of a step that is there, of that command. */
   const withCommandFiles = async (ctx: ToolContext, into: Loaded, command: unknown, sent: unknown, at: string, amended?: { linked: boolean }): Promise<Result<Record<string, unknown> | undefined>> => {
     // Without params a command may still look at the design's own file.
-    const given = sent ?? {};
+    const given = sent === undefined ? {} : sent;
     if (typeof command !== "string" || !isRecord(given)) return { ok: true, value: sent as undefined };
     if (command === EDIT_IN_PLACE) {
       const r = await withDefinitionFiles(ctx, given, definitionFiles);
@@ -467,10 +472,12 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const withAsset = await withImageAsset(ctx, command, given, `${at}/${key}`, !amended, amended?.linked);
     if (!withAsset.ok) return withAsset;
     if (withAsset.value.added) into.added.push(withAsset.value.added);
+    if (withAsset.value.held) into.held.push(withAsset.value.held);
     into.notes.push(...(withAsset.value.notes ?? []));
     const withDesigns = await withDesignFiles(ctx, command, withAsset.value.params, at);
     if (!withDesigns.ok) return withDesigns;
     into.added.push(...withDesigns.value.added);
+    into.held.push(...withDesigns.value.added);
     if (withDesigns.value.params === given) return { ok: true, value: sent as Record<string, unknown> | undefined };
     into.told.push({ ran: withDesigns.value.params, given });
     return { ok: true, value: withDesigns.value.params };
@@ -479,7 +486,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  command's own params, or those of the calls edit.try and timeline.roll_to hold. `told`: each of those calls' params as
    *  they run and as they were given, so that the answer repeats what was given (`asGiven`). */
   const withFiles = async (ctx: ToolContext, id: string, params: Record<string, unknown>, pointer: string): Promise<Result<{ params: Record<string, unknown> } & Loaded>> => {
-    const loaded: Loaded = { added: [], told: [], notes: [] };
+    const loaded: Loaded = { added: [], held: [], told: [], notes: [] };
     const one = (command: unknown, given: unknown, at: string, amended?: { linked: boolean }) => withCommandFiles(ctx, loaded, command, given, at, amended);
     const done = async (r: Result<Record<string, unknown> | undefined>): Promise<Result<{ params: Record<string, unknown> } & Loaded>> => {
       if (r.ok) return { ok: true, value: { params: r.value ?? params, ...loaded } };
@@ -700,7 +707,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (args["id"] === EXTRACT && options.designTarget && typeof params.value["path"] === "string") return extracted(ctx, params.value, meta, options.designTarget(params.value["path"]));
         const loaded = await withFiles(ctx, args["id"] as string, params.value, "/params");
         if (!loaded.ok) return refusal(loaded.error);
-        const moved = otherFiles(tool, args, loaded.value.added);
+        const moved = await otherFiles(ctx, tool, args, loaded.value.held);
         if (moved) {
           await dropAssets(ctx, loaded.value.added);
           return refusal(moved);
@@ -744,7 +751,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const steps = args["steps"];
         if (!Array.isArray(steps) || steps.length === 0) return refusal(badParams(tool, "/steps", "a list of steps {id, params?, intent?}", steps));
         const out: BatchStep[] = [];
-        const added: string[] = [], lookedAt: string[] = [], notes: string[] = [];
+        const added: string[] = [], held: string[] = [], lookedAt: string[] = [], notes: string[] = [];
         const refuse = async (e: ErrorBase): Promise<ToolResult> => (await dropAssets(ctx, added), refusal(e));
         for (const [i, st] of steps.entries()) {
           if (st === null || typeof st !== "object" || Array.isArray(st)) return refuse(badParams(tool, `/steps/${i}`, "a step {id, params?, intent?}", st));
@@ -756,9 +763,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           if (step["id"] === EXTRACT && options.designTarget) return refuse({ ...badParams(tool, `/steps/${i}/id`, `a command that writes no file: call ${nameOf("execute")} with ${EXTRACT} by itself`, EXTRACT), context: { index: i, pointer: `/steps/${i}/id` } });
           if (writesDefinition(step["id"], step["params"])) return refuse({ ...badParams(tool, `/steps/${i}/id`, WRITES_ALONE, EDIT_IN_PLACE), context: { index: i, pointer: `/steps/${i}/id` } });
           let stepParams = step["params"] as Record<string, unknown> | undefined;
-          const loaded: Loaded = { added: [], told: [], notes: [] };
+          const loaded: Loaded = { added: [], held: [], told: [], notes: [] };
           const r = await withCommandFiles(ctx, loaded, step["id"], stepParams, `/steps/${i}/params`);
           added.push(...loaded.added);
+          held.push(...loaded.held);
           if (!r.ok) return refuse({ ...r.error, context: { ...r.error.context, index: i } });
           for (const n of loaded.notes) notes.push(`steps/${i}: ${n}`);
           if (looksAt(step["id"])) lookedAt.push(...loaded.added);
@@ -767,7 +775,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         }
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refuse(meta);
-        const moved = otherFiles(tool, args, added);
+        const moved = await otherFiles(ctx, tool, args, held);
         if (moved) return refuse(moved);
         const r = await mutation(ctx, { op: "batch", steps: out }, meta, added, notes);
         if (!r.isError) await dropAssets(ctx, lookedAt);
@@ -880,9 +888,9 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
         const { command, linked } = await amendedStep(ctx, args["step_id"], params.value);
-        const loaded: Loaded = { added: [], told: [], notes: [] };
+        const loaded: Loaded = { added: [], held: [], told: [], notes: [] };
         const r = await withCommandFiles(ctx, loaded, command, params.value, "/params", { linked });
-        const no = r.ok ? otherFiles(tool, args, loaded.added) : r.error;
+        const no = r.ok ? await otherFiles(ctx, tool, args, loaded.held) : r.error;
         if (no) {
           await dropAssets(ctx, loaded.added);
           return refusal(no);

@@ -78,6 +78,12 @@ function keepsJoints(s: JointScene, id: string, all: readonly JointNow[], moved:
   return withContext(disabled(id, `${what} would open ${list(lost.map((l) => `${l.joint.name} (${l.why})`))}${along.length ? `: ${list(along)} ${along.length === 1 ? "is a mirror and goes" : "are mirrors and go"} along` : ""}`, recovery), { joints: lost.map((l) => l.joint.id) });
 }
 
+/** Why placements can't go where a command found they would: a mirror that the call holds would go along. */
+function keepsHeld(s: JointScene, id: string, hold: ReadonlySet<string>, moved: ReadonlyMap<string, Mat34>): ErrorBase | null {
+  const along = hold.size ? [...withMirrors(s, moved).keys()].filter((o) => hold.has(o) && !moved.has(o)) : [];
+  return along.length ? withContext(disabled(id, `${list(along.map((o) => occurrenceLabel(s.doc, o)))}, in \`hold\`, would go along as a mirror of what moves`, "`hold` without it, or with what it mirrors"), { held: along }) : null;
+}
+
 /** Lands the placements, and then `more`, as one change. */
 function land(h: AgentHost, id: string, meta: Meta, moved: ReadonlyMap<string, Mat34>, more?: (meta: Meta) => Result<OpResult>): Result<OpResult> {
   if (!moved.size) return more ? more(meta) : h.unchanged(meta);
@@ -342,6 +348,8 @@ function posed(s: JointScene, id: string, component: string, all: readonly Joint
   const at: Fixed[] = a.joints.flatMap((n, link) => (asked.get(n.joint.id) ?? []).flatMap((to, value) => (to === null ? [] : [{ link, value, to }])));
   const r = settled(a.m, at), moved = movedBy(s.doc, a, r.poses);
   for (const [o, m] of start ?? []) if (!moved.has(o) && !a.group.has(o)) moved.set(o, m);
+  const along = keepsHeld(s, id, hold, moved);
+  if (along) return fail(along);
   const here = all.filter((n) => n.joint.component === component), stand = withMirrors(s, moved), open = states(s, here, stand).filter((x) => x.state === "open");
   // A value the solver had no say in: of a joint between parts that rigid joints hold together.
   for (const n of r.ok && !open.length ? here : []) {
@@ -494,7 +502,7 @@ export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<
     also_moves: (s.places.get(component) ?? []).map((i) => i.path).filter((x) => component !== ROOT_COMPONENT && !samePath(x, head)).map((x) => [...x, o]),
   };
   if (p.exact && !reached) return fail(withContext(disabled(id, `${name} can't get there: ${[...(gap.mm ? [`${gap.mm} mm`] : []), ...(gap.deg ? [`${gap.deg}°`] : [])].join(" and ")} would be left${links.length ? `, held by ${list(links.map((l) => `${l.name}${l.limit ? ` (its ${l.limit.value} at its limit)` : ""}`))}` : ""}`, "another target; exact: false, which goes as far as the joints let it; or other joints or limits"), report));
-  const opens = keepsJoints(s, id, all, moved, "it", "joint.delete first, or a drag of the whole part that holds it");
+  const opens = keepsHeld(s, id, hold.value, moved) ?? keepsJoints(s, id, all, moved, "it", "joint.delete first, or a drag of the whole part that holds it");
   if (opens) return fail(opens);
   const r = land(h, id, meta, moved);
   return r.ok ? ok({ ...r.value, ...report } as unknown as OpResult) : r;
@@ -547,7 +555,7 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   const { moved } = solved.value, stand = withMirrors(s, moved), placements = Object.fromEntries(parts.map((o) => [o, [...clean(stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
   const at = new Map(Object.entries(placements)), joints = Object.fromEntries(here.map((n) => { const st = statusOf(s, n, at); return [n.joint.id, "values" in st ? shown(n.kind, st.values) : []]; }));
   // A pose that is not applied may yet be one that breaks something further out: said, since it would be refused later.
-  const opens = keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
+  const opens = keepsHeld(s, id, hold.value, moved) ?? keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
   if (opens) return fail(opens);
   const r = land(h, id, meta, p.apply ? moved : new Map(), (m) => h.appendOp(id, { name, component, placements, joints }, m, h.mintStep(), ROOT_COMPONENT));
   return r.ok ? ok({ ...r.value, position: name, component, moved: movedRows(s, moved), applied: p.apply === true || moved.size === 0, values: here.map((n) => ({ joint: n.joint.id, name: n.joint.name, values: joints[n.joint.id]! })), placements: parts.length, replaced: there !== undefined } as unknown as OpResult) : r;

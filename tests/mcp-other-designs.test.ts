@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeDesignReader, nodeDesignTarget, nodeDesignWriter, nodeFileHandlers, nodeLinkedDesignReader, nodeLinkFiles, nodeStepReader, nodeWhereUsed } from "../src/lib/mcp-server.js";
@@ -195,6 +195,40 @@ describe("component.edit_in_place over files", () => {
     fs.utimesSync(lock, long, long);
     await whole.run("component.edit_in_place", edit(8));
     expect(fs.readdirSync(dir).sort()).toEqual(["bar.nuocad", "whole.nuocad"]);
+  });
+
+  it("says of a save that finds its file locked that nothing was written", async () => {
+    const { dir, whole } = await pair(), lock = path.join(dir, ".whole.nuocad.lock"), old = fs.readFileSync(path.join(dir, "whole.nuocad"));
+    await whole.run("solid.box", { corner: [0, 0, 20], length: 1, width: 1, height: 1, name: "Dot" });
+    fs.writeFileSync(lock, "another");
+    expect((await whole.call("file", { id: "file.save", params: {} }))["error"]).toMatchObject({ code: "Conflict", sideEffects: "none", what: expect.stringContaining("another program is writing it") });
+    expect(fs.readFileSync(path.join(dir, "whole.nuocad")).equals(old)).toBe(true);
+    fs.rmSync(lock);
+    await whole.file("file.save", {});
+  });
+
+  it("leaves the file alone where its turn was taken meanwhile, and gives up on a lock it can't take away", async () => {
+    const { dir, file, edit, whole } = await pair(), lock = path.join(dir, ".bar.nuocad.lock"), old = fs.readFileSync(file);
+    const said = async () => (await whole.change("execute", { id: "component.edit_in_place", params: edit(8) }))["error"];
+    // A writer that slept: another one took its lock for left behind.
+    const write = fs.writeFileSync;
+    const slept = vi.spyOn(fs, "writeFileSync").mockImplementation((...a: Parameters<typeof write>) => { write(...a); if (a[0] === lock) write(lock, "another"); });
+    try {
+      expect((await said()).what).toContain("another program took its turn");
+    } finally {
+      slept.mockRestore();
+    }
+    expect(fs.readFileSync(file).equals(old)).toBe(true);
+    expect(fs.readFileSync(lock, "utf8")).toBe("another");
+    const long = new Date(Date.now() - 60_000), move = fs.renameSync;
+    fs.utimesSync(lock, long, long);
+    const fixed = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { if (from === lock) throw new Error("not permitted"); move(from, to); });
+    try {
+      expect((await said()).what).toContain("another program is writing it");
+    } finally {
+      fixed.mockRestore();
+    }
+    expect(fs.readFileSync(file).equals(old)).toBe(true);
   });
 
   it("writes a new file and links it, and is no part of a batch", async () => {

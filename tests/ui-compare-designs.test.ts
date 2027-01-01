@@ -104,6 +104,8 @@ describe("Compare Designs dialog", () => {
     expect(options[0]![1]).toBe(`${revision()} · Box: C`);
     expect(options[1]![1]).toBe(`${revision() - 1} · Edit Box: taller`);
     expect(options.at(-1)![0]).toBe("0");
+    const of = { at: "", operationId: "x", onPath: true }, moves = historyOptions([{ ...of, index: 0, revision: 1, kind: "head", to: -1, intent: "undone" }, { ...of, index: 1, revision: 2, kind: "head", to: 0, from: 1, intent: "as saved" }]).map(([, text]) => text);
+    expect(moves.slice(0, 2)).toEqual([expect.stringMatching(/^2 · (?!Undo or redo).+: as saved$/), "1 · Undo or redo: undone"]);
   });
 
   it("shows a removed body and an added one of the same name apart", async () => {

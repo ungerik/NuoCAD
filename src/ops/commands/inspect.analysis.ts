@@ -400,15 +400,20 @@ export const inspectAccessibility = defineCommand({
       const met = (rays: readonly { from: Vec3; way: Vec3 }[]) => firstHits(rp, around, rays);
       // A line starts a little off the skin, so as not to meet the face itself. What lies closer than that is looked for from
       // there back to the skin: it covers the place whichever way one comes.
-      const covered = new Set<Spot>(), under = met(spots.map((s) => ({ from: add(s.at, s.normal, LIFT), way: scale(s.normal, -1) })));
+      const covered = new Map<Spot, { body: string; face: number }>(), under = met(spots.map((s) => ({ from: add(s.at, s.normal, LIFT), way: scale(s.normal, -1) })));
       spots.forEach((s, k) => {
         const hit = under[k];
         if (!hit || hit.distance >= LIFT * (1 - 1e-3) || (hit.body === skin.name && hit.face === skin.faces[s.face]!.index)) return;
-        covered.add(s);
-        s.by = { body: hit.body, face: hit.face };
+        covered.set(s, { body: hit.body, face: hit.face });
       });
       ways.forEach((way, w) => {
-        const facing = spots.filter((s) => dot(s.normal, way) >= -BESIDE && !(covered.has(s) && (s.state = "blocked"))), sight = met(facing.map((s) => ({ from: add(s.at, s.normal, LIFT), way })));
+        const facing = spots.filter((s) => {
+          if (dot(s.normal, way) < -BESIDE) return false;
+          const by = covered.get(s);
+          if (by) (s.state = "blocked"), (s.by = by);
+          return !by;
+        });
+        const sight = met(facing.map((s) => ({ from: add(s.at, s.normal, LIFT), way })));
         const seen = facing.filter((s, k) => {
           const hit = sight[k];
           if (hit && s.state === "facing_away") { s.state = "blocked"; s.by = { body: hit.body, face: hit.face }; }

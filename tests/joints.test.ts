@@ -401,6 +401,24 @@ describe("parts that a command would move without being asked", () => {
     expect(run(ops, "joint.solve", ask(45)).moved).toHaveLength(1);
   });
 
+  it("goes the longer way round where the shorter is barred", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Free" });
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Stop", limits: [[-175, 175]] });
+    for (const to of [170, -170]) {
+      run(ops, "joint.solve", { values: [{ joint: "Free", values: [to] }] });
+      for (const j of list(ops).joints) expect(j.values[0].value).toBeCloseTo(to, 6);
+    }
+  });
+
+  it("moves no mirror that the call holds", () => {
+    const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
+    for (const [command, params] of [["component.capture_position", { name: "P", placements, apply: true }], ["occurrence.drag", { occurrence: "Arm:1", translate: [15, 0, 0] }]] as const) expect(no(ops, command, { ...params, hold: ["Arm:2"] }, "Disabled").what).toMatch(/Arm:2, in `hold`, would go along as a mirror/);
+    expect(asIs(ops)).toBe(before);
+  });
+
   it("never moves a part that the call holds", () => {
     const ops = new DesignOps(kernel, solver);
     part(ops, "Frame", 40, []);

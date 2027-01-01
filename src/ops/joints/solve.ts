@@ -243,23 +243,36 @@ export interface Settled {
 /** Where the bodies stand when all joints hold and the joints in `at` have the values asked for, from where they are by short
  *  steps. `ok` false: they can't all be met, and the poses are the last at which they still were. */
 export function settled(m: Mechanism, asked: readonly Fixed[] = []): Settled {
+  const short = turnedTo(m, asked, false);
+  // Something else may bar the shorter way.
+  return short.ok || !short.round ? short : turnedTo(m, asked, true);
+}
+
+/** `settled` with the angles that nothing limits turned the shorter way, or the `long` one. `round`: whether there are any. */
+function turnedTo(m: Mechanism, asked: readonly Fixed[], long: boolean): Settled & { readonly round: boolean } {
   const s = new System(m), first = closed(s, m.poses);
-  if (!first) return { poses: m.poses, ok: false };
-  if (!asked.length) return { poses: first, ok: true };
+  if (!first) return { poses: m.poses, ok: false, round: false };
+  if (!asked.length) return { poses: first, ok: true, round: false };
   // All values go their way together, each the whole of it at the end: an angle that nothing limits the shorter way round.
   const from = asked.map((f) => { const l = m.links[f.link]!; return limitedValues(l, between(l, first))[f.value]!; });
+  let round = false;
   const at = asked.map((f, k): Fixed => {
     const l = m.links[f.link]!, [lo, hi] = l.limits[f.value] ?? [null, null], free = VALUES[l.kind][f.value]!.kind === "angle" && lo === null && hi === null;
-    return free ? { ...f, to: f.to - 2 * Math.PI * Math.round((f.to - from[k]!) / (2 * Math.PI)) } : f;
+    if (!free) return f;
+    const to = f.to - 2 * Math.PI * Math.round((f.to - from[k]!) / (2 * Math.PI)), way = to - from[k]!;
+    // One that stands where it should has no way to go.
+    if (Math.abs(way) < HOLDS_RAD) return { ...f, to };
+    round = true;
+    return { ...f, to: long ? to - 2 * Math.PI * Math.sign(way) : to };
   });
   const way = Math.max(...at.map((f, k) => Math.abs(f.to - from[k]!) * (VALUES[m.links[f.link]!.kind][f.value]!.kind === "angle" ? m.size : 1))) / m.size;
   let poses = first, done = 0, step = 1 / Math.max(1, Math.ceil(way / (STRIDE / 2)));
   for (let k = 0; done < 1; k++) {
     const next = Math.min(1, done + step), p = k > 2000 ? null : closed(s, poses, at.map((f, i) => ({ ...f, to: from[i]! + (f.to - from[i]!) * next })));
     if (p) (poses = p), (done = next > 1 - 1e-12 ? 1 : next);
-    else if ((step /= 2) < 1e-4 || k > 2000) return { poses, ok: false };
+    else if ((step /= 2) < 1e-4 || k > 2000) return { poses, ok: false, round };
   }
-  return { poses, ok: true };
+  return { poses, ok: true, round };
 }
 
 export interface Dragged {

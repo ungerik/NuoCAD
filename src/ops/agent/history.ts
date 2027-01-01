@@ -41,7 +41,10 @@ export function deleteFeatures(h: AgentHost, p: DeleteParams, meta: Meta): Resul
     const out = new Map<string, string[]>();
     for (const s of before.folded.steps) {
       const f = names.get(s.stepId);
-      if (f) for (const u of usedBy(s, ids)) if (gone.has(u) && names.get(u) !== f) out.set(f.id, [...new Set([...(out.get(f.id) ?? []), names.get(u)?.name ?? u])]);
+      // A name is a person's text, also where it reads like a step's id.
+      const { name: _name, ...params } = s.params;
+      void _name;
+      if (f) for (const u of usedBy({ ...s, params }, ids)) if (gone.has(u) && names.get(u) !== f) out.set(f.id, [...new Set([...(out.get(f.id) ?? []), names.get(u)?.name ?? u])]);
     }
     return out;
   };

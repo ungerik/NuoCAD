@@ -6403,8 +6403,9 @@ export class DesignOps implements CadOps {
     const copy = this.log.clone();
     for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
       // A checkpoint may have been gone back to from beside it: what comes back begins where the two parted.
-      const here = new Set(copy.path().map((e) => e.index));
-      redo.push(...rows(to, (i) => here.has(i) || i === copy.head));
+      const here = new Set<number>();
+      for (let i = copy.head; i >= 0; i = all[i]!.parent) here.add(i);
+      redo.push(...rows(to, (i) => here.has(i)));
       copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
     }
     return { undo: rows(this.log.head, () => false), redo };
@@ -8459,7 +8460,7 @@ export class DesignOps implements CadOps {
         // The batch reports its last step that landed an entry: a design property step that changed nothing lands none
         // (an empty feature, no change report), and would hide the steps before it.
         const last = [...results].reverse().find((r) => r.feature !== "") ?? results.at(-1)!;
-        return ok({ ...last, operationId: meta.operationId, batch: results });
+        return ok({ ...last, revision: this.log.revision, operationId: meta.operationId, batch: results });
       });
     });
   }

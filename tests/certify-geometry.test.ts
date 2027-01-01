@@ -162,6 +162,34 @@ describe("document.certify_geometry", () => {
     expect(claim(top("C", -1))).toMatchObject({ all_proven: true, claims: [{ outcome: "proven", facing: { past_edges: 0 } }] });
   });
 
+  it("tells a strip that reaches past the other face, and calls sampled what it only looked at", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "A" });
+    run(ops, "solid.box", { corner: [0.25, 0, 1], length: 10, width: 10, height: 10, name: "B" });
+    run(ops, "solid.cylinder", { diameter: 8, height: 1, base: [5, 5, 30], name: "Round" });
+    run(ops, "solid.cylinder", { diameter: 12, height: 10, base: [5, 5, 40], name: "Wide" });
+    const up = (body: string, z = 1) => faces(ops, body).find((f) => f.plane_normal?.[2] === z).face;
+    const claim = (face: unknown, from: unknown, distance: number, more = {}) => certify(ops, { tolerance_mm: 0.0001, claims: [{ kind: "offset", face, from, distance, ...more }] });
+    const r = claim(up("B"), up("A"), 1);
+    expect(r).toMatchObject({ all_proven: false, claims: [{ outcome: "disproven" }] });
+    expect(r.claims[0].facing.past_edges).toBeGreaterThan(0);
+    // A disc within a square is over it for sure; one over a larger disc is only looked at.
+    expect(claim(up("Round"), up("A"), 21)).toMatchObject({ all_proven: true, claims: [{ outcome: "proven", facing: { past_edges: 0 } }] });
+    const disc = claim(up("Round"), up("Wide"), -19);
+    expect(disc).toMatchObject({ all_proven: null, claims: [{ outcome: "sampled", why: expect.stringContaining("past_edges: true"), facing: { past_edges: 0 } }] });
+    expect(claim(up("Round"), up("Wide"), -19, { past_edges: true })).toMatchObject({ all_proven: true });
+  });
+
+  it("bounds the far side of two cylinders that stand a hair apart", () => {
+    const ops = fresh(), by = 8e-10;
+    run(ops, "solid.cylinder", { diameter: 20, height: 10, base: [0, 0, 0], name: "Base" });
+    run(ops, "solid.cylinder", { diameter: 22, height: 10, base: [by, 0, 0], name: "Test" });
+    const side = (body: string) => faces(ops, body).find((f) => f.surface_type === "cylinder").face;
+    const c = certify(ops, { tolerance_mm: 1e-9, claims: [{ kind: "offset", face: side("Test"), from: side("Base"), distance: 1 + by, past_edges: true }] }).claims[0];
+    expect(c.outcome).not.toBe("proven");
+    if (c.off_at_most !== null && c.off_at_most !== undefined) expect(c.off_at_most).toBeGreaterThanOrEqual(1.6e-9 - 1e-12);
+  });
+
   it("does not lose the way between two axes where they are far along each other", () => {
     const ops = fresh();
     run(ops, "solid.cylinder", { diameter: 20, height: 500020, base: [0, 0, 0], name: "Base" });

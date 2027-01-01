@@ -286,6 +286,11 @@ describe("saved views", () => {
     expect(now()).toEqual(["changed", "changed"]);
     must(ops.amend(block, { length: 10, width: 10, center: [3, 4, 5] }, meta(ops, "elsewhere")));
     expect(now()).toEqual(["moved", "moved"]);
+    // Small ones as well.
+    must(ops.amend(block, { length: 1, width: 2, height: 1, center: [0, 0, 0] }, meta(ops, "small")));
+    for (const [name, target] of [["Lid", top], ["Body", { body: "Block" }]] as const) run(ops, "view.save", { name, camera: { ...at, up: [0, 1, 0] }, targets: [target], replace: true });
+    must(ops.amend(block, { length: 2, width: 1 }, meta(ops, "the other way")));
+    expect(now()).toEqual(["changed", "changed"]);
     run(ops, "view.delete", { name: " Lid " });
     expect(read(ops, "view.list", {}).views.map((v: any) => v.name)).toEqual(["Body"]);
   });

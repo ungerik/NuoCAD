@@ -11,7 +11,7 @@
 //   kernel gives no exact form to bound, or indeterminate where the work ran out. Samples never prove one, and there is no
 //   verdict over the design beyond the claims listed.
 
-import { add, cross, dist3, dot, len3, sub } from "../../geom/vec3.js";
+import { add, cross, dist3, dot, len3, scale, sub, unit } from "../../geom/vec3.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
 import { piecePoint } from "../../kernel/spacePath.js";
 import type { FaceNet, Vec3 } from "../../kernel/types.js";
@@ -144,12 +144,30 @@ function seamAcross(s: Skin, edge: EdgeRow, a: number, t: Skin, other: EdgeRow, 
   return { gap: judge("gap"), angle: judge("angle") };
 }
 
+/** Whether a flat face lies over another one for sure, seen square to that one: that one is a polygon bulging outward all round, and
+ *  no corner or arc of the first reaches past a side of it by more than `limit`. False where that can't be told so. */
+function within(s: Skin, face: number, t: Skin, from: number, limit: number): boolean {
+  const a = s.faces[face]!.form, b = t.faces[from]!.form;
+  if (a.kind !== "plane" || b.kind !== "plane" || b.loops !== 1) return false;
+  const edgesOf = (x: Skin, k: number) => x.edges.filter((e) => e.shape.faces.includes(k)).map((e) => e.shape), mine = edgesOf(s, face), sides = edgesOf(t, from);
+  if (sides.length < 3 || sides.some((e) => e.kind !== "line") || mine.some((e) => e.kind !== "line" && !(e.kind === "circle" && e.axis && e.radius != null))) return false;
+  const corners = sides.flatMap((e) => [e.start, e.end]), middle = scale(corners.reduce((p, q) => add(p, q)), 1 / corners.length);
+  return sides.every((e) => {
+    const across = unit(cross(b.normal, sub(e.end, e.start))), inward = dot(across, sub(middle, e.start)) < 0 ? scale(across, -1) : across, far = (p: Vec3) => dot(inward, sub(p, e.start));
+    return corners.every((p) => far(p) >= -limit) && mine.every((m) => (m.kind === "line" ? Math.min(far(m.start), far(m.end)) : far(m.axis!.origin) - m.radius!) >= -limit);
+  });
+}
+
 /** `over`: whether the face has to lie over the other one itself too, and not past its edges, over the surface it goes on as. */
 function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number, over: boolean): Claim["judge"] {
   const rp = s.doc.replayer;
   /** Places of the face, each against the nearest one of the other face. Straight out of that one the way there is along its
    *  normal; to a place past its edges it is not. */
-  const places = (limit: number) => rp.ask({ op: "sampleFaces", body: s.b.body, faces: [face], across: 12 })[0]!.flatMap((p) => {
+  const places = (limit: number) => [
+    ...rp.ask({ op: "sampleFaces", body: s.b.body, faces: [face], across: 12 })[0]!,
+    // And along its edges: what reaches past the other face does so there first.
+    ...s.edges.filter((e) => e.shape.faces.includes(face)).flatMap((e) => (rp.ask({ op: "edgePieces", body: s.b.body, at: e.shape.mid }) ?? []).flatMap((p) => Array.from({ length: 9 }, (_, k) => ({ at: piecePoint(p, k / 8) })))),
+  ].flatMap((p) => {
     const q = rp.ask({ op: "faceNearest", body: t.b.body, face: from, at: p.at });
     if (!q) return [];
     const way = sub(p.at, q.at), out = dot(way, q.normal);
@@ -165,7 +183,8 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
     if (!over) return v;
     all ??= places(limit);
     const past = all.filter((x) => x.past), facing = { looked: all.length, past_edges: past.length };
-    if (!past.length || v.outcome === "disproven") return { ...v, facing };
+    if (v.outcome === "disproven") return { ...v, facing };
+    if (!past.length) return v.outcome !== "proven" || within(s, face, t, from, limit) ? { ...v, facing } : { ...v, facing, outcome: "sampled", why: `its distance from the surface \`from\` lies on is proven; that it lies over \`from\` itself was looked at in ${all.length} places. \`past_edges: true\` claims the distance alone` };
     const worst = worstOf(past);
     return { ...v, facing, outcome: "disproven", method: "samples", lower: Math.max(v.lower, worst.off), upper: null, at: worst.at, share: 0, open: [], why: `${past.length} of ${all.length} places looked at lie past the edges of \`from\`, not over it. To hold the face to the surface \`from\` lies on, also past its edges, give \`past_edges: true\`` };
   };
@@ -321,7 +340,7 @@ export const documentCertifyGeometry = defineCommand({
         unit: oneOf(["mm", "deg"]),
         outcome: oneOf(OUTCOMES, "proven: no point is off by more than the tolerance; disproven: a place is, and is told; sampled: no place looked at is, and nothing is known between them; indeterminate: the work ran out before either was shown"),
         method: oneOf(["closed_form", "bounds", "samples"], "closed_form: by comparing the formulas of two surfaces; bounds: interval bounds of the exact surfaces over the whole seam or face; samples: at places"),
-        facing: optional(object({ looked: integer("places of the face looked at"), past_edges: integer("those not over the other face, but past its edges") }, "of an offset the call asks for: samples, so none past the edges is no proof that none is")),
+        facing: optional(object({ looked: integer("places of the face looked at"), past_edges: integer("those not over the other face, but past its edges") }, "of an offset the call asks for. None past the edges is proof only between flat faces where the other one is a polygon without notches; else the claim is no more than \"sampled\"")),
         off_at_least: number("how far off it is at the worst place found"),
         off_at_most: nullable(number(), "no point is further off; null: nothing bounds it"),
         at: nullable(point3(), "the worst place found; null: none was looked at, or it is off alike everywhere"),

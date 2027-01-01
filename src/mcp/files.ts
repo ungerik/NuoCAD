@@ -509,9 +509,9 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         const tmp = stage(target, bytes);
         let late: ReturnType<typeof moved>;
         try {
-          late = whileLocked(target, () => {
+          late = whileLocked(target, (still) => {
             const no = moved();
-            if (!no) putInPlace(tmp, target);
+            if (!no) still(), putInPlace(tmp, target);
             return no;
           });
         } finally {
@@ -524,6 +524,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       hold(target, contentsBeside(target, written, savedBy));
     } catch (e) {
       unstage();
+      if (e instanceof Locked) return { structured: null, error: { code: "Conflict", what: `${given}: ${e.message}; nothing was written`, recovery: "save again in a moment", sideEffects: "none", context: { pointer: "/path" } } };
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
       if (e instanceof ProjectBoundsError || (e instanceof StorageError && (e.code === "TooLarge" || e.code === "Conflict"))) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
@@ -830,9 +831,13 @@ function putInPlace(tmp: string, target: string): void {
  *  ended, in ms. Nothing slow is done under it. */
 const LOCK_WAIT_MS = 2000, LOCK_STALE_MS = 30_000;
 
+/** Thrown where another program is writing the file: nothing was written here. */
+class Locked extends Error {}
+
 /** Runs `run`, which looks at `target` once more and replaces it, while no other NuoCAD server does the same: both would find
- *  the file as they left it, and the one that writes last would undo the other's change. */
-function whileLocked<T>(target: string, run: () => T): T {
+ *  the file as they left it, and the one that writes last would undo the other's change. `still`, asked right before the file
+ *  is replaced, throws where another writer took this one for gone meanwhile, as of a computer that slept. */
+function whileLocked<T>(target: string, run: (still: () => void) => T): T {
   const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), mine = randomUUID();
   for (const began = Date.now(); ; ) {
     try {
@@ -847,18 +852,19 @@ function whileLocked<T>(target: string, run: () => T): T {
         try {
           fs.renameSync(lock, aside);
           if (readText(aside) !== old) fs.linkSync(aside, lock);
+          fs.rmSync(aside, { force: true });
+          continue;
         } catch {
-          // Another writer was first.
+          // Another writer was first, or it can't be taken away here: waited for like any other.
+          fs.rmSync(aside, { force: true });
         }
-        fs.rmSync(aside, { force: true });
-        continue;
       }
-      if (Date.now() - began > LOCK_WAIT_MS) throw new Error(`another program is writing it (${path.basename(lock)} beside it says so)`, { cause: e });
+      if (Date.now() - began > LOCK_WAIT_MS) throw new Locked(`another program is writing it (${path.basename(lock)} beside it says so)`, { cause: e });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
   try {
-    return run();
+    return run(() => { if (readText(lock) !== mine) throw new Locked("another program took its turn to write it"); });
   } finally {
     // One that another writer took for left behind is that one's now.
     if (readText(lock) === mine) fs.rmSync(lock, { force: true });
@@ -1017,9 +1023,10 @@ export function nodeDesignWriter(options: { readonly root: string }): DesignWrit
       const tmp = stage(r.real, bytes);
       // Written by another program while this was staged: that one's is not replaced.
       try {
-        whileLocked(r.real, () => {
+        whileLocked(r.real, (still) => {
           const again = readConfined(root, file, MAX_PART_BYTES);
           if (!("bytes" in again) || digestOf(again.bytes) !== digestOf(r.bytes)) throw new Error("it was changed while it was written");
+          still();
           putInPlace(tmp, r.real);
         });
       } finally {
