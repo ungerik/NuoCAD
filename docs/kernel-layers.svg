@@ -134,7 +134,7 @@
   <text x="424" y="1097" class="path">kernel/occt/shim</text>
   <path d="M575 1116 L575 1140" class="line"/>
   <rect x="410" y="1142" width="330" height="112" rx="8" class="cpp foreign"/>
-  <text x="424" y="1167" class="name">OpenCascade (OCCT) 8.0.1</text>
+  <text x="424" y="1167" class="name">OpenCascade (OCCT) 8.0.2</text>
   <text x="424" y="1187" class="path">LGPL 2.1, with 6 patches in</text>
   <text x="424" y="1204" class="path">kernel/occt</text>
   <text x="424" y="1226">Booleans, fillets, sweeps, surfaces,</text>

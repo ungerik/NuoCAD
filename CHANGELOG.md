@@ -6,7 +6,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: why the geometry kernel failed, and time limits (2027-01-01)
 
-This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the one change named
+This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named
 under "Changed".
 
 ### Added
@@ -24,6 +24,9 @@ under "Changed".
 
 ### Changed
 
+- **The geometry kernel is built from OpenCascade 8.0.2** (8.0.1 before), for its bug fixes. Of NuoCAD's recorded designs one comes
+  out differently: a smooth surface patch that is tangent to its neighbours and crowned lies up to 0.13 mm elsewhere, and is more
+  symmetric.
 - **Faces and edges that share a name are numbered by where they lie, never by rounding.** Of two faces that mirror each other,
   `side` and `side#2` can swap. In a design saved earlier, a step that picked one of such a pair can then find the other: look
   at it and pick again if so.

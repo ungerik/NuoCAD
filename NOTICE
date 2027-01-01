@@ -464,7 +464,7 @@ NuoCAD uses Open CASCADE Technology (OCCT), copyright Open CASCADE SAS and
 contributors, under the GNU Lesser General Public License 2.1 with the Open
 CASCADE exception 1.0. Its licence permits modification and reverse engineering
 for debugging those modifications. NuoCAD's licence does not restrict those
-rights. OCCT 8.0.1 is in one WebAssembly file, apart from the rest of NuoCAD's
+rights. OCCT 8.0.2 is in one WebAssembly file, apart from the rest of NuoCAD's
 code: nuocad-kernel.wasm, NuoCAD's kernel module, with its start script
 nuocad-kernel.js, in the browser app, the desktop app and the nuocad package.
 The list beside it (nuocad-kernel.LICENCES.txt in the package, part of

@@ -987,7 +987,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   **KM3 (the switch) is built (2026-12-29, `docs/kernel-km3-switch.md`):** the app, the tests and the package run on the
   module. The first module was published on 2026-12-30.
   **KM4 (removing replicad) is built (2026-12-31;** the plan, "KM4 as built"). **KM5's procedure for a new OCCT release
-  (`scripts/occt-bump.sh`) and KM7 (the app's own code on the new API) are built (2027-01-01;** the plan, "KM7 in more detail").
+  (`scripts/occt-bump.sh`, with the move to 8.0.2) and KM7 (the app's own code on the new API) are built (2027-01-01;** the plan, "KM7 in more detail").
   - **The joins of `demos/construction-planes` take 70 ms in the module and took 49 in replicad's adapter** (the comparison of a
     join's result with what went in, `docs/kernel-km3-switch.md`). Look at it with the next change to the kernel's sources.
   - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
@@ -1012,6 +1012,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     because `carried_topology` (`kernel/ops/src/sheets/topology.rs`) matches by centre.
   - **OOM handle leak in `nk_shapes::add` (`kernel/occt/shim/guard.hxx`):** when a list of shapes is handed out and memory
     runs out while the vector grows, one `nk_shape` handle leaks; very unlikely, older than the rounds-and-walls change.
+  - **The bounding box of a smooth patch can be too large:** the crowned dish of the recorded session `surface-tools` reaches
+    0.04 mm beyond its 10 mm rim, and its box says up to 0.57 mm (`BRepBndLib::AddOptimal` in `kernel/occt/shim/read.cpp`, with
+    OCCT 8.0.1 and 8.0.2 alike, on different sides). To see it, compare `inspect.measure` with the corners of a fine mesh.
   - **A helical wall cannot be thickened:** the kernel reads a radius of curvature of next to nothing (1e-14 mm) off it and
     refuses, since the check looks between the knots of its spline (`kernel/geom/src/curvature.rs`).
 - **Step KM2 (the operations), surfaces:** all 21 operations on surface bodies are in the module and agreed with replicad's

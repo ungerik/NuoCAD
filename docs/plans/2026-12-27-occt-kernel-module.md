@@ -33,8 +33,8 @@ is published. **State on 2026-12-29:** step KM2 (the operations) is built, all s
 and outlines ([`../kernel-km2-exchange-sections.md`](../kernel-km2-exchange-sections.md)). Step KM3 (the switch) is built too:
 the app, the tests and the package run on the module ([`../kernel-km3-switch.md`](../kernel-km3-switch.md)).
 **State on 2026-12-31:** step KM4 (removing replicad) is built ("KM4 as built", below).
-**State on 2027-01-01:** step KM7 (the app on the new API) is built ("KM7 in more detail", "As built"), and of step KM5
-(following OCCT's releases) the procedure, `scripts/occt-bump.sh` ("Following OCCT").
+**State on 2027-01-01:** step KM7 (the app on the new API) is built ("KM7 in more detail", "As built"), and so is step KM5
+(following OCCT's releases): `scripts/occt-bump.sh`, and the first move of the pin, from 8.0.1 to 8.0.2 ("Following OCCT").
 
 The research behind it is [`../rust-kernel-research.md`](../rust-kernel-research.md).
 
@@ -845,6 +845,10 @@ agents made, is a candidate place to show a session's trace.
   *(Built 2027-01-01; [`../kernel-api.md`](../kernel-api.md), "Moving to another release of OCCT".)* The first look at 8.0.2
   renumbered like faces in 42 tests, because rounding had chosen between mirrored places. They are numbered by steps of
   10⁻⁵ mm since, and after that no name moved.
+- **The pin is at 8.0.2** (2027-01-01, `83f9abe9`), accepted by the owner that day after seeing what moved. In the 25,488 calls
+  of the frozen set no name differs and no geometry beyond the tolerance. One recorded session moved, `surface-tools`: a
+  smooth patch between walls, tangent to them and crowned, lies up to 0.13 mm elsewhere (122.979 mm² before, 122.985 after) and is
+  nearer to the symmetry of its rim (0.041 mm off before, 0.009 after).
 - **Upstream's fixes are seen early.** From KM1 on, the kernel lane also builds the module at OCCT's newest release
   and reports the differences, without changing the pin. The pin first moves after KM3, when the two adapters no
   longer have to agree.
@@ -1178,7 +1182,7 @@ took) turns them into hours.
 | **KM2 The operations,** in six families (built 2026-12-29) | Per family: the shim's functions with their part of the debug record, the operations in Rust with names, refusals and checks, the geometry in `kernel/geom` they use, their tests. Done when both adapters agree on every test and recorded session that uses the family, and the family's tests that cannot run on another adapter have their replacement or their reason to go | KM1 | XL |
 | **KM3 The switch** (built 2026-12-29, [report](../kernel-km3-switch.md)) | First, every test and recorded session runs on the module alone; the old adapter's own tests keep running on it until KM4. Then the new adapter is the default. The old one stays selectable until KM4. The package exports the kernel API (`nuocad/kernel`). Golden files recorded again only where a difference is explained. Everything that names the packages or starts the old kernel: `src/runtime/worker.ts`, `src/runtime/load.ts`, `src/lib/index.ts`, which exports `initReplicadKernel` to embedding apps, the scripts that start a kernel themselves (`scripts/bench.ts`, `scripts/bench-sketch-edit.ts`, `scripts/project.ts`), the release fixtures in `scripts/tests/run.sh`, which look for a file named `replicad_single-*.wasm` and its compressed copy, `vite.config.ts`, `scripts/package-check.sh`, the agent plugin's lock (`scripts/plugin-runtime-lock.sh`), `scripts/lgpl-sources.sh`, `NOTICE`, the licence files, `ATTRIBUTION.md`, the library's peer dependencies, `README.md`, `docs/library.md`, `docs/cad-api.md` §7, `docs/release.md`, `docs/desktop/explanation.md`, and `scripts/build-release.sh`, which fails today without replicad's OCCT file. Checked by the release build, an embedding host's bundle, the plugin's installation and a headless start, for each combination that is supported | all of KM2 | M |
 | **KM4 Remove replicad** (built 2026-12-31, "KM4 as built") | The old adapter, the tests of its inside, `replicad` and `replicad-opencascadejs` go. `types.ts` holds no hand-written copy of a generated type. The TypeScript copies of geometry that nothing outside the kernel uses go; their tests moved to Rust in KM2 | KM3 | S |
-| **KM5 Following OCCT** (the script built 2027-01-01) | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
+| **KM5 Following OCCT** (built 2027-01-01) | `scripts/occt-bump.sh` and its report; the first move of the pin | KM3 | S |
 | **KM6 Crash recovery,** built in a lighter way on 2026-12-30 ("Crashes and recovery", "As built") | The heavier design, not built. After a trap: recovery records outside the instance, a fresh instance inside the same worker or process, the same change retried once, a notice in the command's result for the UI and for MCP alike, and a reproduction file that holds the bodies' bytes ("Crashes and recovery"). Hangs are not part of it | the owner's yes, asked again; all of KM2; KM0's ninth measurement | L |
 | **KM7 The app on the new API** (built 2027-01-01, "KM7 in more detail") | `src/ops` and `src/runtime` call sessions and requests. Failures as data, time limits, debug records and reproduction files reach commands, the UI and MCP tools; crash notices too where KM6 is built. The geometry kept twice ends for callers that run beside the kernel | KM4 | L |
 | **KR0 A Rust kernel measured** (decision 9) | The gate's slice of the API served by solidcore, upstream solidcraft's Rust kernel at the pin, in OCCT's place, as a test-only module. It replays by itself every recorded session that uses only the slice and reads a named list of NuoCAD's STEP files; no body crosses between the two kernels ("KR0 in more detail"). A report: what passes, what differs and by how much, each kind of difference apart, the size raw and compressed, the speed beside OCCT on one machine, and what it took. Nothing of it ships and no other step waits for it. Each further kernel (OCCT-Rust, springrep) is asked for again. Its last detail is written on the day it starts | KM0 go; beside KM1 | L |
@@ -1536,7 +1540,7 @@ a golden file being written again.
 - **Speed:** every measure of `scripts/bench.ts` is within the noise of `main` beside it on a quiet computer, and so is a request that does next to
   nothing (`measure` of a box: 149 µs on `main`, 148 µs here). Opening any recorded design leaves the kernel's memory at the
   100 MB it starts with.
-- **Recorded sessions:** no golden file was written again. One session is new, a kernel failure and its report.
+- **Recorded sessions:** no golden file was written again for this step (one was for step KM5, following OCCT). One session is new, a kernel failure and its report.
 
 ### KR0 in more detail: how a Rust kernel is measured
 
