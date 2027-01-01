@@ -14,6 +14,7 @@ import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, isConstructCommand } from "./construct.js";
 import { PLANE_ROLE, planeRefOf } from "./constructplane.js";
 import type { Helix } from "./helix.js";
+import type { PierceRead } from "./pierce.js";
 import { isSpaceCommand, spaceRefs } from "./spaceRefs.js";
 import { standingEdges } from "./standingEdge.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
@@ -605,6 +606,29 @@ export function standingFace(w: LinkWorld, ref: EntityRef): { readonly body: Bod
   return { body: now, inside, geometry };
 }
 
+/** The curve of an edge a reference names, on its body as that stands: an edge a later step removed (a fillet) is gone, not
+ *  read from the body it was on. */
+export function edgeStanding(w: LinkWorld, ref: EntityRef): EdgeCurve {
+  const b = producer(w, ref, "edge");
+  const e = role(b.topology.edges, ref, "edge");
+  const now = w.current(b.name) ?? b.body;
+  const curve = standingEdges(w.kernel, b.body, now, e.midpoint)[0]?.curve;
+  if (!curve) throw gone(ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.take({ op: "edgeCurve", body: now, at: x.midpoint })));
+  return curve;
+}
+
+/** The sketch a reference names, made before the one that reads it. */
+export function sketchSource(w: LinkWorld, r: Extract<LinkRef, { kind: "sketch" }>): NonNullable<ReturnType<LinkWorld["sketchOf"]>> {
+  const src = w.sketchOf(r.sketch);
+  if (!src) throw new LinkConflict({ step: r.sketch, role: r.curve ?? r.point! }, [], `no sketch \`${r.sketch}\` on the path`);
+  if (src.stepId === w.sketch) throw new RangeError("a sketch cannot project its own geometry");
+  // Upstream #17933: why a later sketch's geometry is unavailable.
+  if (w.order(src.stepId) > w.order(w.sketch)) {
+    throw new RangeError(`sketch \`${src.name}\` comes after this sketch in the timeline, so its geometry cannot be used here. Use a sketch after it, or project into this one from a sketch made before it.`);
+  }
+  return src;
+}
+
 /** The plane a 3D point is held on, in the sketch's component's coordinates: a construction plane's, or a flat face's. */
 export function readHeldPlane(w: LinkWorld, r: LinkRef): LinkGeom[] {
   const place = ({ origin, normal }: Pick<Frame, "origin" | "normal">): LinkGeom[] => [{ kind: "plane", origin: w.rel ? applyPoint(w.rel, origin) : origin, normal: w.rel ? applyDir(w.rel, normal) : normal }];
@@ -655,13 +679,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         return [{ kind: "point", p: toLocal(f, v.point) }];
       }
       case "edge": {
-        const b = producer(w, r.ref, "edge");
-        const e = role(b.topology.edges, r.ref, "edge");
-        const now = w.current(b.name) ?? b.body;
-        // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
-        // it was on.
-        const curve = standingEdges(w.kernel, b.body, now, e.midpoint)[0]?.curve;
-        if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.take({ op: "edgeCurve", body: now, at: x.midpoint })));
+        const curve = edgeStanding(w, r.ref);
         if (kind === "intersect") return crossings(f, curve);
         if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
         return projectCurve(f, curve, what);
@@ -678,13 +696,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         return curves.flatMap((c) => projectCurve(f, c, `outline of ${b.name}`));
       }
       case "sketch": {
-        const src = w.sketchOf(r.sketch);
-        if (!src) throw new LinkConflict({ step: r.sketch, role: r.curve ?? r.point! }, [], `no sketch \`${r.sketch}\` on the path`);
-        if (src.stepId === w.sketch) throw new RangeError("a sketch cannot project its own geometry");
-        // Upstream #17933: why a later sketch's geometry is unavailable.
-        if (w.order(src.stepId) > w.order(w.sketch)) {
-          throw new RangeError(`sketch \`${src.name}\` comes after this sketch in the timeline, so its geometry cannot be used here. Use a sketch after it, or project into this one from a sketch made before it.`);
-        }
+        const src = sketchSource(w, r);
         if (r.point !== undefined) {
           const id = resolvePoint(src.model, r.point);
           if (!id) throw new LinkConflict({ step: src.stepId, role: r.point }, src.model.points.map((p) => p.id), `sketch point ${r.point} does not exist in sketch ${src.stepId}`);
@@ -711,6 +723,8 @@ export interface ReadRefs {
   readonly geom: readonly (readonly LinkGeom[] | Error | null)[];
   /** Of a command that makes 3D curves (spaceCurves.ts), whose geometry stands per link: what it answers besides them. */
   readonly notes?: SpaceNotes;
+  /** Of sketch.constraint.pierce: where its curve crosses the sketch's plane, and which crossing it holds its point on. */
+  readonly pierced?: Pick<PierceRead, "all" | "record">;
 }
 
 /** What a helix, an intersection curve or a projection onto a surface answers besides its curves. */

@@ -33,6 +33,8 @@ import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport, type WireSolveReport } from "../sketch/solver.js";
 import { needsWireSolve, wireConstraintsOf, wireConstraintWires, type WireMoves } from "../sketch/wire.js";
 import { isSpaceCurve, linkReads } from "./spaceRefs.js";
+import { readPierce } from "./pierce.js";
+import { isThroughRecord } from "../sketch/throughPlane.js";
 import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource } from "./spaceCurves.js";
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
@@ -6181,6 +6183,7 @@ export class Replayer {
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
     const frozen = isFrozenLink(step);
     const sources: (SpaceSource | Error | null)[] = [];
+    let pierced: ReadRefs["pierced"];
     const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
@@ -6212,7 +6215,12 @@ export class Replayer {
       const seenFrom = worldOf(effective, refs.length - 1);
       try {
         if (isSpaceCurve(command)) sources.push(readSpaceSource(seenFrom, effective));
-        else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
+        else if (command === "sketch.constraint.pierce") {
+          const d = step.decided?.["sketch"], was = isSketchDecision(d) ? d.links?.[0]?.crossing : undefined;
+          const read = readPierce(seenFrom, effective, step.params, isThroughRecord(was) ? was : undefined);
+          pierced = read;
+          geom.push(read.geom);
+        } else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
         unlessStopped(e);
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
@@ -6235,7 +6243,7 @@ export class Replayer {
         (isSpaceCurve(command) ? sources : geom).push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom } };
+    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom, ...(pierced ? { pierced } : {}) } };
     const made = spaceCurves(this.reads, command, step.params, sources, target.frame, this.recallSpace);
     // A curve that can no longer be made matters only to a link that still follows it: the step made none where a curve
     // missed its face, and a later Break Link may free one.

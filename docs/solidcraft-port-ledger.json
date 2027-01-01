@@ -3528,11 +3528,11 @@
       "id": "sketch.constraint.pierce",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_pierce.rs:23",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.constraint.pierce",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a recorded choice among several crossings, worked out exactly; a lost crossing fails the step instead of taking the nearest"
     },
     {
       "id": "sketch.constraint.polygon",

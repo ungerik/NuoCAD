@@ -50,6 +50,10 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   `sketch.constrainer` lists what two lines or points could be to each other, with what each would move.
 - **Radius or diameter, as you like.** A circle's dimension can show either, and so can a distance from a construction line, for turned
   parts (`sketch.toggle_diameter`, and "Toggle Radius / Diameter" in the right-click menu). It goes on following its parameter.
+- **A section that stays on its path.** `sketch.constraint.pierce` holds a point where a curve of an earlier sketch, or an edge, goes
+  through the sketch's plane. Where it does so more than once you say which place you mean, and that one is kept when the curve moves.
+- **Points on a broken link stay together.** After Break Link, a point held on the freed geometry no longer moves half way when the
+  link's old source is changed.
 - **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.
 - **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 

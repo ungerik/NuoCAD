@@ -208,6 +208,7 @@ describe("execute as the generic entry", () => {
       "sketch.constraint.polygon",
       "sketch.constraint.along_axis",
       "sketch.constraint.on_plane",
+      "sketch.constraint.pierce",
       "sketch.helix",
       "sketch.intersection_curve",
       "sketch.project_to_surface",

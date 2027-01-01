@@ -1682,7 +1682,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
 | Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve`, `sketch.fit_curves_to_section` | 3 | — | — |
 | Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |
-| More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.constraint.pierce`, `sketch.finish_auto_constrain` | 4 | — | — |
+| More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.finish_auto_constrain` | 3 | — | — |
 | Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.drag_end`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 13 | — | — |
 | Sketch groups | `sketch.group.open`, `sketch.group.close`, `sketch.group.properties` | 3 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |

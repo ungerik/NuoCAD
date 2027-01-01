@@ -281,7 +281,7 @@ describe("hostile params", () => {
 
 // The 3D curves a sketch takes from the design name steps of it, so these start from a block, a bar and a drawn line.
 describe("hostile params: curves and links from faces, bodies and sketches", () => {
-  let ids = { block: "", bar: "", drawn: "", open: "", linked: "", link: "" };
+  let ids = { block: "", bar: "", drawn: "", open: "", linked: "", link: "", upright: "" };
   const standing = (): DesignOps => {
     const ops = new DesignOps(kernel, solver), run = (id: string, p: Record<string, unknown>) => must(ops.execute(id as never, p as never, meta(ops, id)));
     const block = box(ops, { name: "Block" }).extrude.feature!, bar = run("solid.cylinder", { diameter: 10, height: 30, base: [80, 0, 0], operation: "new" }).feature!;
@@ -293,7 +293,9 @@ describe("hostile params: curves and links from faces, bodies and sketches", () 
     run("sketch.finish", {});
     const link = (must(ops.read("sketch.references", { sketch: linked })) as unknown as { references: { link: string }[] }).references[0]!.link;
     const open = run("sketch.create", { plane: "XY", name: "Curves" }).feature!;
-    ids = { block, bar, drawn, open, linked, link };
+    run("sketch.point", { point: [3, 4] });
+    const upright = (must(ops.read("model.edges", { body: "Block" })) as unknown as { edges: { edge: { step: string; role: string }; direction?: number[]; mid: number[] }[] }).edges.find((e) => e.mid[2] === 10)!.edge.role;
+    ids = { block, bar, drawn, open, linked, link, upright };
     return ops;
   };
   const line = () => ({ sketch: ids.drawn, curve: "l1" }), top = () => ({ step: ids.block, role: "top" });
@@ -304,6 +306,7 @@ describe("hostile params: curves and links from faces, bodies and sketches", () 
     ],
     "sketch.intersection_curve": () => [{ a: { body: { step: ids.block } }, b: line(), sketch: ids.open }, { a: { face: top() }, b: line() }],
     "sketch.project_to_surface": () => [{ curves: [line()], face: top(), direction: "sketch", flip: false, past_edge: true, sketch: ids.open }, { curves: [line()], faces: [top()], direction: "face_normal" }],
+    "sketch.constraint.pierce": () => [{ point: "p1", curve: { edge: { step: ids.block, role: ids.upright } }, crossing: 1, sketch: ids.open }, { point: "p1", curve: { edge: { step: ids.block, role: ids.upright } }, near: [0, 0] }],
     "sketch.repair_link": () => [{ link: ids.link, ref: { face: { step: ids.block, role: "bottom" } }, sketch: ids.linked }],
     "sketch.update_references": () => [{ sketch: ids.linked, reproject: true }, {}],
   };
@@ -318,6 +321,7 @@ describe("hostile params: curves and links from faces, bodies and sketches", () 
       const problems = sendAll(id, standing, (send) => {
         for (let k = 0; k < seed().length; k++) for (const v of HOSTILE) for (const key of keys) send({ ...seed()[k]!, [key]: v });
         if (id === "sketch.project_to_surface") for (const v of HOSTILE) send({ ...seed()[0]!, curves: [line(), v] });
+        if (id === "sketch.constraint.pierce") for (const v of HOSTILE) for (const curve of [{ sketch: v, curve: "l1" }, { ...line(), curve: v }, { ...line(), path: v }, { edge: v }]) send({ point: "p1", curve });
         if (id === "sketch.helix") for (const v of HOSTILE) for (const key of ["angle", "point"]) send({ ...seed()[0]!, start: { [key]: v } });
       });
       expect(problems).toEqual([]);

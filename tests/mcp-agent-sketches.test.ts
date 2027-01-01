@@ -55,6 +55,33 @@ it("makes a roughly drawn profile a sized one, each step shown before it is made
   expect(await volume()).toBe(before);
 });
 
+it("holds a section on its path, by a crossing the refusal names, and says when that one is lost", async () => {
+  const a = agent();
+  await a.run("sketch.create", { plane: "XZ", name: "Course" });
+  const drawn = await a.run("sketch.spline.fit_point", { points: [[-10, 0], [20, 0], [20, -40], [-10, -40]] }), curve = { sketch: "Course", curve: drawn["created"].curves[0] as string };
+  await a.run("sketch.finish");
+  const section = (await a.run("sketch.create", { plane: "YZ", name: "Section" }))["feature"] as string;
+  const point = (await a.run("sketch.circle.center", { center: [9, 7], radius: 3 }))["created"].points[0] as string;
+  const revision = await a.revision(), asked = { id: "sketch.constraint.pierce", params: { point, curve } };
+  const no = (await a.call("execute", { ...asked, intent: "which?", expected_revision: revision })).structured["error"];
+  expect(no).toMatchObject({ code: "BadParams" });
+  expect(no.what).toMatch(/2 times: choose one/);
+  const params = { point, curve, crossing: 2 };
+  const tried = await a.read("edit.try", { id: asked.id, params });
+  expect(tried).toMatchObject({ would: "land", revision, result: { crossing: 2 } });
+  const made = await a.good("execute", { id: asked.id, params, intent: "the upper one", expected_revision: revision });
+  expect(made["at"]).toEqual(tried["result"].at);
+  await a.run("sketch.finish");
+  // The curve is lifted off the wall: the step fails, says why, and says so again where the references are listed.
+  const at = await a.revision();
+  await a.good("amend", { step_id: drawn["feature"], params: { points: [[5, 0], [20, 0], [20, -40], [5, -40]] }, intent: "off the wall", expected_revision: at });
+  const row = (await a.read("sketch.references", { sketch: section }))["references"][0];
+  expect(row).toMatchObject({ status: "lost" });
+  expect(row.reason).toMatch(/no longer crosses/);
+  await a.good("amend", { step_id: drawn["feature"], params: { points: [[-10, 0], [20, 0], [20, -40], [-12, -40]] }, intent: "back on it", expected_revision: await a.revision() });
+  expect((await a.read("sketch.references", { sketch: section }))["references"][0]).toMatchObject({ status: "current", crossing: { number: 2, of: 2 } });
+});
+
 it("describes the commands, and refuses what it cannot do without changing the design", async () => {
   const a = agent();
   await a.run("sketch.create", { plane: "XY" });

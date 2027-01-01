@@ -193,6 +193,7 @@ describe("the command definitions", () => {
       "sketch.toggle_diameter",
       "sketch.loose_ends.tie",
       "sketch.auto_constrain_from_datum",
+      "sketch.constraint.pierce",
       "sketch.constrainer",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);

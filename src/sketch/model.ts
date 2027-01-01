@@ -5,6 +5,7 @@
 // own points are `<curve>.start`, `.end`, `.center`; every constraint, dimensions included, is `k1`…. Ids are
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
+import type { ThroughRecord } from "./throughPlane.js";
 import type { DimensionRole, DimensionTolerance } from "./annotation.js";
 import type { Vec2 } from "../kernel/types.js";
 import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
@@ -269,6 +270,9 @@ export interface SketchLink {
   readonly reference?: true;
   /** sketch.freeze_link, or a projection made `frozen`: the geometry stays as it is and no longer follows its source. */
   readonly frozen?: true;
+  /** sketch.constraint.pierce: which of its source's crossings with the sketch's plane the point is, and what that one is
+   *  known again by. */
+  readonly crossing?: ThroughRecord;
 }
 
 export interface SketchModel {

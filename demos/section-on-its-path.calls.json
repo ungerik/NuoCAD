@@ -1,0 +1,17 @@
+{
+  "title": "A section held on its path",
+  "group": "Constraints and dimensions",
+  "order": 4.25,
+  "description": "A handrail swept along a spline. Pierce holds the centre of its section where the course goes through the wall, so when the course moves, the section goes with it and the rail is built anew.",
+  "calls": [
+    {"intent": "a sketch for the course", "say": "The course of a handrail is drawn from the side.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XZ", "name": "Course"}}},
+    {"intent": "the course", "say": "A spline through four points, which starts in the wall.", "call": {"op": "execute", "id": "sketch.spline.fit_point", "params": {"points": [[-10, -30], [20, -32], [70, -50], [120, -50]]}}},
+    {"intent": "done", "say": "That sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "a sketch on the wall", "say": "The rail's section goes on the wall, across the course.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "YZ", "name": "Section"}}},
+    {"intent": "the section", "say": "Its ring is drawn beside the course, by eye.", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [16, 18], "radius": 9}}},
+    {"intent": "held on the course", "say": "Pierce holds the ring's centre where the course goes through the wall.", "call": {"op": "execute", "id": "sketch.constraint.pierce", "params": {"point": "$4.created.points.0", "curve": {"sketch": "Course", "curve": "$1.created.curves.0"}}}},
+    {"intent": "done", "say": "The section is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the rail", "say": "Sweep takes the section along the course.", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "Section", "path_sketch": "Course", "path": ["$1.created.curves.0"], "name": "Rail"}}},
+    {"intent": "a higher rail", "say": "Now the course starts higher in the wall. The section follows it, and so does the rail.", "call": {"op": "amend", "stepId": "$1.feature", "params": {"points": [[-10, -44], [20, -48], [70, -70], [120, -70]]}}}
+  ]
+}

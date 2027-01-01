@@ -580,6 +580,7 @@ describe("a command's description and what it takes", () => {
       "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
       "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
       "sketch.constraint.on_plane": [{ sketch: "Bits", point: "w1.end", plane: "xy" }],
+      "sketch.constraint.pierce": [{ sketch: "Bits", point: "l1.start", curve: { sketch: "Rail", curve: "l2" } }],
       "sketch.helix": [{ sketch: "Bits", face: { step: "TOP", role: "side" }, turns: 3 }],
       "sketch.intersection_curve": [{ sketch: "Bits", a: { body: { step: "TOP" } }, b: { sketch: "Rail", curve: "l2" } }],
       "sketch.project_to_surface": [{ sketch: "Bits", curves: [{ sketch: "Ground", curve: "l1" }], face: { step: "TOP", role: "top" } }],

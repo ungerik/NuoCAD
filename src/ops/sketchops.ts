@@ -30,8 +30,9 @@ import { INSERT_GEOMETRY_KEYS, insertGeometry, type InsertGeometryParams } from 
 import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
+import { addLink, addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { projected } from "./spaceRefs.js";
+import type { Through } from "../sketch/throughPlane.js";
 import { MissesFace } from "./spaceCurves.js";
 import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, refJson, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
@@ -229,6 +230,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.constraint.along_axis": ["line", "lines", "axis", "sketch"],
   "sketch.constraint.on_plane": ["point", "points", "plane", "sketch"],
+  "sketch.constraint.pierce": ["point", "curve", "crossing", "near", "sketch"],
   "sketch.helix": ["face", "input", "turns", "pitch", "start", "end", "direction", "sketch"],
   "sketch.intersection_curve": ["a", "b", "sketch"],
   "sketch.project_to_surface": ["curves", "face", "faces", "direction", "flip", "past_edge", "sketch"],
@@ -1473,6 +1475,18 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       for (const id of lines) if (!isLineWire(wireById(m, id))) throw new RangeError(wireById(m, id) ? `\`${id}\` is not a 3D line` : `no 3D line \`${id}\``);
       const constraints = lines.map((line) => addWireConstraint(m, (prefix) => fresh(m, prefix), { type: "along_axis", line, axis }));
       return { created: created(), strict: false, reply: () => ({ constraints }) };
+    }
+    case "sketch.constraint.pierce": {
+      const g = read?.geom[0], pierced = read?.pierced, point = pointRef(m, p["point"], "point");
+      if (g instanceof Error) throw g;
+      if (!g || !pierced) throw new RangeError("the step's reference was not read");
+      const { link, points: [there] } = addLink(m, "intersect", refJson(read.refs[0]!), g, 0);
+      m.links = linksOf(m).map((l) => (l.id === link ? { ...l, crossing: structuredClone(pierced.record) } : l));
+      const words = { "1": "up", "0": "touch", "-1": "down" } as const, row = (x: Through, i: number) => ({ crossing: i + 1, at: [...x.at], way: words[`${x.way}`] });
+      return {
+        ...constrain(m, created, { kind: "coincident", a: there!, b: point }, [{ point: there! }], { point }),
+        reply: () => ({ link, point, crossing: pierced.record.index + 1, at: [...pierced.all[pierced.record.index]!.at], crossings: pierced.all.map(row) }),
+      };
     }
     case "sketch.constraint.on_plane": {
       const on = heldPlane(p, read);

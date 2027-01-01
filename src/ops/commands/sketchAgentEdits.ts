@@ -7,7 +7,9 @@
 
 import { badParams } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { angle, array, flag, integer, length, number, object, oneOf, openObject, optional, sketchRef, string, text, union } from "../schema.js";
+import { angle, array, count, flag, integer, length, number, object, oneOf, openObject, optional, point2, sketchRef, string, text, union } from "../schema.js";
+import { edgeRef } from "./bodySteps.js";
+import { MAX_THROUGH } from "../../sketch/throughPlane.js";
 import { INCLUDES } from "../../sketch/datumConstrain.js";
 import { MAX_AUTO_TRIALS } from "../../sketch/autoConstrain.js";
 
@@ -137,5 +139,46 @@ export const sketchAutoConstrainFromDatum = defineCommand({
   },
 });
 
+const pierced = union(
+  [
+    object({ sketch: text(undefined, "a sketch made before this one: its step id or name"), curve: text(undefined, "a curve of it, by id, planar or 3D"), path: optional(array(text(), { min: 1, max: 64 }, "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)")) }),
+    object({ edge: edgeRef }),
+  ],
+  "{sketch, curve} or {edge: {step, role}}",
+  "the curve that goes through this sketch's plane: {sketch, curve} of a sketch made earlier, or {edge: {step, role}}, a straight or round edge of a body",
+);
+
+export const sketchPierce = defineCommand({
+  id: "sketch.constraint.pierce",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Holds a point where a curve made earlier goes through the sketch's plane, on the crossing that is named, and follows the curve.",
+  params: object({
+    point: text(undefined, "the point, by id (`c1.center`, `l1.end`, `p3`)"),
+    curve: pierced,
+    crossing: optional(count(1, MAX_THROUGH, "which crossing, counted from 1 along the curve")),
+    near: optional(point2("instead of `crossing`: the crossing nearest to this place in the sketch, in mm")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    constraint: string("the constraint that holds the point"),
+    link: string("the link that reads the curve (sketch.references lists it)"),
+    point: string("the point"),
+    crossing: integer("the crossing it is on, counted from 1 along the curve"),
+    at: point2("where that is in the sketch, in mm"),
+    crossings: array(object({ crossing: integer("its number along the curve"), at: point2("where, in mm"), way: oneOf(["up", "down", "touch"], "up: the curve goes to the side the plane's normal points to; down: to the other; touch: it only touches the plane") }), {}, "every crossing of the curve with the plane"),
+  }),
+  supported: [
+    "with several crossings and neither `crossing` nor `near`, the call is refused and lists them",
+    "the crossing stays the same one as the curve, its sketch or this sketch's plane moves, and when the curve runs the other way",
+    "with more or fewer crossings than when it was chosen, it holds on only where the crossing has not moved; else the step fails and names those there are, and never takes another by itself",
+    "crossings are worked out exactly for lines, arcs, circles, ellipses, splines and 3D curves",
+    "sketch.freeze_link keeps the place, sketch.break_link lets the curve go; an amend of the step takes another curve or crossing and keeps the ids",
+  ],
+  rejected: ["a curve that lies in the sketch's plane", "a curve of this sketch or of a later one", "edges that are neither straight nor round: name the sketch curve they come from"],
+  check: (p) => (p.crossing !== undefined && p.near !== undefined ? badParams("sketch.constraint.pierce", "/near", "`crossing` or `near`, not both", p.near) : null),
+});
+
 /** The edits above: what cadops.ts types as checked by these definitions. */
-export type SketchAgentEdit = "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";
+export type SketchAgentEdit = "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";

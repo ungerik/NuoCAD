@@ -24,6 +24,8 @@ const ref = (what: string) => union([
 ], "{step, role} or {step, index}", `a ${what} of a body`);
 /** A face of a body, by the step that names it. */
 export const faceRef = ref("face");
+/** An edge of a body, by the step that names it. */
+export const edgeRef = ref("edge");
 const face = faceRef;
 const faces = (toDo: string) => array(face, { min: 1, max: MAX_FACES }, `the faces to ${toDo}`);
 const plane = (what: string) => union([text(MAX_ID_CHARS, "XY, XZ, YZ, or a construction plane by its step id or name"), anyObject("{origin, normal}, {origin, x_dir, y_dir} or {face: {step, role}}")], PLANE_WORDS, `${what}, in the active component's coordinates: ${PLANE_WORDS}`);

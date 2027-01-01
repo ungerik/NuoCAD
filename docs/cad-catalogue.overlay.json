@@ -59562,12 +59562,348 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "with several crossings and neither `crossing` nor `near`, the call is refused and lists them",
+        "the crossing stays the same one as the curve, its sketch or this sketch's plane moves, and when the curve runs the other way",
+        "with more or fewer crossings than when it was chosen, it holds on only where the crossing has not moved; else the step fails and names those there are, and never takes another by itself",
+        "crossings are worked out exactly for lines, arcs, circles, ellipses, splines and 3D curves",
+        "sketch.freeze_link keeps the place, sketch.break_link lets the curve go; an amend of the step takes another curve or crossing and keeps the ids"
+      ],
+      "rejectedModes": [
+        "a curve that lies in the sketch's plane",
+        "a curve of this sketch or of a later one",
+        "edges that are neither straight nor round: name the sketch curve they come from"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the point, by id (`c1.center`, `l1.end`, `p3`)"
+          },
+          "curve": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a sketch made before this one: its step id or name"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a curve of it, by id, planar or 3D"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)"
+                  }
+                },
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "edge": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step that names the edge: the newest that changed its body, or an earlier one the edge is still as it was"
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1600,
+                            "x-kind": "text",
+                            "description": "the edge's role there (get_state and model.edges list them)"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count",
+                            "description": "the edge's number in that step's topology; the step records its role"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "index"
+                        ],
+                        "x-kind": "object"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a edge of a body"
+                  }
+                },
+                "required": [
+                  "edge"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the curve that goes through this sketch's plane: {sketch, curve} of a sketch made earlier, or {edge: {step, role}}, a straight or round edge of a body"
+          },
+          "crossing": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "x-kind": "count",
+            "description": "which crossing, counted from 1 along the curve"
+          },
+          "near": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "instead of `crossing`: the crossing nearest to this place in the sketch, in mm"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "point",
+          "curve"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "constraint": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the constraint that holds the point"
+          },
+          "link": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the link that reads the curve (sketch.references lists it)"
+          },
+          "point": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the point"
+          },
+          "crossing": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the crossing it is on, counted from 1 along the curve"
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "where that is in the sketch, in mm"
+          },
+          "crossings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "crossing": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its number along the curve"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "where, in mm"
+                },
+                "way": {
+                  "enum": [
+                    "up",
+                    "down",
+                    "touch"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "up: the curve goes to the side the plane's normal points to; down: to the other; touch: it only touches the plane"
+                }
+              },
+              "required": [
+                "crossing",
+                "at",
+                "way"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "every crossing of the curve with the plane"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "constraint",
+          "link",
+          "point",
+          "crossing",
+          "at",
+          "crossings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.constraint.polygon": {
       "canonicalId": "sketch.constraint.polygon",
@@ -72517,6 +72853,28 @@
                   "type": "boolean",
                   "x-kind": "flag",
                   "description": "whether all its curves are construction curves"
+                },
+                "crossing": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "counted along the curve from 1"
+                    },
+                    "of": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many there were when it was chosen"
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "of"
+                  ],
+                  "x-kind": "object",
+                  "description": "of sketch.constraint.pierce: which crossing of the curve with the sketch's plane holds the point"
                 },
                 "reason": {
                   "type": "string",

@@ -1,0 +1,25 @@
+{
+  "description": "A point held where a curve goes through the sketch's plane (sketch.constraint.pierce, docs/plans/2027-01-01-agent-command-interfaces.md): a wire crosses a plate three times, so the call without a crossing is refused and names them; the second tried, then made; the wire drawn from its other end keeps it; a wire that misses the plate loses it, and the step says so; an amend takes another wire.",
+  "calls": [
+    {"intent": "a wire that goes up and down through the plate", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XZ", "name": "Wire"}}},
+    {"intent": "its course", "call": {"op": "execute", "id": "sketch.spline.fit_point", "params": {"points": [[0, -5], [5, 0], [10, 5], [15, 0], [20, -5], [25, 0], [30, 5]]}}},
+    {"intent": "a second wire, straight", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[40, -5], [40, 5]]}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the plate's sketch", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Plate"}}},
+    {"intent": "its outline", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [-5, -8], "p1": [50, 8]}}},
+    {"intent": "the hole for the wire, anywhere", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [12, 3], "radius": 2}}},
+    {"intent": "three places it could be at", "call": {"op": "execute", "id": "sketch.constraint.pierce", "params": {"point": "$6.created.points.0", "curve": {"sketch": "Wire", "curve": "$1.created.curves.0"}}}, "refused": "BadParams"},
+    {"intent": "no fourth one", "call": {"op": "execute", "id": "sketch.constraint.pierce", "params": {"point": "$6.created.points.0", "curve": {"sketch": "Wire", "curve": "$1.created.curves.0"}, "crossing": 4}}, "refused": "BadParams"},
+    {"read": "edit.try", "params": {"id": "sketch.constraint.pierce", "params": {"point": "$6.created.points.0", "curve": {"sketch": "Wire", "curve": "$1.created.curves.0"}, "crossing": 2}}, "intent": "the second, tried", "expect": {"would": "land", "result": {"at": [15, 0]}}, "tolerance": 1e-09},
+    {"intent": "where the wire comes down the first time", "call": {"op": "execute", "id": "sketch.constraint.pierce", "params": {"point": "$6.created.points.0", "curve": {"sketch": "Wire", "curve": "$1.created.curves.0"}, "crossing": 2}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$4", "distance": 2, "name": "Plate"}}},
+    {"intent": "the wire drawn from its other end, a little farther on", "call": {"op": "amend", "stepId": "$1.feature", "params": {"points": [[31, 5], [26, 0], [21, -5], [16, 0], [11, 5], [6, 0], [1, -5]]}}},
+    {"read": "sketch.references", "params": {"sketch": "Plate"}, "intent": "the hole is on the same crossing, now the second from the other end", "expect": {"references": [{"status": "current", "crossing": {"number": 2, "of": 3}}]}},
+    {"intent": "a wire that stays above the plate", "call": {"op": "amend", "stepId": "$1.feature", "params": {"points": [[0, 5], [30, 6]]}}},
+    {"read": "sketch.references", "params": {"sketch": "Plate"}, "intent": "the crossing is lost, and said so", "expect": {"references": [{"status": "lost"}]}},
+    {"intent": "the hole for the straight wire instead", "call": {"op": "amend", "stepId": "$10.feature", "params": {"curve": {"sketch": "Wire", "curve": "$2.created.curves.0"}, "crossing": 1}}},
+    {"read": "sketch.references", "params": {"sketch": "Plate"}, "intent": "it is there", "expect": {"references": [{"status": "current", "crossing": {"number": 1, "of": 1}}]}},
+    {"read": "inspect.measure", "params": {"body": "Plate"}, "intent": "the plate with its hole"}
+  ]
+}
