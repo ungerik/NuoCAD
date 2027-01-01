@@ -2,10 +2,12 @@
 // the linked design, a component deleted, a feature suppressed. Breaking a link or packaging a design changes no body, no
 // look and no component. Sizes are worked out by hand from the boxes.
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AssetStore } from "../src/ops/assets.js";
 import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
+import { withoutPaths } from "../src/project/content.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
 import { fromBase64 } from "../src/util/base64.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -20,7 +22,10 @@ const leave = (ops: DesignOps) => run(ops, "component.activate", { component: "r
 const volumes = (ops: DesignOps) => ops.getState().bodies.map((b) => Math.round(b.measures.volume_mm3! * 1e3) / 1e3).sort((a, b) => a - b);
 const componentNames = (ops: DesignOps) => (ops.getState().components ?? []).map((c) => c.name).sort();
 /** Each body as it looks and where it stands. */
-const looks = (ops: DesignOps) => ops.getState().bodies.map((b) => JSON.stringify([b.measures.bbox, Math.round(b.measures.volume_mm3! * 1e3), (b as { color?: unknown }).color ?? null])).sort();
+const looks = (ops: DesignOps) => {
+  const state = (ops as unknown as { state: { looks: ReadonlyMap<string, { body?: { color?: unknown } | null }> } }).state, weighed = ops.getState().bodies.length ? (must(ops.inspect.measure({})) as unknown as { bodies: { name: string; mass_g: number | null }[] }).bodies : [];
+  return ops.getState().bodies.map((b) => JSON.stringify([b.measures.bbox, Math.round(b.measures.volume_mm3! * 1e3), state.looks.get(b.name)?.body?.color ?? null, weighed.find((w) => w.name === b.name)!.mass_g === 0])).sort();
+};
 
 const fileOf = (ops: DesignOps) => writeProject({ ...newProject(serializeLog(ops.entries(), "2027-01-01T00:00:00.000Z")), files: ops.assets.pick(ops.assetNames()) });
 function opened(bytes: Uint8Array): DesignOps {
@@ -87,7 +92,10 @@ describe("a broken link whose bodies were changed by the design that links it", 
     run(ops, "appearance.assign", { bodies: ["A"], color: "#ff0000" });
     run(ops, "body.mass", { body: "B", include: false });
     run(ops, "component.move_bodies", { bodies: ["A"], component: "root" });
-    const was = looks(ops), home = ops.getState().bodies.map((b) => [b.name, b.component ?? null]);
+    const was = looks(ops);
+    expect(was.join(" ")).toContain("#ff0000");
+    expect(was.filter((l) => l.endsWith("true]"))).toHaveLength(1);
+    const home = ops.getState().bodies.map((b) => [b.name, b.component ?? null]);
     expect(run(ops, "component.break_link", { component: at.component }).break_link).toMatchObject({ history: true });
     expect(looks(ops)).toEqual(was);
     expect(ops.getState().bodies.map((b) => [b.name, b.component ?? null])).toEqual(home);
@@ -151,6 +159,16 @@ describe("a design linked in the design whose link is broken", () => {
     expect(componentNames(ops)).toEqual(["Arm", "Frame"]);
   });
 
+  it("keeps a STEP file's own component, which is still renamed and moved with it", () => {
+    const middle = design(), path = must(middle.addAsset(new Uint8Array(readFileSync("tests/fixtures/step/cylinder_twice.step")))).asset;
+    run(middle, "file.insert_step", { path, name: "Pins", flatten: true, translate: [100, 0, 0] });
+    const { ops } = broken(middle, { name: "Frame", structure: true }), step = ops.foldedSteps().find((s) => s.command === "file.insert_step" && !s.retracted)!;
+    must(ops.amend(step.stepId, { name: "Bolts", translate: [200, 0, 0] }, meta(ops, "moved")));
+    expect(componentNames(ops)).toEqual(["Bolts", "Frame"]);
+    expect(new Set(ops.getState().bodies.map((b) => ops.getState().components!.find((c) => c.id === b.component)!.name))).toEqual(new Set(["Bolts"]));
+    expect((ops.getState() as any).occurrences.find((o: any) => o.name.startsWith("Bolts")).transform[3]).toBe(200);
+  });
+
   it("is broken too where its component was deleted", () => {
     const middle = design(), at = insert(middle, arm(), { structure: true });
     box(middle, "Own", [0, 0, 0], [5, 5, 5]);
@@ -192,6 +210,43 @@ describe("a package", () => {
     expect(texts(fileOf(ops))).toContain("secret");
     expect(texts(fileOf(again))).not.toContain("secret");
   });
+
+  it("says nothing of it in what a relink was done for", () => {
+    const middle = design(), at = insert(middle, design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 10]); }), { structure: true });
+    const path = must(middle.addAsset(fileOf(design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 12]); })))).asset, file = "/home/me/secret/rod.nuocad";
+    must(middle.execute("component.apply_link_update", { updates: [{ step: at.feature, path, link: { file } }] }, meta(middle, `Relink Arm to ${file}`)));
+    const ops = design();
+    insert(ops, middle, { name: "Frame", structure: true });
+    const rod = [...(ops as any).state.bodies.values()][0];
+    run(ops, "appearance.assign", { faces: [{ step: rod.step, role: (ops as any).state.parts.get(rod.step)[0].topology.faces[0].role }], color: "#ff0000" });
+    const inside = (bytes: Uint8Array): string => { const r = readDesignFile(bytes); return r.ok ? r.project.log + Object.values(assetsOf(r.project)).map(inside).join("") : ""; };
+    const text = inside(fileOf(packed(ops)));
+    expect(text).toContain("Relink Arm to rod.nuocad");
+    expect(text).not.toContain("secret");
+  });
+
+  it("keeps properties that only look like a link", () => {
+    const ops = design(), values = { "com.example.tool": { link: { file: "assembly.pdf", title: "Manual" } } };
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    run(ops, "document.metadata.set", { values });
+    expect(JSON.stringify(must(packed(ops).read("document.metadata", {})))).toContain(JSON.stringify(values).slice(1, -1));
+  });
+
+  it("is made of a linked file whose last line was cut off, and of files linked very deep", () => {
+    const entry = (link: P) => ({ kind: "op", command: "component.insert_design", params: { path: "assets/x", link } });
+    let bytes = fileOf(design((d) => { insert(d, design((x) => { box(x, "Rod", [0, 0, 0], [10, 10, 10]); }), { link: { file: "/home/me/secret/0.nuocad" } }); }));
+    for (let k = 0; k < 40; k++) {
+      const outer = design(), name = must(outer.addAsset(bytes)).asset, log = serializeLog(design((d) => { box(d, "B", [0, 0, 0], [1, 1, 1]); }).entries(), "2027-01-01T00:00:00.000Z");
+      bytes = writeProject({ ...newProject(`${log.trimEnd()}\n{"index":`), files: outer.assets.pick([name]) });
+    }
+    const { entries, files } = withoutPaths([entry({ file: "/home/me/secret/a.nuocad" })], [["assets/x", new Uint8Array()], ["assets/deep.nuocad", bytes]]);
+    expect(entries).toEqual([{ kind: "op", command: "component.insert_design", params: { path: "assets/x" } }]);
+    const texts = (b: Uint8Array): string => { const r = readDesignFile(b); return r.ok ? r.project.log + Object.values(assetsOf(r.project)).map(texts).join("") : ""; };
+    expect(texts(bytes)).toContain("secret");
+    const clean = texts([...files.values()][1]!);
+    expect(clean).not.toContain("secret");
+    expect(clean.split("solid.box").length).toBe(texts(bytes).split("solid.box").length);
+  });
 });
 
 describe("a suppressed feature a component delete meets", () => {
@@ -218,6 +273,34 @@ describe("a suppressed feature a component delete meets", () => {
     expect(refused(ops.execute("parameters.delete", { name: "d" }, meta(ops, "no")), "BadParams").what).toContain("d");
     run(ops, "timeline.suppress", { feature: h, suppressed: false });
     expect(volumes(ops)).toEqual([Math.round((1000 - Math.PI * 4 * 10) * 1e3) / 1e3]);
+  });
+});
+
+describe("a suppressed feature in a deleted component and a body outside", () => {
+  const start = () => {
+    const ops = design();
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    run(ops, "parameters.add", { name: "gap", expression: "4 mm" });
+    return { ops, c: part(ops, "Holder") };
+  };
+  const end = (ops: DesignOps, c: string, feature: string) => { run(ops, "timeline.suppress", { feature, suppressed: true }); leave(ops); run(ops, "component.delete", { component: c }); };
+  const bored = (n: number) => Math.round((1000 - n * Math.PI * 10) * 1e3) / 1e3;
+
+  it("stays where it repeats a hole in the body", () => {
+    const { ops, c } = start();
+    const h = run(ops, "solid.hole", { position: [3, 5, 10], direction: [0, 0, -1], diameter: 2, targets: ["A"] }).feature!;
+    const row = run(ops, "solid.pattern.rectangular", { features: [h], dir1: [1, 0, 0], count1: 2, spacing1: "gap" }).feature!;
+    end(ops, c, row);
+    expect(volumes(ops)).toEqual([bored(1)]);
+    run(ops, "timeline.suppress", { feature: row, suppressed: false });
+    expect(volumes(ops)).toEqual([bored(2)]);
+  });
+
+  it("goes where it only copied the body", () => {
+    const { ops, c } = start();
+    end(ops, c, run(ops, "solid.move", { bodies: ["A"], translate: ["gap", 0, 0], copy: true, name: "B" }).feature!);
+    run(ops, "parameters.delete", { name: "gap" });
+    expect(volumes(ops)).toEqual([1000]);
   });
 });
 

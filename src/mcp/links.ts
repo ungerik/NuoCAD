@@ -289,7 +289,7 @@ export function linkHandlers(files: LinkFiles, readStep: LinkReader, readDesign:
     const asset = same ? l.path : await addCopy(ctx, read.bytes, format, id, "/path", params["path"]);
     if (typeof asset !== "string") return refusal(asset);
     // Only Update Links gives an older import its real size: a file's new place is no reason to resize its parts.
-    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }], ...(l.older_units ? { keep_units: true } : {}) }, ctx.meta(`Relink ${l.name} to ${link.file}`));
+    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }], ...(l.older_units ? { keep_units: true } : {}) }, ctx.meta(`Relink ${l.name} to ${link.file.split(/[\\/]/u).at(-1)}`));
     if (!r.ok) {
       if (!same) await ctx.request({ kind: "asset.drop", name: asset });
       return refusal(r.error);

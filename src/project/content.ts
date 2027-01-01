@@ -55,31 +55,51 @@ export function linksBackTo(bytes: Uint8Array, file: string, depth = 0): string[
   return null;
 }
 
-/** `value` without the records of where linked files lie, and with the files it names by what they are `called` now. */
-function unlinked(value: unknown, called: ReadonlyMap<string, string>): unknown {
+/** `value` with the files it names by what they are `called` now. */
+function renamed(value: unknown, called: ReadonlyMap<string, string>): unknown {
   if (typeof value === "string") return called.get(value) ?? value;
-  if (Array.isArray(value)) return value.map((v) => unlinked(v, called));
-  if (!isRecord(value)) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (k === "link" && isRecord(v) && typeof v["file"] === "string" ? [] : [[k, unlinked(v, called)]])));
+  if (Array.isArray(value)) return value.map((v) => renamed(v, called));
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamed(v, called)])) : value;
 }
 
-/** The `entries` of a design and the design `files` they read, without any record of where a linked file lies, in the files
- *  linked in those files too: what goes to somebody else says nothing of the folders it came from. */
-export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly [string, Uint8Array]>, depth = 0): { entries: T[]; files: Map<string, Uint8Array> } {
-  const called = new Map<string, string>(), out = new Map<string, Uint8Array>();
+/** The `entries` of a design and the design `files` they read, without any record of where a linked file lies (the param
+ *  `link` of a step or an amend), in the files linked in those files too: what goes to somebody else says nothing of the
+ *  folders it came from. `done`: the files seen so far. */
+export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly [string, Uint8Array]>, done = new Map<string, Uint8Array>()): { entries: T[]; files: Map<string, Uint8Array> } {
+  const called = new Map<string, string>(), places = new Set<string>(), out = new Map<string, Uint8Array>();
   for (const [name, bytes] of files) {
-    const read = name.endsWith(".nuocad") && depth < MAX_DEPTH ? readDesignFile(bytes) : null;
-    let now = bytes;
-    if (read?.ok) {
-      const [head, ...lines] = read.project.log.split("\n"), inner = withoutPaths(lines.map((l): unknown => (l.trim() ? JSON.parse(l) : l)), Object.entries(assetsOf(read.project)), depth + 1);
-      const log = [head, ...inner.entries.map((e) => (typeof e === "string" ? e : JSON.stringify(e)))].join("\n");
-      if (log !== read.project.log) now = writeProject({ ...newProject(log), files: inner.files });
+    let now = done.get(name);
+    if (!now) {
+      const read = name.endsWith(".nuocad") ? readDesignFile(bytes) : null;
+      now = bytes;
+      if (read?.ok) {
+        // A last line that was cut off is none to a reader of the file either.
+        const [head, ...lines] = read.project.log.split("\n").filter((l) => l.trim()), said = lines.flatMap((l): unknown[] => { try { return [JSON.parse(l)]; } catch { return []; } });
+        const inner = withoutPaths(said, Object.entries(assetsOf(read.project)), done);
+        if (said.length < lines.length || JSON.stringify(inner.entries) !== JSON.stringify(said)) now = writeProject({ ...newProject([head, ...inner.entries.map((e) => JSON.stringify(e)), ""].join("\n")), files: inner.files });
+      }
+      done.set(name, now);
     }
     const as = now === bytes ? name : assetName(now, "nuocad");
     if (as !== name) called.set(name, as);
     out.set(as, now);
   }
-  return { entries: entries.map((e) => unlinked(e, called) as T), files: out };
+  const entryOf = (e: unknown): unknown => (isRecord(e) && isRecord(e["entry"]) ? e["entry"] : e);
+  const linkOf = (at: unknown): Record<string, unknown> | null => {
+    const link = isRecord(at) && isRecord(at["params"]) ? at["params"]["link"] : null;
+    return isRecord(link) && typeof link["file"] === "string" ? link : null;
+  };
+  for (const e of entries) for (const v of Object.values(linkOf(entryOf(e)) ?? {})) if (typeof v === "string" && baseName(v) !== v) places.add(v);
+  // What an entry says it was done for can name the file too, a longer path before one it holds.
+  const long = [...places].sort((a, b) => b.length - a.length), told = (text: string) => long.reduce((t, p) => t.replaceAll(p, baseName(p)), text);
+  const clean = (e: T): T => {
+    const at = entryOf(e);
+    if (!isRecord(at)) return e;
+    const bare: Record<string, unknown> = { ...at, ...(typeof at["intent"] === "string" ? { intent: told(at["intent"]) } : {}) };
+    if (linkOf(at)) bare["params"] = Object.fromEntries(Object.entries(at["params"] as object).filter(([k]) => k !== "link"));
+    return renamed(at === e ? bare : { ...(e as object), entry: bare }, called) as T;
+  };
+  return { entries: entries.map(clean), files: out };
 }
 
 const baseName = (file: string): string => file.split(/[\\/]/u).filter(Boolean).at(-1) ?? file;

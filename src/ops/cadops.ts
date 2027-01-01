@@ -9656,7 +9656,7 @@ export class DesignOps implements CadOps {
     const builtBefore = new Map((lastBuilt.ok ? lastBuilt.value : []).map((g) => [g.local, g.params]));
     const valuesChanged = valueChanges(step.params, values);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
-    const ownCompStep = rawOwnComp && (step.decided?.["generated"] as Record<string, unknown> | undefined)?.["$component"] === rawOwnComp ? this.generatedStep(stepId, "$component", rawOwnComp) : undefined;
+    const ownCompStep = this.ownComponentStep(step);
     // A component that was there before the link (component.extract) stays when the link goes, and the link's steps stand in
     // it all the same.
     const ownComp = ownCompStep?.stepId ?? (def.id === INSERT_DESIGN ? rawOwnComp : undefined);
@@ -9938,6 +9938,13 @@ export class DesignOps implements CadOps {
       if (s && !this.folded.retracted.has(s.stepId)) out.set(local, s);
     }
     return out;
+  }
+
+  /** The step of the component the import `step` made for itself. A linked design can also stand in one that was there
+   *  before (component.extract), which is not its own. */
+  private ownComponentStep(step: FoldedStep): FoldedStep | undefined {
+    const id = step.decided?.["component"], s = typeof id === "string" ? this.generatedStep(step.stepId, "$component", id) : undefined;
+    return s?.command === "component.create" && (step.command !== INSERT_DESIGN || s.owner === step.stepId) ? s : undefined;
   }
 
   /** The step `id` that the import `owner` generated as `local`. Of an import that came in with the history of a linked
@@ -10280,8 +10287,8 @@ export class DesignOps implements CadOps {
     const owned = Object.entries((step.decided?.["generated"] ?? {}) as Record<string, unknown>)
       .filter((pair): pair is [string, string] => typeof pair[1] === "string" && this.generatedStep(stepId, pair[0], pair[1]) !== undefined)
       .map(([, id]) => id);
-    const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
-    const ownCompStep = rawOwnComp && (step.decided?.["generated"] as Record<string, unknown> | undefined)?.["$component"] === rawOwnComp ? this.generatedStep(stepId, "$component", rawOwnComp) : undefined;
+    // Only one that says it is this import's: nobody else's component goes with it.
+    const own = this.ownComponentStep(step), ownCompStep = own?.owner === stepId ? own : undefined;
     const ownComp = ownCompStep?.stepId;
     const prior = this.state;
     return this.inUnit(meta, (next) => {

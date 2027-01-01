@@ -11214,14 +11214,23 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   for (const c of placed) keep(c, ROOT_COMPONENT);
   // A suppressed step of the tree that changes a body outside it, as its body history would show.
   const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component])), before = { ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(del)) };
+  // The bodies the step changes: where it does not say, all it recorded and names, and what the features it repeats change.
+  const bodiesChangedBy = (s: FoldedStep, seen: Set<string>): { bodies: string[]; sure: boolean } => {
+    const held = bodiesHeldBy(s.stepId, folded, byId, new Map());
+    if (held) return { bodies: [...held], sure: true };
+    seen.add(s.stepId);
+    const named = namedReads(s, folded, ctx), texts = (v: unknown): string[] => [v].flat().filter((m): m is string => typeof m === "string");
+    const own = ["targets", "target", "bodies"].flatMap((k) => texts(s.decided?.[k]));
+    const steps = [...named.steps, ...(featureIds(s.command, s.params) ?? []), ...texts(s.params["features"])];
+    return { bodies: [...own, ...named.makers, ...steps, ...steps.flatMap((id) => { const x = seen.has(id) ? undefined : byId.get(id); return x ? bodiesChangedBy(x, seen).bodies : []; })], sure: false };
+  };
   for (const s of before.steps) {
     if (!asleep(s.stepId) || !inside(s.stepId) || !FEATURE_COMMANDS.has(s.command)) continue;
-    const held = bodiesHeldBy(s.stepId, folded, byId, new Map()), named = namedReads(s, folded, ctx);
-    const bodies = [s.decided?.["targets"], s.decided?.["target"], s.decided?.["bodies"], ...(held ?? [...named.steps, ...named.makers, ...(featureIds(s.command, s.params) ?? [])])].flat().filter((m): m is string => typeof m === "string");
+    const { bodies, sure } = bodiesChangedBy(s, new Set());
     // Where a body stands that is not built can't be told for sure: each place it may have been moved to counts.
     const places = bodies.flatMap((m) => homes.get(m) ?? placesOf(before, m));
     // One that says nothing of the bodies it changes may have met one that was moved out since.
-    if (held === null) for (const x of before.steps) if (!folded.retracted.has(x.stepId) && x.command.startsWith("component.move_") && typeof x.params["component"] === "string") places.push(x.params["component"]);
+    if (!sure) for (const x of before.steps) if (!folded.retracted.has(x.stepId) && x.command.startsWith("component.move_") && typeof x.params["component"] === "string") places.push(x.params["component"]);
     const home = places.find((c) => !gone.has(c));
     if (home !== undefined) keep(s.stepId, home);
   }
