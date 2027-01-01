@@ -374,6 +374,21 @@ describe("components in files of their own", () => {
       expect(fs.readFileSync(at, "utf8")).toBe("another program's");
       fs.rmSync(at);
     }
+    // One that is gone meanwhile comes back as it was.
+    fs.writeFileSync(at, "before");
+    const back = place(true).write(bytes("ours"));
+    fs.rmSync(at);
+    back();
+    expect(fs.readFileSync(at, "utf8")).toBe("before");
+    expect(files(dir)).toEqual(["A.nuocad"]);
+  });
+
+  it("knows a linked file that is missing by either name of its folder", () => {
+    const dir = folder(), real = path.join(dir, "real"), link = path.join(dir, "link");
+    fs.mkdirSync(real);
+    fs.symlinkSync(real, link);
+    const target = nodeDesignTarget({ root: dir, projectDir: () => link });
+    for (const at of [link, real]) expect(target("Plate.nuocad", { beside: true, avoid: [path.join(at, "Plate.nuocad")] })).toMatchObject({ taken: true });
   });
 
   it("knows a call sent again with its values in another order, and tells a late one what changed", async () => {
@@ -388,6 +403,10 @@ describe("components in files of their own", () => {
     expect(await send({ skip_refused: true, folder: "parts", components: ["A"] }, late, "split-2")).toMatchObject({ revision: one["revision"] });
     // A new call made for the design as it was: that it changed comes first, not that the file is there by now.
     expect((await send({ components: ["A"], folder: "parts" }, late, "split-3"))["error"].code).toBe("Conflict");
+    // One with a wrong path changes nothing, whatever revision it names.
+    const now = (await s.call("get_state", {}))["revision"] as number;
+    for (const at of [now - 1, now, now + 1]) expect((await s.call("execute", { id: "component.extract", params: { component: "A", path: "bad.txt" }, intent: "x", expected_revision: at, operationId: `bad-${at}` }))["error"]).toMatchObject({ sideEffects: "none" });
+    expect((await s.call("get_state", {}))["revision"]).toBe(now);
   });
 
   it("finishes a linked design opened on its own: saved there, read again here", async () => {

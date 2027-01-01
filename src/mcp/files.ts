@@ -1001,13 +1001,17 @@ export function nodeLinkedDesignReader(options: { readonly root: string; readonl
   };
 }
 
-/** A file's path with its links followed, as the readers give it; as it is where there is no such file. */
+/** A file's path with its links followed, as the readers give it; of a file that is not there its folder's, and as it is
+ *  where there is none either. */
 function realOf(file: string | null): string | null {
-  try {
-    return file === null ? null : fs.realpathSync(file);
-  } catch {
-    return file;
-  }
+  if (file === null) return null;
+  for (const at of [() => fs.realpathSync(file), () => path.join(fs.realpathSync(path.dirname(file)), path.basename(file))])
+    try {
+      return at();
+    } catch {
+      // The next one.
+    }
+  return file;
 }
 
 /** Where component.extract writes the new design's file (nuocadTools' `designTarget`), confined to `root`: a new .nuocad
@@ -1049,7 +1053,16 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
         if (readOnlyOnDisk(target)) throw new Error("the file is read-only on disk");
         const was = fs.readFileSync(target);
         putInPlace(stage(target, bytes), target);
-        return () => (untouched() ? putInPlace(stage(target, was), target) : undefined);
+        // Staged before it looks, so that nothing but the rename is between the two; one taken away meanwhile comes back.
+        return () => {
+          const before = stage(target, was);
+          try {
+            if (untouched()) putInPlace(before, target);
+            else putNew(before, target);
+          } finally {
+            fs.rmSync(before, { force: true });
+          }
+        };
       },
     };
   };

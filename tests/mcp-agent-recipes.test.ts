@@ -369,6 +369,119 @@ it("takes the places and directions among a feature's values along", async () =>
   expect((await a.refused("timeline.paste", { features: [foot, peg, cut], component: "root" }))["context"]).toMatchObject({ pointer: "/translate", step: cut });
 });
 
+/** A rectangle from 0, 0 to 6, 4 in a sketch of its own on `plane`. */
+async function outlined(a: AgentClient, plane: unknown, name: string): Promise<string> {
+  const s = (await a.run("sketch.create", { plane, name }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [6, 4] });
+  await a.run("sketch.finish", {});
+  return s;
+}
+const noShift = async (a: AgentClient, features: string[], step: string, more: Said = { translate: [40, 30, 0] }) =>
+  expect((await a.refused("timeline.paste", { features, ...more }))["context"]).toMatchObject({ pointer: "/translate", step });
+
+it("does not shift what takes its shape from something that stays", async () => {
+  const a = agentClient(), low = await outlined(a, "XY", "Low"), post = (await a.run("solid.extrude", { sketch: low, to: { point: [50, 50, 7] }, name: "Post" }))["feature"] as string;
+  const plain = (await a.run("solid.extrude", { sketch: low, distance: 3, name: "Slab" }))["feature"] as string;
+  const round = (await a.run("solid.fillet", { edges: [{ step: post, role: "side:l1|side:l2" }], radius: 1 }))["feature"] as string;
+  const row = (await a.run("solid.pattern.rectangular", { bodies: ["Slab"], dir1: [1, 0, 0], count1: 2, spacing1: 10 }))["feature"] as string;
+  for (const one of [post, plain, round, row]) await noShift(a, [one], one);
+  // The sketch goes along: so does the boss on a body that stays.
+  const plate = await a.run("solid.box", { corner: [0, 0, -5], length: 80, width: 60, height: 5, name: "Plate" });
+  const boss = (await a.run("solid.extrude", { sketch: low, distance: 2, operation: "join", targets: ["Plate"] }))["feature"] as string, was = await volume(a, "Plate");
+  await a.run("timeline.paste", { features: [low, boss], translate: [40, 30, 0] });
+  expectClose(await volume(a, "Plate"), was + 48, 1e-6);
+  expect(plate["feature"]).toBeDefined();
+});
+
+it.each(["origin", "X", { axis: "Y" }, { plane: "XZ" }])("does not shift a sketch tied to the design's own %j", async (ref) => {
+  const a = agentClient(), s = (await a.run("sketch.create", { plane: { origin: [10, 5, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Tied" }))["feature"] as string;
+  const link = (await a.run("sketch.project", { refs: [ref] }))["feature"] as string;
+  await a.run("sketch.circle.center", { center: [0, 0], radius: 3 });
+  await a.run("sketch.finish", {});
+  await noShift(a, [s], link);
+  await a.run("timeline.paste", { features: [s] });
+});
+
+it("does not turn bevels of two sizes, whose sides go by what faces up", async () => {
+  const a = agentClient(), part = (await a.run("component.create", { name: "Turned", activate: true }))["component"] as string;
+  const foot = await outlined(a, "XY", "Foot"), block = (await a.run("solid.extrude", { sketch: foot, distance: 5, name: "Block" }))["feature"] as string;
+  const even = (await a.run("solid.chamfer", { edges: [{ step: block, role: "side:l1|top" }], distance: 1 }))["feature"] as string;
+  const uneven = (await a.run("solid.chamfer", { edges: [{ step: block, role: "side:l3|top" }], distance: 1, distance2: 2 }))["feature"] as string;
+  await a.run("component.activate", { component: "root" });
+  const o = (await a.read("component.list"))["components"].find((c: Said) => c["id"] === part)["occurrences"][0]["id"] as string;
+  await a.run("occurrence.ground", { occurrence: o, grounded: false });
+  await a.run("occurrence.move", { occurrence: o, axis: [0, 1, 0], angle: -90, origin: [0, 0, 0] });
+  await noShift(a, [foot, block, uneven], uneven, { component: "root" });
+  const r = await a.run("timeline.paste", { features: [foot, block, even], component: "root" });
+  expectClose(await volume(a, r["bodies"]["Block"]), 120 - 3, 1e-9);
+  // In its own component nothing turns.
+  await a.run("timeline.paste", { features: [foot, block, uneven], component: part, translate: [0, 20, 0] });
+});
+
+it("finds a picked edge again where its copy is, beside another of the same name", async () => {
+  // A round rod with a slot across it: the slot's wall meets the rod's side in two edges of one name.
+  const a = agentClient(), y = Math.sqrt(96), base = (await a.run("sketch.create", { plane: "XY", name: "Base" }))["feature"] as string;
+  await a.run("sketch.circle.center", { center: [0, 0], radius: 10 });
+  await a.run("sketch.finish", {});
+  const rod = (await a.run("solid.extrude", { sketch: base, distance: 20, name: "Rod" }))["feature"] as string;
+  const wide = (await a.run("sketch.create", { plane: { origin: [0, 0, 15], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Slot" }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [2, -40], p1: [4, 40] });
+  await a.run("sketch.finish", {});
+  const slot = (await a.run("solid.extrude", { sketch: wide, distance: 5, operation: "cut", targets: ["Rod"] }))["feature"] as string;
+  const mids = async (body: string) => ((await a.read("model.edges", { body }))["edges"] as Said[]).map((e) => ({ edge: e["edge"] as Said, mid: e["mid"] as number[] }));
+  const has = (rows: { edge: Said; mid: number[] }[], at: number[]) => rows.find((e) => Math.hypot(...e.mid.map((v, k) => v - at[k]!)) < 1e-3);
+  const picked = has(await mids("Rod"), [2, y, 17.5])!, cut = (await a.run("solid.chamfer", { edges: [picked.edge], distance: 0.5 }))["feature"] as string;
+  // Shifted so that the copy's other edge lies where the picked one was.
+  const r = await a.run("timeline.paste", { features: [base, rod, wide, slot, cut], translate: [0, 2 * y, 0] }), now = await mids(r["bodies"]["Rod"]);
+  expectClose(await volume(a, r["bodies"]["Rod"]), await volume(a, "Rod"), 1e-6);
+  expect([has(now, [2, 3 * y, 17.5]) === undefined, has(now, [2, y, 17.5]) === undefined]).toEqual([true, false]);
+});
+
+it("places a sketch on a copied face by where it stands, when the face's part stands elsewhere", async () => {
+  const a = agentClient(), cube = (await a.run("solid.box", { corner: [0, 0, 0], length: 5, width: 5, height: 5, name: "Cube" }))["feature"] as string;
+  const part = (await a.run("component.create", { name: "Lift", activate: true }))["component"] as string;
+  const s = await outlined(a, { face: { step: cube, role: "+z" } }, "Up");
+  await a.run("component.activate", { component: "root" });
+  const o = (await a.read("component.list"))["components"].find((c: Said) => c["id"] === part)["occurrences"][0]["id"] as string;
+  await a.run("occurrence.ground", { occurrence: o, grounded: false });
+  await a.run("occurrence.move", { occurrence: o, translate: [0, 0, 100] });
+  const z = async (sketch: string) => (await a.read("sketch.inspect", { sketch }))["world_plane"].origin[2] as number, was = await z(s);
+  const r = await a.run("timeline.paste", { features: [cube, s], component: part, translate: [0, 0, 10] });
+  expectClose(await z(r["features"].find((f: Said) => f["from"] === s).feature), was + 10, 1e-9);
+});
+
+it("takes a plane that was changed in the recipe", async () => {
+  const a = agentClient(), s = await outlined(a, { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "Base"), slab = (await a.run("solid.extrude", { sketch: s, distance: 3, name: "Slab" }))["feature"] as string;
+  const script = (await a.read("timeline.export_script", { features: [s, slab] }))["recipe"];
+  script.steps.find((x: Said) => x["step"] === s).params.plane.origin = [100, 0, 0];
+  const r = await a.run("timeline.paste", { recipe: script, translate: [0, 0, 20] }), box = (await a.measure(r["bodies"]["Slab"]))["bbox"];
+  expectClose([box.min[0], box.min[2]], [100, 20], 1e-9);
+  // Also where the design never had the sketch.
+  const b = agentClient(), there = await b.run("timeline.paste", { recipe: script, translate: [0, 0, 20] });
+  expectClose((await b.measure(there["bodies"]["Slab"]))["bbox"].min, [100, 0, 20], 1e-9);
+  // One that goes by a name is the recipe's own only without a shift.
+  script.steps.find((x: Said) => x["step"] === s).params.plane = "XZ";
+  expect((await a.refused("timeline.paste", { recipe: script, translate: [0, 0, 20] }))["context"]).toMatchObject({ pointer: "/translate", step: s });
+});
+
+it("reads a parameter of the same words anew where the dimension in it comes in under another name", async () => {
+  const sized = async (length: number) => {
+    const a = agentClient(), sketch = (await a.run("sketch.create", { plane: "XY", name: "Master" }))["feature"] as string;
+    const line = (await a.run("sketch.line", { points: [[0, 0], [length, 0]] }))["created"].curves[0];
+    const constraint = (await a.run("sketch.dimension", { entities: [line], driven: true }))["created"].dimensions[0];
+    await a.run("sketch.finish", {});
+    await a.run("parameters.name_driven", { sketch, constraint, name: "reach" });
+    await a.run("parameters.add", { name: "span", expression: "reach * 2" });
+    return a;
+  };
+  const a = await sized(12), box = (await a.run("solid.box", { length: "span", width: 5, height: 5, name: "Bar" }))["feature"];
+  const script = (await a.read("timeline.export_script", { features: [box], build_on: "include" }))["recipe"], b = await sized(3);
+  expect((await b.refused("timeline.paste", { recipe: script }))["context"]).toMatchObject({ pointer: "/parameters", parameter: "span" });
+  const r = await b.run("timeline.paste", { recipe: script, parameters: "rename" });
+  expect(r["parameters"].renamed).toEqual({ span: "span_2", reach: "reach_2" });
+  expectClose(await volume(b, "Bar"), 24 * 25, 1e-9);
+});
+
 it("does not shift a sketch with curves in space, and says what a shifted one no longer follows", async () => {
   const a = agentClient();
   await a.run("construct.plane.offset", { base: "XY", offset: 5, name: "High" });
@@ -434,12 +547,12 @@ it("says of every command that makes a shape whether a copy of it can be shifted
 
 it("gives two sketches each other's names", async () => {
   const a = agentClient(), ids: string[] = [];
-  for (const name of ["One", "Two"]) {
+  for (const name of ["One".padEnd(200, "!"), "Two"]) {
     ids.push((await a.run("sketch.create", { plane: "XY", name }))["feature"]);
     await a.run("sketch.finish", {});
   }
-  await a.run("timeline.rename", { names: [{ feature: ids[0], name: "Two" }, { feature: ids[1], name: "One" }] });
+  await a.run("timeline.rename", { names: [{ feature: ids[0], name: "Two" }, { feature: ids[1], name: "One".padEnd(200, "!") }] });
   const named = (await a.read("timeline.inspect"))["features"].map((f: Said) => [f["feature"], f["name"]]);
-  expect(named).toEqual([[ids[0], "Two"], [ids[1], "One"]]);
-  expect((await a.read("sketch.inspect", { sketch: "One" }))["id"]).toBe(ids[1]);
+  expect(named).toEqual([[ids[0], "Two"], [ids[1], "One".padEnd(200, "!")]]);
+  expect((await a.read("sketch.inspect", { sketch: "One".padEnd(200, "!") }))["id"]).toBe(ids[1]);
 });

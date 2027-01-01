@@ -9373,7 +9373,10 @@ export class DesignOps implements CadOps {
     for (const { step, decided, later } of converted) if (later) entries.push({ kind: "amend", stepId: step.stepId, params: json(later) as Record<string, unknown>, ...(decided ? { decided: json(decided) as Decided } : {}), ...at(step.intent) });
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
-    const called = [...(raw.labels ?? [])].filter(([s]) => there.has(s));
+    // Where one could not be written as what it was made as, it and those counted after it would go by other names.
+    const auto = raw.steps.some((s) => s.namedAs !== undefined && there.has(s.stepId) && !converted.some((c) => c.step.stepId === s.stepId))
+      ? [...featureNamesOf(raw, this.state.deletedSteps)].filter(([id]) => raw.steps.some((s) => s.stepId === id && /^solid\.(fillet|chamfer)$/.test(s.command))) : [];
+    const called = [...new Map([...auto, ...(raw.labels ?? [])])].filter(([s]) => there.has(s));
     if (called.length) entries.push({ kind: "op", stepId: this.mintStep(), command: RENAME_COMMAND, params: { names: Object.fromEntries(called) }, ...at("The features' names") });
     for (const [group, g] of raw.groups ?? []) {
       const held = [...g.steps].filter((s) => there.has(s));

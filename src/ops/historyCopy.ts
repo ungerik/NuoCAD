@@ -55,7 +55,7 @@ export function rolesChanged(was: unknown, now: unknown, out: Map<string, string
 /** The params that name a component, where "root" is the design. */
 const COMPONENT_PARAMS: ReadonlySet<string> = new Set(["component", "components", "parent"]);
 /** The params that name bodies. */
-const BODY_PARAMS: ReadonlySet<string> = new Set(["name", "names", "body_names", "targets", "tools", "bodies", "target", "body", "with", "tool", "tool_bodies", "up_to", "a", "b"]);
+export const BODY_PARAMS: ReadonlySet<string> = new Set(["name", "names", "body_names", "targets", "tools", "bodies", "target", "body", "with", "tool", "tool_bodies", "up_to", "a", "b"]);
 /** The steps whose `name` is no body's. */
 const OWN_NAMES = /^(sketch|construct|component|occurrence|material|appearance|canvas|parameters|section)\./;
 

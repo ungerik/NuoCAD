@@ -1730,9 +1730,6 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   `keep_coordinates`, and one component or all into files of their own.
 - **Centre lines and infinite lines are drawn like construction lines (S).** Upstream draws a centre line long and short dashed, and a
   dimension from a point to one reads as a diameter. Here it takes `d / 2`, or `sketch.toggle_diameter` afterwards.
-- **A package may name a feature anew (S).** A chamfer made a fillet (`solid.convert_blend`) and then a full round
-  (`timeline.edit` with `type: "full_round"`) has no size a chamfer could be written with, so `file.package` writes it as the fillet it
-  is (`firstMade`, `src/log/document.ts`): without a name of its own it is then called Fillet, not Chamfer, and later ones may count on.
 - **Long texts are slow to extrude (M).** 12 letters take 0.8 s, 40 take 4 s and 85 take 30 s: the kernel joins one body after the other.
   Building separate profiles as one compound first should make it grow with the letters. Reproduce with `sketch.text` of 85 letters and
   `solid.extrude` of all its profiles.

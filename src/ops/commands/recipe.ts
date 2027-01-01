@@ -163,7 +163,7 @@ export const timelinePaste = defineCommand({
     impact: impactShape,
   }),
   supported: ["references among the copied features go to the copies, all others stay", "a feature that changes a body not copied with it changes that body again", "a recipe of this or another design, its steps and values changed first if need be"],
-  rejected: ["components and placements (component.paste_new, occurrence.copy)", "`translate` of a step that stands by itself at a place, other than a sketch, a basic solid or a hole, and of a sketch with 3D curves"],
+  rejected: ["components and placements (component.paste_new, occurrence.copy)", "`translate` of a step that stands by itself at a place, other than a sketch, a basic solid or a hole, of a sketch with 3D curves or tied to the design's origin, of what takes its shape from something not copied, and, where the copy turns, of a bevel of two sizes"],
   check: (p) => {
     if ((p.features === undefined) === (p.recipe === undefined)) return badParams("timeline.paste", "/features", "exactly one of `features` and `recipe`", p.features);
     if (p.features && p.uses) return badParams("timeline.paste", "/uses", "only with `recipe`", p.uses);

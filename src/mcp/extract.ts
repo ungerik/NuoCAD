@@ -139,8 +139,9 @@ export function extractor(): (ctx: ToolContext, given: Record<string, unknown>, 
     }
     const plan = await planned(ctx, checked.value as ExtractParams, target, own);
     if ("error" in plan) {
-      // A stale call hears that first, with what has changed: the plan was made for a design it does not know.
-      const stale = meta.expectedRevision !== before.value.revision ? await ctx.mutate({ op: "execute", id: EXTRACT, params: checked.value as Record<string, unknown> }, meta) : null;
+      // A late call hears that first, with what has changed: the plan was made for a design it does not know. The command says
+      // it, and cannot run: a revision that is over never comes back.
+      const stale = typeof meta.expectedRevision === "number" && meta.expectedRevision < before.value.revision ? await ctx.mutate({ op: "execute", id: EXTRACT, params: checked.value as Record<string, unknown> }, meta) : null;
       return refusal(stale && !stale.ok ? stale.error : plan.error);
     }
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: plan.params }, meta);

@@ -155,6 +155,21 @@ describe("solid.convert_blend", () => {
     expectClose((await other.measure("Block"))["volume_mm3"] as number, size, 1e-9);
   });
 
+  it("goes into a package under its name as a full round too, and so do the ones after it", async () => {
+    await box();
+    const top = (await a.run("solid.chamfer", { edges: [await edge("Block", [20, 0, 20])], distance: 1 }))["feature"] as string;
+    await a.run("solid.box", { length: 10, width: 10, height: 10, corner: [60, 0, 0], name: "After" });
+    await a.run("solid.fillet", { edges: [await edge("After", [65, 0, 10])], radius: 1 });
+    await a.run("solid.convert_blend", { features: [top] });
+    const block = (await a.read("timeline.inspect", { features: [top] }))["features"][0].definition.edges[0].step;
+    await a.run("timeline.edit", { edits: [{ feature: top, definition: { type: "full_round", faces: ["-y", "+z", "+y"].map((role) => ({ step: block, role })) } }] });
+    const names = async (of: AgentClient) => (await of.read("timeline.inspect", {}))["features"].map((f: any) => [f.name, f.command, f.status]), was = await names(a);
+    expect(was).toEqual(expect.arrayContaining([["Chamfer1", "solid.fillet", "ok"], ["Fillet1", "solid.fillet", "ok"]]));
+    const packed = (await a.read("file.package", {}))["nuocad"] as string, other = agentClient();
+    other.runtime.handle({ kind: "open", log: (readProject(fromBase64(packed)) as { project: { log: string } }).project.log });
+    expect(await names(other)).toEqual(was);
+  });
+
   it("refuses what has no counterpart, and leaves the design as it was", async () => {
     const fillet = await blended(), mid = await edge("After", [65, 0, 10]);
     const angled = (await a.run("solid.chamfer", { edges: [mid], distance: 2, angle: 30 }))["feature"] as string;
