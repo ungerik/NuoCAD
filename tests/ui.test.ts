@@ -3443,6 +3443,7 @@ describe("app state and sketch tools", () => {
       const sk = activeSketch()!, c = sk.curves.find((x) => x.id === id)!, at = (p: string) => sk.points.find((q) => q.id === p)!.pos;
       if (c.type === "spline") return splineAt(c.points.map(at), c.control, c.degree, c.periodic, 0.25) as [number, number];
       if (c.type === "circle") return [at(c.center)[0] - c.r * Math.SQRT1_2, at(c.center)[1] + c.r * Math.SQRT1_2];
+      if (c.type === "line") return [(at(c.start)[0] + 3 * at(c.end)[0]) / 4, (at(c.start)[1] + 3 * at(c.end)[1]) / 4];
       if (c.type !== "ellipse") throw new Error(id);
       const [o, m] = [at(c.center), at(c.major)];
       return [o[0] - (m[1] - o[1]) * (c.r / Math.hypot(m[0] - o[0], m[1] - o[1])), o[1] + (m[0] - o[0]) * (c.r / Math.hypot(m[0] - o[0], m[1] - o[1]))];
@@ -3464,6 +3465,14 @@ describe("app state and sketch tools", () => {
     expect(await pick("sketch.constraint.coincident", loose, "s1")).toEqual(["point_on_curve"]);
     expect(await pick("sketch.constraint.concentric", "e1", "c2")).toEqual(["concentric"]);
     expect(await pick("sketch.constraint.curvature", "s3", "s4")).toEqual(["smooth"]);
+    // A dragged end snaps onto a spline, but not onto one its line is tangent to along the way: the touch would move there.
+    await draw("sketch.line", { points: [[100, 9], [128, 9]], connect: false, infer: false });
+    await draw("sketch.spline.fit_point", { points: [[100, 0], [110, 8], [120, 0], [130, 4]], connect: false });
+    const line = activeSketch()!.curves.at(-2)!.id, spline = activeSketch()!.curves.at(-1)!.id, end = (activeSketch()!.curves.at(-2) as { end: string }).end;
+    const snapped = () => dragSnapAt({ entity: end, from: activeSketch()!.points.find((p) => p.id === end)!.pos as [number, number], with: [] }, middle(spline), 0.1, { ctrl: false, alt: false })?.target;
+    expect(snapped()).toMatchObject({ id: spline });
+    expect(await pick("sketch.constraint.tangent", line, spline)).toEqual(["tangent"]);
+    expect(snapped()).not.toMatchObject({ id: spline });
   });
 
   // Value: protects=upstream #3836's tool part (ported at f79cbc216cf9): the MidPoint tool sends its picks as a and b in

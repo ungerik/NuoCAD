@@ -77,7 +77,7 @@ export function sharedPoint(a: SketchCurve, b: SketchCurve): string | null {
 }
 
 /** The ends where curves `a` and `b` meet: a point they share, else an end of each in one coincident group. Where they meet
- *  at both ends the solver takes them in this order, too (upstream smooth_ends and touch_point). */
+ *  at both ends a Tangent is held at the one found first, as in the solver (upstream touch_point). */
 export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string } | null {
   const ea = curveEnds(a), eb = curveEnds(b);
   if (!ea || !eb) return null;
@@ -94,6 +94,16 @@ export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: 
 /** The points that define curve `c` and lie on it: a fit point spline's, and the end of an ellipse's major axis. */
 export function ownPoints(c: SketchCurve): readonly string[] {
   return c.type === "ellipse" ? [c.major] : c.type === "spline" && !c.control ? c.points : [];
+}
+
+/** The ends where a Smooth of `a` and `b` is held: sharedEnd, but ends that one Coincident ties go before those joined through
+ *  other points (upstream smooth_ends). */
+export function smoothEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string } | null {
+  if (sharedPoint(a, b) === null) {
+    const tied = (p: string, q: string) => m.constraints.some(({ kind: k }) => k.kind === "coincident" && ((k.a === p && k.b === q) || (k.a === q && k.b === p)));
+    for (const p of curveEnds(a) ?? []) for (const q of curveEnds(b) ?? []) if (tied(p, q)) return { a: p, b: q };
+  }
+  return sharedEnd(m, a, b);
 }
 
 /** Whether constraint `k` holds nothing as the sketch stands: a Smooth whose curves no longer share an end (their Coincident

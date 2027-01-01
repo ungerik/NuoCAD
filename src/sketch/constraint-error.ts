@@ -10,7 +10,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { refreshOffsets } from "./offset.js";
 import { patternImage } from "./pattern.js";
 import { nearestOnEllipse } from "./ellipse.js";
-import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, sharedPoint, splinePieces } from "./spline.js";
+import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, sharedPoint, smoothEnd, splinePieces } from "./spline.js";
 import { centerOf, coincidentGroups, curveById, curveEnds, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
 
 /**
@@ -295,7 +295,7 @@ function endCurvature(m: SketchModel, c: SketchCurve, end: string): number {
 
 function smoothError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
   // Of two places the solver takes an end of both, never an end held on the other curve (upstream smooth_ends).
-  const met = sharedEnd(m, a, b);
+  const met = smoothEnd(m, a, b);
   if (!met) return Infinity;
   const l = Math.min(reach(m, a, met.a), reach(m, b, met.b));
   // Both read away from the common end: where the curves run on into one another, bends to one side have opposite signs;

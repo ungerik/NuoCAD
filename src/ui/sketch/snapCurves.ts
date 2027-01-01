@@ -7,7 +7,16 @@ import { arcAngles } from "../../sketch/model";
 import { splineCurve } from "../../sketch/spline";
 import type { SnapCurve } from "./snap";
 
-export function snapCurves(sk: SketchView): SnapCurve[] {
+const known = new WeakMap<SketchView, readonly SnapCurve[]>();
+
+/** Worked out once for each state of a sketch: the pointer asks at every move, and a long spline takes a while. */
+export function snapCurves(sk: SketchView): readonly SnapCurve[] {
+  const curves = known.get(sk) ?? read(sk);
+  known.set(sk, curves);
+  return curves;
+}
+
+function read(sk: SketchView): SnapCurve[] {
   const m = asModel(sk);
   return sk.curves.flatMap((c): SnapCurve[] => {
     const construction = c.construction;

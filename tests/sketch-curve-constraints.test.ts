@@ -321,6 +321,29 @@ describe("what a review of the free-form constraints found", () => {
     must(ops.sketch.constraintCurvature({ a, b }, meta(ops, "G2")));
   });
 
+  // Value: protects=a Tangent at an end held on a spline goes with that end; fails_when=Trim leaves it on the piece that keeps the
+  // id, which touches the spline anywhere.
+  it("names the piece that ends on the spline after a Trim in the middle", () => {
+    const ops = open(), s = control(ops, [[0, 0], [10, 14], [25, 14], [35, 0]]), l = line(ops, [-30, 30], [12, 12]);
+    for (const x of [-20, -10]) line(ops, [x, 0], [x, 50]);
+    const end = (curve(ops, l) as Extract<SketchCurve, { type: "line" }>).end;
+    must(ops.sketch.constraintTangent({ a: end, b: s }, meta(ops, "ends along it")));
+    const p = at(ops, (curve(ops, l) as Extract<SketchCurve, { type: "line" }>).start), q = at(ops, end), t = (-15 - p[0]) / (q[0] - p[0]);
+    must(ops.sketch.trim({ curve: l, at: [-15, p[1] + t * (q[1] - p[1])] }, meta(ops, "the middle piece")));
+    const held = view(ops).constraints.find((c) => c.kind.kind === "point_on_curve" && c.kind.curve === s)!.kind as { point: string };
+    const owner = view(ops).curves.find((c) => c.type === "line" && c.end === held.point)!.id, k = view(ops).constraints.find((c) => c.kind.kind === "tangent")!.kind as { a: string; b: string };
+    expect(owner).not.toBe(l);
+    expect([k.a, k.b].sort()).toEqual([owner, s].sort());
+  });
+
+  // Value: protects=Curvature at ends one Coincident ties while the other ends are joined through a third point.
+  it("holds Curvature at the ends tied directly", () => {
+    const ops = open(), a = control(ops, [[1, 0], [6, 12], [26, 14], [31, 0]]), b = control(ops, [[1, 0], [5, -9], [23, -12], [31, 0]]);
+    const p = must(ops.sketch.point({ point: [1, 0], connect: false } as never, meta(ops, "between"))).created!.points[0]!;
+    for (const [x, y] of [[`${a}.start`, p], [`${b}.start`, p], [`${a}.end`, `${b}.end`]] as const) must(ops.sketch.constraintCoincident({ a: x, b: y }, meta(ops, "tied")));
+    must(ops.sketch.constraintCurvature({ a, b }, meta(ops, "G2")));
+  });
+
   // Value: protects=what the check takes for a touch; fails_when=a cusp, whose derivative is nothing, counts as parallel to
   // anything, or a short first leg makes a square crossing small.
   it.each([["across a cusp", [[1, 0], [11, 10], [1, 10], [11, 0]], [0, 7.5], [20, 7.5]], ["square to the far end of a spline with a tiny first leg", [[0, 20], [0.0000001, 20], [10, 10], [10, 0]], [0, 0], [20, 0]]] as const)("refuses a fixed line %s", (_, points, p, q) => {

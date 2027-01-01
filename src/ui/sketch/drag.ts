@@ -11,7 +11,7 @@
 
 import { create } from "zustand";
 import type { OpCall } from "../../runtime/protocol";
-import { ORIGIN } from "../../sketch/model";
+import { curveEnds, ORIGIN } from "../../sketch/model";
 import { snapSuppressed } from "../prefs";
 import { onDesignLeft, sameSel, useStore } from "../store";
 import { camera } from "../viewport/camera";
@@ -117,7 +117,11 @@ function snapBasis(sk: SketchView, entities: readonly string[]): NonNullable<typ
   const { own, exclude } = movingPoints(sk, entities);
   const targets = hide ? { points: sk.points.filter((p) => p.link === undefined), curves: sk.curves.filter((c) => c.link === undefined) } : sk;
   const shown = new Set(targets.curves.map((c) => c.id));
-  basis = { sk, key, own, exclude, targets, curves: snapCurves(sk).filter((c) => shown.has(c.id)), locked: own.some((p) => pointLocked(sk, p)) };
+  // Letting an end go on a spline or an ellipse that its curve is tangent to elsewhere would move the touch to that end.
+  const ending = new Set(sk.curves.filter((c) => curveEnds(c)?.some((p) => own.includes(p))).map((c) => c.id));
+  const bent = new Set(sk.curves.filter((c) => c.type === "spline" || c.type === "ellipse").map((c) => c.id));
+  const touched = new Set(sk.constraints.flatMap(({ kind: k }) => (k.kind !== "tangent" ? [] : ending.has(k.a) && bent.has(k.b) ? [k.b] : ending.has(k.b) && bent.has(k.a) ? [k.a] : [])));
+  basis = { sk, key, own, exclude, targets, curves: snapCurves(sk).filter((c) => shown.has(c.id) && !touched.has(c.id)), locked: own.some((p) => pointLocked(sk, p)) };
   return basis;
 }
 

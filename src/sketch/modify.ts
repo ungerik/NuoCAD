@@ -11,8 +11,9 @@ import type { Solve, SolveOptions } from "./solver.js";
 import { constraintError } from "./constraint-error.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
+import { ownPoints } from "./spline.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -92,7 +93,7 @@ function pin(m: SketchModel, p: string, by: string): void {
   letTouch(m, p, by);
 }
 
-/** How far a Tangent misses at a cut that lies where it touches, in mm and as a share of the cut curve's length, whichever is less:
+/** How far a Tangent misses at a cut that lies where it touches, in mm and as a share of the cut curve's size, whichever is less:
  *  such a cut is found less exactly than a crossing. */
 const TOUCH_TOL = 0.05, TOUCH_SHARE = 0.01;
 
@@ -103,9 +104,10 @@ function letTouch(m: SketchModel, p: string, by: string): void {
   if (type !== "spline" && type !== "ellipse") return;
   const moved = m.constraints.some((k) => {
     if (k.kind.kind !== "tangent" || (k.kind.a !== by && k.kind.b !== by)) return false;
-    const ends = curveEnds(curveById(m, k.kind.a === by ? k.kind.b : k.kind.a));
+    const c = curveById(m, k.kind.a === by ? k.kind.b : k.kind.a), ends = curveEnds(c);
     if (!ends?.includes(p)) return false;
-    return constraintError(m, k) > Math.min(TOUCH_TOL, TOUCH_SHARE * dist(pointById(m, ends[0]).pos, pointById(m, ends[1]).pos));
+    const size = c.type === "arc" ? radiusOf(m, c) : dist(pointById(m, ends[0]).pos, pointById(m, ends[1]).pos);
+    return constraintError(m, k) > Math.min(TOUCH_TOL, TOUCH_SHARE * size);
   });
   if (!moved) return;
   const byEnds = curveEnds(curveById(m, by)), holds = ({ kind: k }: { kind: ConstraintKind }) => (k.kind === "point_on_curve" && k.point === p && k.curve === by) || (k.kind === "coincident" && k.a === p && !!byEnds?.includes(k.b));
@@ -200,7 +202,9 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
   for (const k of m.constraints) {
     if ((k.kind.kind !== "tangent" && k.kind.kind !== "smooth") || (k.kind.a !== id && k.kind.b !== id)) continue;
     const o = curveById(m, k.kind.a === id ? k.kind.b : k.kind.a);
-    const oe = endsOf(o).map(root);
+    // An end held on a spline or an ellipse, or at one of its own points, is where the Tangent is held, too.
+    const held = o.type === "spline" || o.type === "ellipse" ? m.constraints.flatMap((q) => (!q.driven && q.kind.kind === "point_on_curve" && q.kind.curve === o.id ? [q.kind.point] : [])) : [];
+    const oe = [...endsOf(o), ...ownPoints(o), ...held].map(root);
     const atStart = oe.includes(root(c.start)), atEnd = oe.includes(root(c.end));
     if (atStart !== atEnd) out.push([k.id, atStart ? c.start : c.end]);
   }
