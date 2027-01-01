@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Where a taper closes a profile. Translated from NuoCAD's src/kernel/taperclose.ts, which follows solidcraft (the
+//! Where a taper closes a profile. Translated from NuoCAD's earlier TypeScript, which followed solidcraft (the
 //! closings of solidcore-kernel primitive_creation/p2/taper_walls.rs, Apache-2.0, see NOTICE and ATTRIBUTION.md, and the
 //! wording of crates/kernel-solidcore/src/smlib_sweeps.rs WallClosing) at 0b976da3bc2406ccde5b057f049805e1a13a8ab6.
 //! Upstream reads the closing off the walls it builds; OCCT's draft fails without saying where, so NuoCAD reads it off

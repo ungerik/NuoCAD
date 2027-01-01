@@ -106,10 +106,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { plainLook } from "../mesh/paint.js";
 import { meshAssetFormat } from "./assets.js";
-import { sectionCurves } from "../kernel/sectionCurves.js";
-import { mitredPath } from "../kernel/mitre.js";
-import { foldingBend, runsIntoItself, twistWallsError } from "../kernel/twist.js";
-import { builtPastClosing } from "../kernel/taperclose.js";
+import { twistWallsError, wallsOf } from "./sweptWalls.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { ribParamsError, WALL_COMMANDS, wallSpec } from "./rib.js";
 import { buildWalls, wallPieces } from "./ribWalls.js";
@@ -670,6 +667,9 @@ export class Replayer {
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
   private readonly freedomCache = new Map<string, Freedoms | null>();
   private readonly profileCache = new Map<string, ProfileResult>();
+  /** What the kernel says of a tapered extrude that builds past where its profile closes (pastClosing), by sketch content,
+   *  the profiles taken and the extent. */
+  private readonly closingCache = new Map<string, string | null>();
   /** The self-crossing outlines of a sketch that bound several of the profiles "every profile" takes, by sketch content. */
   private readonly crossingCache = new Map<string, ReturnType<typeof crossingRegions>>();
 
@@ -3611,7 +3611,7 @@ export class Replayer {
           // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
           const all = loops.length > 0 && (recorded === "all" || (recorded === NESTED && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null));
           // OCCT runs a tapered circle on through its tip: a new step or an edit is refused, a saved design keeps its body.
-          const past = extent.type === "span" && extent.taper ? builtPastClosing(this.pickedProfiles(target, recorded), extent) : null;
+          const past = extent.type === "span" && extent.taper ? this.pastClosing(target, recorded, extent) : null;
           const notes = [...(past ? [past] : []), ...(flat ? [FLAT_PROFILE_NOTE] : []), ...(all ? loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l)) : [])];
           if (!notes.length) return built;
           return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; "), ...(past ? { landRefusal: built.result.landRefusal ?? past } : {}) } };
@@ -6117,6 +6117,16 @@ export class Replayer {
   }
 
   /** The profiles of a sketch that `sel` picks. */
+  private pastClosing(sk: Readonly<SketchState>, sel: unknown, extent: Extent): string | null {
+    const key = hash([sk.hash, sel, extent]);
+    let found = this.closingCache.get(key);
+    if (found === undefined) found = this.kernel.take({ op: "checkTaper", profiles: this.pickedProfiles(sk, sel), extent });
+    this.closingCache.delete(key);
+    this.closingCache.set(key, found);
+    if (this.closingCache.size > DISPLAY_CACHE_LIMIT) this.closingCache.delete(this.closingCache.keys().next().value!);
+    return found;
+  }
+
   private pickedProfiles(sk: Readonly<SketchState>, sel: unknown): Profile[] {
     return selectProfiles(sk.model, this.profiles(sk), sel);
   }
@@ -6862,7 +6872,7 @@ export class Replayer {
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: { before: "", after: "" } };
     // The whole tube, bore and all: its walls cross where two tubes do, however thin they are.
-    const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(pieces, "perpendicular", section.frame, outline);
+    const outline = [{ outer: section.outer, holes: [] }], flaw = () => sweepFlaw(this.kernel, pieces, "perpendicular", section.frame, outline);
     const tool = (): SweptTool => {
       const refused = flaw();
       return { ...saying(refused, () => this.kernel.take({ op: "sweepPath", section, path: { pieces }, orientation: "perpendicular" })), ...(refused ? { refused } : {}) };
@@ -6908,7 +6918,7 @@ export class Replayer {
         if (profiles.length !== 1) throw new RangeError(`a coil from a sketch takes one closed profile, and this names ${profiles.length}: pick one with profiles`);
         const { outer, holes } = profiles[0]!;
         if (holes.length) throw new RangeError("a coil from a sketch takes a profile without holes: wind the outline, then cut a coil of the hole's profile from it");
-        const walls = coilWallsError(sectionCurves(outer).length, turns, use);
+        const walls = coilWallsError(wallsOf(outer), turns, use);
         if (walls) throw new RangeError(walls);
         return this.kernel.take({ op: "screwSweep", section: outer, frame, axis, pitch, turns });
       };
@@ -7649,11 +7659,11 @@ export class Replayer {
       // as listed); a 3D wire's path is followed as chained.
       const onePlane = used.size === 1 && curves.every((c) => !c.wire);
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
-      const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
+      const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map(wallsOf)), pieces.length, twist, operation);
       if (tooMany) throw new RangeError(tooMany);
       const sweep = (turn: number) => profiles.map((prof) => this.kernel.take({ op: "sweepPath", section: { frame: profileFrame, outer: prof.outer, holes: prof.holes }, path: { pieces }, orientation: orientation as SweepOrientation, twist: turn }));
       // A twisted sweep that crosses itself is refused by the kernel (twistCrosses).
-      const refused = twist ? null : sweepFlaw(pieces, orientation as SweepOrientation, profileFrame, profiles);
+      const refused = twist ? null : sweepFlaw(this.kernel, pieces, orientation as SweepOrientation, profileFrame, profiles);
       const flaw = refused ? { refused } : {};
       const swept = saying(refused, () => sweep(twist));
       if (swept.length === 1) return { ...swept[0]!, ...flaw };
@@ -10993,19 +11003,17 @@ function wallWithoutWidth(path: PlanarPath, chains: readonly SegmentChain[], fra
 /** Why a sweep of `profiles` on `frame` along `pieces` is no solid, or null: a bend of the path tighter than a profile
  *  reaches towards its inside, or a path that comes back into the sweep (upstream folding_refusal, #39597, and
  *  RUNS_INTO_ITSELF, #34650). OCCT builds either as a body it calls valid, or fails a boolean with it. Between the corners
- *  of a path each stretch is looked at on its own: stretches that meet or cross are joined (mitredPath). */
-function sweepFlaw(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[]): string | null {
-  for (const p of profiles) {
-    const loops = [p.outer, ...p.holes], corners = mitredPath(pieces, orientation, frame, loops);
-    const runs = corners && typeof corners === "object" ? corners.runs.map((r) => ({ pieces: r.pieces, frame: r.poses[0]! })) : [{ pieces, frame }];
-    const bend = runs.map((r) => foldingBend(r.pieces, orientation, r.frame, loops)).reduce((a, b) => (!a || (b && b.reach / b.allowed > a.reach / a.allowed) ? b : a), null);
+ *  of a path each stretch is looked at on its own: stretches that meet or cross are joined (the kernel's checkSweep). */
+function sweepFlaw(kernel: Kernel, pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, profiles: readonly Pick<Profile, "outer" | "holes">[]): string | null {
+  for (const { outer, holes } of profiles) {
+    const { bend, intoItself } = kernel.take({ op: "checkSweep", section: { frame, outer, holes }, path: { pieces }, orientation });
     if (bend) {
       const here = `the profile reaches too far into a bend in the path: at (${bend.at.map(mm).join(", ")}) the path's radius is ${mm(bend.radius)} mm`;
       if (Math.abs(bend.allowed - bend.radius) <= 1e-6 * bend.radius) return `${here} and the profile reaches ${mm(bend.reach)} mm towards the inside of the bend: keep it within the radius there, or widen the bend`;
       if (bend.reach > 1e-6 && bend.allowed > 0) return `${here} and the profile, tilted to the path as it is, reaches ${mm(bend.reach)} mm towards the inside of the bend, measured square to the path, where it may reach ${mm(bend.allowed)} mm: keep it within that, or widen the bend`;
       return `${here} and the profile, tilted to the path as it is, folds back through itself there: draw it square to the path, or widen the bend`;
     }
-    if (runs.some((r) => runsIntoItself(r.pieces, orientation, r.frame, loops))) return "the sweep runs into itself: its walls cross where the path comes back past them";
+    if (intoItself) return "the sweep runs into itself: its walls cross where the path comes back past them";
   }
   return null;
 }

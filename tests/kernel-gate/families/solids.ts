@@ -16,6 +16,7 @@ const exact = (what: string) => (c: Comparison, a: unknown, b: unknown): void =>
 export const SOLIDS: Rules<Family> = {
   primitive: made,
   extrude: made,
+  checkTaper: exact("what is wrong with it"),
   boolean: (c, a, b) => {
     c.fields("the result", a, b);
     c.exact("whether anything is left", a.body !== null, b.body !== null);

@@ -28,6 +28,39 @@ pub struct SweepPath {
     pub twist: Option<Degrees>,
 }
 
+/// A sweep to look at before it is built.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct CheckSweep {
+    pub section: SweepSection,
+    pub path: SpacePath,
+    pub orientation: SweepOrientation,
+}
+
+/// What a sweep does to itself. Of a path with corners each run between them is looked at by itself: runs that meet or
+/// cross are joined.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SweepFlaws {
+    /// Where the path bends too tightly for the section, which folds back through itself there: the worst place.
+    pub bend: Option<TightBend>,
+    /// Whether its walls cross where the path comes back past them. Not looked at where it folds.
+    pub into_itself: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct TightBend {
+    pub at: Vec3,
+    /// The path's radius of curvature there.
+    pub radius: f64,
+    /// How far the section reaches towards the inside of the bend, square to the path.
+    pub reach: f64,
+    /// The most it may reach: `radius` for a section square to the path, less for a tilted one.
+    pub allowed: f64,
+}
+
 /// A closed region to sweep, in its frame's coordinates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,4 @@
-//! A sweep round the sharp corners of its path (src/kernel/mitre.ts): the smooth runs between the corners with the
+//! A sweep round the sharp corners of its path: the smooth runs between the corners with the
 //! section's place on each, the plane that halves each corner, what a mitre cuts away, and whether the kernel's own mitres
 //! are enough.
 //!

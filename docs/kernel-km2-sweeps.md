@@ -126,9 +126,11 @@ None of them can come from a drawing or a recorded session; they are for a calle
   these operations and not during one. Sewing, by which coils, twisted sweeps and wraps end, does take it.
 - **Rust that no operation of the module calls yet.** Some shared geometry is asked by NuoCAD's commands and dialogs before
   the kernel is, not by the kernel: whether a path bends too tightly, runs into itself or comes back, whether a twist makes
-  too many walls, where a taper would have closed (`folding_bend`, `runs_into_itself`, `comes_back`, `twist_walls_error`,
+  too many walls, where a taper would have closed (`folding_bend`, `runs_into_itself`, `comes_back`,
   `has_corner`, `built_past_closing`, and `inside_polygon` for the second of them). The plan moves it with the family, and
-  only the shared vectors run it until something asks for it.
+  only the shared vectors run it until something asks for it. Since 2027-01-01 (step KM7, the app on the new API) the
+  commands ask the module by `checkSweep` and `checkTaper`; how many walls a twist may make is TypeScript's alone
+  (`src/ops/sweptWalls.ts`).
 
 ## Twisted bodies whose boolean was said to hang
 
@@ -190,6 +192,7 @@ its last calls. The original stays until step KM4 (removing replicad).
 
 The plain geometry (`twist.ts`, `mitre.ts`, `helix.ts`, `spacePath.ts`, `taperclose.ts`) stays in TypeScript for the commands and dialogs that
 use it. Shared vectors, 140 inputs with their outputs (`tests/kernel-sweep-vectors.test.ts`), hold the Rust copy to it.
+Since 2027-01-01 only `spacePath.ts` is left of it, and the vectors of the rest are the Rust's own.
 
 ## What it took
 

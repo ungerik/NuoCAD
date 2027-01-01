@@ -44,6 +44,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   call({ op: "primitive", solid: { kind: "torus", major: 8, minor: 2 }, frame: XY });
   call({ op: "extrude", profiles: [region(rectangle(0, 0, 40, 30), 1200 - Math.PI * 25, [circle(20, 15, 5)])], frame: XY, extent: { type: "distance", distance: 10, direction: "positive" } });
   call({ op: "extrude", profiles: [region(circle(0, 0, 5), 25 * Math.PI)], frame: XY, extent: { type: "span", low: -2, high: 8 } });
+  call({ op: "checkTaper", profiles: [region(circle(0, 0, 5), 25 * Math.PI)], extent: { type: "span", low: 0, high: 12, taper: [0, -30] } });
   const cut = call({ op: "boolean", operation: "cut", target: roled(box), tools: [roled(pin)] }), holed: NamedBody = { body: cut.body!, topology: cut.topology };
   call({ op: "lumps", body: holed.body });
   const moved = call({ op: "transform", body, matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 40] });
@@ -100,6 +101,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   call({ op: "sweep", section: square, path: { frame: XY, segments: [line([0, 0], [30, 0], "p")] }, binormal: [0, 0, 1] });
   call({ op: "sweepPath", section: { frame: at([0, 0, 0]), outer: circle(0, 0, 3, "side"), holes: [circle(0, 0, 2, "inner")], wallRole: { before: "", after: "" } }, path: { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }, { kind: "arc", center: [10, 0, 20], x: [-1, 0, 0], y: [0, 0, 1], radius: 10, start: 0, end: 90, curveId: "b" }] }, orientation: "perpendicular" });
   call({ op: "sweepPath", section: { frame: XY, outer: square, holes: [] }, path: { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }] }, orientation: { direction: [1, 0, 0] }, twist: 45 });
+  call({ op: "checkSweep", section: { frame: XY, outer: circle(0, 0, 3, "side"), holes: [] }, path: { pieces: [{ kind: "line", from: [0, 0, 0], to: [0, 0, 20], curveId: "a" }, { kind: "arc", center: [2, 0, 20], x: [-1, 0, 0], y: [0, 0, 1], radius: 2, start: 0, end: 90, curveId: "b" }] }, orientation: "perpendicular" });
   call({ op: "screwSweep", section: circle(20, 0, 2), frame: XZ, axis: { origin: [0, 0, 0], direction: [0, 0, 1] }, pitch: 8, turns: 1.5 });
   const axis = { origin: [0, 0] as Vec2, direction: [0, 1] as Vec2 }, off = region(rectangle(5, 0, 4, 6), 24);
   call({ op: "revolve", section: off.outer, frame: XZ, axis, angle: 90 });

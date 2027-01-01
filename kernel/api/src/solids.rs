@@ -20,6 +20,14 @@ pub struct Extrude {
     pub extent: Extent,
 }
 
+/// A tapered extrude to look at without building it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct CheckTaper {
+    pub profiles: Vec<Profile>,
+    pub extent: Extent,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Boolean {

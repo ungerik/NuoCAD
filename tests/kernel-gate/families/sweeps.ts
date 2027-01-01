@@ -8,6 +8,7 @@ type Family = (typeof FAMILIES)["sweeps"][number];
 export const SWEEPS: Rules<Family> = {
   sweep: made,
   sweepPath: made,
+  checkSweep: (c, a, b) => c.like("what is wrong with it", a, b),
   screwSweep: made,
   revolve: made,
   revolveProfiles: made,

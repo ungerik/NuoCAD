@@ -5,7 +5,6 @@
 
 import type { AnswerOf, RequestOf } from "../src/kernel/kernel.js";
 import { describe, expect, it } from "vitest";
-import { twistMotion } from "../src/kernel/twist.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
@@ -792,14 +791,6 @@ describe("twistMotion's paths in the kernel", () => {
     const made = kernel.take({ op: "sweepPath", section: { frame, outer, holes: [] }, path: { pieces: [piece] }, orientation: "perpendicular", twist: 90 });
     for (const { point: q } of made.topology.vertices!) for (const x of [q[0], q[1]]) expect(Math.abs(Math.abs(x) - 2)).toBeLessThan(1e-6);
   });
-
-  it("moves with a small curve far from the origin, and measures it as quickly", () => {
-    const at = (z: number) => twistMotion([{ kind: "bezier", points: [[0, 0, z], [0, 0, z + 0.1], [0.2, 0, z + 0.1]], weights: [1, Math.SQRT1_2, 1], curveId: "p" }], "perpendicular", 90, 0.01);
-    const [here, there] = [at(0), at(900_000)];
-    if (typeof here === "string" || typeof there === "string") throw new Error("no motion");
-    expect(there.pieces[0]!.spans).toBe(here.pieces[0]!.spans);
-    there.pieces[0]!.states.forEach((s, i) => s.e.forEach((e, k) => e[0].forEach((x, j) => expect(Math.abs(x - here.pieces[0]!.states[i]!.e[k]![0][j]!)).toBeLessThan(1e-8))));
-  }, 5_000);
 
   it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {
     const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]], curveId: "b" }];

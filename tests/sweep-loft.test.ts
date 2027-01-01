@@ -299,7 +299,7 @@ describe("solid.sweep refuses what crosses itself", () => {
   // the_operation_stops (#39597): a disc wider than the path's tightest bend is refused with the place and the sizes, the
   // same for every operation, and one just inside it is swept to its volume; the reach counts towards the inside of the
   // bend only, so a profile that reaches further on the outside builds; fails_when=a fold lands, the boolean's own words
-  // come first, or the outside counts; why_new=OCCT builds the fold and calls it valid; seam=twist.ts foldingBend,
+  // come first, or the outside counts; why_new=OCCT builds the fold and calls it valid; seam=bend.rs folding_bend,
   // replay sweepFlaw, saying.
   it("refuses a profile too wide for a bend, by its reach towards the inside", () => {
     const words = "the profile reaches too far into a bend in the path: at (10, -10, 0) the path's radius is 5 mm and the profile reaches 6 mm towards the inside of the bend";
@@ -332,7 +332,7 @@ describe("solid.sweep refuses what crosses itself", () => {
   // Value: protects=upstream a_disc_swept_leaning_into_its_own_return_is_refused (#34650, its path and disc), a loop that
   // crosses its own way, and a saved design with such a sweep, which keeps its body with the words as a warning and may be
   // edited; fails_when=the overlap is counted twice in silence, a sweep that passes clear of itself is refused, or a
-  // saved one is lost; why_new=TODOS.md of the twist slice; seam=twist.ts runsIntoItself; no_claim=paths with corners.
+  // saved one is lost; why_new=TODOS.md of the twist slice; seam=twist.rs runs_into_itself; no_claim=paths with corners.
   it("refuses a sweep that runs into itself, and keeps a saved one", () => {
     const back = (y: number) => (o: DesignOps) => {
       must(o.sketch.line({ points: [[0, 0], [0, 10]] }, meta(o, "up")));

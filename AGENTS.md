@@ -84,9 +84,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
   `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch-build.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
   `.github/workflows/kernel-sketch.yml`.
-- `src/kernel/twist.ts`, `mitre.ts`, `spacePath.ts`, `sectionCurves.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
-  `kernel/geom-solidcore/`, held to them by shared vectors. When one of them gives another answer, change its copy too, then
-  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
+- `src/kernel/spacePath.ts` has a Rust copy in `kernel/geom-solidcore/`, held to it by shared vectors. When it gives another
+  answer, change its copy too, then rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest

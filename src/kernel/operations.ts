@@ -11,8 +11,7 @@ import { fairOptionsError } from "./fair.js";
 import type { AnswerOf, KernelRequest, Op, RequestOf } from "./kernel.js";
 import { isMeshBody, meshBody, tessellateMesh, type MeshBody } from "./meshbody.js";
 import { pieceNumbers } from "./spacePath.js";
-import { MAX_TWIST_DEG } from "./twist.js";
-import { MIN_LENGTH_MM, MIN_SHELL_MM, type Body, type Extent, type Frame, type Profile, type ProfileSegment, type RevolveSpan, type SegmentChain, type TrimTool } from "./types.js";
+import { MAX_TWIST_DEG, MIN_LENGTH_MM, MIN_SHELL_MM, type Body, type Extent, type Frame, type Profile, type ProfileSegment, type RevolveSpan, type SegmentChain, type TrimTool } from "./types.js";
 
 const MODELLING_RANGE_MM = 1e7;
 /** Most pieces of a path (MAX_PIECES in kernel/ops/src/sweeps/path.rs). */
@@ -128,6 +127,10 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
       check.finite([...extentNumbers(extent), ...frameNumbers(frame), ...drawn(profileSegments(profiles))], "extent, origin and profile must be finite");
     },
   },
+  /** What is wrong with a tapered extrude that builds on past where the taper closes its profile, or null: OCCT runs the cone
+   *  of a circle on through its tip and lets it widen again. A sentence in upstream's words, with how wide the profile is
+   *  there and how deep it closes. */
+  checkTaper: { name: "extrude", input: (r) => `${r.profiles.length} profile(s)` },
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A failure when the
@@ -394,6 +397,11 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
       if (twist !== undefined) check.finite([twist], `the sweep twist must be within four turns (${MAX_TWIST_DEG} deg)`, before);
     },
   },
+  /** What sweepPath would make of `section`, without a twist, as far as its path and its outlines tell: the worst bend that
+   *  folds the section back through itself (`bend`; its `reach` towards the inside is more than `allowed`), and whether its
+   *  walls cross where the path comes back past them (`intoItself`). Refuses a path and a section that sweepPath refuses
+   *  for what they are, in its words; what a mode of turning can't follow is for sweepPath to say. */
+  checkSweep: { name: "sweep", input: (r) => `a ${r.section.outer.segments.length}-piece section along a ${r.path.pieces.length}-piece path` },
   /** A closed section on `frame` carried by a screw motion into a solid (upstream sweep_helix): it turns `turns` times
    *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
    *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The

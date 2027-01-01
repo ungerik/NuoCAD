@@ -669,7 +669,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   invalid solid there, and upstream assembles its own mitres (as NuoCAD does since 2026-12-25 where the section turns
   with the path). The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's only for a
   path that runs partly along the direction.
-- **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
+- **Done 2026-12-23: `twist` on `solid.sweep`** (now `kernel/geom/src/twist.rs`), with the dialog's Twist field. **Left:**
   - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
     the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
     twist changes, is refused there as well.

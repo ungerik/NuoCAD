@@ -6,6 +6,7 @@ use crate::fault::{Explain, Result, refused};
 use crate::{Outcome, Session, boolean, edges, extrude, face_set, faces, measure, names, overlay, parts, primitive, recorded, sides, surfaces, tessellate};
 use nuocad_kernel_api::*;
 use nuocad_kernel_geom::js::json_numbers;
+use nuocad_kernel_geom_solidcore::taper::built_past_closing;
 use nuocad_kernel_occt::{Kind, Shape};
 
 pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
@@ -24,6 +25,7 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
                 value: Box::new(move |ids| Response::Boolean(BooleanResult { body: ids.first().copied(), topology, pieces: pieces as u32 })),
             }
         }
+        Request::CheckTaper(CheckTaper { profiles, extent }) => Outcome::told(Response::Said(built_past_closing(&profiles, &extent))),
         Request::Transform(Transform { body, matrix }) => {
             let own = session.body(op, body)?;
             let m = <[f64; 12]>::try_from(&matrix[..]).ok().filter(|m| m.iter().all(|x| x.is_finite()));

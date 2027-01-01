@@ -374,6 +374,9 @@ export type SegmentChain = readonly ProfileSegment[];
  *  or the first half of a plane through the axis that it meets. */
 export type RevolveSpan = Held<api.RevolveSpan>;
 
+/** Most twist of a sweep, in degrees: four turns (upstream SweepOptions::MAX_TWIST). */
+export const MAX_TWIST_DEG = 1440;
+
 /** How a sweep carries its profile along the path (upstream SweepOrientation): square to the path and turning with it,
  *  parallel as drawn (moving without turning), or square to it with its turn about the path fixed by a direction; `scale`
  *  the profile's scale at the path's end, linear along it (1 by default). */
