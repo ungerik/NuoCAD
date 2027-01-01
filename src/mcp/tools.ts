@@ -217,8 +217,10 @@ interface Told {
  *  are gone once it is told. Warnings about those files come with it. */
 function asGiven(r: Result<ReadAnswer>, loaded: Loaded): Result<ReadAnswer> {
   if (!r.ok || !isRecord(r.value.value) || !isRecord(r.value.value["apply"])) return r;
-  const ran = new Map(loaded.told.map((t) => [JSON.stringify(t.ran), t.given]));
-  const back = (v: unknown): unknown => (Array.isArray(v) ? v.map(back) : !isRecord(v) ? v : ran.get(JSON.stringify(v)) ?? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])));
+  // In the order of the calls: two that ran alike may have named two files that hold the same.
+  const ran = new Map<string, Told[]>();
+  for (const t of loaded.told) { const k = JSON.stringify(t.ran); ran.set(k, [...(ran.get(k) ?? []), t]); }
+  const back = (v: unknown): unknown => (Array.isArray(v) ? v.map(back) : !isRecord(v) ? v : ran.get(JSON.stringify(v))?.shift()?.given ?? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])));
   const apply = back(r.value.value["apply"]) as { tool?: unknown; arguments?: unknown };
   // An asset is named by what it holds, so the names say whether the files still hold what was tried.
   const held = loaded.held.length && isRecord(apply.arguments) ? { ...apply, arguments: { ...apply.arguments, expected_files: [...loaded.held] } } : apply;
@@ -478,7 +480,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     if (!withDesigns.ok) return withDesigns;
     into.added.push(...withDesigns.value.added);
     into.held.push(...withDesigns.value.added);
-    if (withDesigns.value.params === given) return { ok: true, value: sent as Record<string, unknown> | undefined };
+    if (withDesigns.value.params === given) {
+      if (sent !== undefined) into.told.push({ ran: given, given });
+      return { ok: true, value: sent as Record<string, unknown> | undefined };
+    }
     into.told.push({ ran: withDesigns.value.params, given });
     return { ok: true, value: withDesigns.value.params };
   };

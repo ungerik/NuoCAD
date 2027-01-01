@@ -177,7 +177,15 @@ describe("document.certify_geometry", () => {
     expect(claim(up("Round"), up("A"), 21)).toMatchObject({ all_proven: true, claims: [{ outcome: "proven", facing: { past_edges: 0 } }] });
     const disc = claim(up("Round"), up("Wide"), -19);
     expect(disc).toMatchObject({ all_proven: null, claims: [{ outcome: "sampled", why: expect.stringContaining("past_edges: true"), facing: { past_edges: 0 } }] });
+    expect(disc.claims[0]).toMatchObject({ method: "samples", certain_share: 0 });
+    expect(disc.claims[0].off_at_most ?? null).toBeNull();
     expect(claim(up("Round"), up("Wide"), -19, { past_edges: true })).toMatchObject({ all_proven: true });
+    // Past a corner by more than past either side: no proof, whatever the tolerance.
+    const at = (k: number) => 5 + 5 + 0.042 * (k ? Math.sin(Math.PI / 8) : Math.cos(Math.PI / 8));
+    run(ops, "solid.cylinder", { diameter: 0.118, height: 1, base: [at(0), at(1), 9], name: "Dot" });
+    const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
+    expect(dot.all_proven).not.toBe(true);
+    expect(dot.claims[0].outcome).not.toBe("proven");
   });
 
   it("bounds the far side of two cylinders that stand a hair apart", () => {

@@ -347,6 +347,8 @@ describe("file.revert_saved", () => {
     expect(names()).toEqual(["A", "D"]);
     const ended = must(ops.batch([add("G", 12), { command: "file.revert_saved", params: { revision: a } }], meta(ops, "and back"))) as any, back = ended.batch[1].recover.params;
     expect(ended.revision).toBe(ops.revision);
+    // What it says of the bodies is what the revert did, not the step before it.
+    expect(ended.created_bodies ?? []).not.toContain("G");
     expect(names()).toEqual(["A"]);
     run(ops, "file.revert_saved", back);
     expect(names()).toEqual(["A", "D"]);

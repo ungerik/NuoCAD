@@ -88,6 +88,12 @@ describe("history commands through the MCP server", () => {
     fs.writeFileSync(at("b.nuocad"), a);
     expect((await s.change(both.tool, both.arguments))["error"]).toMatchObject({ code: "Conflict", context: { pointer: "/expected_files" } });
     expect(await s.bodies()).toEqual(["Mine"]);
+    // Two files that hold the same when it is tried keep their own names, and one that changes is noticed.
+    fs.copyFileSync(at("a.nuocad"), at("b.nuocad"));
+    const alike = (await s.read("edit.try", { steps: [back("a.nuocad"), back("b.nuocad")] }))["apply"];
+    expect(alike.arguments.steps.map((x: Said) => x["params"].design)).toEqual(["a.nuocad", "b.nuocad"]);
+    fs.writeFileSync(at("a.nuocad"), a);
+    expect((await s.change(alike.tool, alike.arguments))["error"]).toMatchObject({ code: "Conflict", context: { pointer: "/expected_files" } });
     await s.save({ path: "mine.nuocad" });
     await s.run(...box("More", 20));
     expect((await s.change("batch", { steps: [{ id: "file.revert_saved", params: null }] }))["error"]).toMatchObject({ code: "BadParams" });

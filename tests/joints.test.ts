@@ -413,9 +413,23 @@ describe("parts that a command would move without being asked", () => {
     }
   });
 
+  it("finds for each of several angles the way that is free", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 140, [0, 100]);
+    for (const [name, x, end] of [["One", 0, 175], ["Two", 100, 45]] as const) {
+      part(ops, name, 30, [0], [x, 0, 0]);
+      turning(ops, "Frame", x, name, 0, { name: `Free ${name}` });
+      turning(ops, "Frame", x, name, 0, { name: `Stop ${name}`, limits: [[-end, end]] });
+    }
+    const to = (one: number, two: number) => run(ops, "joint.solve", { values: [{ joint: "Free One", values: [one] }, { joint: "Free Two", values: [two] }] });
+    to(170, 0), to(-170, 10);
+    expect(list(ops).joints.map((j: any) => Math.round(j.values[0].value))).toEqual([-170, -170, 10, 10]);
+  });
+
   it("moves no mirror that the call holds", () => {
     const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
-    for (const [command, params] of [["component.capture_position", { name: "P", placements, apply: true }], ["occurrence.drag", { occurrence: "Arm:1", translate: [15, 0, 0] }]] as const) expect(no(ops, command, { ...params, hold: ["Arm:2"] }, "Disabled").what).toMatch(/Arm:2, in `hold`, would go along as a mirror/);
+    const said = [...placements, { occurrence: "Arm:2", transform: poses(ops)["Arm:2"] }];
+    for (const [command, params] of [["component.capture_position", { name: "P", placements, apply: true }], ["component.capture_position", { name: "P", placements: said, apply: true }], ["occurrence.drag", { occurrence: "Arm:1", translate: [15, 0, 0] }]] as const) expect(no(ops, command, { ...params, hold: ["Arm:2"] }, "Disabled").what).toMatch(/Arm:2, in `hold`, would go along as a mirror/);
     expect(asIs(ops)).toBe(before);
   });
 

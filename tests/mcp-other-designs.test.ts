@@ -209,7 +209,7 @@ describe("component.edit_in_place over files", () => {
 
   it("leaves the file alone where its turn was taken meanwhile, and gives up on a lock it can't take away", async () => {
     const { dir, file, edit, whole } = await pair(), lock = path.join(dir, ".bar.nuocad.lock"), old = fs.readFileSync(file);
-    const said = async () => (await whole.change("execute", { id: "component.edit_in_place", params: edit(8) }))["error"];
+    const said = async () => (await whole.change("execute", { id: "component.edit_in_place", params: { ...edit(8), expected_definition: contentOf(file) } }))["error"];
     // A writer that slept: another one took its lock for left behind.
     const write = fs.writeFileSync;
     const slept = vi.spyOn(fs, "writeFileSync").mockImplementation((...a: Parameters<typeof write>) => { write(...a); if (a[0] === lock) write(lock, "another"); });
@@ -220,6 +220,27 @@ describe("component.edit_in_place over files", () => {
     }
     expect(fs.readFileSync(file).equals(old)).toBe(true);
     expect(fs.readFileSync(lock, "utf8")).toBe("another");
+    // One that is old and whose program still runs is no lock left behind; one of a program that ended is.
+    fs.rmSync(lock);
+    let held = "";
+    const seen = vi.spyOn(fs, "writeFileSync").mockImplementation((...a: Parameters<typeof write>) => { write(...a); if (a[0] === lock) held = String(a[1]); });
+    try {
+      await whole.run("component.edit_in_place", edit(8));
+    } finally {
+      seen.mockRestore();
+    }
+    const [computer, pid, turn] = held.split(" ");
+    expect([pid, turn?.length]).toEqual([String(process.pid), 36]);
+    const aged = new Date(Date.now() - 60_000), next = { ...edit(9), expected_definition: contentOf(file) };
+    write(lock, `${computer} ${pid} another`);
+    fs.utimesSync(lock, aged, aged);
+    expect((await whole.change("execute", { id: "component.edit_in_place", params: next }))["error"].what).toContain("another program is writing it");
+    write(lock, `${computer} 99999999 another`);
+    fs.utimesSync(lock, aged, aged);
+    await whole.run("component.edit_in_place", next);
+    expect(fs.existsSync(lock)).toBe(false);
+    write(lock, "another");
+    const last = fs.readFileSync(file);
     const long = new Date(Date.now() - 60_000), move = fs.renameSync;
     fs.utimesSync(lock, long, long);
     const fixed = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { if (from === lock) throw new Error("not permitted"); move(from, to); });
@@ -228,7 +249,7 @@ describe("component.edit_in_place over files", () => {
     } finally {
       fixed.mockRestore();
     }
-    expect(fs.readFileSync(file).equals(old)).toBe(true);
+    expect(fs.readFileSync(file).equals(last)).toBe(true);
   });
 
   it("writes a new file and links it, and is no part of a batch", async () => {

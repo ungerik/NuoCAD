@@ -8442,7 +8442,7 @@ export class DesignOps implements CadOps {
       }
       if (this.draft) return fail(disabled("batch", "a preview shows one step", "the batch itself"));
       return this.inUnit(meta, (next) => {
-        const results: OpResult[] = [];
+        const results: OpResult[] = [], was = this.log.revision;
         for (const [i, st] of steps.entries()) {
           const abort = (e: ErrorBase): Result<OpResult> => fail({ ...e, what: `batch step ${i} (${st.command}): ${e.what}`, sideEffects: "none", recovery: `fix step ${i}, then send the whole batch again (nothing of it landed)`, context: { ...e.context, index: i, command: st.command, completed: i, rolled_back: true } });
           let params: Record<string, unknown>;
@@ -8459,7 +8459,7 @@ export class DesignOps implements CadOps {
         }
         // The batch reports its last step that landed an entry: a design property step that changed nothing lands none
         // (an empty feature, no change report), and would hide the steps before it.
-        const last = [...results].reverse().find((r) => r.feature !== "") ?? results.at(-1)!;
+        const last = results.filter((r, i) => r.feature !== "" || r.revision > (results[i - 1]?.revision ?? was)).at(-1) ?? results.at(-1)!;
         return ok({ ...last, revision: this.log.revision, operationId: meta.operationId, batch: results });
       });
     });

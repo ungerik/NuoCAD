@@ -243,27 +243,36 @@ export interface Settled {
 /** Where the bodies stand when all joints hold and the joints in `at` have the values asked for, from where they are by short
  *  steps. `ok` false: they can't all be met, and the poses are the last at which they still were. */
 export function settled(m: Mechanism, asked: readonly Fixed[] = []): Settled {
-  const short = turnedTo(m, asked, false);
-  // Something else may bar the shorter way.
-  return short.ok || !short.round ? short : turnedTo(m, asked, true);
+  const short = turnedTo(m, asked, () => false);
+  if (short.ok || !short.round.length) return short;
+  // Something else may bar the shorter way of some of them: the longer way is tried for one, then for two together and so on.
+  const count = Math.min(short.round.length, MOST_WAYS), masks = Array.from({ length: 2 ** count - 1 }, (_, k) => k + 1), ones = (k: number) => k.toString(2).replaceAll("0", "").length;
+  for (const mask of masks.sort((a, b) => ones(a) - ones(b) || a - b)) {
+    const long = new Set(short.round.filter((_, k) => k < count && (mask >> k) & 1)), r = turnedTo(m, asked, (k) => long.has(k));
+    if (r.ok) return r;
+  }
+  return short;
 }
+/** Angles of one call whose longer way is tried in every combination. */
+const MOST_WAYS = 4;
 
-/** `settled` with the angles that nothing limits turned the shorter way, or the `long` one. `round`: whether there are any. */
-function turnedTo(m: Mechanism, asked: readonly Fixed[], long: boolean): Settled & { readonly round: boolean } {
+/** `settled` with the angles that nothing limits turned the shorter way, or the longer one where `long` says so of their place in
+ *  `asked`. `round`: the places of those that have two ways. */
+function turnedTo(m: Mechanism, asked: readonly Fixed[], long: (k: number) => boolean): Settled & { readonly round: readonly number[] } {
   const s = new System(m), first = closed(s, m.poses);
-  if (!first) return { poses: m.poses, ok: false, round: false };
-  if (!asked.length) return { poses: first, ok: true, round: false };
+  if (!first) return { poses: m.poses, ok: false, round: [] };
+  if (!asked.length) return { poses: first, ok: true, round: [] };
   // All values go their way together, each the whole of it at the end: an angle that nothing limits the shorter way round.
   const from = asked.map((f) => { const l = m.links[f.link]!; return limitedValues(l, between(l, first))[f.value]!; });
-  let round = false;
+  const round: number[] = [];
   const at = asked.map((f, k): Fixed => {
     const l = m.links[f.link]!, [lo, hi] = l.limits[f.value] ?? [null, null], free = VALUES[l.kind][f.value]!.kind === "angle" && lo === null && hi === null;
     if (!free) return f;
     const to = f.to - 2 * Math.PI * Math.round((f.to - from[k]!) / (2 * Math.PI)), way = to - from[k]!;
     // One that stands where it should has no way to go.
     if (Math.abs(way) < HOLDS_RAD) return { ...f, to };
-    round = true;
-    return { ...f, to: long ? to - 2 * Math.PI * Math.sign(way) : to };
+    round.push(k);
+    return { ...f, to: long(k) ? to - 2 * Math.PI * Math.sign(way) : to };
   });
   const way = Math.max(...at.map((f, k) => Math.abs(f.to - from[k]!) * (VALUES[m.links[f.link]!.kind][f.value]!.kind === "angle" ? m.size : 1))) / m.size;
   let poses = first, done = 0, step = 1 / Math.max(1, Math.ceil(way / (STRIDE / 2)));

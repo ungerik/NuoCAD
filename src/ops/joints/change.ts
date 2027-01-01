@@ -78,9 +78,10 @@ function keepsJoints(s: JointScene, id: string, all: readonly JointNow[], moved:
   return withContext(disabled(id, `${what} would open ${list(lost.map((l) => `${l.joint.name} (${l.why})`))}${along.length ? `: ${list(along)} ${along.length === 1 ? "is a mirror and goes" : "are mirrors and go"} along` : ""}`, recovery), { joints: lost.map((l) => l.joint.id) });
 }
 
-/** Why placements can't go where a command found they would: a mirror that the call holds would go along. */
+/** Why placements can't go where a command found they would: a mirror that the call holds would go along, also where the call
+ *  says that it stays. */
 function keepsHeld(s: JointScene, id: string, hold: ReadonlySet<string>, moved: ReadonlyMap<string, Mat34>): ErrorBase | null {
-  const along = hold.size ? [...withMirrors(s, moved).keys()].filter((o) => hold.has(o) && !moved.has(o)) : [];
+  const along = hold.size ? [...withMirrors(s, moved)].filter(([o, m]) => hold.has(o) && m.some((v, i) => Math.abs(v - s.doc.state.occurrences.get(o)!.transform[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))).map(([o]) => o) : [];
   return along.length ? withContext(disabled(id, `${list(along.map((o) => occurrenceLabel(s.doc, o)))}, in \`hold\`, would go along as a mirror of what moves`, "`hold` without it, or with what it mirrors"), { held: along }) : null;
 }
 
@@ -348,7 +349,7 @@ function posed(s: JointScene, id: string, component: string, all: readonly Joint
   const at: Fixed[] = a.joints.flatMap((n, link) => (asked.get(n.joint.id) ?? []).flatMap((to, value) => (to === null ? [] : [{ link, value, to }])));
   const r = settled(a.m, at), moved = movedBy(s.doc, a, r.poses);
   for (const [o, m] of start ?? []) if (!moved.has(o) && !a.group.has(o)) moved.set(o, m);
-  const along = keepsHeld(s, id, hold, moved);
+  const along = keepsHeld(s, id, new Set([...hold].filter((o) => !start?.has(o))), moved);
   if (along) return fail(along);
   const here = all.filter((n) => n.joint.component === component), stand = withMirrors(s, moved), open = states(s, here, stand).filter((x) => x.state === "open");
   // A value the solver had no say in: of a joint between parts that rigid joints hold together.

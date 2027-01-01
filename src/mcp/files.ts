@@ -13,6 +13,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import { designContent, linkCycle } from "../project/content.js";
 import type { LinkEntry, LinkFiles, Looked } from "./links.js";
 import path from "node:path";
@@ -830,6 +831,11 @@ function putInPlace(tmp: string, target: string): void {
 /** How long a writer waits for another that holds a file's lock, and after how long a lock is one left by a program that
  *  ended, in ms. Nothing slow is done under it. */
 const LOCK_WAIT_MS = 2000, LOCK_STALE_MS = 30_000;
+/** One whose writer still runs on this computer is not left behind, only slow (a program that was stopped for a while), until
+ *  this much later: another program may have got its number by then. */
+const LOCK_HELD_MS = 600_000;
+/** What this computer is called in a lock: no name that says anything to others. */
+const HERE = digestOf(new TextEncoder().encode(os.hostname())).slice(0, 12);
 
 /** Thrown where another program is writing the file: nothing was written here. */
 class Locked extends Error {}
@@ -838,7 +844,7 @@ class Locked extends Error {}
  *  the file as they left it, and the one that writes last would undo the other's change. `still`, asked right before the file
  *  is replaced, throws where another writer took this one for gone meanwhile, as of a computer that slept. */
 function whileLocked<T>(target: string, run: (still: () => void) => T): T {
-  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), mine = randomUUID();
+  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), turn = randomUUID(), mine = `${HERE} ${process.pid} ${turn}`;
   for (const began = Date.now(); ; ) {
     try {
       fs.writeFileSync(lock, mine, { flag: "wx" });
@@ -848,7 +854,7 @@ function whileLocked<T>(target: string, run: (still: () => void) => T): T {
       const old = staleText(lock);
       if (old !== null) {
         // Taken away by a name of its own, which only one writer can do. Where that was another's by then, it goes back.
-        const aside = `${lock}.${mine}`;
+        const aside = `${lock}.${turn}`;
         try {
           fs.renameSync(lock, aside);
           if (readText(aside) !== old) fs.linkSync(aside, lock);
@@ -873,8 +879,21 @@ function whileLocked<T>(target: string, run: (still: () => void) => T): T {
 
 /** What a lock says that was left behind, or null for one in use or gone. */
 function staleText(lock: string): string | null {
-  const text = readText(lock), there = fs.statSync(lock, { throwIfNoEntry: false });
-  return there && Date.now() - there.mtimeMs > LOCK_STALE_MS ? text : null;
+  const text = readText(lock), there = fs.statSync(lock, { throwIfNoEntry: false }), age = there ? Date.now() - there.mtimeMs : 0;
+  if (text === null || age <= LOCK_STALE_MS) return null;
+  const [computer, pid] = text.split(" ");
+  return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid)) ? null : text;
+}
+
+/** Whether a program of that number runs on this computer. */
+function runs(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /** A file's text, or null where it can't be read. */
