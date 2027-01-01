@@ -131,6 +131,7 @@ import type { FaceMatch } from "./linkMatch.js";
 import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/file.insert_step.js";
 import { DESIGN_ASSET, meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../project/container.js";
+import { withoutPaths } from "../project/content.js";
 import { designFingerprint } from "./exportStamp.js";
 import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody, localOfComponent, localOfPlacement, placeInDesign, TOO_DEEP, type DesignFileRead, type LinkedDesign, type LinkValues } from "./linkedDesign.js";
 import { linkedDesignOf } from "./linkedRead.js";
@@ -8371,7 +8372,11 @@ export class DesignOps implements CadOps {
     const own = new Set(this.folded.steps.filter((s) => s.owner === owner && IMPORT_COMMANDS.has(s.command) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)).map((s) => s.stepId));
     const taken = this.namesHeld();
     for (const s of this.folded.steps) if (own.has(s.stepId) && typeof s.params["name"] === "string") taken.delete(s.params["name"]);
-    for (const [name, b] of this.state.bodies) if (own.has(b.maker)) taken.delete(name);
+    const now = new Set<string>();
+    for (const [name, b] of this.state.bodies) if (own.has(b.maker)) taken.delete(name), now.add(name);
+    // A body that was deleted or used up since may have its name still where the import stands.
+    const there = new Set([...this.state.bodies.values()].map((b) => b.maker));
+    if (own.size) for (const [maker, events] of this.state.history) if (!there.has(maker) && !own.has(maker)) for (const e of events) if (!now.has(e.name)) taken.add(e.name);
     return taken;
   }
 
@@ -8895,7 +8900,7 @@ export class DesignOps implements CadOps {
       for (const s of copy.folded.steps.filter((x) => x.command === INSERT_DESIGN && held.has(x.stepId))) {
         const component = String(s.decided?.["component"]), name = copy.linkName(s);
         // A suppressed link's history comes in suppressed.
-        const r = copy.awake([s.stepId], { intent: `${name} brought in`, expected_revision: copy.log.revision, operationId: `~package-${s.stepId}`.slice(0, MAX_ID_CHARS) }, (m) => copy.breakDesignLink(copy.folded.steps.find((x) => x.stepId === s.stepId)!, m), (v) => copy.leftOfLink(s.stepId, v.break_link?.history ? v.break_link.features : null));
+        const r = copy.breakAsleep(s.stepId, { intent: `${name} brought in`, expected_revision: copy.log.revision, operationId: `~package-${s.stepId}`.slice(0, MAX_ID_CHARS) }, (m) => copy.breakDesignLink(copy.folded.steps.find((x) => x.stepId === s.stepId)!, m), (v) => (v.break_link?.history ? v.break_link.features : null));
         const said = r.ok ? r.value.break_link! : null;
         if (said?.history) brought.push({ component, name });
         else apart.push({ component, name, reason: said?.notices[0] ?? (r.ok ? "" : r.error.what) });
@@ -8903,7 +8908,10 @@ export class DesignOps implements CadOps {
       }
       const made = p.keep_history === false ? copy.bodiesAlone(new Set(p.as_mesh ?? []), p.chord ?? 0.01) : ok(copy.asItStands());
       if (!made.ok) return made;
-      const { entries, files, whole, ...said } = { whole: false, ...made.value };
+      const { entries: own, files: read, whole, ...said } = { whole: false, ...made.value };
+      // A linked design that stays a file says nothing of where the files it links lie.
+      const { entries, files: clean } = withoutPaths(own, read.hold(read.names())), files = new AssetStore();
+      files.load(clean);
       if (whole) notices.push("the features of deleted components are in the package too, unseen, as others were suppressed, moved or changed together with them; keep_history: false leaves every feature out");
       const alone = DesignOps.fromEntries(this.kernel, this.solver, entries, { replayer: this.replayer.fork(), assets: files, now: this.now, random: this.random });
       const built = [...alone.state.bodies.values()].map((x) => ({ maker: x.maker, body: x.body }));
@@ -8918,10 +8926,17 @@ export class DesignOps implements CadOps {
     }
   }
 
-  /** What a break of the link `step` left of it, to suppress: the features that came in or, where its history did not, the
-   *  link's own step, which still makes its bodies. */
-  private leftOfLink(step: string, came: readonly string[] | null): string[] {
-    return came === null ? [step] : came.filter((id) => !this.folded.retracted.has(id) && this.folded.steps.some((s) => s.stepId === id && isFeature(s)));
+  /** Runs `run`, a break of the link `id`, which may be suppressed: it is built for it then, and what is left of it is
+   *  suppressed after it, the features that `came` in or, where its history did not, the link's own step, which still makes
+   *  its bodies. So is each other feature that was not built before, one made in its component. Refused where a body would
+   *  be another than before all the same. */
+  private breakAsleep(id: string, meta: Meta, run: (meta: Meta) => Result<OpResult>, came: (r: OpResult) => readonly string[] | null): Result<OpResult> {
+    if (!this.folded.suppressed?.has(id)) return run(meta);
+    const back = this.wayBack(), built = new Set(this.folded.steps.filter((s) => this.isLive(s.stepId)).map((s) => s.stepId)), was = [...this.state.bodies.values()];
+    const r = this.awake([id], meta, run, (v) => (came(v) === null ? [id] : this.folded.steps.filter((s) => isFeature(s) && !built.has(s.stepId) && this.isLive(s.stepId)).map((s) => s.stepId)));
+    if (!r.ok || this.sameBodies(was, [...this.state.bodies.values()])) return r;
+    back();
+    return fail(disabled("component.break_link", "with the link suppressed, a body of the design would be another one afterwards", "bring the link back (timeline.suppress with suppressed: false) first"));
   }
 
   /** The design's log as its steps stand now: each once with its last values, no undone or retracted one, no record of
@@ -9082,11 +9097,12 @@ export class DesignOps implements CadOps {
     // What is said of deleted ones alone goes with them: a move of a placement, a name.
     const left = new Set(deletes.map((s) => s.stepId));
     const touched = (s: FoldedStep): boolean => {
-      if (left.has(s.stepId)) return false;
+      // What is said of the design and its parameters may hold any text, a step's id too.
+      if (left.has(s.stepId) || isMetadataCommand(s.command) || isParameterCommand(s.command)) return false;
       if (folded.suppressed?.has(s.stepId)) return true;
       const used = [...usedBy(s, ids)], lost = used.filter(gone);
       if (!lost.length || lost.length < used.length || FEATURE_COMMANDS.has(s.command) || s.command === "component.create") return lost.length > 0;
-      left.add(s.stepId);
+      if (/^(component|occurrence|body|appearance|material)\./.test(s.command)) left.add(s.stepId);
       return false;
     };
     // What a deleted step moved, used up or took along with its component.
@@ -9177,19 +9193,23 @@ export class DesignOps implements CadOps {
     const named = new Set([...o.gone, ...(o.placements?.keys() ?? [])]);
     const raw = this.rawFolded ?? this.folded;
     const answers = this.answeredSteps(raw);
-    const users = [...raw.steps.filter((s) => this.isLive(s.stepId) && !o.came.has(s.stepId)).map((s) => answers.get(s.stepId)!), ...(raw.requirements ?? []).filter((r) => !raw.retracted.has(r.stepId))];
+    // What a component delete took out used them too, and goes on doing what it did before the delete.
+    const took = (s: FoldedStep) => this.state.deletedSteps.has(s.stepId) && !raw.retracted.has(s.stepId);
+    const users = [...raw.steps.filter((s) => (this.isLive(s.stepId) || took(s)) && !o.came.has(s.stepId) && !o.gone.has(s.stepId)).map((s) => answers.get(s.stepId)!), ...(raw.requirements ?? []).filter((r) => !raw.retracted.has(r.stepId))];
     for (const s of users) {
       const { [SOURCES]: _sources, [PICKED]: _picked, ...kept } = (s.decided ?? {}) as Record<string, unknown>;
       void _sources, void _picked;
       if (firstNamed([s.params, kept], named) === undefined) continue;
       const p = rebindRefs(s.params, rebinding), d = rebindRefs(kept, rebinding);
       const wrong = "error" in p ? p.error : "error" in d ? d.error : null;
+      if (wrong !== null && took(s as FoldedStep)) continue;
       if (wrong !== null) return fail(disabled("component.replace_with_link", `${labelOf(s.stepId)} cannot go on: ${wrong}`, "a change of that step"));
       // A record may name a face or an edge by its role alone, beside the reference.
       const now = [(p as { value: unknown }).value, (d as { value: unknown }).value], roles = new Map<string, string>();
       rolesChanged([s.params, kept], now, roles);
       const params = whole(now[0], roles) as Record<string, unknown>, decided = whole(now[1], roles) as Record<string, unknown>;
       const left = firstNamed([params, decided], named, o.came);
+      if (left !== undefined && took(s as FoldedStep)) continue;
       if (left !== undefined) return fail(disabled("component.replace_with_link", `${labelOf(s.stepId)} uses ${labelOf(left)}, which goes`, "a change of that step"));
       const was = raw.steps.find((x) => x.stepId === s.stepId) ?? s;
       const change: Record<string, unknown> = Object.fromEntries(Object.entries(params).filter(([k, v]) => canonical(v) !== canonical(was.params[k])));
@@ -9223,6 +9243,10 @@ export class DesignOps implements CadOps {
       const differs = bodyDiffers(b.body, n.body, this.replayer);
       if (differs !== null) return `body ${name} would ${typeof differs === "object" ? `not be checked: ${differs.error}` : differs === "work" ? "take too long to check" : "have another shape"}`;
     }
+    // One that was used up or deleted stays away.
+    const had = new Set([...prior.bodies.values()].map((b) => makers.get(b.maker) ?? b.maker));
+    const went = new Set([...prior.history.keys()].map((m) => makers.get(m) ?? m));
+    for (const [name, b] of this.state.bodies) if (went.has(b.maker) && !had.has(b.maker)) return `body ${name} would be back`;
     return null;
   }
 
@@ -9322,7 +9346,7 @@ export class DesignOps implements CadOps {
     };
     // A link in a component that was deleted there is none here.
     const unlinked = (s: FoldedStep): FoldedStep => (src.state.deletedSteps.has(s.stepId) && OWNER_COMMANDS.has(s.command) ? { ...s, params: Object.fromEntries(Object.entries(s.params).filter(([k]) => k !== "link")) } : s);
-    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(unlinked(answers.get(s.stepId)!), src.stepComponentOf(s.stepId), map), ...this.entryMeta(next(s.intent)) }) as Entry);
+    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(unlinked(answers.get(s.stepId)!), s.component ?? ROOT_COMPONENT, map), ...this.entryMeta(next(s.intent)) }) as Entry);
     const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
@@ -9394,6 +9418,8 @@ export class DesignOps implements CadOps {
     const record = link.params["link"], file = record !== undefined && typeof record !== "boolean" ? (record as LinkRecord).file : String(link.params["path"]);
     return this.inUnit(meta, (next) => {
       const out = { history: true, features: [] as string[], components: 0, parameters: [] as string[], renamed: [] as { from: string; to: string }[], nested: [] as string[], notices: [] as string[] };
+      // Nothing it makes changes: only the record of its file goes.
+      const cut = (step: FoldedStep): Result<void> => this.landEntries([{ kind: "amend", stepId: step.stepId, params: { link: null }, ...(step.decided ? { decided: step.decided } : {}), ...this.entryMeta(next()) }]);
       // The features that came in, those of the designs inside included, or null where it keeps its bodies.
       const bring = (step: FoldedStep, top: boolean): Result<readonly string[] | null> => {
         const from = out.features.length;
@@ -9407,8 +9433,8 @@ export class DesignOps implements CadOps {
           out.notices.push(`${name} keeps its bodies without their history: ${why}`);
           if (top) out.history = false;
           if (step.params["link"] === undefined || typeof step.params["link"] === "boolean") return ok(null);
-          const cut = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, step.stepId, { link: null }, next());
-          return cut.ok ? ok(null) : cut;
+          const done = cut(step);
+          return done.ok ? ok(null) : done;
         }
         const h = r.value;
         out.features.push(...h.features), out.parameters.push(...h.parameters), out.renamed.push(...h.renamed), out.notices.push(...h.notices);
@@ -9419,22 +9445,24 @@ export class DesignOps implements CadOps {
           if (!inner || (!asleep && !this.isLive(id))) continue;
           const at = inner.decided?.["component"];
           out.nested.push(typeof at === "string" ? this.linkName(inner) : id);
-          const cut = () => this.rebuildExtension(REGISTRY.get(inner.command)!, id, { link: null }, next());
-          if (!asleep) {
-            const done = inner.command === INSERT_DESIGN ? bring(inner, false) : cut();
+          if (!asleep || inner.command !== INSERT_DESIGN) {
+            const done = inner.command === INSERT_DESIGN ? bring(inner, false) : cut(inner);
             if (!done.ok) return done;
             continue;
           }
           // One suppressed in the file is broken too, and what came of it is suppressed here.
           let came: readonly string[] | null = null;
-          const before = this.state, done = this.awake([id], next(), (m) => {
-            if (inner.command !== INSERT_DESIGN) return cut();
+          const before = this.state, said = structuredClone(out), done = this.breakAsleep(id, next(), (m) => {
             const r = bring(this.folded.steps.find((s) => s.stepId === id)!, false);
             if (!r.ok) return r;
             came = r.value;
             return ok(this.unitReply(m, before, id));
-          }, () => this.leftOfLink(id, came));
-          if (!done.ok) return done;
+          }, () => came);
+          if (done.ok) continue;
+          Object.assign(out, said);
+          out.notices.push(`${this.linkName(inner)} keeps its bodies without their history: ${done.error.what.replace(/^component\.[a-z_]+( is not available)?: /, "")}`);
+          const kept = cut(inner);
+          if (!kept.ok) return kept;
         }
         return ok(out.features.slice(from));
       };
@@ -9628,7 +9656,7 @@ export class DesignOps implements CadOps {
     const builtBefore = new Map((lastBuilt.ok ? lastBuilt.value : []).map((g) => [g.local, g.params]));
     const valuesChanged = valueChanges(step.params, values);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
-    const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
+    const ownCompStep = rawOwnComp && (step.decided?.["generated"] as Record<string, unknown> | undefined)?.["$component"] === rawOwnComp ? this.generatedStep(stepId, "$component", rawOwnComp) : undefined;
     // A component that was there before the link (component.extract) stays when the link goes, and the link's steps stand in
     // it all the same.
     const ownComp = ownCompStep?.stepId ?? (def.id === INSERT_DESIGN ? rawOwnComp : undefined);
@@ -9657,7 +9685,7 @@ export class DesignOps implements CadOps {
       this.regenerating = stepId;
       try {
         const ownsGenerated = (local: string, id: unknown): id is string =>
-          typeof id === "string" && this.folded.steps.some((s) => s.stepId === id && s.owner === stepId && s.local === local);
+          typeof id === "string" && this.generatedStep(stepId, local, id) !== undefined;
         // A new name renames the step's own component, as the name named it when the step landed.
         const compName = ownComponentName(def, values);
         if (ownCompStep && this.state.components.has(ownCompStep.stepId) && ownCompStep.params["name"] !== compName) {
@@ -9904,7 +9932,18 @@ export class DesignOps implements CadOps {
 
   /** The steps the import `stepId` generated, by local name. */
   private generatedByLocal(stepId: string): Map<string, FoldedStep> {
-    return new Map(this.folded.steps.filter((s) => s.owner === stepId && s.local !== undefined && !this.folded.retracted.has(s.stepId)).map((s) => [s.local!, s]));
+    const out = new Map(this.folded.steps.filter((s) => s.owner === stepId && s.local !== undefined && !this.folded.retracted.has(s.stepId)).map((s) => [s.local!, s]));
+    for (const [local, id] of Object.entries((this.folded.steps.find((s) => s.stepId === stepId)?.decided?.["generated"] ?? {}) as Record<string, unknown>)) {
+      const s = out.has(local) ? undefined : this.generatedStep(stepId, local, id);
+      if (s && !this.folded.retracted.has(s.stepId)) out.set(local, s);
+    }
+    return out;
+  }
+
+  /** The step `id` that the import `owner` generated as `local`. Of an import that came in with the history of a linked
+   *  design, the link, which is gone, had made the components and placements. */
+  private generatedStep(owner: string, local: string, id: unknown): FoldedStep | undefined {
+    return this.folded.steps.find((s) => s.stepId === id && (s.owner === owner ? s.local === local : PLACING_COMMANDS.has(s.command) && (s.owner === undefined || this.folded.retracted.has(s.owner))));
   }
 
   /** The placements (by local) of an import that the user moved since the import placed them: their transform is no
@@ -10239,10 +10278,10 @@ export class DesignOps implements CadOps {
   private retractExtension(stepId: string, meta: Meta): Result<OpResult> {
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
     const owned = Object.entries((step.decided?.["generated"] ?? {}) as Record<string, unknown>)
-      .filter((pair): pair is [string, string] => typeof pair[1] === "string" && this.folded.steps.some((s) => s.stepId === pair[1] && s.owner === stepId && s.local === pair[0]))
+      .filter((pair): pair is [string, string] => typeof pair[1] === "string" && this.generatedStep(stepId, pair[0], pair[1]) !== undefined)
       .map(([, id]) => id);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
-    const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
+    const ownCompStep = rawOwnComp && (step.decided?.["generated"] as Record<string, unknown> | undefined)?.["$component"] === rawOwnComp ? this.generatedStep(stepId, "$component", rawOwnComp) : undefined;
     const ownComp = ownCompStep?.stepId;
     const prior = this.state;
     return this.inUnit(meta, (next) => {
@@ -14975,13 +15014,15 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (!(id in KEYS)) return null;
   if (isAutoCommand(id)) return `${id}: a step names the command it was built with (${id}.*)`;
   if (sent && isParameterCommand(id)) return `amend: ${id} changed the design's parameters, which an amend does not change`;
-  // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
-  if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
-  if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
-  if (sent && isSectionStep(id)) return `amend: ${id} changed the saved Section Analyses, which an amend does not change`;
-  if (sent && isAppearanceStep(id)) return `amend: ${id} gave or replaced looks, which an amend does not change`;
-  if (sent && isMaterialStep(id)) return `amend: ${id} changed the design's materials, which an amend does not change`;
-  if (sent && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
+  // These are never amended by a call. A break of a link still gives one that says something of a linked body the body that
+  // stands for it now: an amend of what the step recorded, without a value, and of the features a move lists.
+  const sets = sent !== undefined && Object.keys(sent).some((k) => !(id === "component.move_features" && k === "features"));
+  if (sets && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
+  if (sets && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
+  if (sets && isSectionStep(id)) return `amend: ${id} changed the saved Section Analyses, which an amend does not change`;
+  if (sets && isAppearanceStep(id)) return `amend: ${id} gave or replaced looks, which an amend does not change`;
+  if (sets && isMaterialStep(id)) return `amend: ${id} changed the design's materials, which an amend does not change`;
+  if (sets && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
     return `amend: ${id} cannot be amended`;
   }
   if (sent && id === "component.create") {

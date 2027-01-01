@@ -5,7 +5,7 @@
 import { sha256 } from "../util/sha256.js";
 import { isRecord } from "../util/json.js";
 import { DocumentLog, type Entry } from "../log/document.js";
-import { assetsOf, readDesignFile } from "./container.js";
+import { assetName, assetsOf, newProject, readDesignFile, writeProject } from "./container.js";
 
 /** How deep linkedFilesIn looks into designs linked in designs. */
 const MAX_DEPTH = 32;
@@ -53,6 +53,33 @@ export function linksBackTo(bytes: Uint8Array, file: string, depth = 0): string[
     if (on) return [l.file, ...on];
   }
   return null;
+}
+
+/** `value` without the records of where linked files lie, and with the files it names by what they are `called` now. */
+function unlinked(value: unknown, called: ReadonlyMap<string, string>): unknown {
+  if (typeof value === "string") return called.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((v) => unlinked(v, called));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (k === "link" && isRecord(v) && typeof v["file"] === "string" ? [] : [[k, unlinked(v, called)]])));
+}
+
+/** The `entries` of a design and the design `files` they read, without any record of where a linked file lies, in the files
+ *  linked in those files too: what goes to somebody else says nothing of the folders it came from. */
+export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly [string, Uint8Array]>, depth = 0): { entries: T[]; files: Map<string, Uint8Array> } {
+  const called = new Map<string, string>(), out = new Map<string, Uint8Array>();
+  for (const [name, bytes] of files) {
+    const read = name.endsWith(".nuocad") && depth < MAX_DEPTH ? readDesignFile(bytes) : null;
+    let now = bytes;
+    if (read?.ok) {
+      const [head, ...lines] = read.project.log.split("\n"), inner = withoutPaths(lines.map((l): unknown => (l.trim() ? JSON.parse(l) : l)), Object.entries(assetsOf(read.project)), depth + 1);
+      const log = [head, ...inner.entries.map((e) => (typeof e === "string" ? e : JSON.stringify(e)))].join("\n");
+      if (log !== read.project.log) now = writeProject({ ...newProject(log), files: inner.files });
+    }
+    const as = now === bytes ? name : assetName(now, "nuocad");
+    if (as !== name) called.set(name, as);
+    out.set(as, now);
+  }
+  return { entries: entries.map((e) => unlinked(e, called) as T), files: out };
 }
 
 const baseName = (file: string): string => file.split(/[\\/]/u).filter(Boolean).at(-1) ?? file;

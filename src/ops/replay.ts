@@ -11112,6 +11112,16 @@ function effectiveStepComponent(folded: Folded, stepId: string): { component: st
   return { component: comp, moveSteps };
 }
 
+/** The components body `maker` can have stood in: its step's, and each that a step moved it to. */
+function placesOf(folded: Folded, maker: string): string[] {
+  const id = makerStep(maker), out = [folded.steps.find((s) => s.stepId === id)?.component ?? ROOT_COMPONENT, effectiveStepComponent(folded, maker).component];
+  for (const s of folded.steps) {
+    const moved = s.command === "component.move_bodies" ? s.decided?.["bodies"] : s.command === "component.move_features" ? s.params["features"] : null;
+    if (Array.isArray(moved) && !folded.retracted.has(s.stepId) && moved.some((m) => m === maker || m === id)) out.push(typeof s.params["component"] === "string" ? s.params["component"] : (s.component ?? ROOT_COMPONENT));
+  }
+  return out;
+}
+
 /**
  * The owner steps (an import's file.insert_step, an extension step) whose every live generated step lies in a deleted
  * tree (`inside`): a component delete takes such an owner along with what it generated, or keeps it with all of it
@@ -11206,13 +11216,14 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component])), before = { ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(del)) };
   for (const s of before.steps) {
     if (!asleep(s.stepId) || !inside(s.stepId) || !FEATURE_COMMANDS.has(s.command)) continue;
-    const held = bodiesHeldBy(s.stepId, folded, byId, new Map());
-    // One that does not say which bodies it changes stays, as it may be one outside.
-    if (held === null) keep(s.stepId, null);
-    for (const m of held ?? []) {
-      const home = homes.get(m) ?? effectiveStepComponent(before, m).component;
-      if (!gone.has(home)) keep(s.stepId, home);
-    }
+    const held = bodiesHeldBy(s.stepId, folded, byId, new Map()), named = namedReads(s, folded, ctx);
+    const bodies = [s.decided?.["targets"], s.decided?.["target"], s.decided?.["bodies"], ...(held ?? [...named.steps, ...named.makers, ...(featureIds(s.command, s.params) ?? [])])].flat().filter((m): m is string => typeof m === "string");
+    // Where a body stands that is not built can't be told for sure: each place it may have been moved to counts.
+    const places = bodies.flatMap((m) => homes.get(m) ?? placesOf(before, m));
+    // One that says nothing of the bodies it changes may have met one that was moved out since.
+    if (held === null) for (const x of before.steps) if (!folded.retracted.has(x.stepId) && x.command.startsWith("component.move_") && typeof x.params["component"] === "string") places.push(x.params["component"]);
+    const home = places.find((c) => !gone.has(c));
+    if (home !== undefined) keep(s.stepId, home);
   }
   // A body that outlives the delete outside the tree.
   for (const b of ctx.bodies.values()) {
