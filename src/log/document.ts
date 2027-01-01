@@ -148,6 +148,10 @@ export interface Folded {
   readonly viewFrame?: ViewFrame;
   /** The saved views (VIEW_SAVE_COMMAND), by name, in the order of their last save. Absent: none. */
   readonly views?: ReadonlyMap<string, SavedView>;
+  /** The joints between placements (JOINT_CREATE_COMMAND), by id, in the order they were made. Absent: none. */
+  readonly joints?: ReadonlyMap<string, StoredJoint>;
+  /** The poses kept (POSITION_CAPTURE_COMMAND), by component and name (positionKey). Absent: none. */
+  readonly positions?: ReadonlyMap<string, StoredPosition>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -176,6 +180,46 @@ export interface SavedView {
   readonly intent: string;
 }
 
+/** One side of a joint: a placement in the joint's component, and the joint's frame on what is placed there. */
+export interface JointSide {
+  /** Occurrence ids from the joint's component down; empty: the component itself. */
+  readonly path: readonly string[];
+  /** What the frame stands on, as a call names it, without the body's name: `maker` is the step that made the body. Absent:
+   *  the frame is fixed in the part. */
+  readonly ref?: Record<string, unknown>;
+  readonly maker?: string;
+  /** With `ref`: the frame of what it names as it was, and the joint's then; else the joint's. In the coordinates of the
+   *  component the path ends at, as placements are written (row-major 3×4). */
+  readonly was?: readonly number[];
+  readonly at: readonly number[];
+}
+
+/** A joint between two placements of one component (src/ops/joints/model.ts). */
+export interface StoredJoint {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  /** The component whose placements it joins, by id: it holds wherever that component is placed. */
+  readonly component: string;
+  readonly a: JointSide;
+  readonly b: JointSide;
+  /** Per value of its kind from and to, mm or degrees; null: no end. */
+  readonly limits?: readonly (readonly [number | null, number | null] | null)[];
+}
+
+/** A pose of a component's placements kept under a name. */
+export interface StoredPosition {
+  readonly name: string;
+  readonly component: string;
+  /** Where each of its placements stands in it. */
+  readonly placements: Readonly<Record<string, readonly number[]>>;
+  /** The values its joints have there, by joint id: mm and degrees. */
+  readonly joints: Readonly<Record<string, readonly number[]>>;
+  /** The design's revision after the capture. */
+  readonly revision: number;
+  readonly intent: string;
+}
+
 /** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
  *  retracts one, an undo takes it back (src/ops/timeline.ts). Params: `{steps, suppressed}`, every step named. */
 export const SUPPRESS_COMMAND = "timeline.suppress";
@@ -195,7 +239,17 @@ export const VIEW_FRAME_COMMAND = "view.frame";
 export const VIEW_SAVE_COMMAND = "view.save";
 /** Params: `{name}`. */
 export const VIEW_DELETE_COMMAND = "view.delete";
-const FOLD_OPS: ReadonlySet<string> = new Set([SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
+/** Params: `{joints: StoredJoint[]}`: each joint takes the place of the one of its id, or is new. */
+export const JOINT_CREATE_COMMAND = "joint.create";
+/** Params: `{joints: ids}`. */
+export const JOINT_DELETE_COMMAND = "joint.delete";
+/** Params: `{name, component, placements, joints}`: keeps a pose, in place of the one of that name in that component. */
+export const POSITION_CAPTURE_COMMAND = "component.capture_position";
+/** Params: `{name, component}`. */
+export const POSITION_DELETE_COMMAND = "component.delete_position";
+const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
+/** What a kept pose goes by: a name is its component's own. */
+export const positionKey = (component: string, name: string): string => `${component}\n${name}`;
 /** Whether `command` is one the fold applies itself. */
 export const isFoldOp = (command: string): boolean => FOLD_OPS.has(command);
 
@@ -407,6 +461,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const groups = new Map<string, { name: string; steps: Set<string> }>();
   const views = new Map<string, SavedView>();
   let viewFrame: ViewFrame | null = null;
+  const joints = new Map<string, StoredJoint>(), positions = new Map<string, StoredPosition>();
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -436,6 +491,20 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           const { name, camera, targets } = copy(e.params) as { name: string; camera: Record<string, unknown>; targets?: SavedView["targets"] };
           views.delete(name);
           if (e.command === VIEW_SAVE_COMMAND) views.set(name, { name, camera, targets: targets ?? [], revision: rec.revision, intent: e.intent });
+          break;
+        }
+        if (e.command === JOINT_CREATE_COMMAND) {
+          for (const j of copy(e.params["joints"]) as unknown as StoredJoint[]) joints.set(j.id, j);
+          break;
+        }
+        if (e.command === JOINT_DELETE_COMMAND) {
+          for (const id of e.params["joints"] as string[]) joints.delete(id);
+          break;
+        }
+        if (e.command === POSITION_CAPTURE_COMMAND || e.command === POSITION_DELETE_COMMAND) {
+          const p = copy(e.params) as unknown as StoredPosition, key = positionKey(p.component, p.name);
+          positions.delete(key);
+          if (e.command === POSITION_CAPTURE_COMMAND) positions.set(key, { ...p, revision: rec.revision, intent: e.intent });
           break;
         }
         if (isFoldOp(e.command)) {
@@ -548,7 +617,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
     if (!g.steps.size) groups.delete(id);
   }
-  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** `s` as a step nothing else made. */

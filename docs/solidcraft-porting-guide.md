@@ -67,7 +67,7 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 601 of upstream's 1289
+scope, including the ones upstream adds later. That is 606 of upstream's 1289
 command ids at `ca999a7d` and 81 of its 116 `FeatureKind`
 variants. In scope:
 
@@ -86,6 +86,7 @@ variants. In scope:
 | Inspect and analysis | `inspect` 47 |
 | Measurements kept in the design (new upstream since 2026-12-25) | `measurement` 4 |
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
+| Joints between placed parts, single ids from the otherwise excluded `joint` namespace (owner, 2027-01-01: constrained dragging, positions and unlocking were asked for and need joints) | `joint` 5 |
 | Files, recovery and part metadata | `file` 22, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 9 |
 | Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 58 to 60; the `library.*` namespace and PBR finishes stay out) | `appearance` 11 |
@@ -95,7 +96,7 @@ freehand ink strokes, the render workspace's view commands, tabs (an open questi
 exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, the
 two fastener analyses, and T-spline surfaces (`surface.tspline*`, freeform). Out of scope by design
 (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
-features and joints (after components), motion, explode, contact sets, configurations, drawings,
+features and the joint commands but those five (links, relations, motion on joints), motion, explode, contact sets, configurations, drawings,
 render, point clouds and scans, libraries and standard parts, generators
 (pulley, shaft spline), notes, the built-in assistant's design notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
@@ -707,7 +708,7 @@ the `Kernel` seam), and the NuoCAD op entry it becomes. Keys equal the ledger's
 | `MeshConvert` | `mesh.convert` (`mesh.rs`, `mesh_convert.rs`) | `meshToSolid` (coplanar triangles merged into flat faces within the tolerance, sewn, made a solid) | `op mesh.convert {body, tolerance}`, the faceted solid only (decision 44 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20), bound in its decision to the step that made the mesh, or to the move that changed it last with the mesh's maker beside it (`decided.maker`, 2026-12-22), so it stays on that mesh when the move's bodies are edited or the move is retracted; face roles `f1`, `f2`…, edges and corners by their faces, as an imported body's; `method: reconstruct` and `repair` refused as not ported |
 | `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
 | `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | step-level component transfer (`component.move_bodies`, `component.move_features` built in C1, 2026-12-18; `component.extract` not ported yet) | the step's component changes (extensions plan step C1, components) |
-| `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
+| `CapturePosition` | `component.capture_position` (`component.rs`) | none: placements and joint values kept by name | `op component.capture_position {name, component, placements, joints}`; nothing is re-placed on replay (`docs/plans/2027-01-01-agent-command-interfaces.md`, "Joints") |
 | `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints; since 2026-12-25 a rim of fewer than three corners and a crowned loop are a height field over the loop's plane, `kernel/geom-solidcore/src/height.rs`) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
 | `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, body_features, tolerance, allow_open, stays_surface, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
 | `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation, targets, name}`: the surface stays, the solid is a new body or is joined to, cut from or intersected with `targets` (surfaces plan, step S2); the entry records the step that made the surface (`decided.bodies`), so a rename keeps the thicken (owner, 2026-12-10; upstream reads the name); of a surface a later step changed in place (such as a move), that step and the surface's maker (`decided.maker`, 2026-12-22), so the thicken stays on it when the move's bodies are edited or the move is retracted |

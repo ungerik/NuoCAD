@@ -19,7 +19,7 @@ import { array, count, flag, integer, nullable, number, object, oneOf, optional,
 import { featuresOf } from "../timeline.js";
 import { ref } from "./model.js";
 
-const KINDS = ["component", "body", "sketch", "construction", "canvas", "feature", "group", "view"] as const;
+const KINDS = ["component", "body", "sketch", "construction", "canvas", "feature", "group", "view", "joint"] as const;
 type Kind = (typeof KINDS)[number];
 const MAX_FOUND = 1000;
 
@@ -57,7 +57,7 @@ function matcher(asked: string): (name: string) => boolean {
 export const browserFind = defineCommand({
   id: "browser.find",
   effects: "read-only",
-  summary: "Finds what the design holds by name and kind: components, bodies, sketches, construction geometry, canvases, features, groups and saved views, every placement by itself, each with the reference later calls take.",
+  summary: "Finds what the design holds by name and kind: components, bodies, sketches, construction geometry, canvases, features, groups, saved views and joints, every placement by itself, each with the reference later calls take.",
   params: object({
     text: optional(text(256, "what the name holds, in any letter case; with * (any text) or ? (any one character) it must match the whole name; an id finds what has it")),
     kinds: optional(array(oneOf(KINDS), { min: 1, max: KINDS.length }, "only these; default every kind. Give `text`, `kinds` or both")),
@@ -73,7 +73,7 @@ export const browserFind = defineCommand({
     incomplete: flag("whether there are more than are listed: raise `offset`"),
   }),
   supported: ["* and ?", "every placement of a component and of what is in it as a match of its own", "ids as well as names"],
-  rejected: ["upstream's `item` for select.set: selection.get and the select commands are about the view", "joints, until the design has them"],
+  rejected: ["upstream's `item` for select.set: selection.get and the select commands are about the view"],
   check: (p) => (!p.text?.trim() && !p.kinds ? badParams("browser.find", "/text", "what to look for: `text`, `kinds` or both", p.text) : null),
   read: (p, doc) => {
     const ID = "browser.find", { state, folded } = doc, nameOf = (c: string) => componentNameOf(state, c), asked = p.text?.trim();
@@ -113,6 +113,7 @@ export const browserFind = defineCommand({
     for (const f of featuresOf(state, folded)) put("feature", { what: f.step.command, name: f.name, id: f.id, of: f.step.component ?? ROOT_COMPONENT, path: [], ref: null, status: folded.suppressed?.has(f.id) ? "suppressed" : (results.get(f.id) ?? "ok") });
     for (const g of groupsOf(doc)) put("group", { name: g.name, id: g.group, of: ROOT_COMPONENT, path: [], ref: null });
     for (const v of folded.views?.keys() ?? []) put("view", { name: v, id: v, of: ROOT_COMPONENT, path: [], ref: null });
+    for (const j of folded.joints?.values() ?? []) put("joint", { what: j.kind, name: j.name, id: j.id, of: j.component, path: [], ref: null });
     const from = p.offset ?? 0, found = all.slice(from, from + (p.limit ?? 100));
     return ok({ revision: doc.revision, found, total: all.length, incomplete: from + found.length < all.length });
   },

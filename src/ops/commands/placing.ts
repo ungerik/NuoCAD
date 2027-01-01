@@ -4,8 +4,8 @@
 // (browser.reparent), component.rs (copy_bodies), component_align.rs (occurrence.align) and bom.rs (occurrence.bom_type).
 //
 // Upstream's aligned sides are points near a corner, an edge or a face; here, as in solid.align, a side names the corner,
-// edge, face, plane or sketch itself. A design has no joints and no moves waiting to be captured, so occurrence.align
-// has no joint origins as frames and always places for good.
+// edge, face, plane or sketch itself. A design has no moves waiting to be captured, so occurrence.align always places for
+// good; a joint (joints.ts) is what keeps two parts together.
 
 import { MAX_PLACEMENT_DEPTH } from "../../geom/placement.js";
 import { MAX_ID_CHARS } from "../../log/document.js";
@@ -108,6 +108,7 @@ export const occurrenceAlign = defineCommand({
     axes: optional(tuple([flag("along x"), flag("along y"), flag("along z")], "of two bare points: the directions of the world it moves in; default all three")),
     match_axes: optional(tuple(axisWords.map((w) => flag(w)) as unknown as [Schema<boolean>, Schema<boolean>, Schema<boolean>, Schema<boolean>, Schema<boolean>, Schema<boolean>], "match whole frames, x directions too, by these moves and turns alone: [tx, ty, tz, rx, ry, rz] along and about the from frame's own directions")),
     move_grounded: optional(flag("true: move a grounded placement too; default false")),
+    keep_joints: optional(flag("false: move it also where that opens joints that hold, which joint.solve closes again; default true, which refuses such a move")),
   }),
   result: openObject({
     revision,
@@ -118,7 +119,7 @@ export const occurrenceAlign = defineCommand({
     shared: optional(array(array(string()), {}, "the placements inside a component placed more than once: each moved in every placement of it")),
   }),
   supported: ["the sides and rules of solid.align, in world coordinates", "it moves once and keeps no tie: align again after a change", "a placement inside another that moves goes along with it", "a motion of nothing changes nothing"],
-  rejected: ["a grounded placement without move_grounded", "a mirrored placement, which follows its source", "a target on what moves", "two placements of one shared child", "capture: false and joint origins: NuoCAD has no moves that wait and no joints"],
+  rejected: ["a grounded placement without move_grounded", "a mirrored placement, which follows its source", "a target on what moves", "two placements of one shared child", "a motion that would open a joint that holds, without keep_joints: false", "capture: false and joint origins: NuoCAD has no moves that wait, and joints stand on what the sides name"],
   check: (p) => {
     const given = [p.paths !== undefined, p.occurrences !== undefined, p.occurrence !== undefined || p.path !== undefined].filter(Boolean).length;
     if (given !== 1) return badParams("occurrence.align", "/", "what to move, one way: `occurrence` (with `path` where its parent stands in several places), `path`, `occurrences` or `paths`", p);

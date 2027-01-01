@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1289 commands at the pin)
-filtered by the ledger's `scope` block (601 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (606 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: twenty-eight in-scope namespaces in the catalogue (`sketch`,
@@ -73,8 +73,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results` and `timeline.compare_saved`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved` and `component.positions`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions`, `inspect.compare_designs`, `component.apply_link_update`, `component.apply_position`, `component.delete_position` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -445,7 +445,7 @@ tools rather than one tool per catalogue entry:
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-30 with `--dry-run`
-at the `ca999a7d` pin (no API key was available in the implementation session): 607 tools (601 catalogue
+at the `ca999a7d` pin (no API key was available in the implementation session): 612 tools (606 catalogue
 + 6 non-catalogue), 255 params schemas (authored, code or registry), 346 of 601 fell
 back to a draft from the params doc (609 params were opaque and carry only a description; every draft
 validates as JSON Schema), 970,366 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245

@@ -176,6 +176,17 @@ describe("the command definitions", () => {
       "sketch.remove_link",
       "sketch.repair_link",
       "sketch.update_references",
+      "joint.create",
+      "joint.rigid_group",
+      "joint.delete",
+      "joint.list",
+      "joint.solve",
+      "occurrence.drag",
+      "component.unlock",
+      "component.capture_position",
+      "component.apply_position",
+      "component.delete_position",
+      "component.positions",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

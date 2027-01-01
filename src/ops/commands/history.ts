@@ -73,7 +73,7 @@ export const editTry = defineCommand({
     const { tool, ...args } = call;
     const sent = call.tool === "batch" ? { steps: p.steps!.map((s) => ({ ...s })) } : args;
     return doc.aside((copy) => {
-      const before = copy.now(), r = copy.call(call), impact = impactOf(before, copy.now(), doc.replayer.measure.bind(doc.replayer));
+      const before = copy.now(), r = copy.call(call), impact = impactOf(before, copy.now(), doc.replayer);
       const { operationId: _id, revision: _revision, head: _head, ...answer } = r.ok ? (structuredClone(r.value) as unknown as Record<string, unknown>) : {};
       void _id, void _revision, void _head;
       return ok({

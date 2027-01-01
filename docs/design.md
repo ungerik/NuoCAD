@@ -2307,6 +2307,11 @@ ten `appearance.*` ids, plain looks (a colour and an opacity) on bodies, faces a
 timeline as upstream keeps them, carried by the 3MF and STEP exports and read from STEP files. The `library.*`
 namespace (the local look and material libraries) and the PBR finishes stay out of scope.
 
+Joints came in on 2027-01-01 (606 ids at `ca999a7d`), as far as the owner's wish for agents that drag parts within their joints, keep
+positions and unlock parts needs them: `joint.create`, `.rigid_group`, `.delete`, `.list` and `.solve`. The placements the design keeps
+stay what counts, and a joint is checked against them ("Joints" in `docs/plans/2027-01-01-agent-command-interfaces.md`). Links between
+joints, upstream's relations and motion stay out.
+
 Physical materials were built on 2026-12-27 (`material.*`, `body.mass`, `inspect.center_of_mass`; "Materials of bodies"
 in the extensions plan). A body's mass is its volume times its material's density. The built-in densities are upstream's,
 whose file names no source for them, so they are estimates; an engineering card keeps a source beside every value, is

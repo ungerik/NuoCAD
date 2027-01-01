@@ -22,7 +22,7 @@ const NOT_PORTED: Readonly<Record<string, string>> = {
   components: "components are not ported",
   occurrences: "occurrences are not ported",
   point_clouds: "point clouds are not ported",
-  joints: "joints are not ported",
+  joints: "a joint is deleted with joint.delete",
 };
 
 const given = (v: unknown) => v !== undefined && v !== null;

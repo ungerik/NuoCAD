@@ -537,7 +537,7 @@ const CASES: readonly Case[] = [
   { id: "component.paste_new", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", in_place: true }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0] }, { component: "Part", in_place: "yes" }] }) },
   { id: "component.mirror", design: () => ({ ops: placed().ops, takes: [{ components: ["Part"], plane: "YZ", as: "opposite_hand" }, { components: ["Part"], plane: { origin: [60, 0, 0], normal: [1, 0, 0] }, as: "instance", symmetry: "X", follow: true }], refuses: [{ components: ["Part"] }, { components: ["Part"], plane: "YZ", follow: false }, { components: ["Part"], plane: "YZ", as: "copy" }, { components: ["Part"], plane: { origin: [60, 0, 0] } }] }) },
   { id: "occurrence.copy", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", transform: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0, 0], transform: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] }] }) },
-  { id: "occurrence.move", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, capture: true, keep_joints: false }, { occurrence: "Part:1", space: "world", axis: [0, 0, 1], angle: "90 deg", move_grounded: true }, { occurrence: "Part:1", to: { position: [5, 5, 5] }, move_grounded: true }], refuses: [{ translate: [0, 0, 7] }, { occurrence: "Part:1" }, { occurrence: "Part:1", angle: 90 }, { occurrence: "Part:1", translate: [0, 0, 7], origin: [0, 0, 0] }, { occurrence: "Part:1", translate: [0, 0, 7], to: { position: [5, 5, 5] } }, { occurrence: "Part:1", to: { position: [5, 5, 5], angle: 90 } }, { occurrence: "Part:1", translate: [0, 0, 7], capture: false }, { occurrence: "Part:1", translate: [0, 0, 7], keep_joints: true }, { occurrence: "Part:1", translate: [0, 0, 7], until_contact: {} }, { occurrence: "Part:1", translate: [0, 0, 7], space: "view" }] }) },
+  { id: "occurrence.move", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, capture: true, keep_joints: false }, { occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, keep_joints: true }, { occurrence: "Part:1", space: "world", axis: [0, 0, 1], angle: "90 deg", move_grounded: true }, { occurrence: "Part:1", to: { position: [5, 5, 5] }, move_grounded: true }], refuses: [{ translate: [0, 0, 7] }, { occurrence: "Part:1" }, { occurrence: "Part:1", angle: 90 }, { occurrence: "Part:1", translate: [0, 0, 7], origin: [0, 0, 0] }, { occurrence: "Part:1", translate: [0, 0, 7], to: { position: [5, 5, 5] } }, { occurrence: "Part:1", to: { position: [5, 5, 5], angle: 90 } }, { occurrence: "Part:1", translate: [0, 0, 7], capture: false }, { occurrence: "Part:1", translate: [0, 0, 7], until_contact: {} }, { occurrence: "Part:1", translate: [0, 0, 7], space: "view" }] }) },
   { id: "occurrence.ground", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1" }, { occurrence: "Part:1", grounded: false }], refuses: [{}, { occurrence: "Part:1", grounded: "yes" }] }) },
   { id: "occurrence.reparent", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", parent: "Frame" }], refuses: [{ occurrence: "Part:1" }, { parent: "Frame" }, { occurrence: "Part:1", parent: true }] }) },
 ];
@@ -587,6 +587,7 @@ describe("a command's description and what it takes", () => {
       "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
       "sketch.update_references": [{ sketch: "Bits", reproject: true }],
+      "joint.create": [{ kind: "ball", a: { on: { sketch: "Plan" } }, b: { occurrence: "Part:1" } }],
       "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
@@ -639,7 +640,7 @@ describe("a command's description and what it takes", () => {
         if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});
       }
-      if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });
+      if (id === "occurrence.align" || id === "joint.create") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top };
     };

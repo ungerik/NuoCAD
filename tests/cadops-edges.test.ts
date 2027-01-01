@@ -508,6 +508,17 @@ describe("execute as the generic entry", () => {
       "sketch.references",
       "sketch.repair_link",
       "sketch.update_references",
+      "joint.create",
+      "joint.rigid_group",
+      "joint.delete",
+      "joint.list",
+      "joint.solve",
+      "occurrence.drag",
+      "component.unlock",
+      "component.capture_position",
+      "component.apply_position",
+      "component.delete_position",
+      "component.positions",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

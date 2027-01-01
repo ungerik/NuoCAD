@@ -33,6 +33,12 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   everywhere, not only where someone measured. What can't be proven is listed as such.
 - **How a loft joins its sections** (`solid.loft.handles`): which corner goes to which, how far it twists and how its walls leave the ends,
   also before the loft is made.
+- **Placed parts can be joined** (`joint.create`): hinges, sliders, pins in slots, balls and rigid joints, with limits, on the faces and
+  edges that meet. `joint.list` says what can still move, and `joint.solve` turns a joint to a value or closes what an edit opened.
+- **Parts move as their joints let them** (`occurrence.drag`), and the answer says what held them where they stopped. Moving a part so that
+  a joint would open is refused.
+- **Positions of an assembly are kept by name** (`component.capture_position`, `component.apply_position`), such as shut and open.
+  `component.unlock` lets parts go that were held together.
 - **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts

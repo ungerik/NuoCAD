@@ -2,6 +2,7 @@
 // change of several entries, and the calls a change is made of. They hold no state of their own, so a trial on a copy and
 // the change itself run the very same code.
 
+import type { Mat34 } from "../../geom/placement.js";
 import type { Entry, Folded, LogEntry } from "../../log/document.js";
 import type { ErrorBase, Result } from "../errors.js";
 import type { Meta, OpResult } from "../cadops.js";
@@ -42,6 +43,8 @@ export interface AgentHost {
   readonly amend: (stepId: string, params: Record<string, unknown>, meta: Meta) => Result<OpResult>;
   readonly retract: (stepId: string, meta: Meta) => Result<OpResult>;
   readonly appendOp: (command: string, params: Record<string, unknown>, meta: Meta, stepId: string, component: string, decided?: Record<string, unknown>) => Result<OpResult>;
+  /** Puts a placement at a place in the component it stands in, for the command `id`. */
+  readonly place: (id: string, occurrence: string, transform: Mat34, meta: Meta) => Result<OpResult>;
   readonly appendEntry: (entry: Entry, meta: Meta, feature: string) => Result<OpResult>;
   readonly mintStep: () => string;
   readonly stamp: () => string;

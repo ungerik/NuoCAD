@@ -7,6 +7,7 @@ import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
 import { BODY_STEP_COMMANDS } from "./bodySteps.js";
 import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomType } from "./placing.js";
 import { browserFind, browserShowHiddenAt } from "./browser.js";
+import { componentApplyPosition, componentCapturePosition, componentDeletePosition, componentPositions, componentUnlock, jointCreate, jointDelete, jointList, jointRigidGroup, jointSolve, occurrenceDrag } from "./joints.js";
 import { viewDelete, viewFrame, viewList, viewNormalTo, viewSave, viewStatusDetails } from "./view.js";
 import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
@@ -221,6 +222,17 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchRemoveLink,
   sketchRepairLink,
   sketchUpdateReferences,
+  jointCreate,
+  jointRigidGroup,
+  jointDelete,
+  jointList,
+  jointSolve,
+  occurrenceDrag,
+  componentUnlock,
+  componentCapturePosition,
+  componentApplyPosition,
+  componentDeletePosition,
+  componentPositions,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

@@ -353,7 +353,7 @@ const BUILT_NOT_READ: ReadonlySet<string> = new Set(["align", "scale", "split_fa
 
 /** What a design holds beside its features that NuoCAD has no place for, and what the report says of it. */
 const NO_PLACE: Readonly<Record<string, readonly [name: string, type: string, why: string]>> = {
-  assembly: ["Joints", "assembly", "NuoCAD has no joints yet: the components stand where the file has them"],
+  assembly: ["Joints", "assembly", "joints are not read from such a file yet: the components stand where it has them, and joint.create joins them"],
   drawings: ["Drawings", "drawing", "NuoCAD has no drawings yet"],
   configs: ["Configurations", "configuration", "NuoCAD has no configurations yet: the design is the one that was active"],
   links: ["Linked designs", "link", "they are as they were saved, and follow the files they came from no longer"],

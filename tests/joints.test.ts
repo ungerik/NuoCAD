@@ -1,0 +1,334 @@
+// The joints between placed parts (docs/plans/2027-01-01-agent-command-interfaces.md): made on faces and edges that they
+// follow, checked against where the parts stand, and what moves parts by them: joint.solve, occurrence.drag, kept poses.
+
+import { describe, expect, it } from "vitest";
+import { DesignOps } from "../src/ops/cadops.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
+
+const DEG = Math.PI / 180;
+const run = (ops: DesignOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command))) as any;
+const no = (ops: DesignOps, command: string, params: Record<string, unknown>, code = "BadParams") => refused(ops.execute(command, params, meta(ops, command)), code as never) as any;
+const read = (ops: DesignOps, command: string, params: Record<string, unknown> = {}) => must(ops.read(command, params)) as any;
+const asIs = (ops: DesignOps) => JSON.stringify([ops.entries(), ops.revision, ops.getState()]);
+const list = (ops: DesignOps, params: Record<string, unknown> = {}) => read(ops, "joint.list", params);
+const poses = (ops: DesignOps): Record<string, number[]> => Object.fromEntries((ops.getState() as any).occurrences.map((o: any) => [o.name, o.transform]));
+const at = (ops: DesignOps, name: string) => { const m = poses(ops)[name]!; return [m[3]!, m[7]!, m[11]!]; };
+
+/** A part with holes or pins of Ø6 at the places given, 5 mm high, standing at `place`. */
+function part(ops: DesignOps, name: string, length: number, holes: readonly number[], place: readonly number[] = [0, 0, 0]): void {
+  run(ops, "component.create", { name, parent: "root" });
+  run(ops, "solid.box", { corner: [-5, -5, 0], length, width: 10, height: 5, name });
+  for (const x of holes) run(ops, "solid.cylinder", { diameter: 6, height: 5, base: [x, 0, 0], operation: "cut", targets: [name] });
+  if (place.some((v) => v !== 0)) run(ops, "occurrence.move", { occurrence: `${name}:1`, translate: place, move_grounded: true });
+}
+/** The upper rim of a part's hole. */
+function rim(ops: DesignOps, body: string, x: number): { step: string; role: string; body: string } {
+  const placed = at(ops, `${body}:1`), e = read(ops, "model.edges", { body }).edges.find((e: any) => e.curve === "circle" && Math.abs(e.mid[2] - placed[2]! - 5) < 1e-6 && Math.hypot(e.mid[0] - placed[0]! - x, e.mid[1] - placed[1]!) < 3.001);
+  return { ...e.edge, body };
+}
+const turning = (ops: DesignOps, a: string, ax: number, b: string, bx: number, more: Record<string, unknown> = {}) => run(ops, "joint.create", { kind: "revolute", a: { on: rim(ops, a, ax) }, b: { on: rim(ops, b, bx) }, ...more });
+
+/** A crank of 20 on a grounded frame, a rod of 50, and a block that slides along X: all stretched out. */
+function crankDrive() {
+  const ops = new DesignOps(kernel, solver);
+  part(ops, "Frame", 100, [0]);
+  part(ops, "Crank", 30, [0, 20]);
+  part(ops, "Rod", 60, [0, 50], [20, 0, 0]);
+  part(ops, "Block", 10, [0], [70, 0, 0]);
+  const crank = turning(ops, "Frame", 0, "Crank", 0, { name: "Main" }).joint, pin = turning(ops, "Crank", 20, "Rod", 0).joint, wrist = turning(ops, "Rod", 50, "Block", 0).joint;
+  const slide = run(ops, "joint.create", { kind: "slider", a: { occurrence: "Frame:1", frame: { origin: [70, 0, 0], z: [1, 0, 0] } }, b: { occurrence: "Block:1" }, name: "Rail" }).joint;
+  return { ops, crank, pin, wrist, slide };
+}
+
+describe("joint.create", () => {
+  it("joins two parts where they are, on the rims their holes have, and counts what is left free", () => {
+    const { ops, crank } = crankDrive(), l = list(ops);
+    expect(l.joints.map((j: any) => [j.name, j.kind, j.state, j.values.map((v: any) => v.value)])).toEqual([["Main", "revolute", "holds", [0]], ["Revolute 1", "revolute", "holds", [0]], ["Revolute 2", "revolute", "holds", [0]], ["Rail", "slider", "holds", [0]]]);
+    expect(l.joints[0]).toMatchObject({ joint: crank, component: "root", a: { name: "Frame:1" }, b: { name: "Crank:1" } });
+    expect(l.joints[0].a.on).toMatchObject({ step: expect.any(String), role: expect.any(String) });
+    // Stretched out, its dead point, where the crank and the block can each start.
+    expect(l.components).toMatchObject([{ component: "root", name: expect.any(String), floating: [] }]);
+    expect(l.parts.find((p: any) => p.name === "Frame:1")).toMatchObject({ free: 0, held: "grounded" });
+    expect(list(reopened(ops))).toEqual(l);
+    must(ops.edit.undo(meta(ops, "one joint back")));
+    expect(list(ops).total).toBe(3);
+  });
+
+  it("refuses two places that don't meet with how far they are apart, and brings one to the other when told to", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 60, [0]);
+    part(ops, "Arm", 40, [0], [12, 30, 5]);
+    const given = { kind: "revolute", a: { on: rim(ops, "Frame", 0) }, b: { on: rim(ops, "Arm", 0) } }, before = asIs(ops), e = no(ops, "joint.create", given);
+    expect(e.what).toMatch(/32\.695565449 mm apart/);
+    expect(e.context.gap).toEqual({ mm: expect.closeTo(Math.hypot(12, 30, 5), 6), deg: 0 });
+    expect(asIs(ops)).toBe(before);
+    expect(no(ops, "joint.create", { ...given, bring: "a" }, "Disabled").what).toMatch(/Frame:1 is grounded/);
+    const r = run(ops, "joint.create", { ...given, bring: "b" });
+    // An axis runs both ways: the arm keeps the side it has up. With `flip` it turns over.
+    expect(r.moved).toMatchObject([{ name: "Arm:1", turned_deg: 0 }]);
+    expectClose(at(ops, "Arm:1"), [0, 0, 0], 1e-9);
+    expect(list(ops).joints[0]).toMatchObject({ state: "holds" });
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(at(ops, "Arm:1")).toEqual([12, 30, 5]);
+    run(ops, "joint.create", { ...given, bring: "b", flip: true });
+    expect(poses(ops)["Arm:1"]![10]).toBeCloseTo(-1, 9);
+    expect(list(ops).joints[0]).toMatchObject({ state: "holds" });
+    must(ops.edit.undo(meta(ops, "back")));
+    // Two faces that meet face each other.
+    const top = (body: string) => ({ ...read(ops, "model.faces", { body }).faces.find((f: any) => f.plane_normal?.[2] === 1).face, body });
+    run(ops, "joint.create", { kind: "planar", a: { on: top("Frame") }, b: { on: top("Arm") }, bring: "b" });
+    expect(poses(ops)["Arm:1"]![10]).toBeCloseTo(-1, 9);
+    expect(at(ops, "Arm:1")[2]).toBeCloseTo(10, 9);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(list(ops).total).toBe(0);
+  });
+
+  it("says what does not go: one part twice, no place, limits without the place now, a name that is taken", () => {
+    const { ops, crank } = crankDrive();
+    expect(no(ops, "joint.create", { kind: "ball", a: { occurrence: "Rod:1", frame: { z: [0, 0, 1] } }, b: { occurrence: "Rod:1" } }).what).toMatch(/another part than side a/);
+    expect(no(ops, "joint.create", { kind: "ball", a: { occurrence: "Rod:1" }, b: { occurrence: "Crank:1" } }).what).toMatch(/place of the joint/);
+    expect(no(ops, "joint.create", { kind: "ball", a: { occurrence: "Rod:9" }, b: { occurrence: "Crank:1" } }).context.candidates).toHaveLength(4);
+    expect(no(ops, "joint.create", { joint: crank, limits: [[10, 90]] }).what).toMatch(/turn is 0°, past its limits 10 to 90/);
+    expect(no(ops, "joint.create", { joint: crank, name: "Rail" }).what).toMatch(/no other joint has/);
+    expect(no(ops, "joint.create", { kind: "revolute", a: { occurrence: "Rod:1" } }).what).toMatch(/given for a new joint/);
+    expect(no(ops, "joint.create", { kind: "slider", a: { occurrence: "Rod:1", frame: { z: [0, 0, 1] } }, b: { occurrence: "Crank:1" }, limits: [null, null] }).what).toMatch(/one per value of a slider joint \(slide\)/);
+    const r = run(ops, "joint.create", { joint: "Main", limits: [[-90, 90]], name: "Crank pin" });
+    expect(r).toMatchObject({ joint: crank, name: "Crank pin", replaced: true });
+    expect(list(ops).joints[0]).toMatchObject({ name: "Crank pin", values: [{ name: "turn", value: 0, unit: "deg", limits: [-90, 90], at_limit: null }] });
+  });
+
+  it("opens when an edit moves the hole it stands on, and joint.solve closes it", () => {
+    const { ops } = crankDrive(), hole = (ops.getState() as any).steps.find((s: any) => s.command === "solid.cylinder" && JSON.stringify(s.params?.base) === "[50,0,0]");
+    must(ops.amend(hole?.stepId ?? ops.entries().map((e: any) => e.entry).find((e: any) => e.command === "solid.cylinder" && e.params.base[0] === 50).stepId, { base: [45, 0, 0] }, meta(ops, "a shorter rod")));
+    const open = list(ops, { state: "open" });
+    expect(open.joints).toMatchObject([{ name: "Revolute 2", state: "open", why: expect.stringMatching(/5 mm apart/) }]);
+    expect(open.joints[0].gap.mm).toBeCloseTo(5, 9);
+    expect(no(ops, "occurrence.drag", { occurrence: "Block:1", translate: [-5, 0, 0] }, "Disabled").what).toMatch(/Revolute 2 is open/);
+    const r = run(ops, "joint.solve", {});
+    expect(r.joints.every((j: any) => j.state === "holds")).toBe(true);
+    const [crank, block] = [list(ops).joints[0].values[0].value, at(ops, "Block:1")];
+    // Somewhere on the way of the block that the shorter rod allows.
+    expectClose(block[0]!, 20 * Math.cos(crank * DEG) + Math.sqrt(45 ** 2 - (20 * Math.sin(crank * DEG)) ** 2), 1e-6);
+    expect(run(ops, "joint.solve", {}).revision).toBe(r.revision);
+  });
+
+  it("is broken, not silent, when its part or its face is gone, and can be cleared away", () => {
+    const { ops, slide } = crankDrive();
+    run(ops, "component.delete", { component: "Block" });
+    const gone = list(ops, { state: "broken" }).joints;
+    expect(gone.map((j: any) => j.name)).toEqual(["Revolute 2", "Rail"]);
+    expect(gone[0].why).toMatch(/placement is gone/);
+    const r = run(ops, "joint.delete", { broken: true });
+    expect(r).toMatchObject({ left: 2, deleted: [{ name: "Revolute 2" }, { joint: slide }] });
+    must(ops.edit.undo(meta(ops, "back")));
+    must(ops.edit.undo(meta(ops, "the block again")));
+    expect(list(ops).joints.every((j: any) => j.state === "holds")).toBe(true);
+  });
+});
+
+describe("joint.solve", () => {
+  it("drives a crank to an angle, and the rod and the block follow", () => {
+    const { ops, crank } = crankDrive(), before = asIs(ops), values = (turn: number) => ({ values: [{ joint: crank, values: [turn] }] });
+    const r = run(ops, "joint.solve", values(90));
+    expectClose(at(ops, "Block:1"), [Math.sqrt(50 ** 2 - 20 ** 2), 0, 0], 1e-6);
+    expectClose(at(ops, "Rod:1"), [0, 20, 0], 1e-6);
+    expect(r.moved.map((m: any) => m.name)).toEqual(["Crank:1", "Rod:1", "Block:1"]);
+    expect(list(ops).joints[0].values[0].value).toBeCloseTo(90, 6);
+    expect(list(ops).components[0]).toMatchObject({ free: 1 });
+    expect(at(reopened(ops), "Block:1")).toEqual(at(ops, "Block:1"));
+    must(ops.edit.undo(meta(ops, "all of it back")));
+    expect(JSON.parse(asIs(ops))[2].occurrences).toEqual(JSON.parse(before)[2].occurrences);
+    expect(no(ops, "joint.solve", { values: [{ joint: crank, values: [1, 2] }] }).what).toMatch(/the 1 value of a revolute joint: turn \(degrees\)/);
+    expect(no(ops, "joint.solve", { values: [{ joint: "Rail", values: [30] }] }, "Disabled").what).toMatch(/can't all hold with the values asked for/);
+    expect(asIs(ops)).toContain("revision");
+    expect(at(ops, "Block:1")).toEqual([70, 0, 0]);
+  });
+});
+
+describe("occurrence.drag", () => {
+  it("pulls the block along its rail as far as the rod reaches, and says what held it", () => {
+    const { ops, crank } = crankDrive();
+    run(ops, "joint.solve", { values: [{ joint: crank, values: [90] }] });
+    const r = run(ops, "occurrence.drag", { occurrence: "Block:1", translate: [10, 5, 0] });
+    expect(r).toMatchObject({ reached: false, name: "Block:1", as_one: false, fixed: [{ name: "Frame:1", why: "grounded" }] });
+    expectClose(at(ops, "Block:1"), [Math.sqrt(50 ** 2 - 20 ** 2) + 10, 0, 0], 1e-5);
+    expect(r.left.mm).toBeCloseTo(5, 6);
+    expect(r.held_by.map((j: any) => j.name)).toContain("Rail");
+    expect(r.actual.moved_mm).toBeCloseTo(10, 5);
+    // Further than the two are long.
+    const far = run(ops, "occurrence.drag", { occurrence: "Block:1", translate: [100, 0, 0] });
+    expectClose(at(ops, "Block:1"), [70, 0, 0], 1e-4);
+    expect(far.reached).toBe(false);
+    const before = asIs(ops), e = no(ops, "occurrence.drag", { occurrence: "Block:1", translate: [0, 5, 0], exact: true }, "Disabled");
+    expect(e.what).toMatch(/Block:1 can't get there: 5 mm would be left, held by/);
+    expect(e.context).toMatchObject({ reached: false, left: { mm: 5 } });
+    expect(asIs(ops)).toBe(before);
+  });
+
+  it("takes a point to a point, turns past a half turn the way asked, and stops at a limit", () => {
+    const { ops, crank } = crankDrive();
+    const r = run(ops, "occurrence.drag", { occurrence: "Crank:1", at: [20, 0, 5], to: [0, 20, 5] });
+    expect(r).toMatchObject({ reached: true, left: { mm: 0, deg: 0 }, held_by: [] });
+    expectClose(r.actual.point, [0, 20, 5], 1e-5);
+    must(ops.edit.undo(meta(ops, "back")));
+    const turn = (angle: number) => run(ops, "occurrence.drag", { occurrence: "Crank:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle } });
+    expect(turn(270).reached).toBe(true);
+    expectClose(at(ops, "Rod:1"), [0, -20, 0], 1e-5);
+    must(ops.edit.undo(meta(ops, "back")));
+    run(ops, "joint.create", { joint: crank, limits: [[-30, 60]] });
+    const stopped = turn(300);
+    expect(stopped.reached).toBe(false);
+    expect(stopped.held_by[0]).toMatchObject({ name: "Main", limit: { value: "turn", at: 60, limits: [-30, 60] } });
+    expect(list(ops).joints[0].values[0]).toMatchObject({ value: expect.closeTo(60, 5), at_limit: "to" });
+  });
+
+  it("keeps a grounded part, moves a free one all the way, and a free chain as one unless a part of it is held", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, []);
+    part(ops, "Crank", 30, [0, 20], [0, 50, 0]);
+    part(ops, "Rod", 60, [0, 50], [20, 50, 0]);
+    expect(no(ops, "occurrence.drag", { occurrence: "Frame:1", translate: [1, 0, 0] }, "Disabled").what).toMatch(/grounded/);
+    expect(run(ops, "occurrence.drag", { occurrence: "Rod:1", translate: [1, 2, 3] })).toMatchObject({ reached: true, as_one: false, held_by: [] });
+    must(ops.edit.undo(meta(ops, "back")));
+    turning(ops, "Crank", 20, "Rod", 0);
+    const one = run(ops, "occurrence.drag", { occurrence: "Rod:1", rotate: { origin: [20, 50, 0], axis: [0, 0, 1], angle: 90 } });
+    expect(one).toMatchObject({ reached: true, as_one: true });
+    expectClose(at(ops, "Crank:1"), [20, 30, 0], 1e-9);
+    must(ops.edit.undo(meta(ops, "back")));
+    const alone = run(ops, "occurrence.drag", { occurrence: "Rod:1", rotate: { origin: [20, 50, 0], axis: [0, 0, 1], angle: 90 }, hold: ["Crank:1"] });
+    expect(alone).toMatchObject({ reached: true, as_one: false, fixed: [{ name: "Crank:1", why: "held" }] });
+    expect(at(ops, "Crank:1")).toEqual([0, 50, 0]);
+    expect(alone.moved.map((m: any) => m.name)).toEqual(["Rod:1"]);
+  });
+
+  it("moves a part in every placement of the component it is in, and says so", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    run(ops, "component.create", { name: "Hinge", parent: "root" });
+    const hinge = (ops.getState() as any).activeComponent;
+    for (const name of ["Leaf", "Flap"]) { run(ops, "component.create", { name, parent: hinge }); run(ops, "solid.box", { corner: [-5, -5, 0], length: 30, width: 10, height: 5, name }); run(ops, "solid.cylinder", { diameter: 6, height: 5, base: [0, 0, 0], operation: "cut", targets: [name] }); }
+    run(ops, "occurrence.ground", { occurrence: "Leaf:1", grounded: true });
+    run(ops, "occurrence.copy", { occurrence: "Hinge:1", translate: [0, 100, 0] });
+    const ids = Object.fromEntries((ops.getState() as any).occurrences.map((o: any) => [o.name, o.id]));
+    run(ops, "joint.create", { kind: "revolute", a: { occurrence: [ids["Hinge:2"], ids["Leaf:1"]], on: { axis: "Z" } }, b: { occurrence: [ids["Hinge:2"], ids["Flap:1"]] } });
+    expect(list(ops).joints[0]).toMatchObject({ component: hinge, state: "holds", a: { name: "Leaf:1" }, b: { name: "Flap:1" } });
+    expect(no(ops, "occurrence.drag", { occurrence: "Flap:1", translate: [1, 0, 0] }).context.candidates).toEqual([[ids["Hinge:1"], ids["Flap:1"]], [ids["Hinge:2"], ids["Flap:1"]]]);
+    const r = run(ops, "occurrence.drag", { occurrence: [ids["Hinge:2"], ids["Flap:1"]], rotate: { origin: [0, 100, 0], axis: [0, 0, 1], angle: 90 } });
+    expect(r).toMatchObject({ reached: true, also_moves: [[ids["Hinge:1"], ids["Flap:1"]]] });
+    expectClose(poses(ops)["Flap:1"]!, [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0], 1e-7);
+  });
+
+  it("does on the design what a trial showed, and refuses an outdated one", () => {
+    const { ops } = crankDrive(), params = { occurrence: "Crank:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 30 } }, before = asIs(ops), old = meta(ops, "turn");
+    const tried = read(ops, "edit.try", { id: "occurrence.drag", params });
+    expect(asIs(ops)).toBe(before);
+    expect(JSON.stringify(tried)).toContain("Rod");
+    run(ops, "document.units", { units: "cm" });
+    expect(refused(ops.execute("occurrence.drag", params, old), "Conflict")).toBeTruthy();
+    expect(run(ops, "occurrence.drag", params).reached).toBe(true);
+  });
+});
+
+describe("what would open a joint", () => {
+  it("is refused by occurrence.move, .align and .reparent, or done when the call says so", () => {
+    const { ops } = crankDrive(), before = asIs(ops);
+    const e = no(ops, "occurrence.move", { occurrence: "Block:1", translate: [0, 0, 8] }, "Disabled");
+    expect(e.what).toMatch(/would open Revolute 2 .*; Rail/);
+    expect(no(ops, "occurrence.align", { occurrence: "Block:1", from: [70, 0, 0], to: [70, 0, 9] }, "Disabled").what).toMatch(/would open/);
+    run(ops, "component.create", { name: "Box", parent: "root" });
+    expect(no(ops, "occurrence.reparent", { occurrence: "Block:1", parent: "Box" }, "Disabled").what).toMatch(/would break Revolute 2; Rail/);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(JSON.parse(asIs(ops))[2].occurrences).toEqual(JSON.parse(before)[2].occurrences);
+    // Along its rail the block goes nowhere alone either, as the rod holds it; the slider by itself would let it.
+    run(ops, "occurrence.move", { occurrence: "Block:1", translate: [0, 0, 8], keep_joints: false });
+    expect(list(ops, { state: "open" }).joints.map((j: any) => j.name)).toEqual(["Revolute 2", "Rail"]);
+    run(ops, "joint.solve", { hold: ["Crank:1", "Rod:1"] });
+    expectClose(at(ops, "Block:1"), [70, 0, 0], 1e-6);
+  });
+});
+
+describe("rigid groups and component.unlock", () => {
+  it("holds parts together and lets go of those named, in every placement, with the other joints kept", () => {
+    const { ops, crank } = crankDrive();
+    const r = run(ops, "joint.rigid_group", { occurrences: ["Crank:1", "Rod:1"] });
+    expect(r.joints).toHaveLength(1);
+    expect(r.freedom.every((f: any) => f.after === 0)).toBe(true);
+    expect(run(ops, "joint.rigid_group", { occurrences: ["Crank:1", "Rod:1"] })).toMatchObject({ joints: [], already: [expect.any(String)] });
+    expect(no(ops, "component.unlock", { component: "root", joints: [crank] }).what).toMatch(/Main is a revolute joint, which joint\.delete takes away/);
+    expect(no(ops, "component.unlock", { component: "root", occurrences: ["Block:1"] }).what).toMatch(/none is on Block:1/);
+    const u = run(ops, "component.unlock", { component: "root", occurrences: ["Rod:1"] });
+    expect(u.released).toMatchObject([{ joint: r.joints[0].joint }]);
+    expect(u.kept.map((j: any) => j.name)).toEqual(["Main", "Revolute 1", "Revolute 2", "Rail"]);
+    expect(u.freedom.map((f: any) => f.name)).toEqual(expect.arrayContaining(["Crank:1", "Rod:1"]));
+    expect(u.freedom.every((f: any) => f.before === 0 && f.after >= 1 && f.instances.length === 1)).toBe(true);
+    expect(no(ops, "component.unlock", { component: "root" }, "Disabled").what).toMatch(/no rigid joint/);
+    must(ops.edit.undo(meta(ops, "held again")));
+    expect(list(ops).total).toBe(5);
+  });
+});
+
+describe("component.capture_position", () => {
+  it("keeps a pose worked out from a joint value, and puts the parts there later", () => {
+    const { ops, crank } = crankDrive(), stretched = poses(ops);
+    const r = run(ops, "component.capture_position", { name: "Up", values: [{ joint: crank, values: [90] }] });
+    expect(r).toMatchObject({ position: "Up", applied: false, placements: 4, replaced: false });
+    expect(r.values[0]).toMatchObject({ name: "Main", values: [expect.closeTo(90, 6)] });
+    expect(poses(ops)).toEqual(stretched);
+    expect(read(ops, "component.positions").positions).toMatchObject([{ name: "Up", status: "valid", stands: false, why: [], unknown: [] }]);
+    const again = reopened(ops);
+    run(again, "component.apply_position", { name: "Up" });
+    expectClose(at(again, "Block:1"), [Math.sqrt(2100), 0, 0], 1e-6);
+    const a = run(ops, "component.apply_position", { name: "Up" });
+    expect(a.moved).toHaveLength(3);
+    expect(poses(ops)).toEqual(poses(again));
+    expect(list(ops).joints.every((j: any) => j.state === "holds")).toBe(true);
+    expect(run(ops, "component.apply_position", { name: "Up" }).revision).toBe(a.revision);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(poses(ops)).toEqual(stretched);
+  });
+
+  it("takes transforms that agree with the joints, and keeps nothing of those that don't", () => {
+    const { ops } = crankDrive(), c = Math.cos(30 * DEG), s = Math.sin(30 * DEG), turned = [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0], before = asIs(ops);
+    const e = no(ops, "component.capture_position", { name: "Off", placements: [{ occurrence: "Crank:1", transform: [...turned.slice(0, 3), 4, ...turned.slice(4)] }] }, "Disabled");
+    expect(e.what).toMatch(/can't all hold where what is given stays/);
+    expect(e.context.open[0]).toMatchObject({ state: "open" });
+    expect(no(ops, "component.capture_position", { name: "Off", placements: [{ occurrence: "Frame:1", transform: turned }] }).what).toMatch(/Frame:1 stands: it is grounded/);
+    expect(no(ops, "component.capture_position", { name: "Off", placements: [{ occurrence: "Crank:1", transform: [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }] }).what).toMatch(/rigid placement/);
+    expect(asIs(ops)).toBe(before);
+    const r = run(ops, "component.capture_position", { name: "Thirty", placements: [{ occurrence: "Crank:1", transform: turned }], apply: true });
+    expect(r).toMatchObject({ applied: true });
+    expect(r.values[0].values[0]).toBeCloseTo(30, 8);
+    expectClose(at(ops, "Block:1")[0]!, 20 * c + Math.sqrt(2500 - 400 * s * s), 1e-6);
+    expect(read(ops, "component.positions").positions[0]).toMatchObject({ stands: true });
+    expect(no(ops, "component.capture_position", { name: "Thirty" }).what).toMatch(/replace/);
+    must(ops.edit.undo(meta(ops, "the pose and the move go together")));
+    expect(asIs(ops)).not.toContain("Thirty:");
+    expect(read(ops, "component.positions").positions).toEqual([]);
+    expect(at(ops, "Block:1")).toEqual([70, 0, 0]);
+  });
+
+  it("goes stale when the parts no longer fit, and says why", () => {
+    const { ops, crank } = crankDrive();
+    run(ops, "component.capture_position", { name: "Up", values: [{ joint: crank, values: [90] }] });
+    const hole = (ops.entries() as any[]).map((e) => e.entry).find((e) => e.command === "solid.cylinder" && e.params.base[0] === 50).stepId;
+    must(ops.amend(hole, { base: [45, 0, 0] }, meta(ops, "a shorter rod")));
+    expect(read(ops, "component.positions").positions[0]).toMatchObject({ status: "stale", why: [expect.stringMatching(/Revolute 2: its two frames are 5 mm apart/)] });
+    expect(no(ops, "component.apply_position", { name: "Up" }, "Disabled").context.values[crank][0]).toBeCloseTo(90, 6);
+    run(ops, "component.capture_position", { name: "Up", values: [{ joint: crank, values: [90] }], replace: true, apply: true });
+    expectClose(at(ops, "Block:1")[0]!, Math.sqrt(45 ** 2 - 20 ** 2), 1e-6);
+    expect(run(ops, "component.delete_position", { name: "Up" })).toMatchObject({ deleted: "Up", left: [] });
+  });
+});
+
+describe("what a change does to the joints", () => {
+  it("is part of what a trial and a deletion say", () => {
+    const { ops } = crankDrive(), hole = (ops.entries() as any[]).map((e) => e.entry).find((e) => e.command === "solid.cylinder" && e.params.base[0] === 50).stepId, before = asIs(ops);
+    const r = read(ops, "edit.try", { amend: hole, params: { base: [45, 0, 0] } });
+    expect(r.impact.joints).toEqual([{ joint: expect.any(String), name: "Revolute 2", before: "holds", after: "open", why: expect.stringMatching(/5 mm apart/) }]);
+    expect(r.harm).toBe(true);
+    expect(no(ops, "timeline.delete", { features: [hole], dependents: "refuse" }).what).toMatch(/joint Revolute 2 would be broken/);
+    expect(asIs(ops)).toBe(before);
+    expect(read(ops, "edit.try", { id: "occurrence.drag", params: { occurrence: "Crank:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 10 } } }).impact.joints).toEqual([]);
+    expect(read(ops, "browser.find", { kinds: ["joint"] }).found.map((m: any) => [m.what, m.name])).toEqual([["revolute", "Main"], ["revolute", "Revolute 1"], ["revolute", "Revolute 2"], ["slider", "Rail"]]);
+  });
+});

@@ -514,7 +514,6 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
         if (t["angle"] !== undefined && readAngleRad(t["angle"]) === null) return r("/to/angle", "`to.angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", t["angle"]);
       }
       if (p["capture"] === false) return r("/capture", "`capture: false` keeps a move pending until Capture Position, which is not ported: every move is captured (placements in the log, step A1)");
-      if (p["keep_joints"] === true) return r("/keep_joints", "`keep_joints` changes joints, which are not ported (joint.* is outside the extensions plan)");
       if (p["until_contact"] !== undefined) return r("/until_contact", "`until_contact` is not ported yet: a move that stops at the first contact waits for a swept-volume check");
       return first(ref("occurrence", true), path("path"), vec("translate"), vec("axis"), vec("origin"), bool("capture"), bool("move_grounded"), bool("keep_joints"));
     }

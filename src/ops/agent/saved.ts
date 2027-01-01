@@ -53,7 +53,7 @@ export function revertSaved(h: AgentHost, p: RevertParams, meta: Meta): Result<O
     set_aside_count: aside.length,
     brought_back: back.slice(0, ASIDE).map((e) => row(e, theirCommands)),
     brought_back_count: back.length,
-    impact: impactOf(before, h.now(), h.measure),
+    impact: impactOf(before, h.now(), h.replayer()),
     ...(unchanged ? {} : { recover: { tool: "execute", id, params: { revision: from } } }),
   } as unknown as OpResult);
   if (!aside.length && !back.length) {
@@ -178,7 +178,7 @@ export function useRebuilt(h: AgentHost, p: UseRebuiltParams, meta: Meta): Resul
     const wanted = p.bodies ? adopted.filter((a) => p.bodies!.some((b) => b === a.name || b === a.from.maker || b === a.step)) : adopted;
     const unknown = p.bodies?.findIndex((b) => !state.bodies.has(b) && !adopted.some((a) => [a.name, a.from.maker, a.step].includes(b))) ?? -1;
     if (unknown >= 0) return fail(badParams(id, `/bodies/${unknown}`, `a body of the design: ${[...state.bodies.keys()].join(", ") || "it has none"}`, p.bodies![unknown]));
-    const tell = (r: OpResult) => ok({ ...r, use: "rebuilt", adopted: wanted.map((a) => ({ body: a.from.body, maker: a.from.maker })), rebuilt_already: p.bodies ? p.bodies.filter((b) => !wanted.some((a) => [a.name, a.from.maker, a.step].includes(b))) : [], not_carried: [], impact: impactOf(before, h.now(), h.measure) } as unknown as OpResult);
+    const tell = (r: OpResult) => ok({ ...r, use: "rebuilt", adopted: wanted.map((a) => ({ body: a.from.body, maker: a.from.maker })), rebuilt_already: p.bodies ? p.bodies.filter((b) => !wanted.some((a) => [a.name, a.from.maker, a.step].includes(b))) : [], not_carried: [], impact: impactOf(before, h.now(), h.replayer()) } as unknown as OpResult);
     if (!wanted.length) {
       const r = h.unchanged(meta);
       return r.ok ? tell(r.value) : r;
@@ -227,7 +227,7 @@ export function useRebuilt(h: AgentHost, p: UseRebuiltParams, meta: Meta): Resul
       if (fallen) lost.push(...carryLooks(h, before, fallen.from, name, next));
       out.push({ body: name, maker: was.maker, step: landed.value.step, was: row.status });
     }
-    return ok({ ...h.reply(meta, state, out[0]!.step), use: "saved", adopted: out, rebuilt_already: [], not_carried: lost, impact: impactOf(before, h.now(), h.measure) } as unknown as OpResult);
+    return ok({ ...h.reply(meta, state, out[0]!.step), use: "saved", adopted: out, rebuilt_already: [], not_carried: lost, impact: impactOf(before, h.now(), h.replayer()) } as unknown as OpResult);
   });
 }
 

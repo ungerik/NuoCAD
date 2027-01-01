@@ -45,6 +45,7 @@ import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { retain, type Retained } from "./agent/retained.js";
+import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragOccurrence, rigidGroup, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams } from "./joints/change.js";
 import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
 import type { ContinuityResult } from "./commands/inspect.faces.js";
 import type { ViewFrame } from "../geom/types.js";
@@ -52,7 +53,7 @@ import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } fro
 import { provenanceError } from "./agent/provenance.js";
 import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
 import type { AgentHost, DesignCopy } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -4380,6 +4381,8 @@ export class DesignOps implements CadOps {
     }
     next = tidyMat(orthonormalised(next));
     if (!isPlacement(next)) return fail(occurrenceRefused(id, "/translate", "the move would place it out of range (within 1e9 mm)", params["translate"] ?? params["to"] ?? params["to_matrix"] ?? params["matrix"]));
+    const open = params["keep_joints"] === false ? null : wouldOpen(this.agentHost(), id, new Map([[occ.id, next]]));
+    if (open) return fail(open);
     const r = this.amendPlacement(id, occ.id, { transform: isIdentityMat(next) ? null : next }, meta);
     if (!r.ok) return r;
     return ok({ ...r.value, pending: false });
@@ -4455,6 +4458,8 @@ export class DesignOps implements CadOps {
       return tidyMat(orthonormalised(mulMat(invertRigid(parent), mulMat(motion, instance.world))));
     });
     if (next.some((m) => !isPlacement(m))) return fail(occurrenceRefused(id, "/to", "it would be placed out of range (within 1e9 mm)", params["to"]));
+    const open = params["keep_joints"] === false ? null : wouldOpen(this.agentHost(), id, new Map(moving.map((m, k) => [m.occ.id, next[k]!])));
+    if (open) return fail(open);
     const land = (k: number, m: Meta) => this.amendPlacement(id, moving[k]!.occ.id, { transform: isIdentityMat(next[k]!) ? null : next[k] }, m);
     if (moving.length === 1) {
       const r = land(0, meta);
@@ -4490,6 +4495,8 @@ export class DesignOps implements CadOps {
     if (componentDepth(this.state.components, parent) >= MAX_COMPONENT_DEPTH) return fail(occurrenceRefused(id, "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, params["parent"]));
     const placing = this.folded.steps.find((s) => s.stepId === occ.id)!;
     if (mirrorSpecOf(placing.params)) return fail(disabled(id, "a mirror's placement follows its source", "component.mirror into another parent"));
+    const lose = wouldLose(this.agentHost(), id, occ.id);
+    if (lose) return fail(lose);
     // It keeps its place in the world (upstream).
     const into = this.parentPlace(id, parent, params["parent_path"]);
     if (!into.ok) return into;
@@ -6479,6 +6486,7 @@ export class DesignOps implements CadOps {
       amend: (stepId, params, meta) => this.amend(stepId, params, meta),
       retract: (stepId, meta) => this.retract(stepId, meta),
       appendOp: (command, params, meta, stepId, component, decided) => this.appendOp(command, params, meta, stepId, decided as Decided | undefined, component),
+      place: (id, occurrence, transform, meta) => this.amendPlacement(id, occurrence, { transform: isIdentityMat(transform) ? null : [...transform] }, meta),
       appendEntry: (entry, meta, feature) => this.appendEntry(entry, meta, feature),
       mintStep: () => this.mintStep(),
       stamp: () => this.stamp(),
@@ -6710,6 +6718,15 @@ export class DesignOps implements CadOps {
         case VIEW_FRAME_COMMAND: return setViewFrame(this.agentHost(), params as unknown as FrameParams, meta);
         case VIEW_SAVE_COMMAND: return saveView(this.agentHost(), params as unknown as SaveParams, meta);
         case VIEW_DELETE_COMMAND: return deleteView(this.agentHost(), params as { name: string }, meta);
+        case JOINT_CREATE_COMMAND: return createJoint(this.agentHost(), params as unknown as CreateParams, meta);
+        case "joint.rigid_group": return rigidGroup(this.agentHost(), params as unknown as Parameters<typeof rigidGroup>[1], meta);
+        case JOINT_DELETE_COMMAND: return deleteJoints(this.agentHost(), params as unknown as Parameters<typeof deleteJoints>[1], meta);
+        case "joint.solve": return solveJoints(this.agentHost(), params as unknown as Parameters<typeof solveJoints>[1], meta);
+        case "occurrence.drag": return dragOccurrence(this.agentHost(), params as unknown as DragParams, meta);
+        case POSITION_CAPTURE_COMMAND: return capturePosition(this.agentHost(), params as unknown as CaptureParams, meta);
+        case "component.apply_position": return applyPosition(this.agentHost(), params as { name: string; component?: string }, meta);
+        case POSITION_DELETE_COMMAND: return deletePosition(this.agentHost(), params as { name: string; component?: string }, meta);
+        case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
@@ -9073,6 +9090,8 @@ export class DesignOps implements CadOps {
     if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
     if (raw.viewFrame) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_FRAME_COMMAND, params: json({ ...raw.viewFrame }), ...at("Which way the design faces") });
     for (const v of raw.views?.values() ?? []) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_SAVE_COMMAND, params: json({ name: v.name, camera: v.camera, targets: v.targets }) as Record<string, unknown>, ...at(v.intent) });
+    if (raw.joints) entries.push({ kind: "op", stepId: this.mintStep(), command: JOINT_CREATE_COMMAND, params: json({ joints: [...raw.joints.values()] }) as Record<string, unknown>, ...at("The design's joints") });
+    for (const { revision: _r, intent, ...kept } of raw.positions?.values() ?? []) entries.push({ kind: "op", stepId: this.mintStep(), command: POSITION_CAPTURE_COMMAND, params: json(kept) as Record<string, unknown>, ...at(intent) });
     return { entries, files: this.assets, whole };
   }
 
@@ -9164,6 +9183,8 @@ export class DesignOps implements CadOps {
       ...count(s.requirements.length, "requirement", "requirements"),
       ...count(s.savedSections.length, "saved section", "saved sections"),
       ...count(this.folded.views?.size ?? 0, "saved view", "saved views"),
+      ...count(this.folded.joints?.size ?? 0, "joint", "joints"),
+      ...count(this.folded.positions?.size ?? 0, "kept pose", "kept poses"),
       ...count(s.threads.length, "thread record", "thread records"),
     );
     return ok({ entries, files, breps: exact, meshes: meshed, left_out: left });

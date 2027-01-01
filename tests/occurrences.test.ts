@@ -96,7 +96,7 @@ describe("occurrence.copy and placements (plan A1)", () => {
     expect(refused(ops.occurrence.copy({ component: "root" }, meta(ops, "the design")), "BadParams").what).toMatch(/placed nowhere/);
     refused(ops.occurrence.copy({ component: "Bracket", mirror: { of: "x", plane: { origin: [0, 0, 0], normal: [1, 0, 0] }, axis: 0 } }, meta(ops, "a mirror")), "BadParams");
     must(ops.occurrence.copy({ component: "Bracket" }, meta(ops, "a copy")));
-    for (const bad of [{ capture: false, translate: [1, 0, 0] }, { keep_joints: true, translate: [1, 0, 0] }, { until_contact: {}, translate: [1, 0, 0] }, { matrix: [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }, { translate: [1, 0, 0], to_matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }]) {
+    for (const bad of [{ capture: false, translate: [1, 0, 0] }, { until_contact: {}, translate: [1, 0, 0] }, { matrix: [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }, { translate: [1, 0, 0], to_matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }]) {
       refused(ops.occurrence.move({ occurrence: "Bracket:2", ...bad }, meta(ops, "a move not ported")), "BadParams");
     }
   });

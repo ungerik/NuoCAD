@@ -58,6 +58,8 @@ export interface Looked {
   /** Which way it looks or runs, unit long: a flat face's outward normal, a plane's or sketch's normal, a circle's or an
    *  axis' direction. Null for what has none (a curved face, a body). */
   readonly way: Vec3 | null;
+  /** The axis of a round face, as the kernel happens to hold it: `at` lies on it. */
+  readonly axis?: Vec3;
   /** Whether the sign of `way` says something (a face's outside, a plane's front) or is as the kernel happens to hold it. */
   readonly sided: boolean;
   /** What is up on it by its own frame (a sketch's and a plane's Y). */
@@ -121,7 +123,7 @@ export function lookAt(doc: Scene, world: World, id: string, t: Target, pointer:
     if (kind === "face") {
       const row = faceRows(doc, world, at.body)[at.index]!, f = row.form, box = faceBox(doc, b.body, at.index);
       const flat = f.kind === "plane", centre = applyPoint(b.world, rp.ask({ op: "topology", body: b.own }).faces[at.index]!.center);
-      return { kind: "face", ref: name(row.ref), label: `face ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: f.kind, at: centre, way: flat ? plain(f.normal) : null, sided: flat, up: null, box, world: b.world, sizes: [f.area, f.loops, f.edges, f.radius ?? 0, f.minor ?? 0, f.halfAngle ?? 0] };
+      return { kind: "face", ref: name(row.ref), label: `face ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: f.kind, at: centre, way: flat ? plain(f.normal) : null, ...(f.axis ? { axis: plain(unit(f.axis.direction)) } : {}), sided: flat, up: null, box, world: b.world, sizes: [f.area, f.loops, f.edges, f.radius ?? 0, f.minor ?? 0, f.halfAngle ?? 0] };
     }
     const row = edgeRows(doc, world, at.body).find((e) => e.index === at.index)!, e = row.shape, box = boxOf([e.start, e.end, e.mid, ...edgePoints(doc, b.body, e.mid)])!;
     const along = e.kind === "line" ? unit(sub(e.end, e.start)) : e.axis ? unit(e.axis.direction) : null;

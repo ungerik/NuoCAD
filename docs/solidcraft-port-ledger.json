@@ -18,12 +18,17 @@
   },
   "upstream": "https://github.com/tangency-labs/solidcraft",
   "scope": {
-    "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (the bill of materials and intended contacts from `assembly.`). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
+    "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (the bill of materials and intended contacts from `assembly.`, and the joints themselves from `joint.`). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
     "ids": [
       "assembly.bom",
       "assembly.intended_contact.add",
       "assembly.intended_contact.list",
-      "assembly.intended_contact.remove"
+      "assembly.intended_contact.remove",
+      "joint.create",
+      "joint.delete",
+      "joint.list",
+      "joint.rigid_group",
+      "joint.solve"
     ],
     "prefixes": [
       "sketch.",
@@ -923,11 +928,11 @@
       "id": "component.capture_position",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:391",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.capture_position",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a named pose from transforms and joint values, checked before it is kept; upstream's keeps what a drag left; component.revert_position is undo here"
     },
     {
       "id": "component.copies",
@@ -1273,11 +1278,11 @@
       "id": "component.unlock",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:252",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.unlock",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: joints by id, or the rigid joints at placements; parts stay; answers the freedom after"
     },
     {
       "id": "component.update_links",
@@ -2450,6 +2455,56 @@
       "notes": ""
     },
     {
+      "id": "joint.create",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:76",
+      "target": "src/ops/commands/joints.ts#joint.create",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: an interface of NuoCAD's own: two sides by reference, frame or placement, values in degrees and mm, limits, bring; changes a joint by id; seven kinds; no relations (parallel, tangent, in_slot), offsets, expressions, selection; a logged entry, evaluated when read, never re-placed by an edit"
+    },
+    {
+      "id": "joint.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:204",
+      "target": "src/ops/commands/joints.ts#joint.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: joints by id or name, and every broken one; one undo"
+    },
+    {
+      "id": "joint.list",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:209",
+      "target": "src/ops/commands/joints.ts#joint.list",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: with state (holds, open, broken), gap, values, limits and each part's freedom, worked out at the read"
+    },
+    {
+      "id": "joint.rigid_group",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:104",
+      "target": "src/ops/commands/joints.ts#joint.rigid_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: rigid joints from the first placement to each other one, those held already left out"
+    },
+    {
+      "id": "joint.solve",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:238",
+      "target": "src/ops/commands/joints.ts#joint.solve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: re-places the parts of a component by the shortest way, with joint values asked for; only when called, where upstream does it at every solve"
+    },
+    {
       "id": "material.assign",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:219",
@@ -2713,11 +2768,11 @@
       "id": "occurrence.drag",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:350",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#occurrence.drag",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a target point or pose in the world; answers what moved, what is left and the joints, limits and parts that hold it; lands as one change, where upstream's moves a picture until Capture Position"
     },
     {
       "id": "occurrence.enable",
@@ -6423,11 +6478,11 @@
       "id": "CapturePosition",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.capture_position",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kept beside the history, evaluated when read"
     },
     {
       "id": "CellGrid",

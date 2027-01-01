@@ -42,3 +42,6 @@ selection.changed # an MCP event type, not a command: src/mcp/user.ts (V12 of do
 edit.try # NuoCAD's own read (no upstream id): src/ops/commands/history.ts, docs/plans/2027-01-01-agent-command-interfaces.md
 timeline.results # NuoCAD's own read (no upstream id), what file.save keeps with `results`: src/ops/commands/history.ts
 timeline.compare_saved # NuoCAD's own read (no upstream id): src/ops/commands/history.ts, docs/plans/2027-01-01-agent-command-interfaces.md
+component.apply_position # NuoCAD's own command (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md
+component.delete_position # NuoCAD's own command (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md
+component.positions # NuoCAD's own read (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md

@@ -161,6 +161,12 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   and a blend at a tolerance near what OCCT builds blends to (some µm) stays `indeterminate`. Proving those needs exact patches of turned
   surfaces from the kernel (`kernel/occt/shim/nets.cpp`). Joints of a fillet's faces at a corner patch are covered by their seams, not by
   a radius.
+- **Joints have no place in the app.** Joining, dragging by joints, Solve Joints and the saved positions are for agents; the app shows the
+  parts where they stand, and its Move refuses what would open a joint. Whether an edit should solve joints by itself is open (the plan).
+- **What joints don't do yet:** links between joints (gear, screw, rack, cam), upstream's relations (parallel, tangent, point on line),
+  offsets and expressions as values. `component.paste_new`, `component.extract`, inserted designs and solidcraft files leave joints out.
+  `inspect.sweep_clearance` slides along a line alone, `inspect.parameter_variants` does not say which joints a value opens (`edit.try` does),
+  `occurrence.drag` does not look at collisions, and at most 64 parts or rigid groups move at once.
 - **`solid.loft` takes no connectors, end angles or strengths**, so `solid.loft.handles` has none to report.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
@@ -841,7 +847,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 
 - **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`, ported 2026-12-27), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
 - **Surfaces** came in on 2026-12-07 (owner): `surface.*` (24 ids, 23 variants); scope 493 ids, 73 variants. The work is its own entry, "Surfaces and thicken".
-- **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`, `assembly.*`: out until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
+- **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`: create, rigid_group, delete, list and solve came in on 2027-01-01 (docs/plans/2027-01-01-agent-command-interfaces.md), the rest is out, as is `assembly.*` but its parts list and intended contacts, until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
 - **Not done with the change:** ~~the UI's toolbar list (`src/ui/generated/commands.json`) still holds the old scope~~ (regenerated at `54dafd85` with stage 1 of the shell redesign, 2026-12-07: the 493 in-scope ids, the new ones disabled with "not ported"). The 15 new `FeatureKind` rows in the guide's §9 say "not mapped yet" for their kernel calls. `sketch.draw.dimensioned`, which NuoCAD had as its own command, is upstream's: its row is `ported`, without `as_drawn?`, `locate?`, a dimension given as `name = expression` and the reply's `created`, `defined` and `located` lists.
 - **Why:** The list drawn at the first pin left out basic tools that existed then (tangent circles, centerline, save as, recovery) and every one upstream added since (cone, construction lines, airfoil import, selection by rule, repeat, fit), without anyone deciding.
 - **Effort:** per unit, as always; the order is the guide's roadmap. **Priority:** P2. **Depends on:** nothing.
@@ -1511,7 +1517,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
     faces (but a ball), and a path along a body's edges (upstream: `path_edges`). A bar screwed over two turns takes
     about 15 s, as every turn is joined to the last.
   - **`solid.offset_face`** of a flat face beside a round groove, past the widest place of the groove.
-  - Joint origins as sides of `solid.align`: NuoCAD has no joints.
+  - Joint origins as sides of `solid.align`: NuoCAD's joints stand on faces, edges and frames and have no origins of their own.
   - Reading these features from a solidcraft file (`src/solidcraftImport/features.ts` names them as left out).
 - **Effort:** M for the dialogs (one table can serve most), M for the envelope, L for the ring. **Priority:** P3.
   **Depends on:** nothing.
@@ -1682,8 +1688,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group` | 3 | — | — |
 | Checkpoints, repeat | `edit.repeat` | 1 | — | — |
 | **Components and assemblies** | | | | |
-| Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history`, `component.unlock` | 5 | — | — |
-| Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.drag` | 4 | — | — |
+| Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history` | 4 | — | — |
+| Positions | `CapturePosition` (feature), `component.revert_position` | 2 | — | — |
 | Links and other designs | `component.paste_from_design`, `component.save_part` | 2 | — | — |
 | Restructure components | `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 4 | — | — |
 | Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |

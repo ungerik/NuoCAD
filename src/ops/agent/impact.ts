@@ -5,6 +5,8 @@
 
 import type { Folded } from "../../log/document.js";
 import type { Measures } from "../../kernel/types.js";
+import { worldOf, type Scene } from "../entities.js";
+import { jointScene, jointsNow, statusOf } from "../joints/model.js";
 import { bodyChanges, requirementChanges } from "../changed.js";
 import type { Replayer, ReplayState } from "../replay.js";
 import { array, integer, nullable, number, object, oneOf, optional, point3, string, type Infer } from "../schema.js";
@@ -59,6 +61,13 @@ export const impactShape = object({
   sketches_omitted: omitted("sketches"),
   placements: array(object({ occurrence: string("the placement's id"), component: string(), change: oneOf(["created", "moved", "removed"]), moved_mm: optional(number("how far its origin goes, within what it is placed in")) }), {}, "the placements that change"),
   placements_omitted: omitted("placements"),
+  joints: array(object({
+    joint: string("its id"),
+    name: string(),
+    before: optional(oneOf(["holds", "open", "broken"], "absent: it is new")),
+    after: optional(oneOf(["holds", "open", "broken"], "absent: it is deleted")),
+    why: optional(string("where it does not hold after")),
+  }), {}, "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"),
 });
 export type Impact = Infer<typeof impactShape>;
 
@@ -80,7 +89,8 @@ const failing = (status: string | undefined) => status !== undefined && status !
 const freeOf = (s: ReplayState["sketches"] extends ReadonlyMap<string, infer V> ? V | undefined : never): number | null => (s && s.report.solver !== "error" && s.report.dof >= 0 ? s.report.dof : null);
 
 /** What changes from `before` to `after`. */
-export function impactOf(before: Side, after: Side, measure: Replayer["measure"]): Impact {
+export function impactOf(before: Side, after: Side, replayer: Scene["replayer"]): Impact {
+  const measure: Replayer["measure"] = (body) => replayer.measure(body);
   // By maker, so that a rename alone reads as no removal and no creation.
   const makers = new Map([...before.state.bodies].map(([name, b]) => [b.maker, name]));
   const rows: Impact["bodies"] = [], changes = bodyChanges(before.state, after.state);
@@ -138,7 +148,18 @@ export function impactOf(before: Side, after: Side, measure: Replayer["measure"]
     ...more("sketches_omitted", over(sketches)),
     placements: placements.slice(0, IMPACT_LIMIT),
     ...more("placements_omitted", over(placements)),
+    joints: jointRows(before, after, replayer),
   };
+}
+
+function jointRows(before: Side, after: Side, replayer: Scene["replayer"]): Impact["joints"] {
+  if (!before.folded.joints && !after.folded.joints) return [];
+  const of = (side: Side) => { const doc = { ...side, replayer }, s = jointScene(doc, worldOf(doc)); return new Map(jointsNow(s).map((n) => [n.joint.id, { name: n.joint.name, ...statusOf(s, n) }])); };
+  const was = of(before), is = of(after);
+  return [...new Set([...was.keys(), ...is.keys()])].flatMap((joint) => {
+    const b = was.get(joint), a = is.get(joint);
+    return b?.state === a?.state ? [] : [{ joint, name: (a ?? b)!.name, ...(b ? { before: b.state } : {}), ...(a ? { after: a.state } : {}), ...(a && "why" in a ? { why: a.why } : {}) }];
+  });
 }
 
 function sketchRows(before: ReplayState, after: ReplayState): Impact["sketches"] {
@@ -171,4 +192,4 @@ function placementRows(before: ReplayState, after: ReplayState): Impact["placeme
 }
 
 /** Whether a change leaves something worse than it was: what an agent looks at before it applies one. */
-export const harmOf = (i: Impact): boolean => i.features.breaking.length > 0 || i.features.other_steps_breaking.length > 0 || i.conflicts.opened.length > 0 || i.requirements.some((r) => r.after !== undefined && r.after !== "pass" && r.after !== "inert" && r.after !== r.before);
+export const harmOf = (i: Impact): boolean => i.features.breaking.length > 0 || i.features.other_steps_breaking.length > 0 || i.conflicts.opened.length > 0 || i.joints.some((j) => j.after === "open" || j.after === "broken") || i.requirements.some((r) => r.after !== undefined && r.after !== "pass" && r.after !== "inert" && r.after !== r.before);

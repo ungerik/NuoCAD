@@ -45,7 +45,7 @@ export function deleteFeatures(h: AgentHost, p: DeleteParams, meta: Meta): Resul
     }
     // One at a time, the earliest first: a later one may work again once the one before it is out of the way.
     for (let left = before.folded.steps.length; mode === "delete" && left > 0; left--) {
-      const now = h.now(), impact = impactOf(before, now, h.measure);
+      const now = h.now(), impact = impactOf(before, now, h.replayer());
       const first = [...impact.features.breaking.map((b) => ({ id: b.feature, name: b.name, error: b.error, command: null as string | null })), ...impact.features.other_steps_breaking.map((s) => ({ id: s.step, name: s.command, error: s.error, command: s.command as string | null }))].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))[0];
       if (!first) break;
       const r = h.retract(first.id, next(`Delete ${first.name}, which built on what was deleted`));
@@ -53,12 +53,12 @@ export function deleteFeatures(h: AgentHost, p: DeleteParams, meta: Meta): Resul
       if (first.command === null) followed.push({ feature: first.id, name: first.name, because: first.error });
       else steps.push({ step: first.id, command: first.command, because: first.error });
     }
-    const now = h.now(), impact = impactOf(before, now, h.measure);
+    const now = h.now(), impact = impactOf(before, now, h.replayer());
     const byCascade = new Set(followed.map((f) => f.feature));
     const went = impact.features.removed.filter((f) => !askedIds.has(f.feature) && !byCascade.has(f.feature)).map((f) => ({ ...f, because: "it goes with what was deleted" }));
     const alsoDeleted = [...followed, ...went];
     if (mode === "refuse" && (harmOf(impact) || went.length)) {
-      const lost = [...impact.features.breaking.map((b) => `${b.name} would fail (${b.error})`), ...went.map((f) => `${f.name} would go with it`), ...impact.features.other_steps_breaking.map((s) => `${s.command} ${s.step} would fail (${s.error})`), ...impact.conflicts.opened.map((c) => `${c.reference} would be lost`), ...impact.requirements.filter((r) => r.after && r.after !== "pass" && r.after !== "inert").map((r) => `requirement ${r.step} would be ${r.after}`)];
+      const lost = [...impact.features.breaking.map((b) => `${b.name} would fail (${b.error})`), ...went.map((f) => `${f.name} would go with it`), ...impact.features.other_steps_breaking.map((s) => `${s.command} ${s.step} would fail (${s.error})`), ...impact.conflicts.opened.map((c) => `${c.reference} would be lost`), ...impact.joints.flatMap((j) => (j.after === "open" || j.after === "broken" ? [`joint ${j.name} would be ${j.after}`] : [])), ...impact.requirements.filter((r) => r.after && r.after !== "pass" && r.after !== "inert").map((r) => `requirement ${r.step} would be ${r.after}`)];
       return fail(withContext(badParams(id, "/dependents", `"delete" (they go too) or "keep_failing" (they stay, unbuilt): with "refuse" nothing may build on what is deleted, and here ${list([...new Set(lost)], 5)}`, mode), { impact, also_deleted: went }));
     }
     const removed = new Set(before.folded.steps.filter((s) => now.folded.retracted.has(s.stepId) && !before.folded.retracted.has(s.stepId)).map((s) => s.stepId));
@@ -114,7 +114,7 @@ export function moveToGroup(h: AgentHost, p: GroupParams, meta: Meta): Result<Op
   const same = to === null ? asked.value.every((f) => !groups.some((g) => g.features.includes(f.id))) : asked.value.every((f) => held.has(f.id)) && (p.name === undefined || groups.find((g) => g.group === to)?.name === p.name);
   const said = (r: OpResult, moved: { features: string[]; from: number; to: number } | null) => {
     const now = h.now(), g = groupsOf(now).find((x) => x.group === to);
-    return ok({ ...r, group: to, ...(g ? { name: g.name, members: g.features, contiguous: g.contiguous } : { members: [] }), evaluation_order: moved ? "changed" : "unchanged", ...(moved ? { moved, impact: impactOf(before, now, h.measure) } : {}) } as unknown as OpResult);
+    return ok({ ...r, group: to, ...(g ? { name: g.name, members: g.features, contiguous: g.contiguous } : { members: [] }), evaluation_order: moved ? "changed" : "unchanged", ...(moved ? { moved, impact: impactOf(before, now, h.replayer()) } : {}) } as unknown as OpResult);
   };
   if (same && !(apart && mode === "reorder")) {
     const r = h.unchanged(meta);
@@ -137,7 +137,7 @@ export function moveToGroup(h: AgentHost, p: GroupParams, meta: Meta): Result<Op
         moved = { features: way.features, from: at[0]!, to: featuresOf(h.now().state, h.now().folded).findIndex((f) => f.id === way.features[0]) };
         break;
       }
-      const proposal = { members, between: between.map(named), ...(moved ? { moved, impact: impactOf(before, h.now(), h.measure) } : { cannot: why }) };
+      const proposal = { members, between: between.map(named), ...(moved ? { moved, impact: impactOf(before, h.now(), h.replayer()) } : { cannot: why }) };
       if (!moved) return fail(withContext(badParams(id, "/order", `"keep", which groups them where they are: ${list(between.map((f) => f.name))} ${between.length === 1 ? "stands" : "stand"} between them, and bringing them together breaks the design (${why.join("; ")})`, mode), proposal));
       if (mode === "refuse") return fail(withContext(badParams(id, "/order", `"reorder" or "keep": ${list(between.map((f) => f.name))} ${between.length === 1 ? "stands" : "stand"} between the group's features. "reorder" moves ${list(moved.features.map((m) => features.find((f) => f.id === m)!.name))} in the history, so that they are built in another order, and nothing fails; "keep" leaves the order as it is`, mode), proposal));
     }

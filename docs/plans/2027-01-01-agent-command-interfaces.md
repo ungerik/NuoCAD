@@ -44,6 +44,29 @@ What a proof takes for granted: that the kernel's answer is the surface it built
 which OCCT keeps within the edge's tolerance. What it does not say: that the body is closed, free of self-intersections or what was wanted.
 A surface with no exact patches (one turned from a spline, or an offset of a free surface without a shared base) is `sampled`.
 
+## Joints
+
+`occurrence.drag`, `component.capture_position` and `component.unlock` mean nothing without joints, so this branch brings a joint model
+(`src/ops/joints/`).
+
+- **What a joint is.** Two sides, each a frame on a placed part: on a face, edge, sketch, plane, axis or point by reference, or by its
+  numbers. Seven kinds: rigid, revolute, slider, cylindrical, pin_slot, planar and ball, with limits. A joint belongs to the deepest
+  component that holds both sides, moves that one's own placements, and holds wherever that component is placed.
+- **Where parts stand.** The placements that the design keeps stay what counts. A joint is an entry of the log beside them and is
+  evaluated when it is read: it `holds`, is `open` (an edit moved a face it stands on, with the gap) or `broken` (what it stood on is gone).
+- **Who moves parts.** `joint.create` with `bring`, `joint.solve`, `occurrence.drag` and `component.apply_position`. Each works out where
+  the parts go and keeps those placements, so that a replay needs no solver and gives the same design. `occurrence.move`, `.align` and
+  `.reparent` refuse to open a joint that holds; `edit.try`, `timeline.delete` and `file.revert_saved` name the joints a change opens.
+- **The solver** is a least-squares one over the rigid groups, at most 64 that move at once, with loops, limits and repeated equations.
+  A drag goes in steps, each a place where all joints hold within 1e-5 mm and 1e-7 rad.
+
+Open decision for the owner:
+
+- **Should an edit move jointed parts by itself?** Upstream places the parts anew at every rebuild, so a longer base takes the lid along.
+  Here the edit lands, its answer and `joint.list` name the joints it opened, and `joint.solve` closes them. An agent sees each move of a
+  part that way and can undo it on its own, but a person who only edits has to ask for the solve. Recommended: as built, with a
+  Solve Joints button in the app once joints have a place there.
+
 ## Order
 
 1. `edit.try`, history and document.
@@ -78,9 +101,9 @@ Status: `todo`, `built` (with tests), `partly` (what is missing is named), `bloc
 | `component.edit_in_place` | todo | |
 | `component.paste_from_design` | todo | |
 | `inspect.where_used` | todo | |
-| `occurrence.drag` | todo | |
-| `component.capture_position` | todo | |
-| `component.unlock` | todo | |
+| `occurrence.drag` | built | Takes the part toward a point, by a translation or by a turn, in the world, as far as its joints, limits and the grounded parts let it. Answers whether it got there, what every part of its chain did, what is left in mm and degrees, and the joints, limits and parts that hold it; `exact: true` refuses anything less. Lands as one change with one undo, where upstream's moves a picture until Capture Position. `occurrence.move`, `.align` and `.reparent` refuse what would open a joint. Left: collisions are not looked at. Needed the joint model of the section below, with `joint.create`, `.rigid_group`, `.delete`, `.list`, `.solve`. `tests/joints.test.ts`, `tests/joint-solver.test.ts`, `tests/mcp-agent-joints.test.ts`, session `parts-by-their-joints`, demo `parts-that-move` |
+| `component.capture_position` | built | Keeps a named pose of a component's placements: as they stand, from transforms given, or worked out from joint values. What the joints don't allow is refused with the joints it opens. It is a step of the design, so a reopened design has it; `component.positions` (read, own) says whether each still fits and why not, `component.apply_position` and `component.delete_position` are own ids too. Upstream's keeps what a drag left. Same tests |
+| `component.unlock` | built | Releases rigid joints named by id, or those at the placements given, or all of a component; the parts stay and the other joints are kept. Answers what was released, the groups that are left, each part's freedom before and after, and every place the component stands in. Same tests |
 | `sketch.auto_constrain_from_datum` | todo | |
 | `sketch.constrainer` | todo | |
 | `sketch.constraint.pierce` | todo | |

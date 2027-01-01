@@ -3501,8 +3501,7 @@
         "ids as well as names"
       ],
       "rejectedModes": [
-        "upstream's `item` for select.set: selection.get and the select commands are about the view",
-        "joints, until the design has them"
+        "upstream's `item` for select.set: selection.get and the select commands are about the view"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3527,12 +3526,13 @@
                 "canvas",
                 "feature",
                 "group",
-                "view"
+                "view",
+                "joint"
               ],
               "x-kind": "one-of"
             },
             "minItems": 1,
-            "maxItems": 8,
+            "maxItems": 9,
             "x-kind": "array",
             "description": "only these; default every kind. Give `text`, `kinds` or both"
           },
@@ -3619,7 +3619,8 @@
                     "canvas",
                     "feature",
                     "group",
-                    "view"
+                    "view",
+                    "joint"
                   ],
                   "x-kind": "one-of"
                 },
@@ -6395,12 +6396,332 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the same pose again after the design was closed and opened: it is kept as numbers, not worked out anew",
+        "a pose that is worked out and not applied"
+      ],
+      "rejectedModes": [
+        "transforms and values that the joints can't all have: nothing is kept, and the refusal names what stays open",
+        "another place for a grounded part",
+        "poses deeper down: each component keeps its own"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the pose's name, its component's own"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component whose own placements it is of; default the design, by id or name; \"root\" is the design itself"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "maxItems": 64,
+                      "x-kind": "array"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "a placement in it"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it is to stand in the component: a row-major 3×4, a rotation and a translation in mm"
+                }
+              },
+              "required": [
+                "occurrence",
+                "transform"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "where placements are to stand; the others follow their joints, or stay"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a joint, by its id or its name"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  },
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "x-kind": "array",
+                  "description": "as joint.list gives them, in that order: degrees and mm; null: free to follow"
+                }
+              },
+              "required": [
+                "joint",
+                "values"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "values joints are to have in it"
+          },
+          "hold": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "maxItems": 64,
+                  "x-kind": "array"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a part"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "parts that stay where they are for this call, as if grounded"
+          },
+          "apply": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: put the parts there as well; default false: the parts stay where they are"
+          },
+          "replace": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: in place of the pose of that name; default false, which refuses it"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "position": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its name"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it stands in the pose: a row-major 3×4, a rotation and a translation in mm"
+                },
+                "moved_mm": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "turned_deg": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "axis": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "transform",
+                "moved_mm",
+                "turned_deg"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the placements that stand elsewhere in it than now"
+          },
+          "applied": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the parts stand in it now"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "values"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what every joint has in it"
+          },
+          "placements": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many placements it says the place of"
+          },
+          "replaced": {
+            "type": "boolean",
+            "x-kind": "flag"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "position",
+          "component",
+          "moved",
+          "applied",
+          "values",
+          "placements",
+          "replaced"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.copies": {
       "canonicalId": "component.copies",
@@ -11269,12 +11590,243 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the parts stay where they are",
+        "one undo"
+      ],
+      "rejectedModes": [
+        "joints that are not rigid: joint.delete",
+        "rigid joints further down: name the component they are in"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component whose contents are to be released, by id or name; \"root\" is the design itself"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a joint, by its id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "these rigid joints alone"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "maxItems": 64,
+                  "x-kind": "array"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a placement in it"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the rigid joints at these placements alone; default, with no `joints` either, all of the component"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "released": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "a": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "b": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "a",
+                "b"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "kind"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the component's joints that stay"
+          },
+          "freedom": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "before": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "after": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "ways it can go now: 6 for a part nothing holds"
+                },
+                "instances": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "x-kind": "array",
+                  "description": "every place where it stands, as occurrence paths"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "before",
+                "after",
+                "instances"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the parts whose freedom changed"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "component",
+          "released",
+          "kept",
+          "freedom"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.update_links": {
       "canonicalId": "component.update_links",
@@ -25964,6 +26516,54 @@
                 "type": "integer",
                 "x-kind": "integer",
                 "description": "how many more placements there are than listed"
+              },
+              "joints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "joint": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is deleted"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it does not hold after"
+                    }
+                  },
+                  "required": [
+                    "joint",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"
               }
             },
             "required": [
@@ -25973,7 +26573,8 @@
               "conflicts",
               "requirements",
               "sketches",
-              "placements"
+              "placements",
+              "joints"
             ],
             "x-kind": "object"
           },
@@ -34507,7 +35108,7 @@
         "every occurrence placed in the design itself; what a component holds inside moves with it"
       ],
       "rejectedModes": [
-        "joints and fasteners (upstream's `joints`, `is_fastener`, `unseated_fastener`): NuoCAD has neither joints nor a library of standard parts"
+        "fasteners (upstream's `is_fastener`, `unseated_fastener`): NuoCAD has no library of standard parts"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -34552,7 +35153,16 @@
                 "dof": {
                   "type": "integer",
                   "x-kind": "integer",
-                  "description": "the ways it can still move: 6, as NuoCAD has no joints that take some"
+                  "description": "the ways it can still go where it stands: 6 for one nothing holds, fewer for one that joints guide, 0 for one that waits for another part of its chain to move, as at a dead centre; -1: not worked out, as more than 64 parts hang together"
+                },
+                "joints": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the joints at it, by id: joint.list says what they hold"
                 },
                 "nearest_neighbor": {
                   "anyOf": [
@@ -34613,6 +35223,7 @@
                 "occurrence",
                 "name",
                 "dof",
+                "joints",
                 "nearest_neighbor"
               ],
               "x-kind": "object"
@@ -39241,7 +39852,7 @@
         "a clearance, contact refined to a tolerance, pairs left alone after their first contact"
       ],
       "rejectedModes": [
-        "`joint`: NuoCAD has no joints, so a part slides along a `direction` and does not turn",
+        "`joint`: a part slides along a `direction` and does not turn; occurrence.drag moves it by its joints, inspect.interference looks there",
         "mesh bodies: listed as unchecked",
         "a proof that nothing touches between two positions: `step` sets how close they are"
       ],
@@ -41087,6 +41698,2183 @@
       "paramsSchema": null,
       "resultSchema": null,
       "authored": false
+    },
+    "joint.create": {
+      "canonicalId": "joint.create",
+      "toolName": "joint_create",
+      "method": "ops.joint.create",
+      "namespace": "joint",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "parts at any depth: the joint belongs to the deepest component that holds both, and moves that one's own placements",
+        "faces and edges by {step, role}, found again after an edit",
+        "loops",
+        "one undo, with what `bring` moved"
+      ],
+      "rejectedModes": [
+        "two places that don't meet, without `bring`: the refusal says how far they are apart",
+        "a face or an edge that no name leads to",
+        "limits that leave out where the parts stand",
+        "upstream's relations (parallel, point_on_line …), offsets, flips and expressions, and links between joints (gear, screw, cam)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "rigid",
+              "revolute",
+              "slider",
+              "cylindrical",
+              "pin_slot",
+              "planar",
+              "ball"
+            ],
+            "x-kind": "one-of",
+            "description": "what may move. rigid: nothing; revolute: turns about z; slider: slides along z; cylindrical: both; pin_slot: turns about z and slides along x; planar: slides along x and y and turns about z; ball: turns every way. Needed for a new joint"
+          },
+          "a": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "maxItems": 64,
+                    "x-kind": "array"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "the part. Not needed where `on` names something that stands on one; \"root\", or a part that holds the other side's, is the component the joint is in, which never moves for it"
+              },
+              "on": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what the joint stands on, which it follows when the geometry changes: a flat face's middle and normal, a round face's or a circle's centre and axis, a straight edge's middle and direction, a sketch or a plane (its normal and X), an axis, a point"
+              },
+              "frame": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "default [0, 0, 0]"
+                  },
+                  "z": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the joint's axis"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "its first direction"
+                  }
+                },
+                "required": [
+                  "z"
+                ],
+                "x-kind": "object",
+                "description": "a frame by its numbers, in the world, which stays where it is on the part"
+              }
+            },
+            "x-kind": "object",
+            "description": "the first part, and the place of the joint on it: its frame's z is the joint's axis"
+          },
+          "b": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "occurrence": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "maxItems": 64,
+                    "x-kind": "array"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "the part. Not needed where `on` names something that stands on one; \"root\", or a part that holds the other side's, is the component the joint is in, which never moves for it"
+              },
+              "on": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what the joint stands on, which it follows when the geometry changes: a flat face's middle and normal, a round face's or a circle's centre and axis, a straight edge's middle and direction, a sketch or a plane (its normal and X), an axis, a point"
+              },
+              "frame": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "default [0, 0, 0]"
+                  },
+                  "z": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the joint's axis"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "its first direction"
+                  }
+                },
+                "required": [
+                  "z"
+                ],
+                "x-kind": "object",
+                "description": "a frame by its numbers, in the world, which stays where it is on the part"
+              }
+            },
+            "x-kind": "object",
+            "description": "the second part. With a place of its own it must meet a's, or be brought there; without one the joint is fixed on it where the parts are now"
+          },
+          "z": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the joint's axis, in the world, in place of what side a (else b) gives"
+          },
+          "x": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the direction a pin_slot slides along and a planar joint's first one, in the world; default side a's own"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "real",
+                          "description": "from"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "real",
+                          "description": "to"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "tuple"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-kind": "nullable",
+              "description": "[from, to], degrees or mm; null for an end that is open, or for no limit"
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "x-kind": "array",
+            "description": "how far each of its values goes, in the order of `kind`: a new joint's values are 0 where the parts stand when it is made"
+          },
+          "bring": {
+            "enum": [
+              "a",
+              "b"
+            ],
+            "x-kind": "one-of",
+            "description": "the side to bring to the other, its part with it: two faces meet, two axes go the least way; what the joint leaves free stays as it is"
+          },
+          "flip": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "with `bring`: the other way round. Default false"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "its name; default its kind and a number"
+          },
+          "joint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a joint there is, by id or name, to change: its kind, limits or name, or with `a` and `b` its place"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "joint": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its id, which a rename keeps"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "kind": {
+            "enum": [
+              "rigid",
+              "revolute",
+              "slider",
+              "cylindrical",
+              "pin_slot",
+              "planar",
+              "ball"
+            ],
+            "x-kind": "one-of"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component whose placements it joins, by id: it holds wherever that one is placed"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "x-kind": "number"
+            },
+            "x-kind": "array",
+            "description": "what its values are now, degrees and mm"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the placement's id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it stands now in its component: a row-major 3×4, a rotation and a translation in mm"
+                },
+                "moved_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far its origin went"
+                },
+                "turned_deg": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "axis": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the direction it turned about, in its component"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "transform",
+                "moved_mm",
+                "turned_deg"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the placements that moved, each in every place its component stands in"
+          },
+          "freedom": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "before": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "ways it could go before: 6 for a part nothing holds, 0 for one that can't move"
+                },
+                "after": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "and now"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "before",
+                "after"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "repeated": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many of the component's joint equations say what others say already: more than before means this joint shares its work with others, as in a flat linkage"
+          },
+          "replaced": {
+            "type": "boolean",
+            "x-kind": "flag"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "joint",
+          "name",
+          "kind",
+          "component",
+          "values",
+          "moved",
+          "freedom",
+          "repeated",
+          "replaced"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "joint.delete": {
+      "canonicalId": "joint.delete",
+      "toolName": "joint_delete",
+      "method": "ops.joint.delete",
+      "namespace": "joint",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a joint, by its id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the joints"
+          },
+          "broken": {
+            "const": true,
+            "x-kind": "literal",
+            "description": "every joint that is broken, too: one whose part or face is gone"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "kind"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "left": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the joints there are still"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "deleted",
+          "left"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "joint.list": {
+      "canonicalId": "joint.list",
+      "toolName": "joint_list",
+      "method": "ops.joint.list",
+      "namespace": "joint",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "a design whose geometry changed since: the joints follow the faces they stand on, and the gap says by how much parts are off"
+      ],
+      "rejectedModes": [
+        "more than 64 parts that move at once, for what is free: -1"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "only joints of this component's placements, by id or name; \"root\" is the design itself"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a joint, by its id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only these"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only joints at these placements, by id"
+          },
+          "state": {
+            "enum": [
+              "holds",
+              "open",
+              "broken"
+            ],
+            "x-kind": "one-of",
+            "description": "only these"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "kind": {
+                  "enum": [
+                    "rigid",
+                    "revolute",
+                    "slider",
+                    "cylindrical",
+                    "pin_slot",
+                    "planar",
+                    "ball"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the component whose placements it joins"
+                },
+                "a": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "the placement it moves with; null: the component itself"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "the occurrences from the joint's component down to what it stands on"
+                    },
+                    "on": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "x-kind": "object",
+                          "description": "what it stands on, as joint.create takes it"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: a frame fixed on the part"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "name",
+                    "path",
+                    "on"
+                  ],
+                  "x-kind": "object",
+                  "description": "side a"
+                },
+                "b": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "the placement it moves with; null: the component itself"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "the occurrences from the joint's component down to what it stands on"
+                    },
+                    "on": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "x-kind": "object",
+                          "description": "what it stands on, as joint.create takes it"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: a frame fixed on the part"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "name",
+                    "path",
+                    "on"
+                  ],
+                  "x-kind": "object",
+                  "description": "side b"
+                },
+                "state": {
+                  "enum": [
+                    "holds",
+                    "open",
+                    "broken"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "open: its parts stand where it does not hold or past its limits, as after an edit; broken: a part or what it stands on is gone"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "with open and broken"
+                },
+                "gap": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "mm": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "deg": {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  },
+                  "required": [
+                    "mm",
+                    "deg"
+                  ],
+                  "x-kind": "object",
+                  "description": "how far its two frames are apart, in what the joint holds"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "turn, slide, slide_x or slide_y"
+                      },
+                      "value": {
+                        "type": "number",
+                        "x-kind": "number",
+                        "description": "0 where the parts stood when the joint was made"
+                      },
+                      "unit": {
+                        "enum": [
+                          "deg",
+                          "mm"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "limits": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "x-kind": "array"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      },
+                      "at_limit": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "from",
+                              "to"
+                            ],
+                            "x-kind": "one-of"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value",
+                      "unit",
+                      "limits",
+                      "at_limit"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                },
+                "axis": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "origin": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    "z": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    "x": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    }
+                  },
+                  "required": [
+                    "origin",
+                    "z",
+                    "x"
+                  ],
+                  "x-kind": "object",
+                  "description": "the joint's frame on side a, in its component's coordinates"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "kind",
+                "component",
+                "a",
+                "b",
+                "state",
+                "values"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "total": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "all joints of the design"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "free": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many ways it can go where it stands: 6 for a part nothing holds. Limits are not counted"
+                },
+                "held": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "grounded",
+                        "mirrored",
+                        "component"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "why it stays: a mirror follows its source; component: a rigid joint holds it to the component itself"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "group": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placements that rigid joints hold to it"
+                }
+              },
+              "required": [
+                "component",
+                "occurrence",
+                "name",
+                "free",
+                "held",
+                "group"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the parts at these joints"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "free": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many ways all its parts together can go"
+                },
+                "repeated": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "joint equations that say what others say already"
+                },
+                "floating": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "x-kind": "array",
+                  "description": "chains of parts joined to nothing that stays: each goes anywhere as one"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "free",
+                "repeated",
+                "floating"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "joints",
+          "total",
+          "parts",
+          "components"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "joint.rigid_group": {
+      "canonicalId": "joint.rigid_group",
+      "toolName": "joint_rigid_group",
+      "method": "ops.joint.rigidGroup",
+      "namespace": "joint",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "component.unlock, which releases them"
+      ],
+      "rejectedModes": [
+        "placements of different components: joint.create joins those"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "maxItems": 64,
+                  "x-kind": "array"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a placement"
+            },
+            "minItems": 2,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the placements, all in one component; the first is joined to each of the others"
+          }
+        },
+        "required": [
+          "occurrences"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "a",
+                "b"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the rigid joints made"
+          },
+          "already": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "placements that were held to the others before"
+          },
+          "freedom": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "before": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "ways it could go before: 6 for a part nothing holds, 0 for one that can't move"
+                },
+                "after": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "and now"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "before",
+                "after"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "component",
+          "joints",
+          "already",
+          "freedom"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "joint.solve": {
+      "canonicalId": "joint.solve",
+      "toolName": "joint_solve",
+      "method": "ops.joint.solve",
+      "namespace": "joint",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "loops",
+        "limits",
+        "all or nothing, and one undo",
+        "what stands already changes nothing"
+      ],
+      "rejectedModes": [
+        "values that the joints can't all have: the refusal names those that stay open",
+        "more than 64 parts that move at once"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "only the joints of this component; default all, the deepest first, by id or name; \"root\" is the design itself"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a joint, by its id or its name"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  },
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "x-kind": "array",
+                  "description": "as joint.list gives them, in that order: degrees and mm; null: free to follow"
+                }
+              },
+              "required": [
+                "joint",
+                "values"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "values that joints are to have; the others follow. An angle goes the short way to its value"
+          },
+          "hold": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "maxItems": 64,
+                  "x-kind": "array"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a part"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "parts that stay where they are for this call, as if grounded"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the placement's id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it stands now in its component: a row-major 3×4, a rotation and a translation in mm"
+                },
+                "moved_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far its origin went"
+                },
+                "turned_deg": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "axis": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the direction it turned about, in its component"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "transform",
+                "moved_mm",
+                "turned_deg"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the placements that moved, each in every place its component stands in"
+          },
+          "stayed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the parts that stood still for a chain that is joined to nothing grounded"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "state": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "state",
+                "values"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "unsolved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "state": {
+                  "enum": [
+                    "open",
+                    "broken"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "gap": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "mm": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "deg": {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  },
+                  "required": [
+                    "mm",
+                    "deg"
+                  ],
+                  "x-kind": "object",
+                  "description": "how far its two frames are apart, in what the joint holds"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "state",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "joints that are left out because they are broken"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "moved",
+          "stayed",
+          "joints",
+          "unsolved"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "material.assign": {
       "canonicalId": "material.assign",
@@ -44079,7 +46867,8 @@
         "a mirrored placement, which follows its source",
         "a target on what moves",
         "two placements of one shared child",
-        "capture: false and joint origins: NuoCAD has no moves that wait and no joints"
+        "a motion that would open a joint that holds, without keep_joints: false",
+        "capture: false and joint origins: NuoCAD has no moves that wait, and joints stand on what the sides name"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -45252,6 +48041,11 @@
             "type": "boolean",
             "x-kind": "flag",
             "description": "true: move a grounded placement too; default false"
+          },
+          "keep_joints": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: move it also where that opens joints that hold, which joint.solve closes again; default true, which refuses such a move"
           }
         },
         "required": [
@@ -45696,12 +48490,522 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a part without joints, which goes all the way",
+        "a mechanism with loops: each step on the way is a place where every joint holds",
+        "`hold` for a part of a free chain that is to stay, so that the rest turns about it",
+        "one undo for all that moved"
+      ],
+      "rejectedModes": [
+        "a grounded part, and one that rigid joints hold to one",
+        "a chain with an open or broken joint: joint.solve first",
+        "collisions, which it does not look at: inspect.interference does",
+        "more than 64 parts that move at once"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 64,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the part; its path where what it is in stands in several places"
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "a point on the part, for `to`, in the world, mm"
+          },
+          "to": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "where that point is to go; the part may turn on the way there, in the world, mm"
+          },
+          "translate": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "instead: how far the whole part is to go, without turning, mm in the world"
+          },
+          "rotate": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a point of the line, in the world, mm"
+              },
+              "axis": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "its direction"
+              },
+              "angle": {
+                "type": "number",
+                "x-kind": "real",
+                "description": "degrees, right-handed; more than a full turn is one"
+              }
+            },
+            "required": [
+              "origin",
+              "axis",
+              "angle"
+            ],
+            "x-kind": "object",
+            "description": "instead: a turn about a line of the world"
+          },
+          "hold": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "maxItems": 64,
+                  "x-kind": "array"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a part"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "parts that stay where they are for this call, as if grounded"
+          },
+          "exact": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: refuse, and move nothing, where the part can't get there; default false: go as near as it can"
+          }
+        },
+        "required": [
+          "occurrence"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "occurrence": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "reached": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether it is where it was asked to go"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the placement's id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it stands now in its component: a row-major 3×4, a rotation and a translation in mm"
+                },
+                "moved_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far its origin went"
+                },
+                "turned_deg": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "axis": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the direction it turned about, in its component"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "transform",
+                "moved_mm",
+                "turned_deg"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the placements that moved, each in every place its component stands in"
+          },
+          "actual": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "moved_mm": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "turned_deg": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "axis": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "point": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "where the point given is now"
+              }
+            },
+            "required": [
+              "moved_mm",
+              "turned_deg"
+            ],
+            "x-kind": "object",
+            "description": "what the part itself did, in the world"
+          },
+          "left": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "how far the point, or the part's origin, is from where it was to go"
+              },
+              "deg": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "and how much of a turn is missing; 0 with `to`"
+              }
+            },
+            "required": [
+              "mm",
+              "deg"
+            ],
+            "x-kind": "object"
+          },
+          "held_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "joint": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "limit": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "at": {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        "limits": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "x-kind": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "x-kind": "nullable"
+                          },
+                          "x-kind": "array"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "at",
+                        "limits"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the value whose end it stands at, where that is why"
+                }
+              },
+              "required": [
+                "joint",
+                "name",
+                "kind",
+                "limit"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "where it was not reached: the joints that keep it from going on, the strongest first"
+          },
+          "fixed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "grounded, mirrored or held"
+                }
+              },
+              "required": [
+                "occurrence",
+                "name",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the parts of its chain that stay"
+          },
+          "as_one": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: its chain is joined to nothing that stays, and went as one, as it was"
+          },
+          "also_moves": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "x-kind": "array"
+            },
+            "x-kind": "array",
+            "description": "further placements of the component it is in, where it moved as well"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "occurrence",
+          "name",
+          "reached",
+          "moved",
+          "actual",
+          "left",
+          "held_by",
+          "fixed",
+          "as_one",
+          "also_moves"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "occurrence.enable": {
       "canonicalId": "occurrence.enable",
@@ -45779,8 +49083,8 @@
         "move_grounded"
       ],
       "rejectedModes": [
-        "capture: false (Capture Position is not ported: every move is captured)",
-        "keep_joints (joints are not ported)",
+        "capture: false (every move is kept: nothing waits for Capture Position)",
+        "a move that would open a joint that holds, without keep_joints: false",
         "until_contact (waits for a swept-volume check)",
         "length expressions in translate and origin (numbers only)",
         "a mirror placement (it follows its source)"
@@ -46028,8 +49332,8 @@
             "description": "move a grounded occurrence (default false: refused)"
           },
           "keep_joints": {
-            "const": false,
-            "description": "false, the default; true is refused (joints are not ported)"
+            "type": "boolean",
+            "description": "false: move it also where that opens joints that hold, which joint.solve closes again; default true, which refuses such a move (occurrence.drag moves a part as its joints let it)"
           },
           "until_contact": {
             "not": {},
@@ -86875,6 +90179,54 @@
                 "type": "integer",
                 "x-kind": "integer",
                 "description": "how many more placements there are than listed"
+              },
+              "joints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "joint": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is deleted"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it does not hold after"
+                    }
+                  },
+                  "required": [
+                    "joint",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"
               }
             },
             "required": [
@@ -86884,7 +90236,8 @@
               "conflicts",
               "requirements",
               "sketches",
-              "placements"
+              "placements",
+              "joints"
             ],
             "x-kind": "object"
           }
@@ -87921,6 +91274,54 @@
                 "type": "integer",
                 "x-kind": "integer",
                 "description": "how many more placements there are than listed"
+              },
+              "joints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "joint": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is deleted"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it does not hold after"
+                    }
+                  },
+                  "required": [
+                    "joint",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"
               }
             },
             "required": [
@@ -87930,7 +91331,8 @@
               "conflicts",
               "requirements",
               "sketches",
-              "placements"
+              "placements",
+              "joints"
             ],
             "x-kind": "object"
           }
@@ -89752,6 +93154,54 @@
                 "type": "integer",
                 "x-kind": "integer",
                 "description": "how many more placements there are than listed"
+              },
+              "joints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "joint": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is deleted"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it does not hold after"
+                    }
+                  },
+                  "required": [
+                    "joint",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"
               }
             },
             "required": [
@@ -89761,7 +93211,8 @@
               "conflicts",
               "requirements",
               "sketches",
-              "placements"
+              "placements",
+              "joints"
             ],
             "x-kind": "object"
           }
