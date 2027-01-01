@@ -336,6 +336,22 @@ describe("what a review of the free-form constraints found", () => {
     expect([k.a, k.b].sort()).toEqual([owner, s].sort());
   });
 
+  // Value: the same where the line is joined to the spline at one end, which is where the Tangent is held, and only lies on it
+  // at the other; fails_when=two candidate ends leave the Tangent with the piece that lost the joint.
+  it.each(["trim", "break"] as const)("a %s leaves the Tangent at the joint, and nothing moves", (how) => {
+    const ops = open(), s = control(ops, [[0, 0], [10, 20], [30, 24], [50, -10]]), on = (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points[0]!;
+    const l = must(ops.sketch.line({ points: [[43, 2], on] as never, infer: false }, meta(ops, "a chord"))).created!.curves[0]!;
+    for (const x of [15, 25]) line(ops, [x, -40], [x, 60]);
+    const ends = () => { const c = curve(ops, l) as Extract<SketchCurve, { type: "line" }>; return [at(ops, c.start), at(ops, c.end)] as const; };
+    must(ops.sketch.constraintCoincident({ a: (curve(ops, l) as Extract<SketchCurve, { type: "line" }>).start, b: s }, meta(ops, "its start on the spline")));
+    must(ops.sketch.constraintTangent({ a: l, b: s }, meta(ops, "tangent at the joint")));
+    const [p, q] = ends(), mid: [number, number] = [20, p[1] + ((20 - p[0]) / (q[0] - p[0])) * (q[1] - p[1])], before = (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points.map((i) => at(ops, i));
+    must(how === "trim" ? ops.sketch.trim({ curve: l, at: mid }, meta(ops, "cut")) : ops.sketch.break({ curve: l, at: mid } as never, meta(ops, "cut")));
+    (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points.forEach((i, n) => expect(gap(at(ops, i), before[n]!)).toBeLessThan(1e-5));
+    const k = view(ops).constraints.find((c) => c.kind.kind === "tangent")!.kind as { a: string; b: string }, piece = curve(ops, k.a === s ? k.b : k.a) as Extract<SketchCurve, { type: "line" }>;
+    expect(Math.min(gap(at(ops, piece.start), before[0]!), gap(at(ops, piece.end), before[0]!))).toBeLessThan(1e-5);
+  });
+
   // Value: protects=Curvature at ends one Coincident ties while the other ends are joined through a third point.
   it("holds Curvature at the ends tied directly", () => {
     const ops = open(), a = control(ops, [[1, 0], [6, 12], [26, 14], [31, 0]]), b = control(ops, [[1, 0], [5, -9], [23, -12], [31, 0]]);

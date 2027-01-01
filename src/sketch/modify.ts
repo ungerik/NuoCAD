@@ -8,10 +8,10 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { constraintError } from "./constraint-error.js";
+import { constraintError, meeting } from "./constraint-error.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
-import { ownPoints } from "./spline.js";
+import { smoothEnd } from "./spline.js";
 import { freePolyline } from "./profiles-freeform.js";
 import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
@@ -84,13 +84,17 @@ function around(cuts: readonly Cut[], full: boolean, tq: number): Cut[] {
 
 /** Holds new end `p` where `by` cut: coincident with `by`'s end there, else on `by` (upstream pin). */
 function pin(m: SketchModel, p: string, by: string): void {
+  tieTo(m, p, by);
+  letTouch(m, p, by);
+}
+
+function tieTo(m: SketchModel, p: string, by: string): void {
   const at = pointById(m, p).pos;
   const e = endsOf(curveById(m, by)).find((q) => dist(pointById(m, q).pos, at) < CUT_TOL);
   if (e !== undefined) {
     if (e === p) return;
     addConstraint(m, { kind: "coincident", a: p, b: e });
   } else addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
-  letTouch(m, p, by);
 }
 
 /** How far a Tangent misses at a cut that lies where it touches, in mm and as a share of the cut curve's size, whichever is less:
@@ -202,9 +206,13 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
   for (const k of m.constraints) {
     if ((k.kind.kind !== "tangent" && k.kind.kind !== "smooth") || (k.kind.a !== id && k.kind.b !== id)) continue;
     const o = curveById(m, k.kind.a === id ? k.kind.b : k.kind.a);
-    // An end held on a spline or an ellipse, or at one of its own points, is where the Tangent is held, too.
-    const held = o.type === "spline" || o.type === "ellipse" ? m.constraints.flatMap((q) => (!q.driven && q.kind.kind === "point_on_curve" && q.kind.curve === o.id ? [q.kind.point] : [])) : [];
-    const oe = [...endsOf(o), ...ownPoints(o), ...held].map(root);
+    // With a spline or an ellipse it is held at one of several places, an end held on the curve among them.
+    if (o.type === "spline" || o.type === "ellipse") {
+      const met = k.kind.kind === "smooth" ? smoothEnd(m, c, o) : meeting(m, c, o), end = met && [c.start, c.end].find((p) => p === met.a);
+      if (end) out.push([k.id, end]);
+      continue;
+    }
+    const oe = endsOf(o).map(root);
     const atStart = oe.includes(root(c.start)), atEnd = oe.includes(root(c.end));
     if (atStart !== atEnd) out.push([k.id, atStart ? c.start : c.end]);
   }
@@ -280,7 +288,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const tangencies = endpointTangencies(m, id);
   const ts = b.map((k) => k.t);
   const { pieces, points } = splitAt(m, id, ts);
-  points.forEach((p, i) => pin(m, p, b[i]!.by));
+  points.forEach((p, i) => tieTo(m, p, b[i]!.by));
   const k = full ? (tq > ts[0]! && tq < ts[1]! ? 0 : 1) : ts.filter((t) => t < tq).length;
   let gone = pieces[k]!;
   if (gone === id) {
@@ -300,7 +308,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
     m.constraints = m.constraints.map((k) => (witnesses.has(k.id) && k.kind.kind === "point_line_distance" ? { ...k, kind: { ...k.kind, point: start } } : k));
   }
   removeCurve(m, gone);
-  // The piece that kept the id, and with it the Tangent, may be another than when its end was held.
+  // Only now is it settled which piece each Tangent names.
   points.forEach((p, i) => { if (m.points.some((q) => q.id === p)) letTouch(m, p, b[i]!.by); });
   renameStrayOwnPoints(m, id);
   recordSplit(m, id, keep);
