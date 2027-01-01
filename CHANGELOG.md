@@ -147,7 +147,6 @@ This is no port iteration, so it names no solidcraft commit. NuoCAD itself does 
   before.
 - `release.yml` is for tags pushed by hand and for trials. A trial now runs its checks over several machines instead of one.
 
-
 ## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
 
 This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named
