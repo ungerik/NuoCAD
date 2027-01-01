@@ -52,7 +52,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 187 definitions (98 `read-only`, 9 `file-io`, and 80 `mutating`, backing 169 `"registry": true` overlay entries);
+now holds 211 definitions (107 `read-only`, 9 `file-io`, and 95 `mutating`, backing 188 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -70,7 +70,9 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 `component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
 new body (2026-12-25), `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step (2026-12-20), and
-`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step (2026-12-28)): ids
+`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step (2026-12-28), and the sketch commands that
+take as a parameter what upstream has a command for each of, `sketch.line_type`, `sketch.circle.tangent`, `sketch.slot.arc`,
+`sketch.spline.edit` and `sketch.group.edit` (2027-01-01)): ids
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,

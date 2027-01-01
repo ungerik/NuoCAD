@@ -1,5 +1,5 @@
 // The names of the files components go into on their own (component.extract without a `path`), as upstream names part files:
-// crates/engine/src/cmd/split_files.rs (file_stem, and split_all's numbering) and file/split_step.rs (sanitize_stem) at
+// crates/engine/src/cmd/split_files.rs (file_stem, and split_all's numbering) and file_split_step.rs (sanitize_stem) at
 // ca999a7d371d45aae4e5380d6d927442a1d949fd, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md. Shared by
 // the command and the server that writes the files, and free of anything of Node's.
 

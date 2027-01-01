@@ -46,7 +46,11 @@ describe("the overlay's paramsSchema", () => {
   // (TODOS "Continue the UI port" (1)); fails_when=a package ports a sketch command without authoring its schema;
   // why_new=176 of 183 entries were drafts; seam=none; no_claim=commands outside the sketch namespace.
   it("exists for every ported sketch command", () => {
-    const ported = LEDGER.units.filter((u) => u.kind === "command" && u.id.startsWith("sketch.") && (u.status === "ported" || u.status === "reconciled")).map((u) => u.id);
+    // One that another command does (its target names that one) is described there: in the overlay or, one of NuoCAD's own, which
+    // the overlay leaves out, in the registry.
+    const upstream = new Set(LEDGER.units.map((u) => u.id));
+    const doneBy = (u: { id: string; target?: string | null }): string => /#([a-z_]+(?:\.[a-z_0-9]+)+)$/.exec(u.target ?? "")?.[1] ?? u.id;
+    const ported = LEDGER.units.filter((u) => u.kind === "command" && u.id.startsWith("sketch.") && (u.status === "ported" || u.status === "reconciled")).map(doneBy).filter((id) => upstream.has(id) || !REGISTRY.has(id));
     expect(ported.length).toBeGreaterThan(40);
     expect(ported.filter((id) => !OVERLAY.entries[id]?.paramsSchema)).toEqual([]);
     // gen-catalogue.ts keeps authored entries, and writes a registry command's from its definition (src/ops/commands/).

@@ -5,8 +5,8 @@
 // the link (what it refers to) and the geometry it produced; resolving a reference against the design is the ops layer's
 // (src/ops/projectedGeometry.ts), which hands the geometry here. Linked points are fixed and linked circles keep their radius
 // (kernel/sketch/src/solidcraft_adapter.rs), so the solver treats them as constants; they bound profiles and take constraints and
-// dimensions like any curve. Upstream's conics, ellipses, splines, 3D wires and text are not ported: a source that gives
-// one is refused before it gets here.
+// dimensions like any curve. Upstream's conics, ellipses, splines and 3D wires are not ported: a source that gives
+// one is refused before it gets here. A text (text.ts) holds its outlines by a link too, one that reads nothing of the design.
 
 import type { Vec2, Vec3 } from "../kernel/types.js";
 import { placeLinkedWires, wireById, wirePolyline, wiresOf, type SketchWire } from "./wire.js";

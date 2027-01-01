@@ -4,6 +4,55 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: agents can do what the windows do (2027-01-01)
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
+`docs/plans/2027-01-01-shared-agent-operations.md` lists 95 of solidcraft's commands with the call that does each, the test that shows it
+and what differs. Most are for agents so far; the wedge has a dialog too.
+
+### Added
+
+- **Features as something an agent can read, change and carry.** `timeline.inspect` shows every value of a feature with its formula,
+  what it builds on and what builds on it. `timeline.edit` changes values or whole definitions of several features as one step.
+  `timeline.export_script` gives features as a recipe, and `timeline.paste` lands it again, moved, on other faces or in another design.
+- **Agents can rename features and bodies** (`timeline.rename`, `body.rename`), several at once.
+- **Agents can turn a camera step by step.** `view.navigate` starts at a standard view or a given camera, orbits, pans, zooms, levels and
+  fits, and gives the camera it ends at. Your own view stays where it is until `view.apply`.
+- **Pictures in the style that shows the point.** `screenshot` draws wireframe, hidden edges and the other styles solidcraft has, fades or
+  leaves out parts, and shows planes, axes, points and sketches. None of it changes the design or what you see.
+- **Five more ways to judge a shape**, as numbers with the faces they are of, and as colours in a picture: which kind of surface each face
+  is, what overhangs when it is printed, which component is which, the control points of a surface, and how curves bend along their length
+  (`inspect.surface_types`, `inspect.overhang`, `inspect.colored_components`, `inspect.control_net`, `inspect.curvature_comb`).
+- **Files for printers and other programs.** `file.save_mesh` also writes OBJ and GLB, text STL, a component as one 3MF object of
+  several parts, and lays the face you name on the print bed.
+- **Wedges** (`solid.wedge`), with a dialog beside Box: a box whose far side is drawn in to a smaller face or an edge.
+- **A corner cut off** (`solid.vertex_chamfer`), by one distance or three.
+- **A face pulled straight out.** With `sides: "straight"`, `solid.offset_face` gives the face new walls along its normal instead of
+  letting its neighbours run on.
+- **A rounding becomes a bevel, or the other way** (`solid.convert_blend`), and what was built on its faces stays.
+- **Text in sketches** (`sketch.text`), in one font, to emboss, engrave or cut. It may hold the value of a parameter and changes with it.
+- **Circles that touch two or three curves, curved slots, and rectangles from the middle of a side** (`sketch.circle.tangent`,
+  `sketch.slot.arc`, `sketch.rectangle.edge_center`). Where several circles fit, the answer lists them all.
+- **Centre lines and lines without an end** (`sketch.line_type`, and `infinite` of `sketch.construction_line`).
+- **Splines can be worked on after they are drawn** (`sketch.spline.edit`): put a point in, run on past an end, take one out, show the
+  control polygon. Control point splines can have degree 5.
+- **Sketch curves can be copied, cut and pasted** (`sketch.copy`, `sketch.paste`) within a sketch, to another one or to another design,
+  with the constraints, dimensions and formulas among them. The answer names what had to stay behind.
+- **A smooth 3D curve between two others** (`sketch.blend_curve`), which follows them when they change.
+- **A group's name, scale and curves can be changed** without ungrouping it (`sketch.group.edit`), and an offset can be let go of the
+  curve it was made from (`sketch.offset.break`).
+- **Sketches move into the part they belong to.** `component.move_features` with `to_parts` takes each sketch on a part's face into that
+  part, where it stays on the face.
+- **A whole assembly into files.** `component.extract` takes one component, several or all, names the files after them and links them.
+  Either all files are written or none.
+- **One placement back into a saved position** (`component.apply_position` with `occurrences`), and the rest stays.
+- **Commands as TypeScript** (`describe_command` with `as: "typescript"`): a compiler then finds a wrong name or value in a script
+  before the design does.
+
+### Fixed
+
+- **An extract sent a second time writes a lost file again** for every component it took, and never over one that changed since.
+
 ## v0.26.0 (2027-01-02): agents can try a change before they make it
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan

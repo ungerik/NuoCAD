@@ -29,7 +29,7 @@ export function agentClient() {
   const revision = async () => (await good("get_state"))["revision"] as number;
   const asked = async (id: string, params: Said) => ({ id, params, intent: id, expected_revision: await revision() });
   return {
-    runtime, ctx, call, good, bad, revision,
+    runtime, ctx, tools, call, good, bad, revision,
     run: async (id: string, params: Said = {}) => good("execute", await asked(id, params)),
     refused: async (id: string, params: Said = {}) => bad("execute", await asked(id, params)),
     read: async (id: string, params: Said = {}) => (await good("read", { id, params }))["value"] as Said,
