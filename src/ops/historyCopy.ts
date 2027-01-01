@@ -86,6 +86,9 @@ export function firstNamed(v: unknown, ids: ReadonlySet<string>, beside?: Readon
   return undefined;
 }
 
+/** A step id as a design mints them: a recipe written by hand may call a step anything, also what a value is called. */
+const STEP_ID = new RegExp(`^(?:${STEP_IDS_IN.source})$`);
+
 function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names: boolean): unknown {
   if (typeof v === "string") {
     if (v === ROOT_COMPONENT && key !== null && COMPONENT_PARAMS.has(key)) return m.root;
@@ -99,7 +102,7 @@ function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names:
   }
   if (v === null || typeof v !== "object") return v;
   // What a step settled for others is kept by their ids (component.move_features' sketch_frames).
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [m.ids.get(k) ?? k, mapped(x, m, k, false, names)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [STEP_ID.test(k) ? (m.ids.get(k) ?? k) : k, mapped(x, m, k, false, names)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */

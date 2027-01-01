@@ -8,7 +8,7 @@
 // curve ids, picked faces and targets mean in the copy what they meant in the original.
 
 import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
-import { cross, dist3 } from "../../geom/vec3.js";
+import { dist3 } from "../../geom/vec3.js";
 import type { Frame, Vec3 } from "../../kernel/types.js";
 import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
 import { canonical } from "../../util/json.js";
@@ -28,7 +28,7 @@ import { extensionSchema } from "../paramops.js";
 import { isPrimitive, placeKey } from "../primitives.js";
 import { namesBody } from "../replay.js";
 import { makerStep, PLACE_MARK } from "../roles.js";
-import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "../sketchplane.js";
+import { faceFrame, flipAxis, flipFrame, parseFacePlane, resolveFrame } from "../sketchplane.js";
 import { wiresOf } from "../../sketch/wire.js";
 import { featureByKey, featuresOf, groupOf, usedBy, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
@@ -156,12 +156,12 @@ export const FOLLOWS = /^(solid\.(extrude|fillet|chamfer|vertex_chamfer|offset_f
 
 /** Among them, the values that name a place of the world or a way through it all the same: they are taken along. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
-  "solid.extrude": ["to", "to.point"], "solid.thread": ["from"], "surface.patch": ["points.*"], "surface.extend": ["up_to.origin"],
+  "solid.extrude": ["to", "to.point"], "solid.hole": ["to", "to.point"], "solid.thread": ["from"], "surface.patch": ["points.*"], "surface.extend": ["up_to.origin"],
   "surface.blend": ["seam.*"], "surface.fillet": ["a.point", "b.point"], "surface.chamfer": ["a.point", "b.point"],
 };
 const WAYS: Readonly<Record<string, readonly string[]>> = {
   "solid.pattern.rectangular": ["dir1", "dir2"], "solid.sweep": ["orientation", "orientation.direction"], "surface.sweep": ["orientation"],
-  "solid.rib": ["pull"], "solid.web": ["pull"], "surface.extend": ["up_to.normal"],
+  "solid.hole": ["direction"], "solid.rib": ["pull"], "solid.web": ["pull"], "surface.extend": ["up_to.normal"],
 };
 const AXES: Readonly<Record<string, Vec3>> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 
@@ -187,7 +187,8 @@ const ON_FACE = /^solid\.(emboss|engrave)$/;
  *  `own` made on a body that stays goes along with that step. */
 function heldOutside(command: string, params: Readonly<Record<string, unknown>>, own: ReadonlySet<string>, ids: ReadonlySet<string>, bodies: ReadonlySet<string>): boolean {
   const held = (v: unknown, body: boolean): boolean => {
-    if (typeof v === "string") return (body && bodies.has(v)) || (firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined);
+    // What a sketch's own steps call `a` and `b` is no body.
+    if (typeof v === "string") return (body && !command.startsWith("sketch.") && bodies.has(v)) || (firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined);
     if (Array.isArray(v)) return v.some((x) => held(x, body));
     if (v === null || typeof v !== "object") return false;
     if ("step" in v && ("role" in v || "index" in v)) return firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined;
@@ -318,7 +319,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const at = (intent: string): { intent: string; operationId: string; at: string } => ({ intent, operationId: next(intent).operationId, at: h.stamp() });
     const op = (command: string, params: Record<string, unknown>, intent: string): Entry => ({ kind: "op", stepId: h.mintStep(), command, params: json(params), ...at(intent) }) as Entry;
     const entries: Entry[] = added.map((q) => op("parameters.add", { name: renamed.get(q.name) ?? q.name, expression: rename(q.expression), ...(q.unit ? { unit: q.unit } : {}), ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${renamed.get(q.name) ?? q.name}`));
-    const fallback: string[] = [], elsewhere: string[] = [], loose: string[] = [], holes: { step: string; position: unknown }[] = [];
+    const fallback: string[] = [], elsewhere: string[] = [], loose: string[] = [], holes: { step: string; values: Record<string, unknown> }[] = [];
     for (const s of recipe.steps) {
       const c = copiedStep({ stepId: s.step, command: s.command, params: s.params, intent: s.intent ?? meta.intent, ...(s.decided ? { decided: s.decided as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(s.local !== undefined ? { local: s.local } : {}) }, ROOT_COMPONENT, map);
       let params: Record<string, unknown> = { ...c.params };
@@ -343,6 +344,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           delete params["flip"];
           decided = undefined;
         } else if (sketch) {
+          elsewhere.push(s.step);
           // On a face that is copied with it the copy follows that, where the face gives it the very place it is to have: the
           // origin of a face's sketch is below the design's, so a shift along the face would leave the curves behind. That is
           // so only where the face goes the same way: it is in the sketch's own component, and the sketch is read there.
@@ -360,8 +362,9 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           params[key] = moved(params[key] ?? [0, 0, 0]);
         } else if (s.command === "solid.hole" && params["sketch"] !== undefined) {
           // On the points of a sketch it goes where that does, through the bodies it names or finds there.
-          if (!own.has(String(s.params["sketch"]))) fallback.push(s.step);
-        } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, position: moved(params["position"]) });
+          if (own.has(String(s.params["sketch"]))) params = carriedValues(s.command, params, by, !shift)!;
+          else fallback.push(s.step);
+        } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, values: { ...carriedValues(s.command, params, by, false), position: moved(params["position"]) } });
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, copied, used, usedBodies)) fallback.push(s.step);
         else {
           const carried = carriedValues(s.command, params, by, !shift);
@@ -378,14 +381,18 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     if (fallback.length) return stands(fallback[0]!);
     for (const d of recipe.driven) entries.push(op("parameters.name_driven", { sketch: ids.get(d.sketch)!, constraint: d.constraint, name: renamed.get(d.name) ?? d.name }, `Parameter ${renamed.get(d.name) ?? d.name}`));
     const asleep = recipe.steps.filter((s) => s.suppressed).map((s) => ids.get(s.step)!);
-    if (asleep.length) entries.push(op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original"));
     const landed = h.landEntries(entries);
     if (!landed.ok) return landed;
-    // Only now that it is drawn does one this design never had say whether it holds 3D curves.
+    // Only now that it is drawn, and before it is suppressed, does a sketch say whether it holds 3D curves: this design may
+    // have another one of its id, or none.
     const inSpace = elsewhere.find((s) => { const sk = h.now().state.sketches.get(ids.get(s)!); return sk !== undefined && wiresOf(sk.model).length > 0; });
     if (inSpace !== undefined) return stands(inSpace);
+    if (asleep.length) {
+      const done = h.landEntries([op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original")]);
+      if (!done.ok) return done;
+    }
     for (const x of holes) {
-      const r = h.amend(x.step, { position: x.position }, next("Moved with the copies"));
+      const r = h.amend(x.step, x.values["to"] === undefined ? { position: x.values["position"] } : { position: x.values["position"], to: x.values["to"] }, next("Moved with the copies"));
       if (!r.ok) return r;
     }
     const copies = new Set(recipe.steps.map((s) => ids.get(s.step)!));
@@ -417,10 +424,8 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
 function freePlane(params: Readonly<Record<string, unknown>>): Frame | null {
   const { plane, flip } = params;
   if (plane === null || typeof plane !== "object" || (flip !== undefined && typeof flip !== "boolean" && !/^[xy]$/i.test(String(flip)))) return null;
-  const { origin, x_dir, y_dir } = plane as Record<string, unknown>, [o, x, y] = [origin, x_dir, y_dir].map(vectorOf);
-  if (!o || !x || !y) return null;
-  const f = { origin: o, xDir: x, yDir: y, normal: cross(x, y) }, axis = flipAxis(flip, f);
-  return axis ? flipFrame(f, axis === "y") : f;
+  const f = resolveFrame(plane), axis = f && flipAxis(flip, f);
+  return f && axis ? flipFrame(f, axis === "y") : f;
 }
 
 /** The body names a step gives. */

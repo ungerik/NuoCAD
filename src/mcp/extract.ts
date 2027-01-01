@@ -140,8 +140,8 @@ export function extractor(): (ctx: ToolContext, given: Record<string, unknown>, 
     const plan = await planned(ctx, checked.value as ExtractParams, target, own);
     if ("error" in plan) {
       // A late call hears that first, with what has changed: the plan was made for a design it does not know. What asks for it
-      // names no component there is, so that it changes nothing whatever design is open by then.
-      const stale = meta.expectedRevision !== before.value.revision ? await ctx.mutate({ op: "execute", id: EXTRACT, params: { component: `no component ${meta.operationId}`.slice(0, 200) } }, meta) : null;
+      // changes a step that no design has, so that nothing happens whatever is open by then.
+      const stale = meta.expectedRevision !== before.value.revision ? await ctx.mutate({ op: "amend", stepId: `none-${crypto.randomUUID()}`, params: {} }, meta) : null;
       return refusal(stale && !stale.ok && stale.error.code === "Conflict" ? stale.error : plan.error);
     }
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: plan.params }, meta);

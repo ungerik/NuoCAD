@@ -11865,16 +11865,20 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
   const counts = new Map<string, number>();
   const out = new Map<string, string>();
   // A name one was given is not counted on to another.
-  const given = new Set([...(folded.labels ?? [])].filter(([id]) => !deleted?.has(id) && (!folded.retracted.has(id) || folded.suppressed?.has(id))).map(([, name]) => name.toLowerCase()));
-  for (const s of folded.steps) {
-    // A suppressed feature keeps its name and its number: it is still in the timeline.
-    if (((folded.retracted.has(s.stepId) || retracted?.has(s.stepId)) && !folded.suppressed?.has(s.stepId)) || deleted?.has(s.stepId)) continue;
+  const given = new Set<string>(), named = new Map<string, string>();
+  // A suppressed feature keeps its name and its number: it is still in the timeline.
+  const steps = folded.steps.filter((s) => !(((folded.retracted.has(s.stepId) || retracted?.has(s.stepId)) && !folded.suppressed?.has(s.stepId)) || deleted?.has(s.stepId)));
+  for (const s of steps) {
+    const name = (s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : folded.labels?.get(s.stepId);
+    if (name !== undefined) named.set(s.stepId, name), given.add(name.toLowerCase());
+  }
+  for (const s of steps) {
     const kind = FEATURE_KIND_NAMES[s.namedAs ?? s.command];
     if (!kind) continue;
     let n = (counts.get(kind) ?? 0) + 1;
-    while (!folded.labels?.has(s.stepId) && given.has(`${kind}${n}`.toLowerCase())) n++;
+    while (!named.has(s.stepId) && given.has(`${kind}${n}`.toLowerCase())) n++;
     counts.set(kind, n);
-    out.set(s.stepId, (s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : (folded.labels?.get(s.stepId) ?? `${kind}${n}`));
+    out.set(s.stepId, named.get(s.stepId) ?? `${kind}${n}`);
   }
   return out;
 }

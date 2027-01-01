@@ -171,6 +171,8 @@ describe("placements put back", () => {
     const back = (await a.run("component.apply_position", { name: "Start", occurrences: [mirror, "A:1"] }))["moved"] as Said[];
     expect(back.map((m) => m["occurrence"]).sort()).toEqual([placements["A"], mirror].sort());
     expect((await at(a, "A"))[2]).toBe(0);
+    // Where all stand as in the pose there is nothing to name.
+    expect((await a.run("component.apply_position", { name: "Start", occurrences: [mirror] }))["moved"]).toEqual([]);
   });
 
   it("does not take one of two joined parts back alone", async () => {
@@ -341,13 +343,15 @@ describe("components in files of their own", () => {
     const sketch = (await s.run("sketch.create", { plane: { face: { step: block, role: "+z" } }, name: "Pocket" }))["feature"];
     await s.run("sketch.rectangle.two_point", { p0: [2, 2], p1: [6, 6] });
     await s.run("sketch.finish");
-    await s.run("solid.extrude", { sketch, distance: 2, name: "Before" });
+    const before = (await s.run("solid.extrude", { sketch, distance: 2, name: "Before" }))["feature"];
+    await s.run("timeline.rename", { names: [{ feature: before, name: "Lead in" }] });
     await s.run("component.move_features", way === "to_parts" ? { to_parts: true } : { features: [sketch], component: "Other" });
     await s.file("file.save", { path: "whole.nuocad" });
     const was = (await s.read("sketch.inspect", { sketch }))["world_plane"], into = await server(dir);
     const link = (await into.run("component.insert_design", { path: "whole.nuocad" }))["component"];
     expect((await into.run("component.break_link", { component: link }))["break_link"]).toMatchObject({ history: true });
-    const pocket = ((await into.read("timeline.inspect"))["features"] as Said[]).find((f) => f["command"] === "sketch.create")!;
+    const all = (await into.read("timeline.inspect"))["features"] as Said[], pocket = all.find((f) => f["command"] === "sketch.create")!;
+    expect(all.find((f) => f["command"] === "solid.extrude")!["name"]).toBe("Lead in");
     expect((await into.read("sketch.inspect", { sketch: pocket["feature"] }))["world_plane"]).toEqual(was);
   });
 
@@ -415,6 +419,16 @@ describe("components in files of their own", () => {
     back();
     expect(fs.readFileSync(at, "utf8")).toBe("before");
     expect(files(dir)).toEqual(["A.nuocad"]);
+    // One that can't be read any more is not its own, and stays.
+    for (const overwrite of [true, false]) {
+      if (!overwrite) fs.rmSync(at);
+      const undo = place(overwrite).write(bytes("ours"));
+      fs.rmSync(at);
+      fs.writeFileSync(at, "shut", { mode: 0o000 });
+      expect(undo).toThrow();
+      fs.chmodSync(at, 0o644);
+      expect([fs.readFileSync(at, "utf8"), files(dir)]).toEqual(["shut", ["A.nuocad"]]);
+    }
   });
 
   it("knows a linked file that is missing by either name of its folder", () => {

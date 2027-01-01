@@ -440,6 +440,18 @@ it("copies what stands on a body that stays, with the edges and faces it made th
   await noShift(a, [own], own);
 });
 
+it("drills a copied hole as deep as the original, down to a point that goes along", async () => {
+  const a = agentClient(), plate = (await a.run("solid.box", { corner: [0, 0, 0], length: 30, width: 30, height: 10, name: "Plate" }))["feature"] as string;
+  const s = (await a.run("sketch.create", { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Spot" }))["feature"] as string;
+  const point = (await a.run("sketch.point", { point: [10, 10] }))["created"].points[0];
+  await a.run("sketch.finish", {});
+  const one = (await a.run("solid.hole", { sketch: s, points: [point], diameter: 4, to: [10, 10, 6] }))["feature"] as string;
+  const two = (await a.run("solid.hole", { position: [20, 20, 10], diameter: 4, to: { point: [20, 20, 7] } }))["feature"] as string;
+  const r = await a.run("timeline.paste", { features: [plate, s, one, two], translate: [50, 0, 3] });
+  expectClose(await volume(a, r["bodies"]["Plate"]), await volume(a, "Plate"), 1e-6);
+  expectClose(await volume(a, "Plate"), 9000 - Math.PI * 4 * 7, 1e-3);
+});
+
 it("knows what a step names since it was changed in the recipe", async () => {
   const a = agentClient(), low = await outlined(a, "XY", "Low"), other = await outlined(a, "XY", "Other"), slab = (await a.run("solid.extrude", { sketch: low, distance: 5, name: "Slab" }))["feature"] as string;
   const script = (await a.read("timeline.export_script", { features: [low, slab] }))["recipe"];
@@ -480,6 +492,36 @@ it("tells curves in space from flat ones in a recipe of another design", async (
   const log = await b.log();
   expect((await b.refused("timeline.paste", { recipe: (await a.read("timeline.export_script", { features: [coil] }))["recipe"], translate: [0, 0, 20] }))["context"]).toMatchObject({ pointer: "/translate", step: coil });
   expect(await b.log()).toBe(log);
+  // Also of a suppressed one, and of one this design has another state of by now.
+  await a.run("timeline.suppress", { features: [coil] });
+  const asleep = (await a.read("timeline.export_script", { features: [coil] }))["recipe"];
+  expect(asleep.steps.some((x: Said) => x["suppressed"])).toBe(true);
+  expect((await b.refused("timeline.paste", { recipe: asleep, translate: [0, 0, 20] }))["context"]).toMatchObject({ pointer: "/translate", step: coil });
+  await b.run("timeline.paste", { recipe: asleep });
+  expect((await b.read("timeline.inspect"))["features"].at(-1)).toMatchObject({ name: "Coil", status: "suppressed" });
+});
+
+it("takes a step called like a value, a curve called like a body, and a plane by its directions alone", async () => {
+  const a = agentClient(), plane = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 100, 1e-8] };
+  const by = (step: string) => ({ format: "nuocad-recipe/1", features: [{ feature: step, name: "Hand" }], uses: [], parameters: [], driven: [], files: [], steps: [{ step, command: "sketch.create", params: { plane, flip: true, name: "Hand" } }, { step: "end", command: "sketch.finish", params: { sketch: step } }] });
+  const x = async (more: Said) => (await a.read("sketch.inspect", { sketch: (await a.run("timeline.paste", { recipe: by("x_dir"), ...more }))["features"][0].feature }))["world_plane"].x_dir as number[];
+  expectClose(await x({ translate: [20, 0, 0] }), await x({}), 1e-9);
+  const s = (await a.run("sketch.create", { plane: "XY", name: "Pair" }))["feature"] as string;
+  const two = [(await a.run("sketch.circle.center", { center: [0, 0], radius: 2 }))["created"].curves[0], (await a.run("sketch.circle.center", { center: [9, 0], radius: 3 }))["created"].curves[0]];
+  await a.run("sketch.constraint.equal", { a: two[0], b: two[1] });
+  await a.run("sketch.finish", {});
+  await a.run("solid.box", { corner: [50, 50, 0], length: 1, width: 1, height: 1, name: two[0] });
+  await a.run("timeline.paste", { features: [s], translate: [20, 0, 0] });
+});
+
+it("counts no feature to a name that another one was given", async () => {
+  const a = agentClient(), box = async (x: number) => (await a.run("solid.box", { corner: [x, 0, 0], length: 1, width: 1, height: 1 }))["feature"] as string;
+  await a.run("timeline.rename", { names: [{ feature: await box(0), name: "Box2" }] });
+  await a.run("sketch.create", { plane: "XY", name: "Box3" });
+  await a.run("sketch.finish", {});
+  await box(5);
+  const names = ((await a.read("timeline.inspect"))["features"] as Said[]).map((f) => f["name"]);
+  expect(names).toEqual(["Box2", "Box3", "Box4"]);
 });
 
 it.each(["origin", "X", { axis: "Y" }, { plane: "XZ" }])("does not shift a sketch tied to the design's own %j", async (ref) => {

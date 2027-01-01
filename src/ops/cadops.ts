@@ -9801,6 +9801,13 @@ export class DesignOps implements CadOps {
     const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
+    // The names its features were given, each free here.
+    const goBy = new Set([...names.values()].map((n) => n.toLowerCase())), labels: Record<string, string> = {};
+    for (const [step, name] of folded.labels ?? []) {
+      if (!ids.has(step) || !steps.some((s) => s.stepId === step)) continue;
+      const free = uniqueBodyName(name, (x) => goBy.has(x.toLowerCase()));
+      goBy.add(free.toLowerCase()), (labels[ids.get(step)!] = free);
+    }
 
     // The files its steps read come along.
     const files: string[] = [];
@@ -9819,6 +9826,7 @@ export class DesignOps implements CadOps {
       ...copies,
       ...driven,
       ...(sleeping.length ? [op(SUPPRESS_COMMAND, { steps: sleeping, suppressed: true }, "Suppressed in the linked design")] : []),
+      ...(Object.keys(labels).length ? [op(RENAME_COMMAND, { names: labels }, "The features' names")] : []),
       ...(copies.length ? [op(REORDER_COMMAND, { steps: steps.map((s) => ids.get(s.stepId)!), before: first }, "At the place of the link")] : []),
       ...out.map((stepId): Entry => ({ kind: "retract", stepId, ...this.entryMeta(next("The link goes")) })),
     ]);

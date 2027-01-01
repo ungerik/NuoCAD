@@ -623,10 +623,14 @@ export function applyPosition(h: AgentHost, p: { readonly name: string; readonly
   for (const [i, given] of (p.occurrences ?? []).entries()) {
     const o = resolveOccurrence(occurrences, (c) => componentNameOf(s.doc.state, c), given);
     if ("error" in o || !(o.id in found.position.placements)) return wrong(id, `/occurrences/${i}`, "error" in o ? `a placement: ${o.error}` : "a placement the pose holds: one of its component", given, { candidates: Object.keys(found.position.placements).slice(0, 50).map((x) => ({ occurrence: x, name: occurrenceLabel(s.doc, x) })) });
-    const of = heldWhy(s.doc, o.id, new Set()) === "mirrored" ? mirrorSpecOf(s.doc.folded.steps.find((x) => x.stepId === o.id)?.params ?? {})?.of : undefined;
-    if (of !== undefined && !p.occurrences!.some((g) => { const q = resolveOccurrence(occurrences, (c) => componentNameOf(s.doc.state, c), g); return !("error" in q) && q.id === of; }))
-      return wrong(id, `/occurrences/${i}`, `the placement it mirrors, ${occurrenceLabel(s.doc, of)}: a mirror goes where that one does`, given, { mirrors: of });
     chosen.add(o.id);
+  }
+  // A mirror goes where the one it mirrors does: that one is to be named, unless it stands there already.
+  const mirrors = new Map(s.doc.folded.steps.flatMap((x) => { const m = occurrences.has(x.stepId) ? mirrorSpecOf(x.params) : null; return m ? [[x.stepId, m.of] as const] : []; }));
+  for (const [i, o] of [...chosen].entries()) {
+    let of = o;
+    for (let k = 0; mirrors.has(of) && k <= mirrors.size; k++) of = mirrors.get(of)!;
+    if (now.moved.has(of) && !chosen.has(of)) return wrong(id, `/occurrences/${i}`, `the placement it mirrors, ${occurrenceLabel(s.doc, of)}: a mirror goes where that one does`, p.occurrences![i], { mirrors: of });
   }
   const some = p.occurrences !== undefined, moved = some ? new Map([...now.moved].filter(([o]) => chosen.has(o))) : now.moved;
   const opens = keepsJoints(s, id, jointsNow(s), moved, "it", some ? "the placements those joints hold together, or the whole pose" : "joint.delete first");

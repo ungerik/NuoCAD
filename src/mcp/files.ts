@@ -1014,28 +1014,53 @@ function realOf(file: string | null): string | null {
   return file;
 }
 
+/** Moves `from` to `target` where nothing is; false where something is there, which stays. */
+function moveNew(from: string, target: string): boolean {
+  try {
+    fs.linkSync(from, target);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST" || fs.existsSync(target)) return false;
+    // A file system without links.
+    fs.renameSync(from, target);
+    return true;
+  }
+  fs.rmSync(from, { force: true });
+  return true;
+}
+
 /** Takes back `bytes`, written to `target`, for what `was` there (null: nothing), but only while it is still what was written:
  *  another program may save into it at any time. So the file is moved aside before it is looked at, and nothing is ever put
- *  over one that is there. One that went missing since comes back as it was. */
+ *  over one that is there. One that went missing since comes back as it was. A file is deleted only once it is known to be
+ *  the one written here, and the old one, where there is one, is back. */
 function takeBack(target: string, bytes: Uint8Array, was: Uint8Array | null): void {
   const aside = path.join(path.dirname(target), `.${randomUUID()}.tmp`), before = was && stage(target, was);
+  let there = true;
   try {
-    let other = false;
-    try {
-      fs.renameSync(target, aside);
-      other = !fs.readFileSync(aside).equals(bytes);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    fs.renameSync(target, aside);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+      if (before) fs.rmSync(before, { force: true });
+      throw e;
     }
-    if (other) {
-      // Where somebody saved again meanwhile, that is the newer one.
-      if (!fs.existsSync(target)) putNew(aside, target);
-      throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
-    }
-    if (before) putNew(before, target);
-  } finally {
-    for (const f of [aside, before]) if (f) fs.rmSync(f, { force: true });
+    there = false;
   }
+  let ours = false;
+  try {
+    ours = !there || fs.readFileSync(aside).equals(bytes);
+  } finally {
+    // Where somebody saved again meanwhile, that is the newer one.
+    if (!ours) {
+      if (!moveNew(aside, target)) fs.rmSync(aside, { force: true });
+      if (before) fs.rmSync(before, { force: true });
+    }
+  }
+  if (!ours) throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
+  if (before && !moveNew(before, target)) {
+    fs.rmSync(before, { force: true });
+    if (there) fs.rmSync(aside, { force: true });
+    throw new Error(`${target} was saved by another program meanwhile, and was left as it is`);
+  }
+  if (there) fs.rmSync(aside, { force: true });
 }
 
 /** Where component.extract writes the new design's file (nuocadTools' `designTarget`), confined to `root`: a new .nuocad
