@@ -5,6 +5,7 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
+import type { Retained } from "./agent/retained.js";
 import type { DesignCopy } from "./agent/host.js";
 import type { KernelRecord } from "./failures.js";
 import { importerError, type FileImporter } from "../formats/importer.js";
@@ -103,6 +104,7 @@ export interface ReadContext {
     | "facesNamed"
     | "gapAlong"
     | "faceIndexOn"
+    | "edgeIndexOn"
     | "faceNormal"
     | "edgeTopology"
     | "ask"
@@ -124,6 +126,8 @@ export interface ReadContext {
   readonly section: SectionState;
   /** The construction planes a section command names. */
   readonly sectionPlanes: SectionPlanes;
+  /** The continuity checks this session has run, oldest first (view.status_details). */
+  readonly retained: readonly Retained[];
 }
 
 /** One change of ReadContext.undoable: the command (or amend, retract, resolution) and its intent. */

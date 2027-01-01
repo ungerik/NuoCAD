@@ -151,6 +151,10 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 
 - **Timeline groups are not drawn in the app.** `timeline.move_to_group` keeps them in the design and `document.inspect` lists them;
   the timeline bar shows their features without a frame. Upstream folds a group into one icon.
+- **Saved views have no place in the app.** `view.save`, `view.list` and `view.delete` are for agents; upstream has a Named Views folder in
+  its browser. `view.rename` is not built. `browser.show_hidden_at` has no gesture in the app either.
+- **`view.frame` and the mouse.** The standard views, Home, the compass and the pictures agents take follow the design's frame. Orbiting by
+  mouse still turns about the world's Z, and the library's viewer and the gallery's thumbnails keep the world's axes.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
@@ -1686,12 +1690,12 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Contact between materials | `material.contact` | 1 | — | — |
 | Model queries | `model.control_net` | 1 | — | — |
 | **Selection, browser and view** | | | | |
-| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility`, `browser.toggle_bodies` | 19 | — | — |
+| Browser | `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility`, `browser.toggle_bodies` | 17 | — | — |
 | Canvases | `canvas.check_dimensions` | 1 | — | — |
-| Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
-| Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
+| Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 20 | — | — |
+| Saved views | `view.rename`, `view.review` | 2 | — | — |
 | Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others`, `view.wireframe`, `view.quick_measure` | 12 | — | — |
-| Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all` | 9 | — | — |
+| Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_items`, `view.toolbar_reset_all` | 8 | — | — |
 | **Files and documents** | | | | |
 | Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_view_dxf`, `file.export_parts` | 6 | — | — |
 | Saving | `file.save_as`, `file.save_all` | 2 | — | — |
@@ -1778,8 +1782,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day, V1 (the MCP
   debug window), V2 (pictures: the agent canvas and `screenshot`) and V3 (pointing: cameras, the selection,
   `view.pick`, `view.highlight`, face, edge and sketch labels, `userView`) on 2026-12-20. Left from V3: upstream's
-  named views (`view.save`, `view.list`…, design data and undo steps, a port of their own with the Named Views
-  folder) and `agent_cursor`. Left from V2: the debug window's agent canvas pane lacks the plan's label table beside
+  Named Views folder (the views themselves are design data since 2027-01-01, `view.save`) and `agent_cursor`. Left from V2: the debug window's agent canvas pane lacks the plan's label table beside
   the picture, the ring on a label when its table row is hovered, and Look from a typed camera or a session's camera
   copied. V4 (headless views: the software renderer, `screenshot` and `view` in `nuocad-mcp`,
   view reads in calls files, the debug window's Export as a calls file) on 2026-12-20 too, and V5 (`sketch.picture`,

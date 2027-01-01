@@ -21,6 +21,13 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
 - **A saved design can keep what its bodies came out as.** With `results`, `file.save` stores their measures or exact shapes.
   `timeline.compare_saved` later says whether the design still builds the same, and `timeline.use_rebuilt` takes a saved body back.
 - **A copy of a body without its history** (`body.remove_history`), for a fixture or to hand on: the original stays as it is.
+- **Agents can find things in a design** by name, kind or placement (`browser.find`), and see along a line what hides behind what
+  (`browser.show_hidden_at`) without changing what you see.
+- **A design can say which side is its front.** `view.frame` turns the standard views, pictures and the view cube to it. Nothing in the
+  design moves.
+- **Saved views that know when they are out of date.** `view.save` keeps a camera with the faces or parts it is of. When they move, the
+  view goes along, and when they change, it says so. `view.normal_to` gives the camera that looks straight at a face.
+- **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
 

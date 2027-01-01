@@ -633,11 +633,11 @@
       "id": "browser.find",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:324",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/browser.ts#browser.find",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over names, kinds and placements with references (upstream types into its browser's search field)"
     },
     {
       "id": "browser.group",
@@ -723,11 +723,11 @@
       "id": "browser.show_hidden_at",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:187",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/browser.ts#browser.show_hidden_at",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read along a world ray with ordered hits; shows and hides nothing (upstream reveals bodies under the cursor)"
     },
     {
       "id": "browser.swap_visibility",
@@ -5913,11 +5913,11 @@
       "id": "view.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:138",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: by name; one undo"
     },
     {
       "id": "view.fit",
@@ -5933,11 +5933,11 @@
       "id": "view.frame",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:172",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.frame",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: front and top by direction or reference, kept in the design"
     },
     {
       "id": "view.front",
@@ -6053,11 +6053,11 @@
       "id": "view.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:154",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.list",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: says of each view whether its targets are current, moved or stale"
     },
     {
       "id": "view.navigate",
@@ -6093,11 +6093,11 @@
       "id": "view.normal_to",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:232",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.normal_to",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read that answers a camera for a reference, asking for the side where there is none"
     },
     {
       "id": "view.orbit_mode",
@@ -6223,11 +6223,11 @@
       "id": "view.save",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:121",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.save",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a camera with its revision and targets; stale ones are told"
     },
     {
       "id": "view.scale_bar",
@@ -6273,11 +6273,11 @@
       "id": "view.status_details",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:74",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.status_details",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the session's continuity evaluations and whether each still applies"
     },
     {
       "id": "view.status_items",

@@ -417,7 +417,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
               const paints = Object.values(snapRes.snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : []));
               const textures = await new PaintStore((asset, n) => imageOf(ctx, asset, n)).want(paints);
               const scene = { ...sceneOfSnapshot(snapRes.snapshot), textures };
-              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
+              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene), snapRes.snapshot.state.viewFrame);
               const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
               autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);
             }

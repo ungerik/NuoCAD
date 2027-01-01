@@ -4,6 +4,7 @@
 // through `parent` (the head at append time), so the effective path is root→head and entries undone and
 // then superseded stay in the log but off the path.
 
+import type { ViewFrame } from "../geom/types.js";
 import { listsSteps, placeGeneratedSteps } from "./stepOrder.js";
 
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
@@ -143,6 +144,10 @@ export interface Folded {
   readonly units?: DesignUnit;
   /** The named groups of the timeline (GROUP_COMMAND), by id, each with the steps in it. Absent: none. */
   readonly groups?: ReadonlyMap<string, TimelineGroup>;
+  /** Which way the design faces in the standard views (VIEW_FRAME_COMMAND). Absent: FRONT along -Y, TOP along +Z. */
+  readonly viewFrame?: ViewFrame;
+  /** The saved views (VIEW_SAVE_COMMAND), by name, in the order of their last save. Absent: none. */
+  readonly views?: ReadonlyMap<string, SavedView>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -159,6 +164,18 @@ export interface TimelineGroup {
   readonly steps: ReadonlySet<string>;
 }
 
+/** A camera saved with the design under a name. */
+export interface SavedView {
+  readonly name: string;
+  /** As the view tools take one: mm and degrees. */
+  readonly camera: Record<string, unknown>;
+  /** What it was made to show, each as a call names it and as it was then (src/ops/agent/looked.ts Print). */
+  readonly targets: readonly { readonly ref: Record<string, unknown>; readonly print: unknown }[];
+  /** The design's revision after the save. */
+  readonly revision: number;
+  readonly intent: string;
+}
+
 /** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
  *  retracts one, an undo takes it back (src/ops/timeline.ts). Params: `{steps, suppressed}`, every step named. */
 export const SUPPRESS_COMMAND = "timeline.suppress";
@@ -172,8 +189,15 @@ export type DesignUnit = (typeof DESIGN_UNITS)[number];
 /** Params: `{steps, group, name?}`: the steps go into the group `group` (an id; null: into none), leaving the one they were
  *  in, and `name` names it. A group nothing is left in is gone. The order of the steps stays. */
 export const GROUP_COMMAND = "timeline.move_to_group";
+/** Params: `{front, top}`, unit vectors square to each other, or `{reset: true}`. */
+export const VIEW_FRAME_COMMAND = "view.frame";
+/** Params: `{name, camera, targets}`: saves a view, in place of the one of that name. */
+export const VIEW_SAVE_COMMAND = "view.save";
+/** Params: `{name}`. */
+export const VIEW_DELETE_COMMAND = "view.delete";
+const FOLD_OPS: ReadonlySet<string> = new Set([SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
 /** Whether `command` is one the fold applies itself. */
-export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND || command === GROUP_COMMAND;
+export const isFoldOp = (command: string): boolean => FOLD_OPS.has(command);
 
 /** `steps` with those of `moved` put, in their order, just before the step `before` (null, or a step not there: last). */
 export function reordered<T extends { readonly stepId: string }>(steps: readonly T[], moved: ReadonlySet<string>, before: string | null): T[] {
@@ -381,6 +405,8 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const suppressed = new Set<string>();
   let units: DesignUnit = "mm";
   const groups = new Map<string, { name: string; steps: Set<string> }>();
+  const views = new Map<string, SavedView>();
+  let viewFrame: ViewFrame | null = null;
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -400,6 +426,16 @@ export function foldPath(path: readonly LogEntry[]): Folded {
       case "op":
         if (e.command === UNITS_COMMAND) {
           units = DESIGN_UNITS.find((u) => u === e.params["units"]) ?? units;
+          break;
+        }
+        if (e.command === VIEW_FRAME_COMMAND) {
+          viewFrame = e.params["reset"] === true ? null : (copy({ front: e.params["front"], top: e.params["top"] }) as unknown as ViewFrame);
+          break;
+        }
+        if (e.command === VIEW_SAVE_COMMAND || e.command === VIEW_DELETE_COMMAND) {
+          const { name, camera, targets } = copy(e.params) as { name: string; camera: Record<string, unknown>; targets?: SavedView["targets"] };
+          views.delete(name);
+          if (e.command === VIEW_SAVE_COMMAND) views.set(name, { name, camera, targets: targets ?? [], revision: rec.revision, intent: e.intent });
           break;
         }
         if (isFoldOp(e.command)) {
@@ -512,7 +548,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
     if (!g.steps.size) groups.delete(id);
   }
-  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** `s` as a step nothing else made. */

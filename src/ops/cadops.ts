@@ -44,11 +44,15 @@ import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
+import { retain, type Retained } from "./agent/retained.js";
+import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
+import type { ContinuityResult } from "./commands/inspect.faces.js";
+import type { ViewFrame } from "../geom/types.js";
 import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } from "./agent/saved.js";
 import { provenanceError } from "./agent/provenance.js";
 import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
 import type { AgentHost, DesignCopy } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -486,6 +490,8 @@ export interface State {
   readonly section?: SectionState;
   /** The saved Section Analyses, in the order made. Absent while the design has none. */
   readonly savedSections?: readonly KeptSection[];
+  /** Which way the design faces in the standard views (view.frame). Absent: FRONT along -Y, TOP along +Z. */
+  readonly viewFrame?: ViewFrame;
   /** Threads recorded on live bodies (solid.hole, solid.thread). Absent while the design has none. */
   readonly threads?: readonly ThreadInfo[];
   /** Non-root components in creation order (C1). Absent when the design has only the root component. */
@@ -3242,6 +3248,10 @@ export class DesignOps implements CadOps {
 
   /** The look appearance.copy kept for appearance.paste: the session's, never the log's (upstream's clipboard). */
   private copiedLook: Look | null = null;
+
+  /** What view.status_details reads (agent/retained.ts), and how many there have been. */
+  private readonly retained: Retained[] = [];
+  private evaluations = 0;
 
   /** The look a paste gives. Null when nothing was copied. A runtime serving several clients keeps each one's and sets
    *  it here for each request (CadRuntime.handle), as it does the active component. */
@@ -6318,7 +6328,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6327,6 +6337,11 @@ export class DesignOps implements CadOps {
     const r = def.read!(resolved.value, doc);
     const fault = r.ok ? null : faultBehind(r.error);
     if (!r.ok && fault) this.keepRefused(id, params, r.error.what, fault);
+    if (r.ok && id === "inspect.continuity") {
+      const evaluation = retain(this.retained, this.evaluations + 1, (params ?? {}) as Record<string, unknown>, r.value as ContinuityResult, doc);
+      if (evaluation === `continuity-${this.evaluations + 1}`) this.evaluations++;
+      return ok({ evaluation, ...(r.value as ContinuityResult) });
+    }
     if (!r.ok || !id.startsWith("appearance.")) return r;
     // The looks a read answers with are the design's own objects: the caller gets copies, so changing one changes nothing.
     const value = structuredClone(r.value);
@@ -6692,6 +6707,9 @@ export class DesignOps implements CadOps {
         case "file.revert_saved": return revertSaved(this.agentHost(), params as unknown as RevertParams, meta);
         case "timeline.use_rebuilt": return useRebuilt(this.agentHost(), params as unknown as UseRebuiltParams, meta);
         case "body.remove_history": return removeHistory(this.agentHost(), params as unknown as RemoveHistoryParams, meta);
+        case VIEW_FRAME_COMMAND: return setViewFrame(this.agentHost(), params as unknown as FrameParams, meta);
+        case VIEW_SAVE_COMMAND: return saveView(this.agentHost(), params as unknown as SaveParams, meta);
+        case VIEW_DELETE_COMMAND: return deleteView(this.agentHost(), params as { name: string }, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
@@ -7754,6 +7772,7 @@ export class DesignOps implements CadOps {
       ...(this.state.requirements.length ? { requirements: requirementCounts(this.state.requirements), requirement_rows: this.state.requirements.map(requirementRow) } : {}),
       ...(this.section.state.planes.length ? { section: { planes: planeRows(this.section.state.planes), hatch: this.section.state.hatch, folder: this.section.state.folder } } : {}),
       ...(this.state.savedSections.length ? { savedSections: structuredClone([...this.state.savedSections]) } : {}),
+      ...(this.folded.viewFrame ? { viewFrame: this.folded.viewFrame } : {}),
       ...(this.state.threads.length ? { threads: structuredClone([...this.state.threads]) } : {}),
       ...(comps.length ? { components: comps } : {}),
       ...(this._activeComponent !== ROOT_COMPONENT ? { activeComponent: this._activeComponent } : {}),
@@ -9048,10 +9067,12 @@ export class DesignOps implements CadOps {
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
     for (const [group, g] of raw.groups ?? []) {
-      const held = g.steps.filter((s) => there.has(s));
+      const held = [...g.steps].filter((s) => there.has(s));
       if (held.length) entries.push({ kind: "op", stepId: this.mintStep(), command: GROUP_COMMAND, params: { steps: held, group, name: g.name }, ...at("The timeline's groups") });
     }
     if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
+    if (raw.viewFrame) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_FRAME_COMMAND, params: json({ ...raw.viewFrame }), ...at("Which way the design faces") });
+    for (const v of raw.views?.values() ?? []) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_SAVE_COMMAND, params: json({ name: v.name, camera: v.camera, targets: v.targets }) as Record<string, unknown>, ...at(v.intent) });
     return { entries, files: this.assets, whole };
   }
 
@@ -9133,6 +9154,7 @@ export class DesignOps implements CadOps {
       op(COMPONENT_METADATA_SET, { component: c.id, ...(Object.keys(c.metadata).length ? { values: c.metadata } : {}), ...(Object.keys(c.properties).length ? { properties: c.properties } : {}) }, `Part properties of ${c.name}`);
     }
     if (this.folded.units) op(UNITS_COMMAND, { units: this.folded.units }, "The design's unit");
+    if (this.folded.viewFrame) op(VIEW_FRAME_COMMAND, { ...this.folded.viewFrame }, "Which way the design faces");
     const s = this.state, count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
     left.push(
       ...count(s.sketches.size, "sketch", "sketches"),
@@ -9141,6 +9163,7 @@ export class DesignOps implements CadOps {
       ...count(s.canvases.size, "canvas", "canvases"),
       ...count(s.requirements.length, "requirement", "requirements"),
       ...count(s.savedSections.length, "saved section", "saved sections"),
+      ...count(this.folded.views?.size ?? 0, "saved view", "saved views"),
       ...count(s.threads.length, "thread record", "thread records"),
     );
     return ok({ entries, files, breps: exact, meshes: meshed, left_out: left });

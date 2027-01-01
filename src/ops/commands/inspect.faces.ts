@@ -24,7 +24,7 @@ import { curveWord, CURVE_WORDS, edgeRows, exactBody, faceRefsOf, faceRows, feat
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
 import { componentWorld } from "../occurrences.js";
 import { defineCommand, sketchesOnPath, sketchOf, type ReadContext } from "../registry.js";
-import { array, flag, integer, nullable, number, object, oneOf, optional, point3, string, text, tuple, union } from "../schema.js";
+import { array, flag, integer, nullable, number, object, oneOf, optional, point3, string, text, tuple, union, type Infer } from "../schema.js";
 import { pathCurves } from "../spacePath.js";
 import { between } from "./inspect.clearance.js";
 import { MAX_WORLD_NAME } from "./inspect.compare.js";
@@ -161,6 +161,7 @@ const continuityParams = object({
   curvature_change_rate_tolerance_per_mm3: tolerance("a jump of how fast that changes up to this is G4, 1/mm³", TOLERANCES.curvature_change_rate_per_mm3),
 });
 const continuityResult = object({
+  evaluation: optional(string("the id view.status_details keeps this answer under for the rest of the session; absent on a copy")),
   samples: integer("places along each edge"),
   tolerances: object({ gap_mm: number(), angle_deg: number(), curvature_per_mm: number(), curvature_change_per_mm2: number(), curvature_change_rate_per_mm3: number() }, "those used"),
   bodies: array(
@@ -191,6 +192,8 @@ const continuityResult = object({
   summary: object({ edges: integer("measured"), smooth: integer(), curvature_jump: integer(), sharp: integer(), gap: integer(), skipped: integer(), orders: object({ g0: integer(), g1: integer(), g2: integer(), g3: integer(), g4: integer() }, "edges by the highest order they meet"), worst: nullable(oneOf(VERDICTS), "null: no edge was measured") }, "over all of them"),
   sampling: string("what the measure can miss"),
 });
+
+export type ContinuityResult = Infer<typeof continuityResult>;
 
 /** Bodies and, of each, the edges a call names (all when it names none), by index. */
 function edgesAsked(doc: ReadContext, world: World, id: string, p: { body?: string; edges?: readonly Named[] }) {

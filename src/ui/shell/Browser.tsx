@@ -26,7 +26,8 @@ import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
 import { mirrorPlanePick } from "../viewport/planePick";
 import { onDesignLeft, useStore, type EdgePick, type PlaneName, type Dialog, type Sel } from "../store";
-import { camera, HOME, lookFrom } from "../viewport/camera";
+import { camera } from "../viewport/camera";
+import { designHome, designView } from "../viewport/designViews";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { commandIcon, featureFolder, featureList, sketchNames } from "./features";
 import { featureMenuItems, occurrenceMenuItems, pathsOfOccurrence } from "./itemMenus";
@@ -380,16 +381,16 @@ export function Browser() {
       }
       rows.push(<Row key="views" depth={depth + 1} icon="folder" label="Named Views" open={isOpen("views")} onFold={() => fold("views")} />);
       if (isOpen("views")) {
-        const view = (name: string, d: readonly [number, number, number] | null) => (
+        const view = (name: string, i: number) => (
           <Row key={`view-${name}`}
             depth={depth + 2}
             icon={name === "Home" ? "home" : `view_${name.toLowerCase()}`}
             label={name}
             title="Double-click to restore the view"
-            onDoubleClick={() => camera.animateTo({ ...camera.get(), ...(d ? lookFrom(d, camera.get().yaw) : HOME) })}
+            onDoubleClick={() => camera.animateTo(i === 6 ? designHome(camera.get()) : designView(camera.get(), i))}
           />
         );
-        rows.push(view("Top", [0, 0, 1]), view("Front", [0, -1, 0]), view("Right", [1, 0, 0]), view("Home", null));
+        rows.push(view("Top", 4), view("Front", 0), view("Right", 3), view("Home", 6));
       }
       rows.push(
         <Row key="origin" depth={depth + 1} icon="origin" label="Origin" open={isOpen("origin")} onFold={() => fold("origin")} eye={{ on: showOrigin, toggle: () => s.setShowOrigin(!showOrigin) }} />,

@@ -5,12 +5,13 @@
 // draw or move; what an agent selects is its own, for the next command, and what it lights shows in the live 3D view alone (V11).
 
 import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, MAX_SELECTION_ITEMS, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
+import { REGISTRY } from "../ops/commands/index.js";
 import type { ToolResult } from "../mcp/tool.js";
 import { encodePng } from "../project/png.js";
 import type { ToolContext } from "../mcp/context.js";
 import type { Snapshot } from "../runtime/protocol.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "./answers.js";
-import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "./cameras.js";
+import { AgentCameras, destination, frameIn, orbitCamera, turned, viewCamera } from "./cameras.js";
 import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
@@ -19,6 +20,7 @@ import { colorMaps, PaintStore, type PaintImages } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
 import { pictureBounds, pictureScene } from "./shown.js";
+import type { ViewFrame } from "./viewFrame.js";
 import { sceneAnswer } from "./scenePayload.js";
 import { SELECT_RULES, type SelectRule } from "./selectNames.js";
 import { runSelect, type SelectContext } from "./selectRules.js";
@@ -37,7 +39,8 @@ function noUser(what: string, recovery: string): ViewRefused {
 export class HeadlessView {
   // A session's camera starts at Home fitted to the design as it was when the session first looked.
   private bounds: Bounds | null = null;
-  private readonly cameras = new AgentCameras(() => turned(DEFAULT_CAMERA, "home", 960 / 600, this.bounds));
+  private readonly cameras = new AgentCameras(() => turned(DEFAULT_CAMERA, "home", 960 / 600, this.bounds, this.frame));
+  private frame: ViewFrame | undefined;
   /** What the agent lit, kept as refs so the marks follow the design as it changes (src/ui/agent/marks.ts). */
   private marks: Marks | null = null;
   /** What the agents selected (select.*), and the design they selected it in: no one looks, so it is theirs. */
@@ -59,6 +62,7 @@ export class HeadlessView {
   private scene(snapshot: Snapshot, textures?: PaintImages): ViewScene {
     const s: ViewScene = { ...sceneOfSnapshot(snapshot), ...(textures ? { textures } : {}) };
     this.bounds = sceneBounds(s);
+    this.frame = frameIn(s);
     return s;
   }
 
@@ -67,7 +71,7 @@ export class HeadlessView {
     const design = this.scene(snapshot, images), s = pictureScene(design, r.shown);
     let c = this.cameras.get(r.session);
     if (r.camera) c = orbitCamera(r.camera);
-    else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, design.meshes, this.bounds));
+    else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, design.meshes, this.bounds), this.frame);
     this.cameras.set(r.session, c);
     this.cameras.sized(r.session, r.width, r.height);
     this.cameras.shoot(r.session, c, r.width, r.height, r.shown);
@@ -222,6 +226,10 @@ export function headlessViewEndpoint(design: () => Promise<Snapshot>, { image, d
 
 /** The view commands a calls file may read (not view.highlight, whose marks show in the live 3D view alone, nor selection.get: there is no user). */
 export const VIEW_READS = ["view.render", "view.state", "view.apply", "view.fit", "view.home", "view.pick"] as const;
+
+/** Whether a calls file's read is one of the `view` tool's, which looks through a camera: not one of the design's own, as
+ *  view.list is. */
+export const readByView = (id: string): boolean => id.startsWith("view.") && !REGISTRY.has(id);
 
 /** A `view.*` read of a calls file, answered as the `view` tool answers an agent: its reply's structured value, or the
  *  refusal's code. A calls file is one session (null). */

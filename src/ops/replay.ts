@@ -10006,6 +10006,37 @@ export class Replayer {
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
   }
 
+  /**
+   * The edge `ref` names (`{step, role}`: a role of that step's topology) on body `name` now, by index in its edge order:
+   * found as a step finds one it names (edgeOnBody). An error, with the edges the step named, when the step did not build or
+   * names no such edge, when no edge passes the middle it had any more, or when a later step cut it in two.
+   */
+  edgeIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number } | { readonly error: string; readonly candidates: readonly string[] } {
+    const b = state.bodies.get(name);
+    if (!b) return { error: `${name} is no body`, candidates: [] };
+    const s = state.steps.find((x) => x.stepId === ref.step);
+    if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
+    const kept = partOn(state, ref.step, b.maker);
+    if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
+    const part = this.partAt(kept, state.motions), candidates = part.topology.edges.map((e) => e.role);
+    const edge = part.topology.edges.find((e) => e.role === ref.role);
+    if (!edge) return { error: `edge ${ref.role} does not exist on step ${ref.step}`, candidates };
+    // A placed body's edges are found on the body as its steps built it: the index is the same on the placed one.
+    const own = b.own?.body ?? b.body;
+    let index: readonly number[];
+    try {
+      const mids = this.reads.take({ op: "edgeShapes", body: own });
+      index = standingEdges(this.reads, part.body, own, edge.midpoint).flatMap((e) => mids.filter((m) => dist3(m.mid, e.mid) <= 1e-6).map((m) => m.index));
+    } catch (e) {
+      // A body the kernel reads no curves of (a mesh): what is left of the edge is not known.
+      if (!(e instanceof KernelFailure)) throw e;
+      index = [];
+    }
+    if (!index.length) return { error: `edge ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+    if (index.length > 1) return { error: `edge ${ref.role} of step ${ref.step} is in ${index.length} pieces on ${name} (edges ${index.join(", ")} in its order): name one of them`, candidates };
+    return { index: index[0]! };
+  }
+
   /** For each named edge of a step's body, the faces it bounds, by the body's own index, and the names without numbers of
    *  those at its ends. */
   private readonly edgeFaces = new WeakMap<Topology, readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[]>();

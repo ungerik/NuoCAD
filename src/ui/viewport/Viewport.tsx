@@ -90,6 +90,7 @@ import { useStorageDialog } from "../dialogs/storageState";
 import { back, camera, fit, HOME, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
+import { designHome } from "./designViews";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { feedWheelHint, sampleOf } from "./wheelHint";
@@ -1434,7 +1435,7 @@ export function Viewport() {
           {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
         </group>
       </Canvas>
-      <Compass />
+      <Compass home={designHome} />
       <NavBar mode={mode} setMode={setMode} />
 
       <SectionStatus />

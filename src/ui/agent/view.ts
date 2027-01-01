@@ -9,7 +9,7 @@ import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "..
 import { camera } from "../viewport/camera.js";
 import { userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
-import { AgentCameras, destination, orbitCamera, turned, viewCamera, type Shot } from "../../view/cameras.js";
+import { AgentCameras, destination, frameIn, orbitCamera, turned, viewCamera, type Shot } from "../../view/cameras.js";
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "../../view/answers.js";
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
@@ -84,7 +84,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const s = shownScene(r.shown);
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);
-      else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, useStore.getState().meshes, view.bounds));
+      else if (r.view) c = turned(c, r.view, r.width / r.height, pictureBounds(s, r.shown, useStore.getState().meshes, view.bounds), frameIn(useStore.getState()));
       cameras.set(r.session, c);
       cameras.sized(r.session, r.width, r.height);
       cameras.shoot(r.session, c, r.width, r.height, r.shown);

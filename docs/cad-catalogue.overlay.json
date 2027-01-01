@@ -3493,14 +3493,468 @@
       "toolName": "browser_find",
       "method": "ops.browser.find",
       "namespace": "browser",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "* and ?",
+        "every placement of a component and of what is in it as a match of its own",
+        "ids as well as names"
+      ],
+      "rejectedModes": [
+        "upstream's `item` for select.set: selection.get and the select commands are about the view",
+        "joints, until the design has them"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "x-kind": "text",
+            "description": "what the name holds, in any letter case; with * (any text) or ? (any one character) it must match the whole name; an id finds what has it"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "component",
+                "body",
+                "sketch",
+                "construction",
+                "canvas",
+                "feature",
+                "group",
+                "view"
+              ],
+              "x-kind": "one-of"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "x-kind": "array",
+            "description": "only these; default every kind. Give `text`, `kinds` or both"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "only what belongs to this component, by id or name (\"root\": to the design itself)"
+          },
+          "within": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "only what stands in this placement, occurrence ids from the design down"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "matches listed at most; default 100"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "matches to pass over, for the next page; default 0"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision it was read at"
+          },
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "component",
+                    "body",
+                    "sketch",
+                    "construction",
+                    "canvas",
+                    "feature",
+                    "group",
+                    "view"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "what": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "more closely: plane, axis or point of a construction, the command of a feature, solid or mesh of a body"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name; a further placement's as the world names it, \"Block (Bracket:2)\""
+                },
+                "id": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what stays when it is renamed: the id of the step that made it, of a component, a group; a saved view goes by its name"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the component it belongs to, by id; absent for the design's own"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement it stands in, occurrence ids from the design down; empty in the design itself"
+                },
+                "placed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "false: its component stands nowhere, so this is where it was built"
+                },
+                "ref": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000,
+                              "x-kind": "text",
+                              "description": "the face's or edge's name on that step"
+                            },
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "a body, by its world name"
+                            },
+                            "face": {
+                              "type": "integer",
+                              "x-kind": "integer",
+                              "description": "a face's place in the body's order: it does not survive edits"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "face"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "a body, by its world name"
+                            },
+                            "edge": {
+                              "type": "integer",
+                              "x-kind": "integer",
+                              "description": "an edge's place in the body's order: it does not survive edits"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "edge"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "a body, by its world name"
+                            }
+                          },
+                          "required": [
+                            "body"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "sketch": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "a sketch, by step id or name"
+                            },
+                            "path": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "an occurrence id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "x-kind": "array",
+                              "description": "in this placement: occurrence ids from the design down; default its component's first"
+                            }
+                          },
+                          "required": [
+                            "sketch"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "plane": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                            },
+                            "path": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "an occurrence id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "x-kind": "array",
+                              "description": "in this placement: occurrence ids from the design down; default its component's first"
+                            }
+                          },
+                          "required": [
+                            "plane"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "axis": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "X, Y, Z, or a construction axis by step id or name"
+                            },
+                            "path": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "an occurrence id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "x-kind": "array",
+                              "description": "in this placement: occurrence ids from the design down; default its component's first"
+                            }
+                          },
+                          "required": [
+                            "axis"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "point": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text",
+                              "description": "a construction point by step id or name"
+                            },
+                            "path": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "an occurrence id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "x-kind": "array",
+                              "description": "in this placement: occurrence ids from the design down; default its component's first"
+                            }
+                          },
+                          "required": [
+                            "point"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "occurrence": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "an occurrence id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 64,
+                              "x-kind": "array",
+                              "description": "a placement: occurrence ids from the design down"
+                            }
+                          },
+                          "required": [
+                            "occurrence"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "what it is of"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "what later calls take as a target (view.normal_to, view.save); null: it has no place of its own"
+                },
+                "status": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "of a feature: ok, suppressed, failed …"
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "id",
+                "path",
+                "placed",
+                "ref"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "in the order above, and each kind in the design's order"
+          },
+          "total": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "all matches"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether there are more than are listed: raise `offset`"
+          }
+        },
+        "required": [
+          "revision",
+          "found",
+          "total",
+          "incomplete"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "browser.group": {
       "canonicalId": "browser.group",
@@ -3760,14 +4214,461 @@
       "toolName": "browser_show_hidden_at",
       "method": "ops.browser.showHiddenAt",
       "namespace": "browser",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "solids, surface bodies and meshes, where their components place them",
+        "a ray that starts inside a body"
+      ],
+      "rejectedModes": [
+        "showing the body, which upstream does: a picture's `hide` and `isolate` look past what is in front",
+        "sketches and construction geometry: they hide nothing"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "where the ray starts, in the world, mm"
+          },
+          "direction": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "which way it goes, in the world"
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "x-kind": "text"
+            },
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "bodies that are not shown, by world name (view.state lists those the user hid as hiddenBodies): they count as hidden wherever they lie, and hide nothing"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "look at these bodies alone; default every body"
+          },
+          "within_mm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far to look, above 0; default without an end"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "passages listed at most; default 100"
+          }
+        },
+        "required": [
+          "origin",
+          "direction"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3"
+          },
+          "direction": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "unit long"
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its world name"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its component, by id"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement it stands in"
+                },
+                "state": {
+                  "enum": [
+                    "first",
+                    "behind",
+                    "not_shown"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "first: nothing that is shown lies before it; behind: covered by `in_front`; not_shown: named in `hidden`"
+                },
+                "in_front": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the shown bodies the ray meets before it"
+                },
+                "enter": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3",
+                          "description": "where, in the world"
+                        },
+                        "distance_mm": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "along the ray from `origin`"
+                        },
+                        "face": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "step": {
+                                  "type": "string",
+                                  "x-kind": "text",
+                                  "description": "the step that built the body"
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "x-kind": "text",
+                                  "description": "its name on that step"
+                                }
+                              },
+                              "required": [
+                                "step",
+                                "role"
+                              ],
+                              "x-kind": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the face there; null: no name leads to it, or it is a mesh"
+                        },
+                        "face_index": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "its place in the body's order of faces; of a mesh the triangle"
+                        }
+                      },
+                      "required": [
+                        "point",
+                        "distance_mm",
+                        "face",
+                        "face_index"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: the ray starts inside it"
+                },
+                "leave": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3",
+                          "description": "where, in the world"
+                        },
+                        "distance_mm": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "along the ray from `origin`"
+                        },
+                        "face": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "step": {
+                                  "type": "string",
+                                  "x-kind": "text",
+                                  "description": "the step that built the body"
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "x-kind": "text",
+                                  "description": "its name on that step"
+                                }
+                              },
+                              "required": [
+                                "step",
+                                "role"
+                              ],
+                              "x-kind": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the face there; null: no name leads to it, or it is a mesh"
+                        },
+                        "face_index": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "its place in the body's order of faces; of a mesh the triangle"
+                        }
+                      },
+                      "required": [
+                        "point",
+                        "distance_mm",
+                        "face",
+                        "face_index"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: the ray ends, or only touches it, or the body is open there"
+                },
+                "thickness_mm": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "through the material, this passage alone"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "body",
+                "path",
+                "state",
+                "in_front",
+                "enter",
+                "leave",
+                "thickness_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry each time the ray passes through a body, nearest first"
+          },
+          "total": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "all passages"
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the hidden bodies on the ray, nearest first"
+          },
+          "looked_at": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "bodies whose faces were asked"
+          },
+          "unread": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "body",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "bodies not followed to the end"
+          }
+        },
+        "required": [
+          "revision",
+          "origin",
+          "direction",
+          "hits",
+          "total",
+          "hidden",
+          "looked_at",
+          "unread"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "browser.swap_visibility": {
       "canonicalId": "browser.swap_visibility",
@@ -28517,6 +29418,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "evaluation": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the id view.status_details keeps this answer under for the rest of the session; absent on a copy"
+          },
           "samples": {
             "type": "integer",
             "x-kind": "integer",
@@ -84603,13 +85509,74 @@
       "method": "ops.view.delete",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": false,
+      "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the view's name"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "deleted": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the saved views there are still"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "deleted",
+          "left"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.fit": {
       "canonicalId": "view.fit",
@@ -84631,13 +85598,722 @@
       "method": "ops.view.frame",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "batchable": true,
+      "supportedVariants": [
+        "any two directions square to each other (within 1e-6), not the world's axes alone",
+        "a flat face's outward normal, a plane's or sketch's normal, an axis",
+        "view.apply, view.home and screenshot with a standard view, and the app's standard views and Home, look by it"
+      ],
+      "rejectedModes": [
+        "two directions that are not square: the refusal gives the nearest top that is",
+        "an edge, which runs both ways: give a vector",
+        "upstream's `camera` with `set`, which reads a view that is open"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "front": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a vector in the world"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what it is of"
+              }
+            ],
+            "x-kind": "union",
+            "description": "from the design toward whoever looks at its front; default of a design: [0, -1, 0]"
+          },
+          "top": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a vector in the world"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what it is of"
+              }
+            ],
+            "x-kind": "union",
+            "description": "from the design toward whoever looks down on it; must be square to `front`; default of a design: [0, 0, 1]"
+          },
+          "reset": {
+            "const": true,
+            "x-kind": "literal",
+            "description": "back to FRONT along -Y and TOP along +Z, instead of `front` and `top`"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "frame": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "front": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "toward whoever looks in the Front view"
+              },
+              "top": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "toward whoever looks in the Top view, and up in the Front view"
+              }
+            },
+            "required": [
+              "front",
+              "top"
+            ],
+            "x-kind": "object"
+          },
+          "set": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the design has a frame of its own now"
+          },
+          "was": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "front": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "toward whoever looks in the Front view"
+              },
+              "top": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "toward whoever looks in the Top view, and up in the Front view"
+              }
+            },
+            "required": [
+              "front",
+              "top"
+            ],
+            "x-kind": "object"
+          },
+          "changed": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it was so already, and there is nothing to undo"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "frame",
+          "set",
+          "was",
+          "changed"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.front": {
       "canonicalId": "view.front",
@@ -84800,12 +86476,492 @@
       "namespace": "view",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a view that follows what it shows through a move of its component or body"
+      ],
+      "rejectedModes": [
+        "whether something new stands in front of a target: browser.show_hidden_at says so"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "this view alone"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision it is said of"
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "saved_at_revision": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the design's revision when it was saved"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why, as the call that saved it said"
+                },
+                "camera": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point looked at, mm"
+                    },
+                    "yaw": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees; 0 looks along +Y (the Front view)"
+                    },
+                    "pitch": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees above the XY plane; 90 looks down (the Top view)"
+                    },
+                    "roll": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees the picture is turned about the line of sight"
+                    },
+                    "distance": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+                    },
+                    "fov": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "yaw",
+                    "pitch",
+                    "distance"
+                  ],
+                  "x-kind": "object"
+                },
+                "status": {
+                  "enum": [
+                    "current",
+                    "moved",
+                    "stale",
+                    "untied"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "current: its targets are as they were; moved: they moved as one, and `camera_now` went with them; stale: one changed or is gone, or they moved apart; untied: it names no target"
+                },
+                "camera_now": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point looked at, mm"
+                    },
+                    "yaw": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees; 0 looks along +Y (the Front view)"
+                    },
+                    "pitch": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees above the XY plane; 90 looks down (the Top view)"
+                    },
+                    "roll": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "degrees the picture is turned about the line of sight"
+                    },
+                    "distance": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+                    },
+                    "fov": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "yaw",
+                    "pitch",
+                    "distance"
+                  ],
+                  "x-kind": "object"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "face, edge, body, sketch, plane, axis, point or occurrence"
+                      },
+                      "label": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "ref": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "the step that built the body"
+                              },
+                              "role": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000,
+                                "x-kind": "text",
+                                "description": "the face's or edge's name on that step"
+                              },
+                              "body": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "role"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "body": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "a body, by its world name"
+                              },
+                              "face": {
+                                "type": "integer",
+                                "x-kind": "integer",
+                                "description": "a face's place in the body's order: it does not survive edits"
+                              }
+                            },
+                            "required": [
+                              "body",
+                              "face"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "body": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "a body, by its world name"
+                              },
+                              "edge": {
+                                "type": "integer",
+                                "x-kind": "integer",
+                                "description": "an edge's place in the body's order: it does not survive edits"
+                              }
+                            },
+                            "required": [
+                              "body",
+                              "edge"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "body": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "a body, by its world name"
+                              }
+                            },
+                            "required": [
+                              "body"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "sketch": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "a sketch, by step id or name"
+                              },
+                              "path": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text",
+                                  "description": "an occurrence id"
+                                },
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "x-kind": "array",
+                                "description": "in this placement: occurrence ids from the design down; default its component's first"
+                              }
+                            },
+                            "required": [
+                              "sketch"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "plane": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                              },
+                              "path": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text",
+                                  "description": "an occurrence id"
+                                },
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "x-kind": "array",
+                                "description": "in this placement: occurrence ids from the design down; default its component's first"
+                              }
+                            },
+                            "required": [
+                              "plane"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "axis": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "X, Y, Z, or a construction axis by step id or name"
+                              },
+                              "path": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text",
+                                  "description": "an occurrence id"
+                                },
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "x-kind": "array",
+                                "description": "in this placement: occurrence ids from the design down; default its component's first"
+                              }
+                            },
+                            "required": [
+                              "axis"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "point": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-kind": "text",
+                                "description": "a construction point by step id or name"
+                              },
+                              "path": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text",
+                                  "description": "an occurrence id"
+                                },
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "x-kind": "array",
+                                "description": "in this placement: occurrence ids from the design down; default its component's first"
+                              }
+                            },
+                            "required": [
+                              "point"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "occurrence": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text",
+                                  "description": "an occurrence id"
+                                },
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "x-kind": "array",
+                                "description": "a placement: occurrence ids from the design down"
+                              }
+                            },
+                            "required": [
+                              "occurrence"
+                            ],
+                            "x-kind": "object"
+                          }
+                        ],
+                        "x-kind": "union",
+                        "description": "what it is of"
+                      },
+                      "status": {
+                        "enum": [
+                          "same",
+                          "moved",
+                          "changed",
+                          "missing"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "what": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "what is different"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label",
+                      "ref",
+                      "status"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "name",
+                "saved_at_revision",
+                "intent",
+                "camera",
+                "status",
+                "targets"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "in the order of their last save"
+          }
+        },
+        "required": [
+          "revision",
+          "views"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.navigate": {
       "canonicalId": "view.navigate",
@@ -84854,14 +87010,1395 @@
       "toolName": "view_normal_to",
       "method": "ops.view.normalTo",
       "namespace": "view",
-      "effects": "mutating",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "flat faces, construction and origin planes, sketches, circles, ellipses and flat curves",
+        "straight edges and axes, looked along",
+        "a curved face at a point of it",
+        "a target in a placement of a component"
+      ],
+      "rejectedModes": [
+        "a curved face without `at`: its normal is another everywhere",
+        "a body, a point, a placement or a curve that bends out of a plane: they look no one way"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the step that built the body"
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "x-kind": "text",
+                    "description": "the face's or edge's name on that step"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                  }
+                },
+                "required": [
+                  "step",
+                  "role"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a body, by its world name"
+                  },
+                  "face": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "a face's place in the body's order: it does not survive edits"
+                  }
+                },
+                "required": [
+                  "body",
+                  "face"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a body, by its world name"
+                  },
+                  "edge": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "an edge's place in the body's order: it does not survive edits"
+                  }
+                },
+                "required": [
+                  "body",
+                  "edge"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a body, by its world name"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a sketch, by step id or name"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "an occurrence id"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "in this placement: occurrence ids from the design down; default its component's first"
+                  }
+                },
+                "required": [
+                  "sketch"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "plane": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "an occurrence id"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "in this placement: occurrence ids from the design down; default its component's first"
+                  }
+                },
+                "required": [
+                  "plane"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "X, Y, Z, or a construction axis by step id or name"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "an occurrence id"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "in this placement: occurrence ids from the design down; default its component's first"
+                  }
+                },
+                "required": [
+                  "axis"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a construction point by step id or name"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "an occurrence id"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "in this placement: occurrence ids from the design down; default its component's first"
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "occurrence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "an occurrence id"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "a placement: occurrence ids from the design down"
+                  }
+                },
+                "required": [
+                  "occurrence"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "what to look at"
+          },
+          "side": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "x-kind": "one-of",
+            "description": "positive: from where the normal or direction points to (outside a face, in front of a plane); negative: from behind. Default positive where the two differ; an edge runs both ways, so it must be given there"
+          },
+          "up": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a vector in the world"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ],
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ],
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what it is of"
+              }
+            ],
+            "x-kind": "union",
+            "description": "what is up in the picture; default the design's TOP, or its back where the view looks along TOP"
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the point in the middle of the picture, and on a curved face the place that is looked at square; default the target's middle"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "target": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked at, mm"
+                  },
+                  "yaw": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "degrees; 0 looks along +Y (the Front view)"
+                  },
+                  "pitch": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "degrees above the XY plane; 90 looks down (the Top view)"
+                  },
+                  "roll": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "degrees the picture is turned about the line of sight"
+                  },
+                  "distance": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+                  },
+                  "fov": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                  }
+                },
+                "required": [
+                  "target",
+                  "yaw",
+                  "pitch",
+                  "distance"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "eye": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked from, mm"
+                  },
+                  "target": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked at, mm"
+                  },
+                  "up": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the direction that is up in the picture; default level"
+                  },
+                  "fov": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                  }
+                },
+                "required": [
+                  "eye",
+                  "target"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "a camera whose distance and perspective are kept; default one that shows all of `fit`"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm from `at`, above 0; default as `camera` has it, else what shows all of `fit`"
+          },
+          "fit": {
+            "enum": [
+              "target",
+              "design"
+            ],
+            "x-kind": "one-of",
+            "description": "what the picture shows all of; default the target, or the design where the target has no size"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the picture's width over its height, for `fit`; default 1.6"
+          },
+          "fov": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the perspective's vertical field of view in degrees, 0 (parallel) to 170; default as `camera` has it, else 0"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision it was worked out on: a later change may have moved the target"
+          },
+          "camera": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the point looked at, mm"
+              },
+              "yaw": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees; 0 looks along +Y (the Front view)"
+              },
+              "pitch": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees above the XY plane; 90 looks down (the Top view)"
+              },
+              "roll": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees the picture is turned about the line of sight"
+              },
+              "distance": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+              },
+              "fov": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+              }
+            },
+            "required": [
+              "target",
+              "yaw",
+              "pitch",
+              "distance"
+            ],
+            "x-kind": "object"
+          },
+          "eye": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "where it looks from"
+          },
+          "looks": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the direction it looks in, unit long"
+          },
+          "up": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "what is up in the picture, unit long, square to `looks`"
+          },
+          "up_from": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what `up` was taken from"
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the point in the middle"
+          },
+          "off_target_mm": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "with `at`: how far it lies from the target's plane, line or surface"
+          },
+          "side": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "x-kind": "one-of"
+          },
+          "sided": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the two sides differ: false for an edge or an axis, whose direction could as well be the other"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "face, edge, body, sketch, plane, axis, point or occurrence"
+              },
+              "label": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "ref": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what it is of"
+              },
+              "shape": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "what its surface or curve is"
+              }
+            },
+            "required": [
+              "kind",
+              "label",
+              "ref"
+            ],
+            "x-kind": "object"
+          },
+          "other_side": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the point looked at, mm"
+              },
+              "yaw": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees; 0 looks along +Y (the Front view)"
+              },
+              "pitch": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees above the XY plane; 90 looks down (the Top view)"
+              },
+              "roll": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees the picture is turned about the line of sight"
+              },
+              "distance": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+              },
+              "fov": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+              }
+            },
+            "required": [
+              "target",
+              "yaw",
+              "pitch",
+              "distance"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "camera",
+          "eye",
+          "looks",
+          "up",
+          "up_from",
+          "at",
+          "side",
+          "sided",
+          "target",
+          "other_side"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.orbit_mode": {
       "canonicalId": "view.orbit_mode",
@@ -85037,13 +88574,809 @@
       "method": "ops.view.save",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "batchable": true,
+      "supportedVariants": [
+        "cameras by angles or by eye and target",
+        "faces, edges, bodies, sketches, construction geometry and placements as targets",
+        "expected_revision: a camera worked out on an older design is refused as a conflict"
+      ],
+      "rejectedModes": [
+        "the names of the standard views",
+        "a face or edge no name leads to, as its index does not survive an edit"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the view's name"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "target": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked at, mm"
+                  },
+                  "yaw": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "degrees; 0 looks along +Y (the Front view)"
+                  },
+                  "pitch": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "degrees above the XY plane; 90 looks down (the Top view)"
+                  },
+                  "roll": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "degrees the picture is turned about the line of sight"
+                  },
+                  "distance": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+                  },
+                  "fov": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                  }
+                },
+                "required": [
+                  "target",
+                  "yaw",
+                  "pitch",
+                  "distance"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "eye": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked from, mm"
+                  },
+                  "target": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the point looked at, mm"
+                  },
+                  "up": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the direction that is up in the picture; default level"
+                  },
+                  "fov": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+                  }
+                },
+                "required": [
+                  "eye",
+                  "target"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the camera to keep"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the step that built the body"
+                    },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "x-kind": "text",
+                      "description": "the face's or edge's name on that step"
+                    },
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a body, by its world name"
+                    },
+                    "face": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "a face's place in the body's order: it does not survive edits"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "face"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a body, by its world name"
+                    },
+                    "edge": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "an edge's place in the body's order: it does not survive edits"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "edge"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a body, by its world name"
+                    }
+                  },
+                  "required": [
+                    "body"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a sketch, by step id or name"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "an occurrence id"
+                      },
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "x-kind": "array",
+                      "description": "in this placement: occurrence ids from the design down; default its component's first"
+                    }
+                  },
+                  "required": [
+                    "sketch"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "plane": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "an occurrence id"
+                      },
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "x-kind": "array",
+                      "description": "in this placement: occurrence ids from the design down; default its component's first"
+                    }
+                  },
+                  "required": [
+                    "plane"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "axis": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "X, Y, Z, or a construction axis by step id or name"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "an occurrence id"
+                      },
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "x-kind": "array",
+                      "description": "in this placement: occurrence ids from the design down; default its component's first"
+                    }
+                  },
+                  "required": [
+                    "axis"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "point": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a construction point by step id or name"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "an occurrence id"
+                      },
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "x-kind": "array",
+                      "description": "in this placement: occurrence ids from the design down; default its component's first"
+                    }
+                  },
+                  "required": [
+                    "point"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "an occurrence id"
+                      },
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "x-kind": "array",
+                      "description": "a placement: occurrence ids from the design down"
+                    }
+                  },
+                  "required": [
+                    "occurrence"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "what it is of"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "what it shows: each is kept with its shape and place as they are now. Without any, nothing says later whether the view still fits"
+          },
+          "replace": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: save over the view of that name; default false, which refuses it"
+          }
+        },
+        "required": [
+          "name",
+          "camera"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "view": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its name"
+          },
+          "camera": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the point looked at, mm"
+              },
+              "yaw": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees; 0 looks along +Y (the Front view)"
+              },
+              "pitch": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees above the XY plane; 90 looks down (the Top view)"
+              },
+              "roll": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "degrees the picture is turned about the line of sight"
+              },
+              "distance": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm from the target, above 0; it also sets the scale of a parallel view, whose picture is 0.8 × distance high"
+              },
+              "fov": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "the perspective's vertical field of view in degrees, 0 (parallel, the default) to 170"
+              }
+            },
+            "required": [
+              "target",
+              "yaw",
+              "pitch",
+              "distance"
+            ],
+            "x-kind": "object"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "face, edge, body, sketch, plane, axis, point or occurrence"
+                },
+                "label": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "ref": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "the step that built the body"
+                        },
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "x-kind": "text",
+                          "description": "the face's or edge's name on that step"
+                        },
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        },
+                        "face": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "a face's place in the body's order: it does not survive edits"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "face"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        },
+                        "edge": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "an edge's place in the body's order: it does not survive edits"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "edge"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sketch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a sketch, by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "sketch"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "plane": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "plane"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "axis": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "X, Y, Z, or a construction axis by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "axis"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a construction point by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "occurrence": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "a placement: occurrence ids from the design down"
+                        }
+                      },
+                      "required": [
+                        "occurrence"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "what it is of"
+                }
+              },
+              "required": [
+                "kind",
+                "label",
+                "ref"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what it is tied to, named so that renames keep it"
+          },
+          "replaced": {
+            "type": "boolean",
+            "x-kind": "flag"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "view",
+          "camera",
+          "targets",
+          "replaced"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.scale_bar": {
       "canonicalId": "view.scale_bar",
@@ -85108,12 +89441,230 @@
       "namespace": "view",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "results that outlast the call that measured them, until the design is closed"
+      ],
+      "rejectedModes": [
+        "a new measurement: inspect.continuity makes one",
+        "upstream's effects and detail of the viewport, which view.state has"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "evaluation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "x-kind": "text",
+            "description": "one evaluation, by its id; default a summary of all"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "only evaluations of this body"
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "smooth",
+                "curvature_jump",
+                "sharp",
+                "gap"
+              ],
+              "x-kind": "one-of"
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "x-kind": "array",
+            "description": "with `evaluation`: list the edges of these verdicts alone; default all but smooth"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision now"
+          },
+          "kept": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "evaluations kept: the last 32 of this session, none after the design is opened again"
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "evaluation": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id"
+                },
+                "revision": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the design's revision it was run at"
+                },
+                "status": {
+                  "enum": [
+                    "applies",
+                    "partly",
+                    "outdated"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "whether its bodies are as they were: all, some or none"
+                },
+                "params": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "what was asked"
+                },
+                "samples": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "places measured along each edge"
+                },
+                "tolerances": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "those used"
+                },
+                "sampling": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it can miss"
+                },
+                "bodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name then"
+                      },
+                      "status": {
+                        "enum": [
+                          "same",
+                          "moved",
+                          "changed",
+                          "gone"
+                        ],
+                        "x-kind": "one-of",
+                        "description": "same: the very shape that was measured; moved: that shape elsewhere, so the verdicts hold, not the places; changed: built anew since, whether or not it came out equal"
+                      },
+                      "now": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its name now, where that is another"
+                      },
+                      "coverage": {
+                        "enum": [
+                          "every edge",
+                          "the edges named"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "summary": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "edges": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "smooth": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "curvature_jump": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "sharp": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "gap": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "x-kind": "integer",
+                            "description": "edges that do not lie between two faces"
+                          }
+                        },
+                        "required": [
+                          "edges",
+                          "smooth",
+                          "curvature_jump",
+                          "sharp",
+                          "gap",
+                          "skipped"
+                        ],
+                        "x-kind": "object"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "status",
+                      "coverage",
+                      "summary"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                },
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "x-kind": "object",
+                    "description": "as inspect.continuity gives it, with its body"
+                  },
+                  "x-kind": "array",
+                  "description": "with `evaluation`"
+                }
+              },
+              "required": [
+                "evaluation",
+                "revision",
+                "status",
+                "params",
+                "samples",
+                "tolerances",
+                "sampling",
+                "bodies"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "newest first"
+          }
+        },
+        "required": [
+          "revision",
+          "kept",
+          "evaluations"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.status_items": {
       "canonicalId": "view.status_items",

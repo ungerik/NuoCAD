@@ -165,8 +165,13 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
       const { view: _view, ...rest } = params;
       params = { ...rest, camera: s["camera"] };
     }
+    // A saved view is found in the design by the tool, not by the camera: the recording has the camera it gave.
+    if (id === "view.apply" && params["saved"] !== undefined && !refused && isRecord(s) && isRecord(s["camera"])) {
+      const { saved: _saved, stale: _stale, ...rest } = params;
+      params = { ...rest, camera: s["camera"] };
+    }
     // The read tool answers {value, revision}: the value is the read's, as a recording's read answers it.
-    const expect = refused ? undefined : id.startsWith("view.") ? viewExpect(id, s) : readExpect(isRecord(s) ? s["value"] : undefined);
+    const expect = refused ? undefined : tool !== "read" && id.startsWith("view.") ? viewExpect(id, s) : readExpect(isRecord(s) ? s["value"] : undefined);
     out.push({ intent: intent ?? `${id}${tool === "screenshot" ? " (screenshot)" : ""}`, read: id, params: named(params, refs) as Record<string, unknown>, ...(refused ? { refused } : expect ? { expect: named(expect, refs) as Record<string, unknown> } : {}) });
   }
   const leftOut = [...left].map(([what, n]) => (n > 1 ? `${what} ×${n}` : what)).join(", ");

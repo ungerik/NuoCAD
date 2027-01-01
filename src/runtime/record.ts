@@ -34,7 +34,7 @@ import { demoTrack, picksOf, type DemoStep } from "./demo-track.js";
 import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
 import { errorText } from "../util/error.js";
-import { HeadlessView, viewRead } from "../view/headless.js";
+import { HeadlessView, readByView, viewRead } from "../view/headless.js";
 
 export interface CallsFile {
   /** What the session builds and which behaviour it covers, for whoever reads the corpus. */
@@ -180,7 +180,7 @@ export function recordCalls(kernel: Kernel, solver: SketchSolver, file: CallsFil
       } catch (e) {
         return { ok: false, what: `read ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
       }
-      if (c.read.startsWith("view.")) {
+      if (readByView(c.read)) {
         const snap = rt.handle({ kind: "snapshot" });
         if (snap.kind !== "snapshot") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${snap.kind} to a snapshot` };
         let v: ReturnType<typeof viewRead>;

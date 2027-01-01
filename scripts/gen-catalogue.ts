@@ -78,10 +78,12 @@ const FILE_IO = new Set(["file.export_face_dxf", "file.export", "file.insert_ste
   "file.save_as", "file.revert_saved", "file.export_step", "file.export_stl", "file.export_3mf", "file.export_obj", "file.stl_to_step", "file.export_view_dxf", "doc.recover", "doc.recovery_discard", "sketch.insert_dxf", "sketch.insert_svg", "sketch.insert_airfoil", "sketch.drawing_bounds", "sketch.export_svg", "timeline.export_script", "component.insert_design", "component.update_links", "component.relink", "component.replace_with_link"]);
 
 // History, evaluation-cutoff, camera and document-lifecycle commands never go in a batch: a batch evaluates in
-// isolation and publishes at one boundary, so moving the head, the cutoff or the camera inside it means nothing.
+// isolation and publishes at one boundary, so moving the head, the cutoff or the camera inside it means nothing. The
+// design's own view basis and its saved views are entries of its log, as any change.
 const NOT_BATCHABLE = new Set(["file.new", "timeline.roll_to", "timeline.rollback", "timeline.compute_all"]);
+const DESIGN_VIEWS = new Set(["view.frame", "view.save", "view.delete"]);
 function batchableOf(id: string, effects: OverlayEntry["effects"]): boolean {
-  return effects === "mutating" && !NOT_BATCHABLE.has(id) && !id.startsWith("edit.") && !id.startsWith("view.");
+  return effects === "mutating" && !NOT_BATCHABLE.has(id) && !id.startsWith("edit.") && (!id.startsWith("view.") || DESIGN_VIEWS.has(id));
 }
 
 function effectsOf(id: string): OverlayEntry["effects"] {

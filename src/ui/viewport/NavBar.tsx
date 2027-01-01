@@ -10,7 +10,8 @@ import { Icon } from "../icons/Icon";
 import { Menu } from "../shell/Menu";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { useStore } from "../store";
-import { camera, HOME } from "./camera";
+import { camera } from "./camera";
+import { designHome } from "./designViews";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
 import { MODE_ICON, modeTip, selectionMenuItems, useSelectionMenu } from "./selectMode";
 import { useViewSettings } from "./viewSettings";
@@ -63,7 +64,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
         {btn("zoom", "Zoom (left drag)", () => toggle("zoom"), { active: mode === "zoom" })}
         {btn("fit", "Fit (F6)", () => s.requestFit())}
         {btn("lookat", "Look At the open sketch", () => s.requestLookAtSketch())}
-        {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
+        {btn("home", "Home view", () => camera.animateTo(designHome(camera.get())))}
         {btn("perspective", "Perspective / orthographic", () => toggleProjection(settings, sketchOpen), { active: drawnPerspective, disabled: sketchOpen ? PROJECTION_LOCKED : null })}
         {btn(MODE_ICON[picks.mode], modeTip(picks), (el) => toggleMenu("select", el), { active: open?.which === "select" || picks.mode !== "faces" || picks.off.size > 0, opens: "select" })}
         {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style", opens: "style" })}

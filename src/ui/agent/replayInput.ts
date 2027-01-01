@@ -10,7 +10,7 @@ import type { OpCall } from "../../runtime/protocol.js";
 import type { ToolResult } from "../../mcp/tool.js";
 import { uiInput, type UiEndpoint } from "../../mcp/ui.js";
 import { moveRequest, pickRequest, renderRequest, renderResult, ViewRefused, type ViewEndpoint } from "../../mcp/view.js";
-import { VIEW_READS } from "../../view/headless.js";
+import { readByView, VIEW_READS } from "../../view/headless.js";
 import { useStore } from "../store.js";
 import { camera } from "../viewport/camera.js";
 import { errorText } from "../../util/error.js";
@@ -91,7 +91,7 @@ export async function replayInApp(file: CallsFile, ui: UiEndpoint, viewEndpoint?
       if ("read" in c) {
         const params = substituteRefs(c.params ?? {}, results) as Record<string, unknown>;
         await store().settled();
-        const r = c.read.startsWith("view.")
+        const r = readByView(c.read)
           ? await tabViewRead((views ??= tabViewEndpoint()), c.read, params)
           : await store().read(c.read, params);
         results.push(null);
