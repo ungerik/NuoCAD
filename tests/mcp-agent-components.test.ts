@@ -289,7 +289,7 @@ describe("components in files of their own", () => {
     expect(files(dir)).toEqual(["A.nuocad", "B.nuocad", "whole.nuocad"]);
   });
 
-  it("takes a moved sketch along that is suppressed, to where it was", async () => {
+  it.each([[true, "Other"], [false, "Other"], [true, "Base"], [false, "Base"], [false, "root"]] as const)("takes a moved sketch along to where it was (suppressed: %s, moved to %s)", async (asleep, home) => {
     const dir = folder(), s = await server(dir);
     const base = (await s.run("component.create", { name: "Base", parent: "root", activate: true }))["component"];
     const block = (await s.run("solid.box", { corner: [0, 0, 0], length: 30, width: 10, height: 5, name: "Block" }))["feature"];
@@ -301,19 +301,20 @@ describe("components in files of their own", () => {
     const sketch = (await s.run("sketch.create", { plane: { face: { step: block, role: "+z" } }, name: "Pocket" }))["feature"];
     await s.run("sketch.rectangle.two_point", { p0: [2, 2], p1: [6, 6] });
     await s.run("sketch.finish");
-    await s.run("component.move_features", { features: [sketch], component: "Other" });
+    if (home === "root") await s.run("component.move_features", { features: [sketch], component: "Other" });
+    await s.run("component.move_features", home === "Base" ? { to_parts: true } : { features: [sketch], component: home });
     await s.run("occurrence.move", { occurrence: at, translate: [0, 0, 3] });
     const was = (await s.read("sketch.inspect", { sketch }))["plane"];
-    expect((await s.read("timeline.inspect", { features: [sketch] }))["features"][0]["component_name"]).toBe("Other");
-    await s.run("timeline.suppress", { features: [sketch] });
+    expect((await s.read("timeline.inspect", { features: [sketch] }))["features"][0]["component_name"]).toBe(home === "root" ? "Untitled" : home);
+    if (asleep) await s.run("timeline.suppress", { features: [sketch] });
     await s.file("file.save", { path: "whole.nuocad" });
-    // Its history comes into another design with it still suppressed, and it lies there as it did.
+    // Its history comes into another design, with the sketch still suppressed where it was, and it lies there as it did.
     const into = await server(dir);
     const link = (await into.run("component.insert_design", { path: "whole.nuocad" }))["component"];
     await into.run("component.break_link", { component: link });
     const pocket = ((await into.read("timeline.inspect"))["features"] as Said[]).find((f) => f["command"] === "sketch.create")!;
-    expect(pocket["status"]).toBe("suppressed");
-    await into.run("timeline.suppress", { features: [pocket["feature"]], suppressed: false });
+    expect(pocket["status"]).toBe(asleep ? "suppressed" : "ok");
+    if (asleep) await into.run("timeline.suppress", { features: [pocket["feature"]], suppressed: false });
     expect((await into.read("sketch.inspect", { sketch: pocket["feature"] }))["plane"].origin).toEqual(was.origin);
   });
 

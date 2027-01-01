@@ -61,7 +61,7 @@ import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
 import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND, CONVERT_BLEND_COMMAND, firstMade } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND, CONVERT_BLEND_COMMAND, firstMade } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -9797,7 +9797,7 @@ export class DesignOps implements CadOps {
     };
     // A link in a component that was deleted there is none here.
     const unlinked = (s: FoldedStep): FoldedStep => (src.state.deletedSteps.has(s.stepId) && OWNER_COMMANDS.has(s.command) ? { ...s, params: Object.fromEntries(Object.entries(s.params).filter(([k]) => k !== "link")) } : s);
-    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(unlinked(answers.get(s.stepId)!), s.component ?? ROOT_COMPONENT, map), ...this.entryMeta(next(s.intent)) }) as Entry);
+    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(src.standing(unlinked(answers.get(s.stepId)!)), s.component ?? ROOT_COMPONENT, map), ...this.entryMeta(next(s.intent)) }) as Entry);
     const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
