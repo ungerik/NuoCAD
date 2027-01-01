@@ -1,5 +1,5 @@
 {
-  "description": "The constraints between free-form curves, on one XY sketch: a point on a fit point spline and a line tangent to it along its way, two splines tangent, a circle tangent to a control point spline and one to an ellipse, an ellipse and a circle about one centre, an arc's start put on a spline and tangent there, and two control point splines of one curvature through a fixed joint, which is inactive while the joint is apart and holds again after; refused: the curvature of two splines that share no end, and equal splines.",
+  "description": "The constraints between free-form curves, on one XY sketch: a point on a fit point spline and a line tangent to it along its way, two splines tangent, a circle tangent to a control point spline and one to an ellipse, an ellipse and a circle about one centre, an arc's start put on a spline and tangent there, and two control point splines of one curvature through a fixed joint, which is inactive while the joint is apart and holds again after; refused: the curvature of two splines that share no end, and equal splines; a line tangent to a spline trimmed where it crosses it, a line along a spline from one of its inner points, and two splines between the same ends, tangent at the first and refused at the second.",
   "calls": [
     {"intent": "a sketch on XY", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
     {"intent": "a fit point spline", "call": {"op": "sketch.edit", "command": "sketch.spline.fit_point", "params": {"points": [[0, 0], [10, 12], [24, 8], [34, -4]], "connect": false}}},
@@ -32,6 +32,17 @@
     {"intent": "and it holds again", "read": "sketch.solve", "params": {}, "expect": {"status": "solved", "inactive": []}},
     {"intent": "curvature of two curves that share no end", "refused": "BadParams", "call": {"op": "sketch.edit", "command": "sketch.constraint.curvature", "params": {"a": "$1.created.curves.0", "b": "$6.created.curves.0"}}},
     {"intent": "equal splines", "refused": "BadParams", "call": {"op": "sketch.edit", "command": "sketch.constraint.equal", "params": {"a": "$1.created.curves.0", "b": "$7.created.curves.0"}}},
+    {"intent": "a wavy control point spline", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[200, -20], [210, 30], [220, -40], [230, 40]], "connect": false}}},
+    {"intent": "a line along its middle", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[201, 0], [229, 0]], "connect": false, "infer": false}}},
+    {"intent": "tangent where it touches", "call": {"op": "sketch.edit", "command": "sketch.constraint.tangent", "params": {"a": "$31.created.curves.0", "b": "$32.created.curves.0"}}},
+    {"intent": "the line cut where it crosses the same spline: the touch stays", "call": {"op": "sketch.edit", "command": "sketch.trim", "params": {"curve": "$32.created.curves.0", "at": [225, 0]}}},
+    {"intent": "a spline through four points", "call": {"op": "sketch.edit", "command": "sketch.spline.fit_point", "params": {"points": [[200, -60], [210, -52], [222, -48], [240, -60]], "connect": false}}},
+    {"intent": "a line from its second point", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": ["$35.created.points.1", [220, -35]], "infer": false}}},
+    {"intent": "the line along the spline there", "call": {"op": "sketch.edit", "command": "sketch.constraint.tangent", "params": {"a": "$36.created.curves.0", "b": "$35.created.curves.0"}}},
+    {"intent": "the upper of two splines between the same ends", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": [[260, 0], [265, 12], [285, 14], [290, 0]], "connect": false}}},
+    {"intent": "the lower one", "call": {"op": "sketch.edit", "command": "sketch.spline.control_point", "params": {"points": ["$38.created.points.0", [264, -9], [282, -12], "$38.created.points.3"]}}},
+    {"intent": "tangent at the end the solver would not take", "refused": "BadParams", "call": {"op": "sketch.edit", "command": "sketch.constraint.tangent", "params": {"a": "$38.created.points.3", "b": "$39.created.curves.0"}}},
+    {"intent": "tangent at the other", "call": {"op": "sketch.edit", "command": "sketch.constraint.tangent", "params": {"a": "$38.created.curves.0", "b": "$39.created.curves.0"}}},
     {"intent": "done", "call": {"op": "sketch.finish", "params": {}}}
   ]
 }

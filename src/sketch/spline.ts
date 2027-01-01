@@ -70,10 +70,19 @@ export function splineDefect(m: SketchModel, s: SketchSpline): string | null {
   }
 }
 
-/** The ends where curves `a` and `b` meet: an end of each in one coincident group (a shared point or a Coincident). */
+/** The point that is an end of both `a` and `b`, or null. */
+export function sharedPoint(a: SketchCurve, b: SketchCurve): string | null {
+  const eb = curveEnds(b);
+  return curveEnds(a)?.find((p) => eb?.includes(p)) ?? null;
+}
+
+/** The ends where curves `a` and `b` meet: a point they share, else an end of each in one coincident group. Where they meet
+ *  at both ends the solver takes them in this order, too (upstream smooth_ends and touch_point). */
 export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string } | null {
   const ea = curveEnds(a), eb = curveEnds(b);
   if (!ea || !eb) return null;
+  const shared = sharedPoint(a, b);
+  if (shared !== null) return { a: shared, b: shared };
   const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
   for (const p of ea) {
     const q = eb.find((x) => root(x) === root(p));

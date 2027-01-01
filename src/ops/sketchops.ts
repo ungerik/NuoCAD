@@ -1989,6 +1989,23 @@ function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
   return false;
 }
 
+/** Refuses a Tangent of `a` and `b` that would hold elsewhere than at the end picked. It names no place: of two where the curves
+ *  meet the solver takes one (constraint-error.ts meeting). Only splines and ellipses can be tangent to a curve in both. `picks`:
+ *  each operand's curve, the operand as given and the end it names. */
+function refuseOtherEnd(m: SketchModel, a: string, b: string, picks: readonly (readonly [string, unknown, string | null])[]): void {
+  if (![a, b].some((c) => ["spline", "ellipse"].includes(curveById(m, c).type))) return;
+  const met = meeting(m, curveById(m, a), curveById(m, b));
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  for (const [id, given, end] of picks) {
+    if (!met || end === null) continue;
+    const ends = curveEnds(curveById(m, id)), loop = ends !== null && root(ends[0]) === root(ends[1]);
+    // A spline that ends in the point it starts from is read at its start there.
+    if (ends && ends[0] === ends[1] && typeof given === "string" && given.endsWith(".end")) throw new RangeError(`${id} starts and ends at ${end}, and a Tangent holds its start there, not its end`);
+    const held = loop ? [met.a, met.b].includes(end) : [met.a, met.b].some((q) => root(q) === root(end));
+    if (!held) throw new RangeError(`${a} and ${b} meet at ${met.a} too, and a Tangent holds them there, not at ${end}: for both ends, draw a short line from ${end} and make each curve tangent to it`);
+  }
+}
+
 /**
  * Tangent with a curve's end point for `a` or `b` (upstream tangent_at_end, #12092, #13356): that end lies on the other
  * curve (or on the other end point), and the curve it ends is tangent to the other curve there, both in one step. An end
@@ -2020,11 +2037,7 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   const joint = touch === null || alreadyHeld(m, touch);
   if (touch && !joint) addConstraint(m, touch);
   const tangent = addConstraint(m, { kind: "tangent", a, b });
-  // A Tangent names no place: of two places where the curves meet the solver takes the first. Only splines and ellipses can
-  // be tangent to another curve in both.
-  const at = (pa ?? pb)!, met = [a, b].some((c) => ["spline", "ellipse"].includes(curveById(m, c).type)) ? meeting(m, curveById(m, a), curveById(m, b)) : null;
-  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
-  if (met && root(met.a) !== root(at) && root(met.b) !== root(at)) throw new RangeError(`${a} and ${b} meet at ${met.a} too, and a Tangent holds them there, not at ${at}: for both ends, draw a short line from ${at} and make each curve tangent to it`);
+  refuseOtherEnd(m, a, b, [[a, p["a"], pa], [b, p["b"], pb]]);
   const end = pa !== null && pb === null ? { q: pa, own: a, other: b } : pb !== null && pa === null ? { q: pb, own: b, other: a } : null;
   const own = end ? curveById(m, end.own) : null;
   if (end && !joint && own?.type === "line") {

@@ -269,6 +269,62 @@ describe("Tangent at an end that two places could hold", () => {
   });
 });
 
+describe("what a review of the free-form constraints found", () => {
+  type Points = readonly (string | readonly [number, number])[];
+  const control = (ops: DesignOps, points: Points, connect = false) => must(ops.sketch.splineControlPoint({ points: points as never, connect }, meta(ops, "a control spline"))).created!.curves[0]!;
+  const line = (ops: DesignOps, a: Vec2, b: Vec2) => must(ops.sketch.line({ points: [a, b] as never, infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+  const fix = (ops: DesignOps, ...ids: string[]) => ids.forEach((entity) => must(ops.sketch.constraintFix({ entity }, meta(ops, "held"))));
+
+  // Value: protects=where curves meet twice, the check looks where the solver holds them (a shared point before a Coincident);
+  // fails_when=the two orders part and a Tangent or Curvature that the solver holds is refused; why_new=three reviewers found it.
+  it.each(["whole", "end", "start", "curvature"] as const)("a joint by Coincident and one shared point, %s picked", (pick) => {
+    const ops = open(), a = control(ops, [[0, 0], [5, 12], [25, 14], [30, 0]], true), last = (curve(ops, a) as Extract<SketchCurve, { type: "spline" }>).points.at(-1)!;
+    const b = control(ops, ["origin", [4, -9], [22, -12], last], true);
+    const r = pick === "curvature" ? ops.sketch.constraintCurvature({ a, b }, meta(ops, "G2")) : ops.sketch.constraintTangent({ a: pick === "whole" ? a : `${a}.${pick}`, b }, meta(ops, "G1"));
+    // The origin stays a point of its own, so the two starts are joined; the far end is one point of both.
+    expect(kinds(ops)).toContain("coincident");
+    expect((curve(ops, b) as Extract<SketchCurve, { type: "spline" }>).points.at(-1)).toBe(last);
+    if (pick === "start" || pick === "end") expect(r.ok).toBe(pick === "end");
+    else must(r);
+  });
+
+  // Value: protects=Trim at a crossing leaves the touch and both shapes alone; fails_when=the new end held on the spline becomes the
+  // place of the Tangent and the spline bends.
+  it("trims a tangent line at its crossing with the same spline without moving either", () => {
+    const ops = open(), s = control(ops, [[0, -20], [10, 30], [20, -40], [30, 40]]), l = line(ops, [1, 0], [29, 0]);
+    must(ops.sketch.constraintTangent({ a: s, b: l }, meta(ops, "touching")));
+    const before = (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points.map((p) => at(ops, p)), f = course(ops, s);
+    const [p, q] = [at(ops, `${(curve(ops, l) as Extract<SketchCurve, { type: "line" }>).start}`), at(ops, (curve(ops, l) as Extract<SketchCurve, { type: "line" }>).end)];
+    must(ops.sketch.trim({ curve: l, at: [25, p[1] + ((q[1] - p[1]) * (25 - p[0])) / (q[0] - p[0])] }, meta(ops, "the piece past the crossing")));
+    (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points.forEach((id, i) => expect(gap(at(ops, id), before[i]!)).toBeLessThan(1e-6));
+    const end = at(ops, (curve(ops, l) as Extract<SketchCurve, { type: "line" }>).end);
+    expect(gap(f(nearest(f, SAMPLES.map(f), end)), end)).toBeLessThan(1e-5);
+    expect(end[0]).toBeGreaterThan(18);
+  });
+
+  // Value: protects=what the check takes for a touch; fails_when=a cusp, whose derivative is nothing, counts as parallel to
+  // anything, or a short first leg makes a square crossing small.
+  it.each([["across a cusp", [[1, 0], [11, 10], [1, 10], [11, 0]], [0, 7.5], [20, 7.5]], ["square to the far end of a spline with a tiny first leg", [[0, 20], [0.0000001, 20], [10, 10], [10, 0]], [0, 0], [20, 0]]] as const)("refuses a fixed line %s", (_, points, p, q) => {
+    const ops = open(), s = control(ops, points), l = line(ops, [...p], [...q]);
+    fix(ops, s, l);
+    expect(ops.sketch.constraintTangent({ a: s, b: l }, meta(ops, "no touch")).ok).toBe(false);
+  });
+
+  // Value: protects=the end of a spline that runs back into its first point; fails_when=its start is held and success reported.
+  it("refuses the end of a spline that starts there too, and takes its start", () => {
+    const ops = open(), s = control(ops, ["origin", [10, 0], [0, 10], "origin"]), l = line(ops, [-5, 0], [20, 0]);
+    expect(refused(ops.sketch.constraintTangent({ a: `${s}.end`, b: l }, meta(ops, "its end")), "BadParams").what).toContain("holds its start");
+    must(ops.sketch.constraintTangent({ a: `${s}.start`, b: l }, meta(ops, "its start")));
+  });
+
+  // Value: protects=a point on a spline beside where it crosses itself; fails_when=only the nearest sample's branch is searched.
+  it("holds a point on a spline that crosses itself", () => {
+    const ops = open(), s = control(ops, [[0, 0], [20, 20], [-10, 20], [10, 0]]);
+    const p = must(ops.sketch.point({ point: [5.0089397, 6.01386] }, meta(ops, "a point on it"))).created!.points[0]!;
+    must(ops.sketch.constraintCoincident({ a: p, b: s }, meta(ops, "held")));
+  });
+});
+
 /** The unit direction into the curve at an end, and its curvature vector there: exact for a cubic's first piece. */
 function bend(ops: DesignOps, id: string, last: boolean): { into: Vec2; bend: Vec2 } {
   const c = curve(ops, id);

@@ -8,10 +8,11 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
+import { constraintError } from "./constraint-error.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -89,6 +90,20 @@ function pin(m: SketchModel, p: string, by: string): void {
     return;
   }
   addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
+  letTouch(m, p, by);
+}
+
+/** How far (mm) a Tangent misses at a cut that lies where it touches: such a cut is found less exactly than a crossing. */
+const TOUCH_TOL = 0.05;
+
+/** Lets new end `p` off `by`, a spline or an ellipse, where a curve ending there is tangent to `by` in another place: an end
+ *  held on `by` is where a Tangent holds, so the touch would move to the cut and bend both curves (NuoCAD's own). */
+function letTouch(m: SketchModel, p: string, by: string): void {
+  const type = curveById(m, by).type;
+  if (type !== "spline" && type !== "ellipse") return;
+  const ending = m.curves.filter((c) => curveEnds(c)?.includes(p)).map((c) => c.id);
+  const moved = m.constraints.some((k) => k.kind.kind === "tangent" && ((k.kind.a === by && ending.includes(k.kind.b)) || (k.kind.b === by && ending.includes(k.kind.a))) && constraintError(m, k) > TOUCH_TOL);
+  if (moved) m.constraints = m.constraints.filter((k) => !(k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === by));
 }
 
 export function replaceCurve(m: SketchModel, id: string, next: SketchCurve): void {
@@ -275,6 +290,8 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
     m.constraints = m.constraints.map((k) => (witnesses.has(k.id) && k.kind.kind === "point_line_distance" ? { ...k, kind: { ...k.kind, point: start } } : k));
   }
   removeCurve(m, gone);
+  // The piece that kept the id, and with it the Tangent, may be another than when its end was held.
+  points.forEach((p, i) => { if (m.points.some((q) => q.id === p)) letTouch(m, p, b[i]!.by); });
   renameStrayOwnPoints(m, id);
   recordSplit(m, id, keep);
   return { trimmed: id, removed: removedPiece };
