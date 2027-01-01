@@ -302,6 +302,25 @@ describe("what a review of the free-form constraints found", () => {
     expect(end[0]).toBeGreaterThan(18);
   });
 
+  // Value: the same for a cut at the spline's own end, which a Coincident holds; fails_when=that joint becomes the Tangent's place.
+  it("trims a tangent line at the end of the same spline without moving either", () => {
+    const ops = open(), s = control(ops, [[0, 7.2], [10, -11.2], [20, 13.067], [30, 0]]), l = line(ops, [2, 0], [40, 0]);
+    must(ops.sketch.constraintTangent({ a: s, b: l }, meta(ops, "touching")));
+    const pts = (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points, before = pts.map((p) => at(ops, p));
+    const ends = () => { const c = curve(ops, l) as Extract<SketchCurve, { type: "line" }>; return [at(ops, c.start), at(ops, c.end)] as const; };
+    const [p, q] = ends();
+    must(ops.sketch.trim({ curve: l, at: [36, p[1] + ((q[1] - p[1]) * (36 - p[0])) / (q[0] - p[0])] }, meta(ops, "the piece past the end")));
+    expect(ends()[1][0]).toBeLessThan(31);
+    pts.forEach((id, i) => expect(gap(at(ops, id), before[i]!)).toBeLessThan(1e-6));
+  });
+
+  // Value: protects=Curvature is checked at the joint where the solver holds it; fails_when=an end held on the other curve is taken.
+  it("holds Curvature at a joint while another end lies on the same spline", () => {
+    const ops = open(), a = control(ops, [[0, 0], [5, 12], [25, 14], [30, 0]], true), b = control(ops, ["origin", [-5, -12], [10, -14], [15, 9]], true);
+    must(ops.sketch.constraintCoincident({ a: `${b}.end`, b: a }, meta(ops, "its end on the other")));
+    must(ops.sketch.constraintCurvature({ a, b }, meta(ops, "G2")));
+  });
+
   // Value: protects=what the check takes for a touch; fails_when=a cusp, whose derivative is nothing, counts as parallel to
   // anything, or a short first leg makes a square crossing small.
   it.each([["across a cusp", [[1, 0], [11, 10], [1, 10], [11, 0]], [0, 7.5], [20, 7.5]], ["square to the far end of a spline with a tiny first leg", [[0, 20], [0.0000001, 20], [10, 10], [10, 0]], [0, 0], [20, 0]]] as const)("refuses a fixed line %s", (_, points, p, q) => {

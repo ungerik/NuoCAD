@@ -256,12 +256,14 @@ function touchError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
   return Number.isFinite(least) ? least : NaN;
 }
 
+/** What two curves' directions differ by where they meet, as a length. */
+function bendAt(m: SketchModel, a: SketchCurve, b: SketchCurve, met: { a: string; b: string; q: Vec2 }): number {
+  return between(directionAt(m, a, met.q, met.a), directionAt(m, b, met.q, met.b)) * Math.min(reach(m, a, met.a), reach(m, b, met.b));
+}
+
 function tangentError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
   const met = meeting(m, a, b);
-  if (met) {
-    const angle = between(directionAt(m, a, met.q, met.a), directionAt(m, b, met.q, met.b));
-    return angle * Math.min(reach(m, a, met.a), reach(m, b, met.b));
-  }
+  if (met) return bendAt(m, a, b, met);
   if ([a, b].some((c) => c.type === "spline" || c.type === "ellipse")) return touchError(m, a, b);
   if (a.type === "line" || b.type === "line") {
     const [line, round] = a.type === "line" ? [a, b] : [b, a];
@@ -292,14 +294,15 @@ function endCurvature(m: SketchModel, c: SketchCurve, end: string): number {
 }
 
 function smoothError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
-  const met = meeting(m, a, b);
+  // Of two places the solver takes an end of both, never an end held on the other curve (upstream smooth_ends).
+  const met = sharedEnd(m, a, b);
   if (!met) return Infinity;
   const l = Math.min(reach(m, a, met.a), reach(m, b, met.b));
   // Both read away from the common end: where the curves run on into one another, bends to one side have opposite signs;
   // where both leave it the same way, one sign.
   const onward = dot(leaving(m, a, met.a), leaving(m, b, met.b)) < 0;
   const [ka, kb] = [endCurvature(m, a, met.a), endCurvature(m, b, met.b)];
-  return Math.max(tangentError(m, a, b), (Math.abs(onward ? ka + kb : ka - kb) * l * l) / 2);
+  return Math.max(bendAt(m, a, b, { ...met, q: at(m, met.a) }), (Math.abs(onward ? ka + kb : ka - kb) * l * l) / 2);
 }
 
 /** `x` brought to the nearest whole turn: -π to π. */

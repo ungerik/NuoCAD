@@ -12,7 +12,7 @@ import { constraintError } from "./constraint-error.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -86,24 +86,30 @@ function pin(m: SketchModel, p: string, by: string): void {
   const at = pointById(m, p).pos;
   const e = endsOf(curveById(m, by)).find((q) => dist(pointById(m, q).pos, at) < CUT_TOL);
   if (e !== undefined) {
-    if (e !== p) addConstraint(m, { kind: "coincident", a: p, b: e });
-    return;
-  }
-  addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
+    if (e === p) return;
+    addConstraint(m, { kind: "coincident", a: p, b: e });
+  } else addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
   letTouch(m, p, by);
 }
 
-/** How far (mm) a Tangent misses at a cut that lies where it touches: such a cut is found less exactly than a crossing. */
-const TOUCH_TOL = 0.05;
+/** How far a Tangent misses at a cut that lies where it touches, in mm and as a share of the cut curve's length, whichever is less:
+ *  such a cut is found less exactly than a crossing. */
+const TOUCH_TOL = 0.05, TOUCH_SHARE = 0.01;
 
 /** Lets new end `p` off `by`, a spline or an ellipse, where a curve ending there is tangent to `by` in another place: an end
- *  held on `by` is where a Tangent holds, so the touch would move to the cut and bend both curves (NuoCAD's own). */
+ *  held on `by`, or joined to its end, is where a Tangent holds, so the touch would move to the cut and bend both curves (NuoCAD's own). */
 function letTouch(m: SketchModel, p: string, by: string): void {
   const type = curveById(m, by).type;
   if (type !== "spline" && type !== "ellipse") return;
-  const ending = m.curves.filter((c) => curveEnds(c)?.includes(p)).map((c) => c.id);
-  const moved = m.constraints.some((k) => k.kind.kind === "tangent" && ((k.kind.a === by && ending.includes(k.kind.b)) || (k.kind.b === by && ending.includes(k.kind.a))) && constraintError(m, k) > TOUCH_TOL);
-  if (moved) m.constraints = m.constraints.filter((k) => !(k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === by));
+  const moved = m.constraints.some((k) => {
+    if (k.kind.kind !== "tangent" || (k.kind.a !== by && k.kind.b !== by)) return false;
+    const ends = curveEnds(curveById(m, k.kind.a === by ? k.kind.b : k.kind.a));
+    if (!ends?.includes(p)) return false;
+    return constraintError(m, k) > Math.min(TOUCH_TOL, TOUCH_SHARE * dist(pointById(m, ends[0]).pos, pointById(m, ends[1]).pos));
+  });
+  if (!moved) return;
+  const byEnds = curveEnds(curveById(m, by)), holds = ({ kind: k }: { kind: ConstraintKind }) => (k.kind === "point_on_curve" && k.point === p && k.curve === by) || (k.kind === "coincident" && k.a === p && !!byEnds?.includes(k.b));
+  m.constraints = m.constraints.filter((k) => !holds(k));
 }
 
 export function replaceCurve(m: SketchModel, id: string, next: SketchCurve): void {
