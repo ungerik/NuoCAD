@@ -285,6 +285,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const meta = { ...ctx.meta(intent, rev), ...limit.value, ...(typeof design === "string" ? { designId: design } : {}) };
     return typeof op === "string" ? { ...meta, operationId: op } : meta;
   };
+  /** What to say of a call sent again after it landed, whose files can't be read as they were: trying it anew would make the
+   *  change twice. Null for one that did not land. */
+  const landedBefore = async (ctx: ToolContext, tool: string, args: Record<string, unknown>): Promise<ErrorBase | null> => {
+    const op = args["operationId"], done = typeof op === "string" ? await ctx.request({ kind: "operation", operationId: op }) : null;
+    if (done?.kind === "operation" && done.operation.status === "committed") return { code: "Conflict", what: `${tool}: the call with operationId ${JSON.stringify(op)} landed at revision ${done.operation.revision}, and a file it names is gone or says something else since`, recovery: `nothing is left to send: ${nameOf("get_operation")} says what came of it; take a fresh operationId for another change`, sideEffects: "none", context: { pointer: "/operationId", revision: done.operation.revision } };
+    return null;
+  };
   /** Why the files a call read (`held`, what each holds) are not those it was decided on, or null. */
   const otherFiles = async (ctx: ToolContext, tool: string, args: Record<string, unknown>, held: readonly string[]): Promise<ErrorBase | null> => {
     const expected = args["expected_files"];
@@ -292,9 +299,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     if (!Array.isArray(expected) || !expected.every((n) => typeof n === "string")) return badParams(tool, "/expected_files", "the list edit.try's `apply` gives, or absent", expected);
     // In the order the call names them: two files that changed places hold the same as before, and say something else.
     if (held.length === expected.length && expected.every((n: string, i) => n === held[i])) return null;
-    // Sent again after it landed: trying it anew would make the change twice.
-    const op = args["operationId"], done = typeof op === "string" ? await ctx.request({ kind: "operation", operationId: op }) : null;
-    if (done?.kind === "operation" && done.operation.status === "committed") return { code: "Conflict", what: `${tool}: the call with operationId ${JSON.stringify(op)} landed at revision ${done.operation.revision}, and a file it names says something else since`, recovery: `nothing is left to send: ${nameOf("get_operation")} says what came of it; take a fresh operationId for another change`, sideEffects: "none", context: { pointer: "/operationId", revision: done.operation.revision } };
+    const landed = await landedBefore(ctx, tool, args);
+    if (landed) return landed;
     return { code: "Conflict", what: `${tool}: a file the call names says something else than when the change was tried (\`expected_files\`)`, recovery: "try the change again (edit.try), look at what it does now, and send what that gives", sideEffects: "none", context: { pointer: "/expected_files", expected: [...expected], found: [...held] } };
   };
   const isError = (v: ToolMeta | ErrorBase): v is ErrorBase => "code" in v;
@@ -711,7 +717,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         if (args["id"] === EXTRACT && options.designTarget && typeof params.value["path"] === "string") return extracted(ctx, params.value, meta, options.designTarget(params.value["path"]));
         const loaded = await withFiles(ctx, args["id"] as string, params.value, "/params");
-        if (!loaded.ok) return refusal(loaded.error);
+        if (!loaded.ok) return refusal((await landedBefore(ctx, tool, args)) ?? loaded.error);
         const moved = await otherFiles(ctx, tool, args, loaded.value.held);
         if (moved) {
           await dropAssets(ctx, loaded.value.added);
@@ -772,7 +778,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           const r = await withCommandFiles(ctx, loaded, step["id"], stepParams, `/steps/${i}/params`);
           added.push(...loaded.added);
           held.push(...loaded.held);
-          if (!r.ok) return refuse({ ...r.error, context: { ...r.error.context, index: i } });
+          if (!r.ok) return refuse((await landedBefore(ctx, tool, args)) ?? { ...r.error, context: { ...r.error.context, index: i } });
           for (const n of loaded.notes) notes.push(`steps/${i}: ${n}`);
           if (looksAt(step["id"])) lookedAt.push(...loaded.added);
           stepParams = r.value;
@@ -895,7 +901,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const { command, linked } = await amendedStep(ctx, args["step_id"], params.value);
         const loaded: Loaded = { added: [], held: [], told: [], notes: [] };
         const r = await withCommandFiles(ctx, loaded, command, params.value, "/params", { linked });
-        const no = r.ok ? await otherFiles(ctx, tool, args, loaded.held) : r.error;
+        const no = r.ok ? await otherFiles(ctx, tool, args, loaded.held) : ((await landedBefore(ctx, tool, args)) ?? r.error);
         if (no) {
           await dropAssets(ctx, loaded.added);
           return refusal(no);

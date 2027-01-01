@@ -429,7 +429,8 @@ describe("parts that a command would move without being asked", () => {
   it("moves no mirror that the call holds", () => {
     const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
     const said = [...placements, { occurrence: "Arm:2", transform: poses(ops)["Arm:2"] }];
-    for (const [command, params] of [["component.capture_position", { name: "P", placements, apply: true }], ["component.capture_position", { name: "P", placements: said, apply: true }], ["occurrence.drag", { occurrence: "Arm:1", translate: [15, 0, 0] }]] as const) expect(no(ops, command, { ...params, hold: ["Arm:2"] }, "Disabled").what).toMatch(/Arm:2, in `hold`, would go along as a mirror/);
+    for (const [command, params] of [["component.capture_position", { name: "P", placements, apply: true }], ["component.capture_position", { name: "P", placements: said, apply: true }], ["occurrence.drag", { occurrence: "Arm:1", translate: [15, 0, 0] }]] as const) expect(no(ops, command, { ...params, hold: ["Arm:2"] }, "Disabled").what).toMatch(/Arm:2, which the call says stays, would go along as a mirror/);
+    expect(no(ops, "component.capture_position", { name: "P", placements: said, apply: true }, "Disabled").what).toMatch(/Arm:2, which the call says stays/);
     expect(asIs(ops)).toBe(before);
   });
 

@@ -78,11 +78,11 @@ function keepsJoints(s: JointScene, id: string, all: readonly JointNow[], moved:
   return withContext(disabled(id, `${what} would open ${list(lost.map((l) => `${l.joint.name} (${l.why})`))}${along.length ? `: ${list(along)} ${along.length === 1 ? "is a mirror and goes" : "are mirrors and go"} along` : ""}`, recovery), { joints: lost.map((l) => l.joint.id) });
 }
 
-/** Why placements can't go where a command found they would: a mirror that the call holds would go along, also where the call
- *  says that it stays. */
+/** Why placements can't go where a command found they would: a mirror that the call says stays, by `hold` or by its placement,
+ *  would go along. */
 function keepsHeld(s: JointScene, id: string, hold: ReadonlySet<string>, moved: ReadonlyMap<string, Mat34>): ErrorBase | null {
   const along = hold.size ? [...withMirrors(s, moved)].filter(([o, m]) => hold.has(o) && m.some((v, i) => Math.abs(v - s.doc.state.occurrences.get(o)!.transform[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))).map(([o]) => o) : [];
-  return along.length ? withContext(disabled(id, `${list(along.map((o) => occurrenceLabel(s.doc, o)))}, in \`hold\`, would go along as a mirror of what moves`, "`hold` without it, or with what it mirrors"), { held: along }) : null;
+  return along.length ? withContext(disabled(id, `${list(along.map((o) => occurrenceLabel(s.doc, o)))}, which the call says stays, would go along as a mirror of what moves`, "the call without it, or with what it mirrors held too"), { held: along }) : null;
 }
 
 /** Lands the placements, and then `more`, as one change. */
@@ -556,7 +556,8 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   const { moved } = solved.value, stand = withMirrors(s, moved), placements = Object.fromEntries(parts.map((o) => [o, [...clean(stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
   const at = new Map(Object.entries(placements)), joints = Object.fromEntries(here.map((n) => { const st = statusOf(s, n, at); return [n.joint.id, "values" in st ? shown(n.kind, st.values) : []]; }));
   // A pose that is not applied may yet be one that breaks something further out: said, since it would be refused later.
-  const opens = keepsHeld(s, id, hold.value, moved) ?? keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
+  const stays = new Set([...hold.value, ...[...start.keys()].filter((o) => heldWhy(s.doc, o, hold.value) === "mirrored")]);
+  const opens = keepsHeld(s, id, stays, moved) ?? keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
   if (opens) return fail(opens);
   const r = land(h, id, meta, p.apply ? moved : new Map(), (m) => h.appendOp(id, { name, component, placements, joints }, m, h.mintStep(), ROOT_COMPONENT));
   return r.ok ? ok({ ...r.value, position: name, component, moved: movedRows(s, moved), applied: p.apply === true || moved.size === 0, values: here.map((n) => ({ joint: n.joint.id, name: n.joint.name, values: joints[n.joint.id]! })), placements: parts.length, replaced: there !== undefined } as unknown as OpResult) : r;
