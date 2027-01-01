@@ -1,0 +1,191 @@
+name: desktop
+
+# The desktop app of one version (docs/plans/2026-12-20-electron-edition.md, step EL4), built on a runner of each system by
+# scripts/electron-package.ts: NuoCAD-mac-arm64.dmg and .zip, NuoCAD-win-x64.exe, NuoCAD-linux-x64.AppImage, and the
+# latest*.yml files installed apps check for updates. Their names carry no version, so the web app links
+# releases/latest/download/<name>.
+#
+# A run of its own, which deploy.yml starts on the version's tag once its release is published with the package: GitHub often
+# has no macOS runner for 15 minutes and then gives the job up, and neither nuocad.com nor the next version waits for that
+# (owner, 2027-01-01). desktop-retry.yml starts such a job again. Until the files are there, releases/latest stays the version
+# before, so its links never answer a missing file.
+#
+# Started without `publish`, or on a branch, and when release.yml calls it, it is a trial: it builds the app unsigned and
+# publishes nothing. It always needs a published kernel module for the commit's sources.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Put the files on the release of the tag this is started on, and mark it as the latest
+        default: false
+        type: boolean
+
+run-name: desktop ${{ github.ref_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  solver:
+    uses: ./.github/workflows/sketch-solver.yml
+    with:
+      artifact: sketch-solver-desktop
+
+  # Only a published one, whose release has its source. An artifact, as the runners of other systems do not share the cache.
+  kernel:
+    uses: ./.github/workflows/kernel-module.yml
+    with:
+      published: true
+      artifact: kernel-module-desktop
+
+  # Read-only; for a version the macOS job also holds the signing and notarization secrets, which electron-builder needs
+  # while it runs (decision 2). Without them it signs ad hoc and says so.
+  desktop:
+    needs: [solver, kernel]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: mac
+            runner: macos-15
+          - system: win
+            runner: windows-latest
+          - system: linux
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      # Of a version, which gets the secrets. A trial gets none of them, whoever starts it.
+      RELEASE: ${{ inputs.publish && github.ref_type == 'tag' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: The kernel module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-module-desktop
+          path: kernel/build/module
+      - name: The sketch solver's file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sketch-solver-desktop
+          path: kernel/build/sketch
+      - name: The notarization key
+        if: matrix.system == 'mac' && env.RELEASE == 'true'
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            umask 077
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notarize.p8"
+            echo "APPLE_API_KEY=$RUNNER_TEMP/notarize.p8" >> "$GITHUB_ENV"
+          fi
+      - name: Package
+        env:
+          # Empty on a trial and until the owner adds them: the app is then signed ad hoc.
+          CSC_LINK: ${{ matrix.system == 'mac' && env.RELEASE == 'true' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.system == 'mac' && env.RELEASE == 'true' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_ID: ${{ matrix.system == 'mac' && env.RELEASE == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          # Google Drive's sign-in (vite.electron.config.ts): without it the app asks for an access token there.
+          NUOCAD_GOOGLE_DESKTOP_SECRET: ${{ env.RELEASE == 'true' && secrets.NUOCAD_GOOGLE_DESKTOP_SECRET || '' }}
+          APPLE_API_ISSUER: ${{ matrix.system == 'mac' && env.RELEASE == 'true' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          # Only a release warns: a trial never gets the secrets, so its app is always signed ad hoc.
+          [ "${{ matrix.system }}" != mac ] || [ "$RELEASE" != true ] || [ -n "$CSC_LINK" ] || echo "::warning::the macOS app is signed ad hoc: the repository has no MAC_CSC_LINK secret (docs/plans/2026-12-20-electron-edition.md, decision 2)"
+          [ "$RELEASE" != true ] || [ -n "$NUOCAD_GOOGLE_DESKTOP_SECRET" ] || echo "::warning::the desktop app has no Google Drive sign-in: the repository has no NUOCAD_GOOGLE_DESKTOP_SECRET secret (docs/plans/2026-12-21-file-storage.md, 2.5a)"
+          # Never look for a certificate in the runner's keychain unless CSC_LINK was provided (electron-builder imports
+          # CSC_LINK into a temporary keychain and needs auto-discovery enabled to find the identity inside it).
+          [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
+          bun run package:desktop --${{ matrix.system }} --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.system }}
+          path: |
+            dist/desktop/NuoCAD-*
+            dist/desktop/latest*.yml
+          if-no-files-found: error
+
+  # Only this job can write: it runs no dependency code, it attaches the files the jobs above built.
+  publish:
+    if: inputs.publish && github.ref_type == 'tag'
+    needs: desktop
+    # One release changed at a time, here and in publish.yml: two versions finishing together would each miss the other when
+    # they look which is the newest. Queued, never cancelled.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: desktop
+          merge-multiple: true
+      - name: Attach the files to the version's release, then mark it as the latest
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          tag: ${{ github.ref_name }}
+        run: |
+          set -eu
+          needed="NuoCAD-mac-arm64.dmg NuoCAD-mac-arm64.zip NuoCAD-win-x64.exe NuoCAD-linux-x64.AppImage latest-mac.yml latest.yml latest-linux.yml"
+          for f in $needed; do
+            [ -f "$f" ] || { echo "::error::the desktop build made no $f"; exit 1; }
+          done
+          [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = false ] || { echo "::error::$tag has no published release: publish.yml makes it first"; exit 1; }
+          # The published versions that have every desktop file, one a line.
+          complete() {
+            gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft | not) | select((\"$needed\" | split(\" \")) - [.assets[] | select(.state == \"uploaded\") | .name] == []) | .tag_name" |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || [ $? = 1 ]
+          }
+          # The files are not byte-reproducible, and each latest*.yml names its installer's hash, so they go up as one set.
+          # A release that has them all keeps them. One that lacks some was never marked as the latest, so no installed app
+          # has seen its files, and it gets this build's whole set.
+          there=$(complete)
+          if printf '%s\n' "$there" | grep -qxF "$tag"; then
+            echo "$tag has its desktop files already"
+          else
+            gh release upload "$tag" NuoCAD-* --clobber
+            # Last, as they are what says that the set is whole.
+            gh release upload "$tag" latest-mac.yml latest.yml latest-linux.yml --clobber
+          fi
+          # Latest only for the highest version that has its desktop files: a late or repeated run of an older one must not
+          # point releases/latest, and with it the download links and installed apps, back. On lines of their own, so a failed
+          # listing stops the job under set -e rather than leaving this tag the only one seen.
+          there=$(complete)
+          newest=$(printf '%s\n' "$there" | sort -V | tail -1)
+          [ "$newest" != "$tag" ] || gh release edit "$tag" --latest
+
+  # When GitHub had no runner for a job, desktop-retry.yml starts it again once this run has ended, at most nine times: ten
+  # attempts of 15 minutes are two and a half hours. always(), as a job without a runner ends as cancelled.
+  retry:
+    if: always() && inputs.publish && github.ref_type == 'tag' && needs.publish.result != 'success' && github.run_attempt < 10
+    needs: [desktop, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Have the jobs without a runner started again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run desktop-retry.yml -f run="$GITHUB_RUN_ID"

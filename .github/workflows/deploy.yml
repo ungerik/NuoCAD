@@ -1,11 +1,12 @@
 name: deploy
 
-# The release of NuoCAD and nuocad.com (docs/release.md, docs/deploy.md). On every push to main: the app's full check lane
-# (checks.yml, which only this workflow runs for main), then scripts/build-release.sh, one gzipped tar of public/ (the
-# built app) for the commit, kept as a workflow artifact. Then, while the repository variable NUOCAD_DEPLOY is "true":
-# the commit's version, when VERSION names one not published yet (each merged pull request brings one), as a GitHub
-# release with the package and the desktop apps (release.yml); and after it, since the site links that release's files,
-# the upload to the host as the contract in ungerik/website's README ("Hosting other projects") says:
+# The release of NuoCAD and nuocad.com (docs/release.md, docs/deploy.md), on every push to main. Side by side: the app's full
+# check lane (checks.yml), unless it passed on the pull request for the very same files (scripts/checked-already.sh);
+# scripts/build-release.sh, one gzipped tar of public/ (the built app) for the commit, kept as a workflow artifact; and the npm
+# package. Then, while the repository variable NUOCAD_DEPLOY is "true" and once the checks passed: the commit's version, when
+# VERSION names one not published yet (each merged pull request brings one), as a GitHub release with the package
+# (publish.yml); and after it, since the site links that release's package, the upload to the host as the contract in
+# ungerik/website's README ("Hosting other projects") says. The desktop app follows in a run of its own (desktop.yml).
 #
 #   tar -cz public | ssh deploy-nuocad@<server> release <40-char sha>
 #
@@ -28,22 +29,56 @@ concurrency:
   queue: max
 
 jobs:
-  # The app's own lane, as docs-check runs it on pull requests: a release is never built from a commit whose app checks
-  # fail.
-  checks:
-    uses: ./.github/workflows/checks.yml
-    # nuocad.com's licences.txt links the module's release, where its source is.
+  # The WebAssembly files that go to users. The kernel module only as its release has it, where its source is, which
+  # nuocad.com's licences.txt links. After a merge that changes it somebody publishes it by hand (docs/kernel-api.md).
+  solver:
+    uses: ./.github/workflows/sketch-solver.yml
     with:
-      kernel-published: true
+      artifact: sketch-solver-deploy
 
   kernel:
-    needs: checks
     uses: ./.github/workflows/kernel-module.yml
     with:
       published: true
+      wait: 15
+
+  # Whether the pull request's checks tested these very files already.
+  tested:
+    needs: [solver, kernel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.tested.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sketch-solver-deploy
+          path: kernel/build/sketch
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/checked-already.sh "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  # The app's own lane, as docs-check runs it on pull requests, unless it passed there for the same files. Nothing is
+  # published before one of the two says so; the builds beside it need not wait.
+  checks:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    uses: ./.github/workflows/checks.yml
+    with:
+      kernel-published: true
 
   build:
-    needs: [checks, kernel]
+    needs: [solver, kernel]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -64,10 +99,10 @@ jobs:
           path: kernel/build/module
           key: ${{ needs.kernel.outputs.cache-key }}
           fail-on-cache-miss: true
-      - name: The sketch solver's file, as the checks ran on it
+      - name: The sketch solver's file
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sketch-solver
+          name: sketch-solver-deploy
           path: kernel/build/sketch
       - name: Build the release
         run: scripts/build-release.sh "$GITHUB_SHA" release.tar.gz
@@ -113,7 +148,6 @@ jobs:
   # Whether the commit's version is published already: a push that left VERSION alone, or a re-run.
   version:
     if: vars.NUOCAD_DEPLOY == 'true'
-    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -144,12 +178,23 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "published=$published" >> "$GITHUB_OUTPUT"
 
-  # The only job of this file that can write to the repository (release.yml's publish job is the other): it runs no repository code, and it publishes only the archives the
-  # commit's own licenses/sources.txt names, each checked against the hash that file pins (read from the commit here,
-  # not taken from the build job, which runs the repository's code). It ends when the release is public with every file.
+  # The version's npm package, built while the checks still run.
+  package:
+    if: needs.version.outputs.published == 'false'
+    needs: [version, solver, kernel]
+    uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+      kernel-key: ${{ needs.kernel.outputs.cache-key }}
+      solver: sketch-solver-deploy
+
+  # The only job of this file that can write to the repository (publish.yml's is the other): it runs no repository code, and
+  # it publishes only the archives the commit's own licenses/sources.txt names, each checked against the hash that file pins
+  # (read from the commit here, not taken from the build job, which runs the repository's code). It ends when the release is
+  # public with every file.
   sources:
-    if: vars.NUOCAD_DEPLOY == 'true' && needs.build.outputs.sources-published != 'true'
-    needs: build
+    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && needs.build.result == 'success' && needs.build.outputs.sources-published != 'true' && (needs.checks.result == 'success' || needs.tested.outputs.passed == 'true') }}
+    needs: [tested, checks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -202,23 +247,38 @@ jobs:
           missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
           [ -z "$missing" ] || { echo "release $TAG is not complete:" >&2; echo "$missing" >&2; exit 1; }
 
-  # The commit's version, once the source archives its licences.txt links are published. A failure here keeps the site as
-  # it is: re-run the failed jobs.
-  release:
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.published == 'false' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
-    needs: [version, build, sources]
+  # The commit's version with its package, once the source archives its licences.txt links are published. A failure here keeps
+  # the site as it is: re-run the failed jobs.
+  publish:
+    if: ${{ !cancelled() && (needs.checks.result == 'success' || needs.tested.outputs.passed == 'true') && needs.build.result == 'success' && needs.package.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
+    needs: [tested, checks, version, build, package, sources]
     permissions:
       contents: write
-    uses: ./.github/workflows/release.yml
+    uses: ./.github/workflows/publish.yml
     with:
       tag: ${{ needs.version.outputs.tag }}
-    secrets: inherit
+
+  # The version's desktop app, in a run of its own on the tag: the site does not wait for it.
+  desktop:
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the desktop app's run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh workflow run desktop.yml --ref "$TAG" -f publish=true
 
   # The only job that holds the deploy key: it runs no repository code, it sends the tar the build job made, once the
   # source archives its licences.txt links and the version its install link names are published.
   deploy:
-    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') && needs.version.result == 'success' && (needs.release.result == 'success' || needs.version.outputs.published == 'true') }}
-    needs: [version, build, sources, release]
+    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && (needs.checks.result == 'success' || needs.tested.outputs.passed == 'true') && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') && needs.version.result == 'success' && (needs.publish.result == 'success' || needs.version.outputs.published == 'true') }}
+    needs: [tested, checks, version, build, sources, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production

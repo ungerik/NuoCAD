@@ -1,276 +1,73 @@
 name: release
 
-# One version (vX.Y.Z, equal to the VERSION file; docs/release.md): the package check (the tarball installed into a fresh
-# npm project with only Node, docs/library.md), and the tarball attached to the version's GitHub release, which an embedding
-# app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22). deploy.yml calls it with `tag` for
-# each merged pull request that brings a version, and publishing the release makes the tag. A version tag pushed by hand
-# does the same for its commit, after the full check lane, which deploy.yml ran already.
-#
-# The same release carries the desktop app (docs/plans/2026-12-20-electron-edition.md, step EL4), built on a runner of
-# each system by scripts/electron-package.ts: NuoCAD-mac-arm64.dmg and .zip, NuoCAD-win-x64.exe, NuoCAD-linux-x64.AppImage,
-# and the latest*.yml files installed apps check for updates. Their names carry no version, so the web app links
-# releases/latest/download/<name>. The release stays a draft until every file is on it, so that link never answers a
-# missing file, and it is published only once the source archives' release its licences.txt links is public.
-# A manual run (workflow_dispatch) checks the package and builds the desktop app of the branch or tag it is started on,
-# unsigned, and never publishes. It still needs a published kernel module for that commit's sources.
+# A version by hand. Each merged pull request publishes its version through deploy.yml (docs/release.md); this is for
+#   - a version tag pushed by hand, for repairs: publishes the tag's commit the same way, after the full checks;
+#   - a run started by hand (workflow_dispatch) on a branch or tag: checks everything, builds the package and the desktop app,
+#     unsigned, and never publishes. It still needs a published kernel module for that commit's sources.
 on:
   push:
     tags: ["v*.*.*"]
-  workflow_call:
-    inputs:
-      tag:
-        description: The version to publish for the caller's commit, vX.Y.Z
-        required: true
-        type: string
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # The sketch solver's WebAssembly file, which goes into the package and the desktop app. deploy.yml's checks hand one on
-  # in the same run, under another name.
+  # The sketch solver's WebAssembly file, which goes into the package. The checks hand one on in the same run, under another
+  # name.
   solver:
     uses: ./.github/workflows/sketch-solver.yml
     with:
       artifact: sketch-solver-release
 
-  # NuoCAD's kernel module, which goes into both as well: only a published one, whose release has its source.
+  # NuoCAD's kernel module, which goes into it as well: only a published one, whose release has its source.
   kernel:
     uses: ./.github/workflows/kernel-module.yml
     with:
       published: true
-      artifact: kernel-module-release
+
+  checks:
+    # After these two, whose files it then finds in the cache.
+    needs: [solver, kernel]
+    uses: ./.github/workflows/checks.yml
+    with:
+      kernel-published: true
 
   package:
     needs: [solver, kernel]
-    runs-on: ubuntu-latest
-    # A run by hand has the whole test suite in this one job, about 30 minutes; a merge's checks ran it before.
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.5"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-      - name: The tag names the VERSION file's version
-        if: inputs.tag || startsWith(github.ref, 'refs/tags/')
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          version=$(cat VERSION)
-          [ "$TAG" = "v$version" ] || { echo "tag $TAG, VERSION $version" >&2; exit 1; }
-      - name: Install pinned dependencies
-        run: bun install --frozen-lockfile
-      - name: The kernel module
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: kernel-module-release
-          path: kernel/build/module
-      - name: The sketch solver's file
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sketch-solver-release
-          path: kernel/build/sketch
-      - name: Type check, vitest, doc checks, fixtures
-        if: ${{ !inputs.tag }}
-        run: scripts/test.sh --all
-      - name: Package check (fresh npm project, Node only)
-        run: scripts/package-check.sh
-      # The package check built dist/lib and dist/types (prepack); packing them again without building ships the
-      # files it checked.
-      - name: Pack
-        run: npm pack --silent --ignore-scripts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: package
-          path: nuocad-*.tgz
-          if-no-files-found: error
+    uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      kernel-key: ${{ needs.kernel.outputs.cache-key }}
+      solver: sketch-solver-release
 
-  # The desktop app, on each system's own runner. Read-only like the package job; for a version the macOS job also
-  # holds the signing and notarization secrets, which electron-builder needs while it runs (decision 2). Without them
-  # it signs ad hoc and says so.
-  desktop:
-    needs: [solver, kernel]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: mac
-            runner: macos-15
-          - system: win
-            runner: windows-latest
-          - system: linux
-            runner: ubuntu-latest
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.5"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-      - name: Install pinned dependencies
-        run: bun install --frozen-lockfile
-      - name: The kernel module
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: kernel-module-release
-          path: kernel/build/module
-      - name: The sketch solver's file
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sketch-solver-release
-          path: kernel/build/sketch
-      - name: The notarization key
-        if: matrix.system == 'mac' && github.event_name == 'push'
-        env:
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          if [ -n "$APPLE_API_KEY_P8" ]; then
-            umask 077
-            printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notarize.p8"
-            echo "APPLE_API_KEY=$RUNNER_TEMP/notarize.p8" >> "$GITHUB_ENV"
-          fi
-      - name: Package
-        env:
-          # Empty on a manual run and until the owner adds them: the app is then signed ad hoc.
-          CSC_LINK: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          APPLE_API_KEY_ID: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_KEY_ID || '' }}
-          # Google Drive's sign-in (vite.electron.config.ts): without it the app asks for an access token there.
-          NUOCAD_GOOGLE_DESKTOP_SECRET: ${{ github.event_name == 'push' && secrets.NUOCAD_GOOGLE_DESKTOP_SECRET || '' }}
-          APPLE_API_ISSUER: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_ISSUER || '' }}
-        run: |
-          # Only a release warns: a manual run never gets the secrets, so its app is always signed ad hoc.
-          [ "${{ matrix.system }}" != mac ] || [ "$GITHUB_EVENT_NAME" != push ] || [ -n "$CSC_LINK" ] || echo "::warning::the macOS app is signed ad hoc: the repository has no MAC_CSC_LINK secret (docs/plans/2026-12-20-electron-edition.md, decision 2)"
-          [ "$GITHUB_EVENT_NAME" != push ] || [ -n "$NUOCAD_GOOGLE_DESKTOP_SECRET" ] || echo "::warning::the desktop app has no Google Drive sign-in: the repository has no NUOCAD_GOOGLE_DESKTOP_SECRET secret (docs/plans/2026-12-21-file-storage.md, 2.5a)"
-          # Never look for a certificate in the runner's keychain unless CSC_LINK was provided (electron-builder imports
-          # CSC_LINK into a temporary keychain and needs auto-discovery enabled to find the identity inside it).
-          [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
-          bun run package:desktop --${{ matrix.system }} --release
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-${{ matrix.system }}
-          path: |
-            dist/desktop/NuoCAD-*
-            dist/desktop/latest*.yml
-          if-no-files-found: error
-
-  # Only this job can write: it runs no dependency code, it attaches the files the checked jobs built.
-  publish:
-    if: github.event_name == 'push' && (inputs.tag || startsWith(github.ref, 'refs/tags/'))
-    needs: [package, desktop]
-    # One release published at a time: two tags pushed together would each see the other still a draft and both take
-    # Latest, the older one last. Queued, never cancelled: each release still gets published.
-    concurrency:
-      group: release-publish
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  trial-desktop:
+    if: github.event_name == 'workflow_dispatch'
+    # GitHub starts no run whose caller grants less than a job in the called file asks for, also one that is skipped, as
+    # desktop.yml's publish and retry jobs are here. Its other jobs take only read access.
     permissions:
       contents: write
+      actions: write
+    uses: ./.github/workflows/desktop.yml
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [checks, package]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  desktop:
+    needs: publish
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          path: commit
-          sparse-checkout: licenses/sources.txt
-          sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: package
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-*
-          path: desktop
-          merge-multiple: true
-      # The desktop app's licences.txt links the archives' release for the commit's licenses/sources.txt (LGPL 2.1
-      # §6(d)); deploy.yml publishes it before it calls this workflow.
-      # Until it is public with every file, the version is not published.
-      - name: The source archives' release is public
+      - name: Start the desktop app's run on the tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -eu
-          cd commit
-          tag="lgpl-sources-$(sha256sum licenses/sources.txt | cut -c1-12)"
-          want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' licenses/sources.txt; echo "sources.txt sha256:$(sha256sum licenses/sources.txt | cut -c1-64)")
-          # releases/tags/<tag> finds published releases only, never a draft.
-          have=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"') ||
-            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main (docs/release.md); re-run this job after"; exit 1; }
-          missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
-          [ -z "$missing" ] || { echo "::error::release $tag lacks files as pinned:"; echo "$missing"; exit 1; }
-      - name: Attach the files to the tag's release, then publish it
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          tag: ${{ inputs.tag || github.ref_name }}
-        run: |
-          set -eu
-          desktop=$(cd desktop && ls NuoCAD-mac-arm64.dmg NuoCAD-mac-arm64.zip NuoCAD-mac-arm64.zip.blockmap NuoCAD-mac-arm64.dmg.blockmap NuoCAD-win-x64.exe NuoCAD-win-x64.exe.blockmap NuoCAD-linux-x64.AppImage latest-mac.yml latest.yml latest-linux.yml 2>/dev/null || true)
-          for f in NuoCAD-mac-arm64.dmg NuoCAD-mac-arm64.zip NuoCAD-win-x64.exe NuoCAD-linux-x64.AppImage latest-mac.yml latest.yml latest-linux.yml; do
-            [ -f "desktop/$f" ] || { echo "::error::the desktop build made no $f"; exit 1; }
-          done
-          # A new release starts as a draft: the web app's releases/latest/download links and installed apps see it
-          # only once every file is on it.
-          # A tag there already must be this commit's: a release goes to its tag, wherever that is. Without a tag,
-          # publishing the release puts it on this commit.
-          if at=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2> err.txt); then
-            [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$tag is the tag of $at already, not of $GITHUB_SHA: give this commit the next version"; exit 1; }
-          elif ! grep -qE "HTTP (404|422)" err.txt; then
-            cat err.txt >&2; exit 1
-          fi
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$tag" --notes "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/$tag/CHANGELOG.md)."
-          # A draft an earlier commit left (its run failed before publishing) is made this commit's.
-          [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = false ] || gh release edit "$tag" --target "$GITHUB_SHA"
-          draft=$(gh release view "$tag" --json isDraft -q .isDraft)
-          assets=$(gh release view "$tag" --json assets -q '.assets[].name')
-          # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),
-          # so a rebuilt one that differs by a byte would break every install. A re-run with the same bytes is a no-op.
-          # A draft's is no one's yet, and may be of an earlier commit.
-          f=$(ls nuocad-*.tgz)
-          if [ "$draft" = true ]; then
-            gh release upload "$tag" "$f" --clobber
-          elif printf '%s\n' "$assets" | grep -qxF "$f"; then
-            gh release download "$tag" --pattern "$f" --output published.tgz
-            cmp -s "$f" published.tgz || { echo "::error::$f on the release differs from this build; refusing to replace it"; exit 1; }
-            echo "$f is already published with the same bytes"
-          else
-            gh release upload "$tag" "$f"
-          fi
-          # The desktop files: all of a draft's replaced by this build's (they are not byte-reproducible, and each
-          # latest*.yml names its installer's hash). A published release that has none gets this build's whole set; one
-          # that has some keeps them, and a missing one is refused: a rebuilt installer would not match the published
-          # latest*.yml, and installed apps would refuse the update.
-          if [ "$draft" = true ]; then
-            (cd desktop && gh release upload "$tag" $desktop --clobber)
-          else
-            lacking=$(printf '%s\n' $desktop | grep -vxF -e "$assets" || true)
-            present=$(printf '%s\n' $desktop | grep -xF -e "$assets" || true)
-            if [ -n "$lacking" ] && [ -n "$present" ]; then
-              echo "::error::release $tag is published with some desktop files and lacks: $(echo $lacking). A rebuilt installer would not match its published update manifests: delete the release's desktop files by hand, then re-run this job"
-              exit 1
-            fi
-            [ -z "$lacking" ] || (cd desktop && gh release upload "$tag" $lacking)
-          fi
-          # Latest only for the highest version: a re-run of an older tag's job (after its source archives were published)
-          # must not point releases/latest, and with it the download links and installed apps, back at an older build.
-          # The listing on its own line, so a failed one (the API down, a rate limit) stops the job under set -e rather
-          # than leaving this tag the only one seen, and so the newest.
-          published=$(gh release list --exclude-drafts --limit 200 --json tagName -q '.[].tagName')
-          newest=$(printf '%s\n' "$published" "$tag" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-          if [ "$newest" = "$tag" ]; then latest=true; else latest=false; fi
-          gh release edit "$tag" --draft=false --latest=$latest
+        run: gh workflow run desktop.yml --ref "$GITHUB_REF_NAME" -f publish=true

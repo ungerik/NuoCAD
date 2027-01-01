@@ -11,14 +11,14 @@ app's updater read it so). The git tag and the GitHub release carry the `v`: `vX
   on a file that holds no plain version. `scripts/electron-package.ts` gives the packaged desktop app the same version.
 - **`package.json` repeats it**, because npm needs the field to pack the tarball. `tests/version.test.ts` fails while the
   two differ.
-- **The release workflow** (`.github/workflows/release.yml`) refuses to publish any version but the file's.
+- **The package's workflow** (`.github/workflows/package.yml`) refuses to build any version but the file's.
 - **The agent plugin has a version of its own** (`plugins/nuocad/`): the published release it installs, so it stays
   behind until it is moved (below).
 
 ## Every merged pull request is a version
 
 *(Owner, 2026-12-27.)* Each pull request merged into `main` gets a version of its own, and the merge publishes it: the
-GitHub release with the package and the desktop apps, then nuocad.com. Nobody pushes a tag.
+GitHub release with the package, then nuocad.com, then the desktop apps. Nobody pushes a tag.
 
 **While a pull request is open** it leaves `VERSION` and `package.json` alone, since several open ones would all take the
 same number, and adds its section at the top of `CHANGELOG.md`, headed `## Unreleased: <what it brings> (<date>)`.
@@ -47,16 +47,30 @@ of its own, as the merge makes both, and the merged branch deleted.
 
 The `deploy` workflow ([deploy.md](deploy.md)) runs once for each push to `main`, one after the other, none left out:
 
-1. the full checks, and the site's build, on the published kernel module. A merge that changed the kernel's sources stops
-   here until their module is published ([kernel-api.md](kernel-api.md#publishing-a-module)): publish it, then re-run the
-   failed jobs;
+1. the site's build, the package's build and check, and the full checks, side by side, on the published kernel module. A merge
+   that changed the kernel's sources waits here up to 15 minutes for their module
+   ([kernel-api.md](kernel-api.md#publishing-a-module)): publish it right after the merge. After that it fails: publish it, then
+   re-run the failed jobs.
+
+   The checks are left out when they passed on the pull request for the very same files (`scripts/checked-already.sh`), which is
+   the case when its last commit held all of `main`, its last run passed, and the kernel module was published before that run.
+   So they do run again after a change of the kernel: the published module is a few bytes different from the one the pull
+   request built and tested. Nothing below happens before the checks passed in one of the two places;
 2. the LGPL source archives' release, when `licenses/sources.txt` changed;
-3. **the version**, when `VERSION` names one that is not published: `.github/workflows/release.yml` checks the package,
-   builds the desktop apps, and publishes the GitHub release once every file is on it, which also makes the tag on the
-   merged commit. The desktop app's signing secrets are in
-   [desktop/howto.md](desktop/howto.md#how-to-cut-a-signed-desktop-release-on-github);
+3. **the version**, when `VERSION` names one that is not published: `.github/workflows/publish.yml` publishes the GitHub
+   release with the package, which also makes the tag on the merged commit;
 4. the site, after the version: its MCP tutorial links the tarball of the version it was built with
-   (`releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz`), which must be there by then.
+   (`releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz`), which must be there by then;
+5. **the desktop apps**, beside the site and in a run of their own, `desktop`, on the version's tag
+   (`.github/workflows/desktop.yml`). It builds them on macOS, Windows and Linux, puts them on the version's release and then marks
+   that release as the latest. The signing secrets are in
+   [desktop/howto.md](desktop/howto.md#how-to-cut-a-signed-desktop-release-on-github).
+
+**The desktop apps come later than the site** *(Owner, 2027-01-01)*, mostly by a few minutes. GitHub often has no macOS runner and
+gives the job up after 15 minutes, which used to stop the whole deployment. Now `.github/workflows/desktop-retry.yml` starts
+it again, up to ten attempts, and neither the site nor the next version waits. Until the apps are there, `releases/latest` stays at the
+version before, so the download links and installed apps always find a complete set. A version whose desktop build is broken
+keeps its package and its site, and the next version brings the apps.
 
 The checks and site build also run when `NUOCAD_DEPLOY` is off. Publishing and deployment require it to be
 `true`. If `VERSION` is already published, the run warns and deploys only the site.
@@ -66,13 +80,14 @@ a fix, with the next version: a number whose release was not published is skippe
 `gh release delete v0.2.0`.
 
 **A draft takes the current build.** If an earlier attempt left a draft for this version, the workflow targets
-the current commit and replaces the draft's package and desktop files. An existing tag must point at that commit.
+the current commit and replaces the draft's files. An existing tag must point at that commit.
 
 **A published package is never replaced.** A repeat upload must match the published bytes. The plugin's lockfile
 pins the tarball's hash. Release a new patch for changes.
 
 **By hand,** a tag `v` and the file's version, pushed to a commit, publishes that commit the same way, after the full
-checks. It is for repairs only, such as publishing a version while deploys are off.
+checks (`.github/workflows/release.yml`). The desktop apps of a version alone:
+`gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`. It is for repairs only, such as publishing a version while deploys are off.
 
 ## Moving the agent plugin to a version
 

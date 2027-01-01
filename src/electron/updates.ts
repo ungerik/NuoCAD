@@ -1,5 +1,5 @@
 // The desktop edition's updates (docs/plans/2026-12-20-electron-edition.md, step EL5; decision 3): electron-updater
-// reads the newest release on GitHub Releases (the latest*.yml files the release workflow uploads, EL4), downloads it
+// reads the newest release on GitHub Releases (the latest*.yml files the desktop workflow uploads, EL4), downloads it
 // in the background and installs it in place when the app quits, or at once by Help › Restart to Update. It checks a
 // short while after the start and then once a day, while Preferences › General › Check for updates automatically is
 // on (the page tells this module), and whenever the user asks (Help › Check for Updates).

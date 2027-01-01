@@ -1,0 +1,45 @@
+name: desktop-retry
+
+# Starts a version's desktop jobs again when GitHub had no runner for one of them: it gives such a job up after 15 minutes, which
+# happened to the macOS job in 9 of 23 merges at the end of December 2026. Nobody waits for that run (desktop.yml), so without
+# this the download links would silently stay at the version before. A job that failed by itself is not started again.
+#
+# desktop.yml's last job starts it, as a run can't start its own jobs again before it has ended. By workflow_dispatch: other
+# events that come from a workflow's own token start no workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of the desktop run
+        required: true
+        type: string
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Start the jobs again that got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.run }}
+        run: |
+          set -eu
+          printf '%s\n' "$ID" | grep -qxE '[0-9]+' || { echo "not the id of a run: $ID" >&2; exit 1; }
+          RUN=repos/$GITHUB_REPOSITORY/actions/runs/$ID
+          for _ in $(seq 40); do
+            read -r name status conclusion <<<"$(gh api "$RUN" --jq '"\(.path | split("/") | last) \(.status) \(.conclusion)"')"
+            [ "$status" != completed ] || break
+            sleep 15
+          done
+          [ "$name" = desktop.yml ] || { echo "run $ID is one of $name, not of desktop.yml" >&2; exit 1; }
+          [ "$status" = completed ] || { echo "run $ID has not ended after 10 minutes" >&2; exit 1; }
+          # One that somebody cancelled stays so.
+          [ "$conclusion" = failure ] || { echo "the run ended as $conclusion: nothing to start again"; exit 0; }
+          jobs=$(gh api --paginate "$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | (if (.runner_name // "") == "" then "none" else "had" end) + " " + .name')
+          printf '%s\n' "$jobs"
+          if printf '%s\n' "$jobs" | grep -q '^had '; then echo "a job failed on its runner: not started again"; exit 0; fi
+          if printf '%s\n' "$jobs" | grep -q '^none '; then gh api -X POST "$RUN/rerun-failed-jobs"; fi

@@ -9,8 +9,8 @@
 #   3. renders the React viewer with no WebGL or kernel packages available;
 #   4. bundles a host page with Vite: `nuocad/ui`, `nuocad/viewer`, the stylesheet, and a worker serving `nuocad/worker`,
 #      and checks that the package's two .wasm files, the kernel's and the sketch solver's, were emitted once each.
-# Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
-# on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
+# Needs the network (npm installs the tarball's dependencies and peers). CI runs it for every version and
+# on a manual run of release.yml (.github/workflows/package.yml); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
 #
 #   scripts/package-check.sh [--keep]     --keep leaves the temporary project for a look (its path is printed)
 set -euo pipefail

@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a merge is online sooner (2027-01-01)
+
+This is no port iteration, so it names no solidcraft commit. NuoCAD itself does not change.
+
+### Changed
+
+- **The desktop apps of a version come a little after its website and package**, mostly by a few minutes. Until then the download links
+  and the updates of installed apps stay at the version before.
+
+### For developers of NuoCAD
+
+- **A merge no longer repeats checks that passed for the same files.** The deployment runs them only when the merged files differ
+  from those the pull request's last run tested, or when that run had another build of the kernel module than the published one
+  (`scripts/checked-already.sh`).
+- **A missing macOS runner no longer stops a deployment.** The desktop apps are built in a run of their own
+  (`.github/workflows/desktop.yml`), which starts again by itself when GitHub has no machine for it.
+- **After a change of the kernel the deployment waits 15 minutes for the published module** instead of failing at once.
+- **The site and the package are built side by side, and while the checks still run.** Publishing waits for the checks as before.
+- `release.yml` is for tags pushed by hand and for trials. A trial now runs its checks over several machines instead of one.
+
 ## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
 
 This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named

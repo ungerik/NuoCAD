@@ -1,0 +1,94 @@
+name: publish
+
+# Publishes one version: the GitHub release vX.Y.Z with the npm package, which an embedding app installs by URL
+# (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22). Publishing it makes the tag. It takes the tarball that
+# package.yml left in the same run. deploy.yml calls this for each merged pull request that brings a version, release.yml for a
+# tag pushed by hand.
+#
+# The release is not marked as the latest: releases/latest is where the web app's download links and installed desktop apps
+# look, so desktop.yml marks it once the desktop files are on it (docs/release.md).
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The version to publish for the caller's commit, vX.Y.Z
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # It can write, so it runs no dependency code: it attaches the file the package job built.
+  publish:
+    # One release changed at a time, here and in desktop.yml. Queued, never cancelled: each still gets published.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: commit
+          sparse-checkout: licenses/sources.txt
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      # The package and the desktop app link the archives' release for the commit's licenses/sources.txt (LGPL 2.1
+      # §6(d)); deploy.yml publishes it before it calls this workflow.
+      # Until it is public with every file, the version is not published.
+      - name: The source archives' release is public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          cd commit
+          tag="lgpl-sources-$(sha256sum licenses/sources.txt | cut -c1-12)"
+          want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' licenses/sources.txt; echo "sources.txt sha256:$(sha256sum licenses/sources.txt | cut -c1-64)")
+          # releases/tags/<tag> finds published releases only, never a draft.
+          have=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"') ||
+            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main (docs/release.md); re-run this job after"; exit 1; }
+          missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
+          [ -z "$missing" ] || { echo "::error::release $tag lacks files as pinned:"; echo "$missing"; exit 1; }
+      - name: Attach the package to the tag's release, then publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          tag: ${{ inputs.tag }}
+        run: |
+          set -eu
+          # A tag there already must be this commit's: a release goes to its tag, wherever that is. Without a tag,
+          # publishing the release puts it on this commit.
+          if at=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2> err.txt); then
+            [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$tag is the tag of $at already, not of $GITHUB_SHA: give this commit the next version"; exit 1; }
+          elif ! grep -qE "HTTP (404|422)" err.txt; then
+            cat err.txt >&2; exit 1
+          fi
+          # A new release starts as a draft, so nobody sees it without its package.
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$tag" --notes "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/$tag/CHANGELOG.md)."
+          # A draft an earlier commit left (its run failed before publishing) is made this commit's.
+          draft=$(gh release view "$tag" --json isDraft -q .isDraft)
+          [ "$draft" = false ] || gh release edit "$tag" --target "$GITHUB_SHA"
+          assets=$(gh release view "$tag" --json assets -q '.assets[].name')
+          # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),
+          # so a rebuilt one that differs by a byte would break every install. A re-run with the same bytes is a no-op.
+          # A draft's files are no one's yet and may be of an earlier commit, desktop files among them: they all go.
+          f=$(ls nuocad-*.tgz)
+          if [ "$draft" = true ]; then
+            for left in $assets; do gh release delete-asset "$tag" "$left" --yes; done
+            gh release upload "$tag" "$f"
+          elif printf '%s\n' "$assets" | grep -qxF "$f"; then
+            gh release download "$tag" --pattern "$f" --output published.tgz
+            cmp -s "$f" published.tgz || { echo "::error::$f on the release differs from this build; refusing to replace it"; exit 1; }
+            echo "$f is already published with the same bytes"
+          else
+            gh release upload "$tag" "$f"
+          fi
+          [ "$draft" = false ] || gh release edit "$tag" --draft=false --latest=false

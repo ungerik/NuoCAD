@@ -9,7 +9,7 @@
 //   --linux   NuoCAD-linux-x64.AppImage, latest-linux.yml
 //             (without one: the system this runs on)
 //   --dir     the unpacked app only, no installer (a quick look, the checks below)
-//   --release the build for GitHub Releases (.github/workflows/release.yml): VITE_DESKTOP_RELEASE=github, which words
+//   --release the build for GitHub Releases (.github/workflows/desktop.yml): VITE_DESKTOP_RELEASE=github, which words
 //             what is not ported yet for the app's users rather than for its developers (decision 7), and updates from
 //             GitHub Releases (EL5: installed in place, or on an ad hoc signed macOS build announced with their
 //             download); without it a local build keeps the developer wording and never updates itself
@@ -110,7 +110,7 @@ fs.writeFileSync(
   ) + "\n",
 );
 
-// An empty signing variable is no secret (the release workflow passes empty ones on a manual run and until the owner
+// An empty signing variable is no secret (the desktop workflow passes empty ones on a manual run and until the owner
 // adds them): electron-builder would take an empty CSC_LINK for a certificate's path.
 for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) {
   if (process.env[name] === "") delete process.env[name];
@@ -185,7 +185,7 @@ const config: Configuration = {
   fileAssociations: [{ ext: "nuocad", name: "NuoCAD Design", description: "NuoCAD design", role: "Editor", mimeType: "application/x-nuocad" }],
   // nuocad:// design links (docs/plans/2026-12-27-design-links.md, L5).
   protocols: [{ name: "NuoCAD design link", schemes: ["nuocad"] }],
-  // Where installed apps look for updates (EL5); this script never publishes, the release workflow uploads.
+  // Where installed apps look for updates (EL5); this script never publishes, the desktop workflow uploads.
   publish: [{ provider: "github", owner: "ungerik", repo: "NuoCAD", releaseType: "release" }],
   mac: {
     target: [
@@ -220,7 +220,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 // The staged folder is the project too: electron-builder would otherwise add the npm package's dependencies.
 await build({ targets: platform.createTarget(dirOnly ? "dir" : null), config, publish: "never", projectDir: STAGE });
 
-// The files the release workflow uploads, by the names the web app links (src/ui/desktop.ts).
+// The files the desktop workflow uploads, by the names the web app links (src/ui/desktop.ts).
 const expected = dirOnly
   ? []
   : {

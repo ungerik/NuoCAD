@@ -15,6 +15,10 @@ on:
         description: Whether only a published module will do, as for all that goes to users
         default: false
         type: boolean
+      wait:
+        description: How many minutes to wait for it to be published; only with `published`
+        default: 0
+        type: number
       artifact:
         description: Hands the module on as the run's artifact of this name too; only with `published`
         default: ""
@@ -48,11 +52,16 @@ jobs:
         run: echo "key=kernel-module-$(scripts/kernel/module-id.sh)$PUBLISHED" >> "$GITHUB_OUTPUT"
       - id: published
         if: inputs.published
+        env:
+          WAIT: ${{ inputs.wait }}
         run: |
-          scripts/kernel/fetch.sh || {
+          # After a merge that changes the kernel its module is published by hand, which takes a few minutes.
+          until=$(($(date +%s) + WAIT * 60))
+          until scripts/kernel/fetch.sh; do
+            [ "$(date +%s)" -lt "$until" ] && { sleep 15; continue; }
             echo "::error::the kernel module of these sources is not published, and what goes to users links its release: publish it (docs/kernel-api.md, \"Publishing a module\"), then re-run the failed jobs"
             exit 1
-          }
+          done
           # The licences that go with it link the archive of its source (LGPL 2.1 §6(d)): it must be there for anyone, whole.
           scripts/kernel/fetch.sh --source "$RUNNER_TEMP/kernel-source" || {
             echo "::error::the kernel module's release lacks the archive of its source, which has to be offered with it (docs/kernel-api.md, \"Publishing a module\")"

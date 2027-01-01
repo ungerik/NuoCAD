@@ -12,11 +12,14 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 
 `.github/workflows/deploy.yml`, on every push to `main`:
 
-- **checks**: the full check lane (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`,
+- **solver** and **kernel**: the sketch solver's file and the kernel module, for the jobs below. Of the module only a published
+  one will do, because the app links its release; the job waits up to 15 minutes for it.
+- **tested** and **checks**: nothing when the pull request's last run passed for the very same files
+  (`scripts/checked-already.sh` says when that holds, [release.md](release.md#what-the-merge-does) why), else the full check lane (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`,
   which `docs-check` runs on pull requests too), after two that get the sketch solver's file for them
   (`.github/workflows/sketch-solver.yml`: from its release, or built from the sources) and the kernel module
   (`.github/workflows/kernel-module.yml`). For a pull request the module may be built from the sources; here only a
-  published one will do, because the app links its release. Nothing below runs unless all of it passes.
+  published one will do. The builds run beside it, but nothing is published and nothing goes up unless all of it passed.
 - **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
   build), checks that `index.html`, `licences.txt`, `favicon.ico`, `oauth-callback.html` and the legal pages are there, that `licences.txt`
@@ -32,8 +35,10 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
   than counting as missing. It holds `contents: write` and runs no repository code; it publishes only the archives the
   commit's own `licenses/sources.txt` names (read from the commit, not taken from the build job), each checked against
   the hash pinned there, and ends only once the release is public and complete.
-- **version** and **release**: when `VERSION` names a version not published yet, `.github/workflows/release.yml` builds the
-  package and the desktop apps and publishes them as its GitHub release ([release.md](release.md)).
+- **version**, **package** and **publish**: when `VERSION` names a version not published yet, `.github/workflows/package.yml` builds
+  and checks the package and `.github/workflows/publish.yml` publishes it as the version's GitHub release ([release.md](release.md)).
+- **desktop**: starts `.github/workflows/desktop.yml` on the version's tag, a run of its own that adds the desktop apps to that
+  release. The site does not wait for it.
 - **deploy**, after them, a separate job that holds the deploy key and runs no repository code:
   `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
   `DEPLOY_KNOWN_HOSTS`. A re-run of a run (attempt 2 or later) uploads only while its commit is still the head of
@@ -42,7 +47,7 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 The workflow runs one job sequence at a time (`concurrency: deploy-nuocad`). Up to 100 pushes can wait
 (`queue: max`). A new push leaves a running upload and earlier queued pushes in place. A re-run joins the same queue.
 
-**version**, **sources**, **release** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
+**version**, **package**, **sources**, **publish**, **desktop** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
 `main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
 
 | Secret | What |
@@ -128,7 +133,7 @@ repository's releases, LGPL 2.1 §6(d)'s "same place". The two source releases a
   changes it (no workflow publishes it), and checked before every deploy and release by `kernel-module.yml`
   (`published: true`), which verifies that both the module and its source archive are public and match `SHA256SUMS`.
 - `lgpl-sources-<hash>` is published automatically on a push to `main` by `deploy.yml`'s `sources` job before it calls
-  `release.yml`, and `release.yml`'s `publish` job checks that it is public with every pinned file before
+  `publish.yml`, which checks that it is public with every pinned file before
   [publishing the version](release.md).
 
 Every desktop version still downloadable keeps both releases in use, not only the latest one. Electron's own LGPL libraries

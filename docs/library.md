@@ -19,7 +19,7 @@ The types of NuoCAD's geometry kernel that the package holds are licensed apart,
 
 ## Install
 
-Each version `vX.Y.Z` has `nuocad-X.Y.Z.tgz` on its GitHub release (`.github/workflows/release.yml`); the
+Each version `vX.Y.Z` has `nuocad-X.Y.Z.tgz` on its GitHub release (`.github/workflows/publish.yml`); the
 first was `v0.1.0` (2026-12-20):
 
 ```
@@ -606,7 +606,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   SDK v2), and type-checks the host and viewer examples under `moduleResolution` bundler and nodenext.
   It renders `DesignViewer` to static HTML without three, React Three Fiber, the CAD kernel or the sketch solver,
   then bundles a host page with the viewer and editor in Vite, checking both `.wasm` files are emitted.
-  The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
+  CI runs it for every version (`.github/workflows/package.yml`), and a manual run of `release.yml` checks the
   package of a branch without publishing (as long as the branch's kernel module is already published);
   `scripts/test.sh` does not run it, since it needs the network.
   `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
