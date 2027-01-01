@@ -37,7 +37,7 @@ import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namesFitPoint, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
@@ -3378,7 +3378,8 @@ export class Replayer {
         const keptSteps: string[] = [];
         for (const s of folded.steps) {
           if (s === step) break;
-          if (folded.retracted.has(s.stepId) || ctx.deletedSteps.has(s.stepId)) continue;
+          // A suppressed step goes with its component too: no unsuppress brings it back.
+          if ((folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId)) || ctx.deletedSteps.has(s.stepId)) continue;
           // A kept component's own step stays: its placement inside the deleted tree goes with the tree (below).
           if (s.command === "component.create" && placedOutside.has(s.stepId)) continue;
           // A placement of a deleted component goes with it.
@@ -5334,11 +5335,12 @@ export class Replayer {
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
-    // A 3D equation curve keeps its number of points while a step names one of them by its place.
-    const wire = command === "sketch.equation_curve" && p["z"] !== undefined ? decided?.wires?.[0]?.id : undefined;
-    const fitHeld = wire !== undefined && namesFitPoint(folded.steps.filter((s) => s.stepId !== step.stepId), wire);
+    // What the design's steps name of an equation curve by its place, which stays there when its points are placed again. A
+    // step that is being added names it as it is, so it counts once it is recorded.
+    const spatial = p["z"] !== undefined, drawn = command === "sketch.equation_curve" ? (spatial ? decided?.wires?.[0] : decided?.curves[0])?.id : undefined;
+    const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.filter((s) => s !== step && ((s.decided ?? s.prior) !== undefined || (!spatial && !editsSketch(s.command))) && (!folded.retracted.has(s.stepId) || folded.suppressed?.has(s.stepId)) && (typeof s.params["sketch"] !== "string" || s.params["sketch"] === target.stepId)), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? ["held"] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);

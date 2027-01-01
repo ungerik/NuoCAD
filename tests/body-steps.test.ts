@@ -131,6 +131,9 @@ describe("solid.transform_face", () => {
     // A flat face slid in its own plane is where it was.
     amend(s, { translate: [2, 0, 0] });
     expectClose(volume("Block"), 1000);
+    // So is one slid far past the body.
+    amend(s, { translate: [100, -5000, 0] });
+    expectClose(volume("Block"), 1000);
     no("solid.transform_face", { face: at(s, "+z") });
     no("solid.transform_face", { face: at(s, "+z"), axis: [1, 0, 0], translate: [0, 0, 1] });
     no("solid.transform_face", { face: at(s, "+z"), axis: [0, 0, 0], angle: 3 });

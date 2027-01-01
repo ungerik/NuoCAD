@@ -331,7 +331,7 @@ export const sketchEquationCurve = defineCommand({
     sketch,
   }),
   result: openObject({ ...made, curve: string("the spline, or the 3D curve (`w1`)"), points: integer("how many points it passes through"), closed: flag("whether it ends where it starts, and so closes smoothly"), deviation: number("the largest distance measured between the curve and the formulas, in mm, at up to 4,000 places") }),
-  supported: ["a plain number in sin(), cos() and tan() is in degrees, as in every expression: write `t rad` for radians", "a result without a unit is in mm, or degrees for an angle", "its points are fixed, and are placed again from the formulas when a parameter changes; their number stays until the step is amended"],
+  supported: ["a plain number in sin(), cos() and tan() is in degrees, as in every expression: write `t rad` for radians", "a result without a unit is in mm, or degrees for an angle", "its points are fixed, and are placed again from the formulas when a parameter changes; where those no longer keep its tolerance, more are put between them, and a 3D curve's are placed anew; a 3D curve of which a step names another point than the first keeps its number of points, whatever it then misses"],
   rejected: ["formulas with no value, or none within the modelling range, at one of its points", "a curve that 500 points do not follow within the tolerance", "a bump narrower than about a thousandth of the curve may pass unseen: the distance is measured at places, not proved"],
   check: (p) => {
     const bad = (key: string, expected: string) => badParams("sketch.equation_curve", `/${key}`, expected, (p as Record<string, unknown>)[key]);

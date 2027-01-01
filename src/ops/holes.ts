@@ -397,10 +397,10 @@ function apart(a: Bore, b: Bore): number {
   return Math.max(...a.t.map(at), ...runOn(a, b).map(at));
 }
 
-/** Whether a slot lies along the line through `p`: parallel, and no further than `tol` from its centre line. */
-function takesSlot(s: Bore, p: Vec3, axis: Vec3, tol: number): boolean {
-  if (Math.abs(dot(s.axis, axis)) <= PARALLEL_BORES) return false;
-  const w = flat(sub(s.point, p), axis), l = Math.max(-half(s), Math.min(half(s), dot(w, s.slot!.along)));
+/** Whether a slot lies along the line of the round hole `b`: parallel, and no further than `tol` from its centre line. */
+function takesSlot(s: Bore, b: Bore, tol: number): boolean {
+  if (Math.abs(dot(s.axis, b.axis)) <= PARALLEL_BORES) return false;
+  const axis = canonical(b.axis), w = flat(sub(s.point, b.point), axis), l = Math.max(-half(s), Math.min(half(s), dot(w, s.slot!.along)));
   return len3(sub(w, scale(s.slot!.along, l))) <= tol;
 }
 
@@ -441,11 +441,11 @@ export function stacksOf(bodies: readonly (readonly Bore[])[], o: StackOptions):
   const threaded = new Set<number>(), lines: { point: Vec3; axis: Vec3; members: number[] }[] = [];
   for (const members of groups(rounds)) {
     const first = refs[members[0]!]!.bore, line = { point: first.point, axis: canonical(first.axis) };
-    crosses += slots.length;
+    crosses += slots.length * members.length;
     if (crosses > MAX_CROSSES) return null;
     // A slot joins the line of a round hole that runs through it, when its stretch touches a member's or a slot's that joins.
     const stretch = (k: number) => runOn(line, refs[k]!.bore);
-    const pieces = [...members.map((k) => ({ t: stretch(k), k, slot: false })), ...slots.filter((s) => takesSlot(refs[s]!.bore, line.point, line.axis, o.axisTolerance)).map((s) => ({ t: stretch(s), k: s, slot: true }))].sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1]);
+    const pieces = [...members.map((k) => ({ t: stretch(k), k, slot: false })), ...slots.filter((s) => members.some((k) => takesSlot(refs[s]!.bore, refs[k]!.bore, o.axisTolerance))).map((s) => ({ t: stretch(s), k: s, slot: true }))].sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1]);
     for (const run of cut(pieces, (p) => p.t, o.touching)) {
       const round = run.filter((p) => !p.slot).map((p) => p.k);
       if (!round.length) continue;
@@ -457,8 +457,8 @@ export function stacksOf(bodies: readonly (readonly Bore[])[], o: StackOptions):
       const together = groups(round), own = together.map((ks): typeof lines[number] => (together.length === 1 ? { ...line, members: ks } : { point: refs[ks[0]!]!.bore.point, axis: canonical(refs[ks[0]!]!.bore.axis), members: ks }));
       for (const { k, slot } of run) {
         if (!slot) continue;
-        threaded.add(k);
-        (own.find((l) => takesSlot(refs[k]!.bore, l.point, l.axis, o.axisTolerance)) ?? own[0]!).members.push(k);
+        // With every line of this run that it lies along; with none, it is free for another.
+        for (const [n, ks] of together.entries()) if (ks.some((j) => takesSlot(refs[k]!.bore, refs[j]!.bore, o.axisTolerance))) threaded.add(k), own[n]!.members.push(k);
       }
       lines.push(...own);
     }

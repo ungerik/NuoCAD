@@ -262,11 +262,14 @@ export class DocumentLog {
     if (entry.unit !== undefined) this.byOperation.set(entry.unit, record);
     this._revision = record.revision;
     if (entry.kind !== "head") this.undone = [];
-    // A move to where an undo came from is a redo, of that undo and those after it. Another move forward, to an entry that
-    // builds on the head (a checkpoint's), leaves nothing behind, so as after an edit there is nothing to redo. Any other is
-    // an undo, or a jump to where the design stood, whose origin a redo returns to. An undo moves to an ancestor of the head
-    // and no redo target is one, so the two never meet: the stack read from the entries is the one the app kept while they
-    // were made.
+    // A move back along the head's own path is an undo, also where an earlier one came from there (after a checkpoint beside
+    // it was gone back to). A move to where an undo came from is a redo, of that undo and those after it. Another move
+    // forward, to an entry that builds on the head (a checkpoint's), leaves nothing behind, so as after an edit there is
+    // nothing to redo. Any other is a jump to where the design stood, whose origin a redo returns to. The stack read from the
+    // entries is so the one the app kept while they were made.
+    else if (entry.to === this._head) {
+      // Nothing moved.
+    } else if (this.buildsOn(this._head, entry.to)) this.undone.push(this._head);
     else if (this.undone.includes(entry.to)) this.undone.length = this.undone.lastIndexOf(entry.to);
     else if (this.buildsOn(entry.to, this._head)) this.undone = [];
     else this.undone.push(this._head);
@@ -281,7 +284,7 @@ export class DocumentLog {
 
   /** The entries that redos move the head to, one after the other, until it is at `to`; none where no redo leads there. */
   redosTo(to: number): readonly number[] {
-    const at = this.undone.lastIndexOf(to);
+    const at = this.buildsOn(this._head, to) ? -1 : this.undone.lastIndexOf(to);
     return at < 0 ? [] : this.undone.slice(at).reverse();
   }
 

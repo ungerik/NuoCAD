@@ -202,8 +202,9 @@ const MAX_PLACED = 64;
 /** The curve of a step made with `count` points (a closed one's last is its first), with the parameters as they are now. It
  *  closes only where it still ends where it starts; one that was open stays open. `each`: how many stretches lie between two
  *  of the recorded points, more than one where those no longer keep its spline within the tolerance (upstream keeps a plane
- *  curve's points whatever they miss). Refused where no number of them does. */
-export function placeEquationAgain(eq: Equation, count: number, closed: boolean): EquationFit & { readonly each: number } {
+ *  curve's points whatever they miss), always a multiple of `parts`, the stretches whose points a step names. Refused where
+ *  no number of them does. */
+export function placeEquationAgain(eq: Equation, count: number, closed: boolean, parts = 1): EquationFit & { readonly each: number } {
   const key = JSON.stringify([eq, count, closed]), at = (each: number): EquationFit => {
     const k = `${each} ${key}`, known = placedAgain.get(k), fit = known ?? sampleEquation(eq, (count - 1) * each + 1, closed ? undefined : false, MAX_PLACES);
     placedAgain.delete(k);
@@ -211,12 +212,15 @@ export function placeEquationAgain(eq: Equation, count: number, closed: boolean)
     if (placedAgain.size > MAX_PLACED) placedAgain.delete(placedAgain.keys().next().value!);
     return fit;
   };
-  let strays = 0;
-  for (let each = 1; (count - 1) * each + 1 <= MAX_SPLINE_POINTS; each += Math.ceil(each / 2)) {
-    const fit = at(each);
-    if (fit.deviation <= eq.tolerance) return { ...fit, each };
+  let strays = Infinity;
+  // Twice as many each time, and at last as many as a spline may have.
+  const most = Math.floor((MAX_SPLINE_POINTS - 1) / (count - 1) / parts);
+  for (let k = 1; k <= most; k = k < most ? Math.min(2 * k, most) : most + 1) {
+    const fit = at(k * parts);
+    if (fit.deviation <= eq.tolerance) return { ...fit, each: k * parts };
     strays = fit.deviation;
   }
+  if (strays === Infinity) return refuse("steps name more points between its own than a spline may have: amend the step, which fits its points anew");
   return refuse(`with the parameters as they are, the curve strays ${short(strays)} mm from its formulas, more than its tolerance of ${short(eq.tolerance)} mm: amend the step, which fits its points anew, or raise the tolerance`);
 }
 

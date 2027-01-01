@@ -49988,7 +49988,7 @@
       "supportedVariants": [
         "a plain number in sin(), cos() and tan() is in degrees, as in every expression: write `t rad` for radians",
         "a result without a unit is in mm, or degrees for an angle",
-        "its points are fixed, and are placed again from the formulas when a parameter changes; their number stays until the step is amended"
+        "its points are fixed, and are placed again from the formulas when a parameter changes; where those no longer keep its tolerance, more are put between them, and a 3D curve's are placed anew; a 3D curve of which a step names another point than the first keeps its number of points, whatever it then misses"
       ],
       "rejectedModes": [
         "formulas with no value, or none within the modelling range, at one of its points",

@@ -758,20 +758,25 @@ function writeAtomic(target: string, bytes: Uint8Array): void {
   putInPlace(stage(target, bytes), target);
 }
 
-/** The staged file put at `target`, which must not be there: another writer's file of that name stays as it is. */
+/** The staged file put at `target`, which must not be there: another writer's file of that name stays as it is, unless it
+ *  holds the same bytes, as where the same call was sent twice. */
 function putNew(tmp: string, target: string): void {
+  const taken = (e: unknown): void => {
+    if (!fs.readFileSync(tmp).equals(fs.readFileSync(target))) throw new Error("a file with that name was made meanwhile", { cause: e });
+  };
   try {
     // A link is refused where there is a file already, as a rename is not.
     fs.linkSync(tmp, target);
   } catch (e) {
     const { code } = e as NodeJS.ErrnoException;
-    if (code === "EEXIST") throw new Error("a file with that name was made meanwhile", { cause: e });
+    if (code === "EEXIST") return taken(e);
     // A file system without links (FAT, some network folders): a copy, refused in the same way.
     if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "ENOSYS") throw e;
     try {
       fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
     } catch (no) {
-      throw (no as NodeJS.ErrnoException).code === "EEXIST" ? new Error("a file with that name was made meanwhile", { cause: no }) : no;
+      if ((no as NodeJS.ErrnoException).code !== "EEXIST") throw no;
+      taken(no);
     }
   } finally {
     fs.rmSync(tmp, { force: true });
@@ -898,11 +903,11 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       return refuse("a file in a folder that is there");
     }
     if (!isBelow(path.relative(root, target))) return refuse(`a file in ${root}, the directory this server writes`);
-    if (fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined) return refuse("a new file: this one is there already");
     const dir = realOf(options.projectDir?.() ?? null), relative = dir === null ? "" : path.relative(dir, target);
     return {
       file: target,
       ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
+      ...(fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined ? { taken: refuse("a new file: this one is there already").error } : {}),
       write: (bytes) => putNew(stage(target, bytes), target),
     };
   };

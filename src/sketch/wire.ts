@@ -32,6 +32,9 @@ export interface SketchWire {
   exact?: WireExact[];
   /** A curve read from the design (SketchModel.links): by its exact pieces, and where its link reads it. */
   readonly link?: string;
+  /** A curve from formulas that has another number of fit points now than its step recorded (sketchops.ts followEquation): only
+   *  its first point keeps its place, so nothing may name another, and nothing joins its end. */
+  refit?: true;
 }
 
 /** A fit point of a drawn wire (upstream WirePoint). */
@@ -152,7 +155,7 @@ export function addDrawnControl(m: SketchModel, fresh: (prefix: string) => strin
 
 /** A drawn wire's ends: its first and last fit points (one for a point). */
 function endsOf(w: SketchWire): number[] {
-  return w.fit.length === 0 ? [] : w.fit.length === 1 ? [0] : [0, w.fit.length - 1];
+  return w.fit.length === 0 ? [] : w.fit.length === 1 || w.refit ? [0] : [0, w.fit.length - 1];
 }
 
 const key = (p: WirePoint) => `${p.wire}@${p.index}`;
@@ -249,7 +252,13 @@ export function wirePointAt(m: SketchModel, ref: string): WirePoint {
   const index = role === "start" ? 0 : role === "end" ? w.fit.length - 1 : role === "through" && w.arc ? 1 : /^[0-9]+$/.test(role) ? Number(role) : NaN;
   if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not a drawn 3D curve, so no constraint holds its points`);
   if (!(index >= 0 && index < w.fit.length)) throw new RangeError(`\`${w.id}\` has no drawn point \`${role}\``);
+  keepsPlace(w, index);
   return { wire: w.id, index };
+}
+
+/** Refuses a point of a 3D curve from formulas whose points were placed anew since its step was recorded (SketchWire.refit). */
+export function keepsPlace(w: SketchWire, index: number): void {
+  if (w.refit && index > 0) throw new RangeError(`the parameters of \`${w.id}\` changed since its formulas were recorded, and its points were placed anew: amend its sketch.equation_curve step first, with the same values, and name the point then`);
 }
 
 /** The planes through the origin of a sketch's 3D space, by upstream's names. */

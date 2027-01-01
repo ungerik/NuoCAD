@@ -154,6 +154,25 @@ describe("a suppressed feature in a component that leaves the design", () => {
   });
 });
 
+describe("a suppressed feature in a component that is deleted", () => {
+  it("goes with it, a link too, and nothing counts it any more", () => {
+    const ops = design(), c = run(ops, "component.create", { name: "Part", activate: true }).component as string;
+    run(ops, "parameters.add", { name: "span", expression: "40 mm" });
+    off(ops, box(ops, "A", [0, 0, 0], ["span", 10, 5]));
+    const { link } = linked(ops, "span * 2");
+    off(ops, link);
+    run(ops, "component.activate", { component: "root" });
+    box(ops, "B", [0, 0, 0], [10, 10, 10]);
+    run(ops, "component.delete", { component: c });
+    expect(read(ops, "component.links").links).toEqual([]);
+    expect(run(ops, "parameters.change", { name: "span", expression: "50 mm" }).regenerated ?? []).toEqual([]);
+    run(ops, "parameters.delete", { name: "span" });
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    expect(p.foldedSteps().map((s) => s.command)).not.toContain("component.insert_design");
+    expect(volumes(p)).toEqual([1000]);
+  });
+});
+
 describe("file.package and component.break_link with something suppressed", () => {
   const packed = (ops: DesignOps) => { const p = read(ops, "file.package"); return { ...p, design: opened(fromBase64(p.nuocad)!) }; };
 
@@ -196,6 +215,35 @@ describe("file.package and component.break_link with something suppressed", () =
     expect(volumes(ops)).toEqual([1000]);
   });
 
+  it("break a link suppressed inside the linked design too, and leave its bodies suppressed", () => {
+    const inner = design(), { link } = linked(inner, "50 mm");
+    box(inner, "Base", [0, 0, 20], [10, 10, 10]);
+    off(inner, link);
+    const ops = design();
+    const a = run(ops, "component.insert_design", { path: must(ops.addAsset(fileOf(inner))).asset, link: { file: "/x/inner.nuocad" } });
+    const r = run(ops, "component.break_link", { component: a.component });
+    expect(r.break_link).toMatchObject({ history: true, nested_links: ["Beam"] });
+    expect(read(ops, "component.links").links).toEqual([]);
+    expect(volumes(ops)).toEqual([1000]);
+    const bar = ops.foldedSteps().find((s: { command: string; params: P; suppressed?: true }) => s.command === "solid.box" && s.suppressed)!;
+    on(ops, bar.stepId);
+    expect(volumes(ops).sort()).toEqual([1000, 2500]);
+  });
+
+  it("package a suppressed link whose history cannot come in so that one unsuppress brings it back", () => {
+    const ops = design(), { link, component } = linked(ops, "50 mm"), bar = ops.getState().bodies[0]!.name;
+    const h = hole(ops, [5, 5, 5], 4, bar);
+    off(ops, h);
+    off(ops, link);
+    const p = packed(ops);
+    expect(p).toMatchObject({ brought_in: [], not_included: [{ component, name: "Beam", reason: expect.stringContaining("Hole1") }] });
+    expect(volumes(p.design)).toEqual([]);
+    const left = p.design.foldedSteps().filter((s: { command: string; suppressed?: true }) => s.command === "component.insert_design" && s.suppressed);
+    expect(left).toHaveLength(1);
+    on(p.design, left[0]!.stepId);
+    expect(volumes(p.design)).toEqual([2500]);
+  });
+
   it("keep a link whose suppressed user could not go on, and say so", () => {
     const ops = design();
     const { component } = linked(ops, "50 mm");
@@ -219,7 +267,8 @@ describe("a suppressed link", () => {
     box(taller, "Bar", [0, 0, 0], ["length", 10, 8]);
     const path = must(ops.addAsset(fileOf(taller))).asset;
     const before = ops.revision;
-    run(ops, "component.apply_link_update", { updates: [{ step: link, path }] });
+    // Nothing that is built changed, so the answer names no body.
+    expect(run(ops, "component.apply_link_update", { updates: [{ step: link, path }] })).toMatchObject({ created_bodies: [], changed_bodies: [], removed_bodies: [] });
     expect(volumes(ops)).toEqual([]);
     expect(read(ops, "component.links").links[0]).toMatchObject({ path, suppressed: true });
     must(ops.undo(meta(ops, "back")));

@@ -343,6 +343,45 @@ describe("inspect.hole_stacks", () => {
     expect(read(near, "inspect.hole_stacks").stacks).toMatchObject([{ grip_mm: 30 }]);
   });
 
+  it("lines a slot up only with the holes it lies along, whatever order the plates were made in", () => {
+    // Four round holes that each line up with the next, but the first and the last not; the slot fits the last ones alone.
+    const made = (order: readonly number[]) => {
+      const ops = fresh(), x = [30, 30.09, 30.18, 30.27];
+      for (const k of order) {
+        plate(10 * k, `P${k}`, ops);
+        if (k < 4) run(ops, "solid.cylinder", { diameter: 6, height: 10, base: [x[k]!, 20, 10 * k], operation: "cut", targets: [`P${k}`] });
+        else {
+          for (const y of [15, 25]) run(ops, "solid.cylinder", { diameter: 6, height: 10, base: [30.27, y, 40], operation: "cut", targets: ["P4"] });
+          run(ops, "solid.box", { corner: [27.27, 15, 40], length: 6, width: 10, height: 10, operation: "cut", targets: ["P4"] });
+        }
+      }
+      const r = read(ops, "inspect.hole_stacks");
+      return r.stacks.map((s: any) => [s.grip_mm, s.layers.map((l: any) => l.body).sort()]);
+    };
+    expect(made([0, 1, 2, 3, 4])).toEqual([[50, ["P0", "P1", "P2", "P3", "P4"]]]);
+    expect(made([4, 3, 2, 1, 0])).toEqual(made([0, 1, 2, 3, 4]));
+  });
+
+  it("leaves a slot alone that lies along no hole it touches", () => {
+    const made = (order: readonly string[]) => {
+      const ops = fresh();
+      // Far lines the other two up, but touches neither; the slot lies along Far's hole alone.
+      for (const name of order) {
+        const [x, z] = ({ Plate: [30, 0], Top: [30, 10], Far: [30.09, 100] } as Record<string, [number, number]>)[name] ?? [30.18, 20];
+        plate(z, name, ops);
+        if (name !== "Slot") run(ops, "solid.cylinder", { diameter: 6, height: 10, base: [x, 20, z], operation: "cut", targets: [name] });
+        else {
+          for (const y of [15, 25]) run(ops, "solid.cylinder", { diameter: 6, height: 10, base: [x, y, z], operation: "cut", targets: [name] });
+          run(ops, "solid.box", { corner: [x - 3, 15, z], length: 6, width: 10, height: 10, operation: "cut", targets: [name] });
+        }
+      }
+      const r = read(ops, "inspect.hole_stacks");
+      return [r.stacks.map((s: any) => [s.grip_mm, s.layers.map((l: any) => l.body).sort()]), r.lone.map((l: any) => l.body).sort()];
+    };
+    expect(made(["Plate", "Top", "Slot", "Far"])).toEqual([[[20, ["Plate", "Top"]]], ["Far", "Slot"]]);
+    expect(made(["Far", "Slot", "Top", "Plate"])).toEqual([[[20, ["Plate", "Top"]]], ["Far", "Slot"]]);
+  });
+
   it("names a surface body it cannot check", () => {
     const ops = plate();
     const s = run(ops, "sketch.create", { plane: "XY", name: "S" }).feature!;

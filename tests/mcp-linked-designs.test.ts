@@ -143,6 +143,22 @@ describe("the MCP server's linked designs", () => {
     expect(await saved()).not.toBeNull();
     await a.run("edit.undo", {});
     expect(await saved()).toBeNull();
+    // Nor does one deleted with the component it is in, unless that is placed elsewhere.
+    for (const elsewhere of [false, true]) {
+      const from = await a.revision();
+      const outer = (await a.run("component.create", { name: "Outer", activate: true }))["component"];
+      const inner = (await a.run("component.create", { name: "Inner", activate: true }))["component"];
+      await a.run("component.insert_design", { path: "b.nuocad" });
+      await a.run("component.activate", { component: "root" });
+      if (elsewhere) await a.run("occurrence.copy", { component: inner, parent: "root", translate: [0, 90, 0] });
+      expect(await saved()).not.toBeNull();
+      await a.run("component.delete", { component: outer });
+      expect((await saved()) === null).toBe(!elsewhere);
+      expect(await a.links()).toHaveLength(elsewhere ? 1 : 0);
+      for (let n = (await a.revision()) - from; n > 0 && (await a.links()).length + (await a.bodies()).length > 1; n--) await a.run("edit.undo", {});
+    }
+    while ((await a.links()).length) await a.run("edit.undo", {});
+    expect(await saved()).toBeNull();
     await b.run("component.insert_design", { path: "a.nuocad", name: "A" });
   });
 
@@ -205,6 +221,34 @@ describe("the MCP server's linked designs", () => {
     const no = await s.call("execute", call);
     expect(no.error!.context).toMatchObject({ pointer: "/operationId" });
     expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("makes one extract of a call sent twice at once, and again when its file is there", async () => {
+    const dir = folder(), s = await server(dir), file = path.join(dir, "arm.nuocad");
+    const arm = (await s.run("component.create", { name: "Arm", activate: true }))["component"];
+    await s.run(...box("Lever", 30));
+    await s.run("component.activate", { component: "root" });
+    const call = { intent: "the arm apart", expected_revision: await s.revision(), operationId: "extract-1", id: "component.extract", params: { component: arm, path: "arm.nuocad" } };
+    const [one, two] = await Promise.all([s.call("execute", call), s.call("execute", call)]);
+    expect([one.error, two.error]).toEqual([undefined, undefined]);
+    expect(two["revision"]).toBe(one["revision"]);
+    const at = await s.revision(), bytes = fs.readFileSync(file);
+    expect(await s.links()).toMatchObject([{ component: arm, found: true, changed: false }]);
+    expect(await s.call("execute", call)).toMatchObject({ revision: one["revision"] });
+    expect([await s.revision(), Buffer.compare(fs.readFileSync(file), bytes)]).toEqual([at, 0]);
+    expect((await s.change("execute", { ...call, operationId: "extract-2", expected_revision: at })).error).toBeDefined();
+    expect(await s.revision()).toBeGreaterThanOrEqual(at);
+
+    // Updated since, a lost file is written as the design has it now.
+    const other = await server(dir);
+    await other.file("doc.open", { path: "arm.nuocad" });
+    await other.run(...box("More", 5, { corner: [0, 20, 0] }));
+    await other.file("file.save", {});
+    const newer = fs.readFileSync(file);
+    await s.file("component.update_links");
+    fs.rmSync(file);
+    expect(await s.call("execute", call)).toMatchObject({ revision: one["revision"] });
+    expect(designContent(fs.readFileSync(file))).toBe(designContent(newer));
   });
 
   it("does not write an extracted component over a file made meanwhile", () => {

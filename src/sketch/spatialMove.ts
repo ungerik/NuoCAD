@@ -15,7 +15,7 @@ import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { splineCourse } from "./spline.js";
-import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
+import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, keepsPlace, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
 /** sketch.move's `spatial` object, read. */
@@ -386,6 +386,7 @@ function drawnPick(m: SketchModel, id: string): { wire: string; index?: number }
   const index = role === "start" ? 0 : role === "end" ? w.fit.length - 1 : role === "through" ? 1 : /^[0-9]+$/.test(role) ? Number(role) : NaN;
   if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not an editable drawn 3D curve`);
   if (!(index >= 0 && index < w.fit.length)) throw new RangeError(`\`${w.id}\` has no drawn point ${role}`);
+  keepsPlace(w, index);
   return { wire: w.id, index };
 }
 

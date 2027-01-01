@@ -535,7 +535,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
  * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
  * it.
  */
-export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs, held = false): SketchEdit {
+export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs, held = 0): SketchEdit {
   const d = unmerged(withAxisLines(m, recorded));
   const counters = countersOf(d);
   const before = sketchIds(m);
@@ -648,32 +648,50 @@ function heldPlane(p: Record<string, unknown>, read: ReadRefs | undefined): Wire
   return { source: refJson(read!.refs[0]!), origin: at.origin, normal: at.normal };
 }
 
-/** Whether a step of the design names an inner point of the 3D equation curve `curve` by its place: as `w1.3` or `w1@3`, or
- *  in a recorded 3D constraint. Another number of points would make that another place. */
-export function namesFitPoint(steps: readonly { readonly params: unknown; readonly decided?: unknown }[], curve: string): boolean {
-  const named = new RegExp(`"${curve}[.@][0-9]+"|"wire":"${curve}","index":[0-9]|"index":[0-9]+,"wire":"${curve}"`);
-  return steps.some((s) => named.test(JSON.stringify([s.params, s.decided ?? null])));
+/**
+ * What the recorded `steps` name of the equation curve `curve` by its place, which another number of points would move.
+ * A 3D curve (`spatial`): 1 where they name a point past its first, as `w1.3`, `w1@3` or in a recorded 3D constraint. A plane
+ * curve: into how many stretches each of its own has to be divided, at least, for the points between its own they name
+ * (`s1.m0_1_2`, followEquation). 0: nothing.
+ */
+export function namedPlaces(steps: readonly { readonly params: unknown; readonly decided?: unknown }[], curve: string, spatial: boolean): number {
+  const named = spatial ? new RegExp(`"${curve}[.@][1-9][0-9]*"|"wire":"${curve}","index":[1-9]|"index":[1-9][0-9]*,"wire":"${curve}"`, "g") : new RegExp(`"${curve}\\.m[0-9]+_[0-9]+_([1-9][0-9]{0,3})"`, "g");
+  let parts = 0;
+  for (const s of steps) {
+    for (const [, of] of JSON.stringify([s.params, s.decided ?? null]).matchAll(named)) {
+      if (spatial) return 1;
+      const n = Number(of), had = Math.max(parts, 1);
+      parts = (had / gcd(had, n)) * n;
+    }
+  }
+  return parts;
 }
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /** An equation curve's recorded points put where its formulas place them with the parameters as they are (upstream
  *  apply_equation_values), with more between them where those no longer keep it within its tolerance: an amend of the step
- *  fits them anew. `held`: a 3D curve keeps its number of points, as namesFitPoint found one named. */
-function followEquation(m: SketchModel, p: Record<string, unknown>, d: SketchDecision, held: boolean): void {
+ *  fits them anew. `held`: what other steps name of it (namedPlaces): a 3D curve then keeps its number of points, a plane one
+ *  the points named. */
+function followEquation(m: SketchModel, p: Record<string, unknown>, d: SketchDecision, held: number): void {
   const eq = equationOf(p), wire = d.wires?.[0], spline = d.curves[0];
   if (wire && eq.z !== undefined) {
-    const at = placeEquationAgain3(eq, wire.fit.length, held);
+    const at = placeEquationAgain3(eq, wire.fit.length, held > 0);
     removeWires(m, new Set([wire.id]));
     placeWire(m, { ...wire, fit: at }, (id) => idTaken(m, id));
+    if (at.length !== wire.fit.length) wireById(m, wire.id)!.refit = true;
   } else if (spline?.type === "spline" && eq.z === undefined) {
-    const fit = placeEquationAgain(eq, spline.points.length, spline.periodic), last = fit.points.length - 1;
+    const fit = placeEquationAgain(eq, spline.points.length, spline.periodic, Math.max(held, 1)), last = fit.points.length - 1;
     const points = fit.points.map(([x, y], i): string => {
       const was = i % fit.each === 0 ? spline.points[i / fit.each] : undefined;
       if (was !== undefined && !(i === last && spline.periodic && !fit.closed)) {
         if (i < last || !fit.closed) pointById(m, was).pos = [x, y];
         return was;
       }
-      // One more between two of the recorded ones, or the end of a curve that closed before.
-      return addPoint(m, [x, y], i === last ? `${spline.id}.end` : `${spline.id}.m${i}`, true).id;
+      // One more between two of the recorded ones, by how far it is from the one to the other, so that it is the same point
+      // with any number of them; or the end of a curve that closed before.
+      const part = i % fit.each, common = gcd(part, fit.each);
+      return addPoint(m, [x, y], i === last ? `${spline.id}.end` : `${spline.id}.m${Math.floor(i / fit.each)}_${part / common}_${fit.each / common}`, true).id;
     });
     m.curves = m.curves.map((c) => (c.id === spline.id && c.type === "spline" ? { ...c, points, periodic: fit.closed } : c));
   } else throw new RangeError("the step records another kind of curve than its formulas make");

@@ -351,16 +351,55 @@ describe("sketch.equation_curve", () => {
       const ops = sketching();
       run(ops, "sketch.options", { sketch_3d: true });
       run(ops, "parameters.add", { name: "r", expression: "1 mm" });
-      const w = run(ops, "sketch.equation_curve", { x: "r * cos(t)", y: "r * sin(t)", z: "t / 90", start: 0, end: 720 })["curve"] as string;
+      const w = run(ops, "sketch.equation_curve", { x: "r * cos(t)", y: "r * sin(t)", z: "(720 - t) / 90", start: 0, end: 720 })["curve"] as string;
       const count = () => (inspect(ops).wires.find((x) => x.id === w)!["points"] as number);
       const was = count();
-      if (held) run(ops, "sketch.constraint.on_plane", { point: `${w}.0`, plane: "xy" });
+      if (held) run(ops, "sketch.constraint.on_plane", { point: `${w}.end`, plane: "xy" });
       run(ops, "parameters.change", { name: "r", expression: "40 mm" });
       expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
       return count() - was;
     };
     expect(made(false)).toBeGreaterThan(0);
     expect(made(true)).toBe(0);
+  });
+
+  it("names no inner point of a 3D curve placed anew until its step is amended", () => {
+    const ops = sketching();
+    run(ops, "sketch.options", { sketch_3d: true });
+    run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+    const c = run(ops, "sketch.equation_curve", { x: "r * cos(t)", y: "r * sin(t)", z: "(t - 360) * (t - 720) / 9000", start: 0, end: 720 }), w = c["curve"] as string;
+    const count = () => inspect(ops).wires.find((x) => x.id === w)!["points"] as number;
+    run(ops, "parameters.change", { name: "r", expression: "40 mm" });
+    const now = count();
+    for (const point of [`${w}.5`, `${w}.end`]) expect(no(ops, "sketch.constraint.on_plane", { point, plane: "xy" }).what).toMatch(/amend its sketch.equation_curve step/);
+    must(ops.amend(c.feature, { x: "r * cos(t)" }, meta(ops, "as it is now")));
+    expect(count()).toBe(now);
+    run(ops, "sketch.constraint.on_plane", { point: `${w}.end`, plane: "xy" });
+    // From here on it is held: the curve keeps its points.
+    run(ops, "parameters.change", { name: "r", expression: "400 mm" });
+    expect(count()).toBe(now);
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+  });
+
+  it("keeps the points named between a plane curve's own, with any number of them", () => {
+    const ops = sketching();
+    run(ops, "parameters.add", { name: "height", expression: "0 mm" });
+    const c = run(ops, "sketch.equation_curve", { explicit: true, y: "height * sin(x * 180)", start: 0, end: 8 })["curve"] as string;
+    run(ops, "parameters.change", { name: "height", expression: "5 mm" });
+    const points = () => curve(ops, c)["points"] as string[];
+    const mid = points().find((id) => /_1_2$/.test(id))!, was = at(ops, mid);
+    const k = run(ops, "sketch.point", { point: [was[0] + 0.3, 20] }).created!;
+    const v = run(ops, "sketch.constraint.horizontal_vertical", { points: [mid, k.points[0]!], mode: "vertical" });
+    for (const height of ["0 mm", "1 mm", "9 mm", "0.2 mm", "5 mm"]) {
+      run(ops, "parameters.change", { name: "height", expression: height });
+      expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+      near([at(ops, mid)[0], at(ops, k.points[0]!)[0]], [was[0], was[0]]);
+    }
+    // Named by nothing any more, it goes where the curve needs it no longer.
+    must(ops.retract(v.feature, meta(ops, "let go")));
+    run(ops, "parameters.change", { name: "height", expression: "0 mm" });
+    expect(points()).not.toContain(mid);
+    expect(reopened(ops).getState().steps.filter((s) => s.status === "failed")).toEqual([]);
   });
 
   it("draws y = f(x), angles and lengths as upstream reads them", () => {

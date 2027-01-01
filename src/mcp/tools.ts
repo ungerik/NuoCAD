@@ -74,7 +74,8 @@ export const LINKED_DESIGN_COMMANDS: ReadonlySet<string> = new Set(["component.i
 /** The command whose `path` is a design file it writes (options.designTarget). */
 const EXTRACT = "component.extract";
 /** Where component.extract writes: the file's place, as its link records it, and what writes it there, or why not there. */
-export type DesignTarget = (path: string) => { readonly file: string; readonly relative?: string; write(bytes: Uint8Array): void } | { readonly error: ErrorBase };
+export type DesignTarget = (path: string) => { readonly file: string; readonly relative?: string; /** The file is there already: why a
+ *  new extract cannot write it. */ readonly taken?: ErrorBase; write(bytes: Uint8Array): void } | { readonly error: ErrorBase };
 /** The commands whose `path` names a STEP file (file.insert_step): a file path given there is read (options.stepFiles),
  *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
 export const STEP_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
@@ -378,9 +379,28 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     if (!r.ok) await dropAssets(ctx, added);
     return r.ok ? answer({ ...r.value, ...(notes.length ? { warnings: [...notes, ...r.value.warnings] } : {}), operationId: meta.operationId }) : refusal(r.error);
   };
+  // One extract after the other: two calls with the same operationId would both take the change for their own, and one that
+  // failed to write would undo it for the other.
+  let extracting: Promise<unknown> = Promise.resolve();
+  const extracted = (...call: Parameters<typeof extractedNow>): Promise<ToolResult> => {
+    const r = extracting.then(() => extractedNow(...call));
+    extracting = r.catch(() => undefined);
+    return r;
+  };
   /** component.extract where the host writes files: the component linked to the file it then writes, both or neither. */
-  const extracted = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
+  const extractedNow = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
     if ("error" in at) return refusal({ ...at.error, context: { ...at.error.context, pointer: "/params/path" } });
+    // The components linked to the file, each with the copy of it the design holds now.
+    const linked = async () => {
+      const links = await ctx.read("component.links", {});
+      return links.ok ? { ok: true as const, value: ((links.value.value as { links?: { component?: unknown; file?: unknown; path?: unknown }[] }).links ?? []).filter((l) => l.file === at.file) } : links;
+    };
+    if (at.taken) {
+      // There is such a file: only an extract sent again, whose component is linked to it, may go on.
+      const links = await linked();
+      if (!links.ok) return refusal(links.error);
+      if (!links.value.length) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
+    }
     const before = await ctx.state();
     if (!before.ok) return refusal(before.error);
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: { ...params, link: { file: at.file, ...(at.relative ? { relative: at.relative } : {}) } } }, meta);
@@ -388,13 +408,17 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // The answer of an earlier call with this operationId, sent again: the design did not change now, so nothing is undone
     // for it, and only a component that is still linked to the file gets it.
     const again = r.value.revision <= before.value.revision;
+    let name = String((r.value as { file?: unknown }).file);
     if (again) {
-      const links = await ctx.read("component.links", {});
+      const links = await linked();
       if (!links.ok) return refusal(links.error);
-      const own = ((links.value.value as { links?: { component?: unknown; file?: unknown }[] }).links ?? []).some((l) => l.component === (r.value as { component?: unknown }).component && l.file === at.file);
-      if (!own) return refusal(badParams(EXTRACT, "/operationId", "a fresh operationId: the extract this one made was undone or changed since", meta.operationId));
+      const own = links.value.find((l) => l.component === (r.value as { component?: unknown }).component);
+      // The file is the link's from then on: one that is there stays, and a missing one is written as the design has it now.
+      if (own && at.taken) return answer({ ...r.value, operationId: meta.operationId });
+      if (own) name = String(own.path);
+      else return refusal(badParams(EXTRACT, "/operationId", "a fresh operationId: the extract this one made was undone or changed since", meta.operationId));
     }
-    const copy = await ctx.request({ kind: "asset", name: String((r.value as { file?: unknown }).file) });
+    const copy = await ctx.request({ kind: "asset", name });
     try {
       if (copy.kind !== "asset" || !copy.ok) throw new Error("the new design could not be read back");
       at.write(copy.bytes);

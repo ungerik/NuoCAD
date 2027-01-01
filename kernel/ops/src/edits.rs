@@ -6,7 +6,7 @@ use crate::extended::{centre_of, extended_face, reach_past};
 use crate::fault::{Explain, Result, missing, not_built, refused};
 use crate::inspection::{picked, sample_normals};
 use crate::names::{faces_named, named_topology, topology_by_roles, unnumbered};
-use crate::parts::{Places, edges_of, faces_of, free_edges, inside_point, normal_near, solid_count, together};
+use crate::parts::{Places, edges_of, faces_of, free_edges, inside_point, normal_near, size_of, solid_count, together};
 use crate::sheets::fill::planar_fill;
 use crate::sheets::join::{closed_shells_solid, shell_of};
 use crate::sheets::split::{With, tool_shape};
@@ -210,6 +210,11 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
             plane_face(plane.origin, unit_or_zero(plane.normal), reach_past(&body.shape, plane.origin)?)?
         }
     };
+    // A face slid along itself, a flat one in its plane or a cylinder along its axis, is where it was, however far it went.
+    let past = dist(centre_of(face)?, centre_of(&target)?) + size_of(face)?;
+    if same_surface(face, &extended_face(&target, past, unextended)?)? {
+        return Ok((Body::of(body.shape.clone()), topology.clone()));
+    }
     // The faces round it on their whole surfaces, where they can meet the face in its new place.
     let grown = round.iter().map(|(k, _)| extended_face(&faces[*k], reach, unextended)).collect::<Result<Vec<_>>>()?;
     // OCCT may lose a room that an edge of the face runs beside: then the face too goes in on its whole surface, and the
@@ -287,10 +292,6 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
         }
     }
     if add.is_empty() && take.is_empty() {
-        // A face slid along itself, a flat one in its plane or a cylinder along its axis, is where it was.
-        if same_surface(face, &target)? {
-            return Ok((Body::of(body.shape.clone()), topology.clone()));
-        }
         return Err(fail(format!("the faces round \u{ab}{role}\u{bb} do not reach its new place: they meet before it, or run past it")));
     }
     if covered.len() < old.len() {

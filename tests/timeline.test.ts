@@ -207,6 +207,62 @@ describe("edit.checkpoint", () => {
     expect(agree(ops)).toMatchObject({ undo: { command: "solid.box" }, redo: null });
   });
 
+  it("redoes an undo made after going back to a checkpoint beside it", () => {
+    const ops = new DesignOps(kernel, solver), names = () => ops.getState().bodies.map((b) => b.name).join("");
+    const add = (name: string) => run(ops, "solid.box", { corner: [0, 0, 0], length: 5, width: 5, height: 5, name });
+    const keep = () => run(ops, "edit.checkpoint", {}).checkpoint as number, to = (checkpoint: number) => run(ops, "edit.restore_checkpoint", { checkpoint, keep: true });
+    const undo = () => must(ops.undo(meta(ops, "back"))), redo = () => must(ops.redo(meta(ops, "again")));
+    add("A");
+    const a = keep();
+    add("B");
+    const ab = keep();
+    add("C");
+    const abc = keep();
+    to(a);
+    add("D");
+    const ad = keep();
+    to(ab);
+    to(ad);
+    to(ab);
+    to(a);
+    add("E");
+    const ae = keep();
+    to(ab);
+    to(ad);
+    to(abc);
+    expect(names()).toBe("ABC");
+    undo();
+    expect(names()).toBe("AB");
+    redo();
+    expect(names()).toBe("ABC");
+    // Any walk over the checkpoints: an undo is taken back by the next redo.
+    const stops = [a, ab, abc, ad, ae];
+    for (let k = 0, x = 7; k < 60; k++) {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      to(stops[x % stops.length]!);
+      const was = names();
+      if (x % 3 === 0) undo(), redo();
+      expect(names()).toBe(was);
+      // Gone to where it stands: nothing changes.
+      const next = ops.nextUndoRedo();
+      to(stops[x % stops.length]!);
+      expect(ops.nextUndoRedo()).toEqual(next);
+    }
+    expect(reopened(ops).nextUndoRedo()).toEqual(ops.nextUndoRedo());
+  });
+
+  it("redoes as before after a section change was left behind", () => {
+    const { ops } = plate();
+    const c = run(ops, "edit.checkpoint", {}).checkpoint as number;
+    must(ops.undo(meta(ops, "back")));
+    run(ops, "inspect.section", { plane: "XY", offset: 5 });
+    refused(ops.redo(meta(ops, "past the section")), "Disabled");
+    run(ops, "edit.restore_checkpoint", { checkpoint: c, keep: true });
+    must(ops.undo(meta(ops, "back again")));
+    must(ops.redo(meta(ops, "and forward")));
+    expectClose(volume(ops, "Box")!, 24000 - HOLE - ROUND);
+  });
+
   it("keeps the latest 16 of a user's, which internal ones do not push out, and forgets one alone", () => {
     const ops = new DesignOps(kernel, solver);
     const first = run(ops, "edit.checkpoint", {}).checkpoint as number;

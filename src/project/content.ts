@@ -4,7 +4,7 @@
 
 import { sha256 } from "../util/sha256.js";
 import { isRecord } from "../util/json.js";
-import { DocumentLog, type Entry } from "../log/document.js";
+import { DocumentLog, type Entry, type FoldedStep } from "../log/document.js";
 import { assetsOf, readDesignFile } from "./container.js";
 
 /** How deep linkedFilesIn looks into designs linked in designs. */
@@ -26,17 +26,38 @@ interface LinkedFile {
 }
 
 /** The designs the log of a design file links where it stands now, those of suppressed steps too, as an unsuppress brings
- *  them back: an undone, deleted or broken link is none. Nothing where the log cannot be read. */
+ *  them back: an undone, deleted or broken link is none, nor is one in a deleted component. Nothing where the log cannot be read. */
 function linksIn(text: string): LinkedFile[] {
   if (!text.includes(".nuocad")) return [];
   const log = new DocumentLog();
   try {
     for (const line of text.split("\n").slice(1)) if (line.trim() !== "") log.append((JSON.parse(line) as { entry: Entry }).entry);
     const { steps, retracted, suppressed } = log.fold();
-    return steps.flatMap(({ stepId, params: { link, path } }) => ((!retracted.has(stepId) || suppressed?.has(stepId)) && isRecord(link) && typeof link["file"] === "string" && typeof path === "string" && path.endsWith(".nuocad") ? [{ file: link["file"], asset: path }] : []));
+    const there = steps.filter((s) => !retracted.has(s.stepId) || suppressed?.has(s.stepId)), gone = deletedIn(there);
+    return there.flatMap(({ stepId, component, decided, params: { link, path } }) => (!gone(stepId, component, decided?.["component"]) && isRecord(link) && typeof link["file"] === "string" && typeof path === "string" && path.endsWith(".nuocad") ? [{ file: link["file"], asset: path }] : []));
   } catch {
     return [];
   }
+}
+
+/** Steps that place a component elsewhere too, or move it or a feature to another one. */
+const MOVING: ReadonlySet<string> = new Set(["occurrence.copy", "occurrence.reparent", "component.move_features"]);
+
+/** Whether a step, by its id, its component and the one it made, went with a component that the `steps` of a design delete. What
+ *  another step places or moves elsewhere may have stayed, so it did not go: a link too many refuses a design that links
+ *  itself no longer, one too few would let it link itself. */
+function deletedIn(steps: readonly FoldedStep[]): (step: string, component: string | undefined, made: unknown) => boolean {
+  const gone = new Set(steps.flatMap((s) => (s.command === "component.delete" && typeof s.params["component"] === "string" ? [s.params["component"]] : [])));
+  if (!gone.size) return () => false;
+  const moved = JSON.stringify(steps.filter((s) => MOVING.has(s.command)).map((s) => s.params)), stays = (id: string) => moved.includes(JSON.stringify(id));
+  for (let size = -1; size !== gone.size; ) {
+    size = gone.size;
+    for (const s of steps) {
+      const parent = s.params["parent"] ?? s.component;
+      if (s.command === "component.create" && typeof parent === "string" && gone.has(parent) && !stays(s.stepId)) gone.add(s.stepId);
+    }
+  }
+  return (step, component, made) => !stays(step) && ((component !== undefined && gone.has(component)) || (typeof made === "string" && gone.has(made)));
 }
 
 /** The files through which the design file `bytes` links `file`, from the first linked one on and `file` at the end, or null
