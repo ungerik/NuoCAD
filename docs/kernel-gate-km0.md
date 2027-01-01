@@ -85,11 +85,12 @@ bytes nor load time here, and Emscripten's tool for it does not update the sourc
 **OCCT** is 8.0.1 at the commit `licenses/sources.txt` names. The plan asks for a line of the kernel's own there; it would
 name the same source, so the one line serves both until step KM5 (following OCCT's releases) moves one of them.
 
-**In CI** (`.github/workflows/kernel-occt.yml`) four jobs start from a clean checkout: the module as it would ship, and three
+**In CI** (`.github/workflows/kernel-occt.yml`) four jobs started from a clean checkout: the module as it would ship, and three
 checked builds. Compiling OCCT takes 20 to 26 min on the runners' cores; its static libraries are cached under a hash of the pin, the patches, the
 flags, CMake's options and the Emscripten version. With the cache all four jobs were done after 41 minutes
 ([run 52188427144](https://github.com/ungerik/NuoCAD/actions/runs/52188427144), all green); the longest is the release job, which runs the
-frozen set three times.
+frozen set three times. Since 2027-01-01 there are eight jobs: the module as it would ship is checked by two, the build with the address sanitizer by
+four (`lane-occt.sh --part`, `--shard`), and the other two builds by one each.
 
 **The module is not published.** It is built inside each job and ends with it: the workflow uploads no artifact, and the cache
 holds OCCT's libraries, never a linked module. Locally it lies in `kernel/build/`, which git ignores. For the same reason

@@ -48,6 +48,7 @@ bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts     # another
 bun scripts/kernel/compare.ts --second tests/kernel-gate/module.ts --every-test   # on every test
 scripts/kernel/lane-occt.sh                                            # the release lane (crates, checks, comparisons)
 scripts/kernel/lane-occt.sh --checked assert|asan|ubsan                # a checked build (also run in CI)
+scripts/kernel/lane-occt.sh --checked asan --part checks --shard 1/4   # one of CI's jobs: a part of a lane, and a share of the checks
 bun scripts/kernel/symbols.ts <module folder> < stack.txt              # turn a crash's stack into names and source lines
 scripts/kernel/module-id.sh                                            # the name of the module these sources make
 scripts/kernel/source-archive.sh                                       # what others need to build it again (--rebuild proves it)

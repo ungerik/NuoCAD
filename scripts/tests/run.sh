@@ -414,7 +414,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-occt.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -430,6 +430,19 @@ expect "kernel/timing.ts: --runs 0 exits 2" 2 "--runs takes a whole number" -- n
 expect "test.sh: --shard without --vitest exits 2" 2 "--shard needs --vitest" -- "$S/test.sh" --all --shard 1/4
 for share in "" 4 0/4 5/4 1/x; do
   expect "test.sh: --shard \"$share\" exits 2" 2 "--shard takes <i>/<n>" -- "$S/test.sh" --vitest --shard "$share"
+done
+# Value: protects=a part or a share of the kernel's lane is only ever run as one, and a mistyped one never passes as a run of
+# nothing; fails_when=lane-occt.sh ignores an argument it does not know, or takes a share without the part it belongs to; why_new=the
+# lane runs in parts in CI since 2027-01-01; seam=none, it exits before anything is built; no_claim=the parts themselves.
+expect "kernel/lane-occt.sh: a part the build has not exits 2" 2 "asan has no part \"inputs\"" -- "$S/kernel/lane-occt.sh" --checked asan --part inputs
+expect "kernel/lane-occt.sh: a build there is not exits 2" 2 "--checked takes a variant" -- "$S/kernel/lane-occt.sh" --checked release
+expect "kernel/lane-occt.sh: --shard without --part checks exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --checked asan --shard 1/4
+expect "kernel/lane-occt.sh: --shard with another part exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --part checks --part inputs --shard 1/4
+expect "kernel/lane-occt.sh: --shard 5/4 exits 2" 2 "--shard takes <i>/<n>" -- "$S/kernel/lane-occt.sh" --part checks --shard 5/4
+expect "kernel/lane-occt.sh: an unknown argument exits 2" 2 "unknown argument: --all" -- "$S/kernel/lane-occt.sh" --all
+expect "kernel/lane-occt.sh: --help in another folder" 0 "usage" -- sh -c "cd '$S/kernel' && ./lane-occt.sh --help"
+for part in "" " " "checks inputs" input; do
+  expect "kernel/lane-occt.sh: --part \"$part\" exits 2" 2 "--part takes a part" -- "$S/kernel/lane-occt.sh" --part "$part"
 done
 # Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
 # fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own

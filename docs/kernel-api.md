@@ -309,7 +309,7 @@ its variant (`…-asan`).
 | Script | What it does |
 |---|---|
 | `scripts/kernel/dev.sh` | builds both of the following; `dev.sh release` or `dev.sh tests` builds one. The build for tests goes into `kernel/build/module-tests` ("The build for tests" below). The module goes into `kernel/build/module`: the two files of the module, its symbols file and source map, its name, and `LICENCES.txt` |
-| `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships |
+| `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships. Without `--checked` the lane is that of the module that ships. `--part` and `--shard` run a part of either, as most of CI's jobs do |
 | `scripts/kernel/fetch.sh` | gets the published module of this checkout's name, or says in one line that there is none and how to build it; if it stops halfway, it puts the old folder back |
 | `scripts/kernel/fetch.sh --check` | says whether the folder has this checkout's module; the module's tests and the comparison ask it first, so they never test a stale one |
 | `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes (needs Docker, exiting 3 without it, and refuses `NUOCAD_KERNEL_OCCT_SOURCE`); with `--rebuild` it always makes the archive anew and proves that |
@@ -337,7 +337,9 @@ files, uploading nothing, `scripts/kernel/lane-occt.sh`), and a test holds that.
   and crate in the module with its licence, its notices and the licences' texts, and says that the recipient may change OCCT
   and build again. The source archive has OCCT's source, the patches, the kernel's sources, the crates of others, the build
   scripts and `BUILDING.md`. CI builds the module from that archive alone, without a network and with one line of OCCT changed,
-  and sees the change in an answer (`.github/workflows/kernel-source.yml`).
+  and sees the change in an answer (`.github/workflows/kernel-source.yml`). *(Owner, 2027-01-01.)* That takes about half an hour, so
+  it runs after a merge, on `main`, and by hand, but not on pull requests. That the module cannot be built from the archive is therefore
+  seen only after the merge.
 
 **Who needs a published one.** Whatever goes to users: nuocad.com, the npm package, the desktop edition and the plugin's
 runtime take only a published module, because they link its release as the place of OCCT's source (`licences.txt`, `NOTICE`).

@@ -2,11 +2,14 @@ name: kernel-source
 
 # Proves that the archive which goes with a published kernel module is enough to build the module again with a changed
 # OpenCascade, as the LGPL asks (scripts/kernel/source-archive.sh, docs/kernel-api.md, "Publishing a module"): from the
-# archive alone, without a network, with one line of OCCT changed. It compiles all of OCCT, so it runs when something
-# changes that the archive's completeness hangs on, and by hand. Nothing here is uploaded.
+# archive alone, without a network, with one line of OCCT changed. Nothing here is uploaded.
+#
+# It compiles all of OCCT, about half an hour, so it runs when something changes that the archive's completeness hangs on, and by
+# hand. *(Owner, 2027-01-01.)* Only after the merge, on main, and not on pull requests: that the archive does not build is seen only then.
 on:
-  pull_request:
-    paths: &paths
+  push:
+    branches: [main]
+    paths:
       - "kernel/BUILDING.md"
       - "kernel/Cargo.lock"
       - "kernel/Dockerfile"
@@ -20,17 +23,13 @@ on:
       - "scripts/kernel/module-id.sh"
       - "scripts/kernel/source-archive.sh"
       - ".github/workflows/kernel-source.yml"
-  push:
-    branches: [main]
-    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: kernel-source-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: kernel-source-${{ github.ref }}
 
 jobs:
   rebuild:

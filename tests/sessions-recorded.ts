@@ -19,8 +19,8 @@
 // workers at once: in one file they ran one after another, and that file alone set the length of the whole run (past
 // CI's 15 minutes once the surfaces slices' demos came in). A split by kind is even where a split by recording is not:
 // one demo can cost as much as a dozen sessions. CI splits by recording as well, over its jobs: each runs every part on
-// its share of the recordings (tests/shards.ts). tests/sessions.test.ts holds the demos' own checks, the coverage
-// gates, the player's, and the check that every kind runs in one part.
+// its share of the recordings, a different one for each part (tests/shards.ts). tests/sessions.test.ts holds the demos' own
+// checks, the coverage gates, the player's, and the check that every kind runs in one part.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -266,7 +266,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
     // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, DesignOps,
     // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
     it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
-    for (const file of shardOf(recordings, inject("shard"))) {
+    for (const file of shardOf(recordings, inject("shard"), part)) {
       // A recording none of the part's kinds applies to (a hand-made one, in the re-record part) gets no describe.
       const checks = kinds.map((kind): Check => CHECKS[kind]).filter((c) => !c.when || c.when(file));
       if (checks.length === 0) continue;
