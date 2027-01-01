@@ -216,6 +216,10 @@ describe("changing a finished body", () => {
     const [a, b, n] = [10, 4, 200000], around = Array.from({ length: n }, (_, i) => Math.abs(0.8 * a * Math.cos((2 * Math.PI * i) / n) + 0.6 * b)).reduce((x, y) => x + y, 0) / n;
     const cone = blunt(), leaning = k.take({ op: "carryBody", source: cone, by: { kind: "slide", along: [a, 0, b] } });
     expect(volume(leaning)).toBeCloseTo(volume(cone) + (Math.PI * (9 + 36) * b + 45 * Math.PI * around) / 2, 3);
+    // A cutter with a rounded rim: what it shows to its way, times how far it goes, along a line and along an arc.
+    const plain = cylinder(3, 10), rim = k.take({ op: "fillet", body: plain.body, edges: [edge(plain.topology, "bottom", "side")], radius: 1 }), shown = 60 - 2 * (1 - Math.PI / 4);
+    expect(volume(k.take({ op: "carryBody", source: rim, by: { kind: "slide", along: [0, 7, 0] } }))).toBeCloseTo(volume(rim) + 7 * shown, 4);
+    expect(volume(k.take({ op: "carryBody", source: rim, by: { kind: "turn", axis: { origin: [10, 0, 0], direction: [0, 0, 1] }, angle: 90 } }))).toBeCloseTo(volume(rim) + 5 * Math.PI * shown, 3);
     // Turned about its own axis a body sweeps nothing but itself.
     expect(volume(k.take({ op: "carryBody", source: cone, by: { kind: "turn", axis: { origin: [0, 0, 0], direction: [0, 0, 1] }, angle: 50 } }))).toBeCloseTo(volume(cone), 6);
     const donut = k.take({ op: "primitive", solid: { kind: "torus", major: 20, minor: 4 }, frame: at([0, 0, 0]) });

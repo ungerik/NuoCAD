@@ -50,6 +50,20 @@ describe("inspect.classify_points", () => {
     expect(read(ops, "inspect.classify_points", { body: "Box", points: [[101, 1, 1], [1, 1, 1]] }).results.map((r: any) => r.class)).toEqual(["inside", "outside"]);
   });
 
+  // The kernel's own classifier takes some points a tenth of a micrometre inside a wound wall for outside.
+  it("tells the sides of a wound wall right beside it", () => {
+    const ops = fresh(), at: number[][] = [];
+    run(ops, "solid.coil", { diameter: 20, pitch: 6, revolutions: 2, section_size: 3, name: "Spring" });
+    for (let i = 1; i < 20; i++) for (const r of [8.2, 9]) at.push([r * Math.cos(i * 0.6), r * Math.sin(i * 0.6), (6 * i * 0.6) / (2 * Math.PI)]);
+    const feet = (read(ops, "inspect.distance_to_body", { body: "Spring", points: at }).results as { distance_mm: number; closest: number[] }[]).map((d, k) => ({ ...d, p: at[k]! })).filter((d) => d.distance_mm < -0.01);
+    expect(feet.length).toBeGreaterThan(15);
+    const beside = (by: number) => feet.map((d) => d.closest.map((c, i) => c + ((d.p[i]! - c) / -d.distance_mm) * by));
+    for (const by of [1e-4, 1e-3]) {
+      expect(new Set(read(ops, "inspect.classify_points", { body: "Spring", points: beside(by) }).results.map((r: any) => r.class))).toEqual(new Set(["inside"]));
+      expect(new Set(read(ops, "inspect.classify_points", { body: "Spring", points: beside(-by) }).results.map((r: any) => r.class))).toEqual(new Set(["outside"]));
+    }
+  });
+
   it("refuses an unknown body, a face of no name and a call without points", () => {
     const ops = fresh(), step = box(ops, [20, 20, 20]);
     no(ops, "inspect.classify_points", { body: "Nope", points: [[0, 0, 0]] }, "UnresolvedReference");

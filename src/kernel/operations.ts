@@ -840,7 +840,7 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   /** Everything a solid passes through as it slides or turns (its swept volume), exact: the body where it starts, joined with
    *  what each part of a face that leads on the way sweeps. Faces keep their roles where the body starts; `end:<face>` is
    *  that face where the way ends, `swept:<face>` what its border sweeps. Flat faces and balls go any way, cylinders and
-   *  cones slide any way, a ring along or square to its axis; what turns with its own axis sweeps nothing more. Any other face is
+   *  cones slide any way, a ring along its axis and the round of a rim square to it; what turns with its own axis sweeps nothing more. Any other face is
    *  refused by name unless all of it leads or trails. */
   carryBody: {
     makes: true, input: (r) => (r.by.kind === "slide" ? "a slide" : `a turn of ${r.by.angle}°`),

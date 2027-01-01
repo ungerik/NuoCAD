@@ -17,7 +17,7 @@ use crate::wires::space_edge;
 use nuocad_kernel_api::*;
 use nuocad_kernel_geom::js::number;
 use nuocad_kernel_geom::vec3::{along, cross, dist, dot, length, scale, sub, unit_or_zero};
-use nuocad_kernel_occt::{Filling, Kind, Rooms, Shape, Shapes, Splitter, Surface, compound, crossing, cylinder, plane_face, prism, revolved, sewn, wire};
+use nuocad_kernel_occt::{Filling, Kind, Rooms, Shape, Shapes, Splitter, Surface, crossing, plane_face, prism, revolved, sewn, wire};
 use std::collections::BTreeSet;
 
 /// A shape with the names of its parts, and where its faces came from.
@@ -212,14 +212,35 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
     };
     // The faces round it on their whole surfaces, where they can meet the face in its new place.
     let grown = round.iter().map(|(k, _)| extended_face(&faces[*k], reach, unextended)).collect::<Result<Vec<_>>>()?;
-    let mut walls: Vec<&Shape> = vec![face, &target];
-    walls.extend(&grown);
-    let rooms = trace::stage("find the rooms", || Rooms::between(&walls))?;
+    // OCCT may lose a room that an edge of the face runs beside: then the face too goes in on its whole surface, and the
+    // pieces that lie on it are its own.
+    let mut found = None;
+    for whole in [false, true] {
+        let wide = if whole { extended_face(face, reach, unextended)? } else { face.clone() };
+        let walls: Vec<&Shape> = [&wide, &target].into_iter().chain(&grown).collect();
+        let rooms = trace::stage("find the rooms", || Rooms::between(&walls))?;
+        let mut old = rooms.image(&wide)?;
+        if whole {
+            let mut own = Shapes::new();
+            for piece in old {
+                if face.point_distance(inside_point(&piece)?)? < 1e-6 {
+                    own.push(piece);
+                }
+            }
+            old = own;
+        }
+        let met = !old.is_empty();
+        found = Some((rooms, old));
+        if met {
+            break;
+        }
+    }
+    let (rooms, old) = found.expect("one way is tried at least");
     let mut owner: Vec<(Shape, String)> = Vec::new();
     for s in rooms.image(&target)? {
         owner.push((s, role.to_owned()));
     }
-    let (old, new) = (rooms.image(face)?, rooms.image(&target)?);
+    let new = rooms.image(&target)?;
     for (wall, (k, _)) in grown.iter().zip(&round) {
         for s in rooms.image(wall)? {
             owner.push((s, name_of(*k)));
@@ -266,12 +287,11 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
         }
     }
     if add.is_empty() && take.is_empty() {
-        let still = target.point_distance(inside_point(face)?)? < 1e-6;
-        return Err(if still {
-            refused(OP, format!("\u{ab}{role}\u{bb} lies there already"), format!("\u{ab}{role}\u{bb}"))
-        } else {
-            fail(format!("the faces round \u{ab}{role}\u{bb} do not reach its new place: they meet before it, or run past it"))
-        });
+        // A face slid along itself, a flat one in its plane or a cylinder along its axis, is where it was.
+        if target.point_distance(inside_point(face)?)? < 1e-6 {
+            return Ok((Body::of(body.shape.clone()), topology.clone()));
+        }
+        return Err(fail(format!("the faces round \u{ab}{role}\u{bb} do not reach its new place: they meet before it, or run past it")));
     }
     if covered.len() < old.len() {
         return Err(fail(format!("the faces round \u{ab}{role}\u{bb} meet before they reach its new place: move it less far")));
@@ -345,7 +365,8 @@ pub fn split_faces(shape: &Shape, topology: &Topology, pick: &[u32], tools: &[Wi
                 return Err(refused("splitFaces", format!("the tool does not cross \u{ab}{role}\u{bb}"), &input));
             }
         }
-        let made = op.or_not_built(trace::stage("cut", || Splitter::new(&[shape], &[&compound(&cuts)?], 0.0)), "the cut could not be made")?;
+        // Each cut is a tool of its own: those of one tool are not cut where they cross each other.
+        let made = op.or_not_built(trace::stage("cut", || Splitter::new(&[shape], &cuts.iter().collect::<Vec<_>>(), 0.0)), "the cut could not be made")?;
         let result = made.shape()?;
         let out = if solid_count(shape)? > 0 { together(&result.explore(Kind::Solid)?)? } else { shell_of(&result.explore(Kind::Face)?)? };
         let after = faces_of(&out)?;
@@ -408,7 +429,7 @@ fn parting(face: &Shape, by: Carry, reach: f64) -> Result<Vec<Shape>> {
     // the way its own axis goes.
     let slides = match by {
         Carry::Slide(d) => Some(d),
-        Carry::Turn(_, axis, _) if kind == Surface::Sphere || (parallel(axis, s.axis) && kind == Surface::Cylinder) => Some(by.way(s.origin)),
+        Carry::Turn(_, axis, _) if kind == Surface::Sphere || parallel(axis, s.axis) => Some(by.way(s.origin)),
         Carry::Turn(..) => None,
     };
     let Some(d) = slides else { return Ok(Vec::new()) };
@@ -421,11 +442,9 @@ fn parting(face: &Shape, by: Carry, reach: f64) -> Result<Vec<Shape>> {
             if cos.abs() >= 1.0 { Vec::new() } else { plane(s.origin, sub(unit_or_zero(across), scale(s.axis, s.sizes[0].tan() * cos)))?.into_iter().collect() }
         }
         _ if length(across) < 1e-9 * length(d) => plane(s.origin, s.axis)?.into_iter().collect(),
-        _ if up.abs() < 1e-9 * length(d) => {
-            let ring = cylinder(s.origin, s.axis, unit_or_zero(across), s.sizes[0])?;
-            let ring = extended_face(&ring, reach, |d| not_built("carryBody", d, "a ring"))?;
-            plane(s.origin, across)?.into_iter().chain([ring]).collect()
-        }
+        // A whole ring also parts along its top and its bottom circle, where OCCT joins nothing to it soundly; the round of a
+        // rim ends there.
+        _ if up.abs() < 1e-9 * length(d) => plane(s.origin, across)?.into_iter().collect(),
         _ => Vec::new(),
     })
 }
@@ -636,7 +655,7 @@ pub fn repair(source: Source, gap: f64, patch_holes: bool) -> Result<((Shape, To
         let better = after.open < before.open || (after.valid && !before.valid) || (after.closed && !before.closed);
         if !trace::check("the repair helped", better && (after.valid || !before.valid)) {
             let why = if after.open > 0 {
-                format!("{} open edges are further apart than the gap", after.open)
+                format!("{} open edges are further apart than the gap: a larger gap, or patching the holes, may close them", after.open)
             } else {
                 "the faulty parts could not be made anew".into()
             };

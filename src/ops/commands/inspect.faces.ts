@@ -61,10 +61,14 @@ export const inspectClassifyPoints = defineCommand({
     if (chosen && "error" in chosen) return fail(chosen.error);
     if (chosen && chosen.body !== p.body) return fail(badParams(ID, "/face", `a face of ${p.body}`, p.face));
     const rp = doc.replayer, places = rp.ask({ op: "where", body: b.body, points: p.points });
+    // Right beside a wall wound about an axis `where` can take a point for outside that is inside: the distance to the skin
+    // has the side right there.
+    const off = p.points.filter((_, k) => places[k] !== "on"), solid = places.includes("in") || rp.ask({ op: "measure", body: b.body }).closed;
+    const deep = new Map(solid && off.length ? rp.signedDistances(b.body, off).map((d, k) => [off[k]!, d.distance < 0] as const) : []);
     return ok({
       body: p.body,
       results: p.points.map((at, k) => {
-        if (places[k] !== "on") return { class: places[k] === "in" ? ("inside" as const) : ("outside" as const) };
+        if (places[k] !== "on") return { class: deep.get(at) ? ("inside" as const) : ("outside" as const) };
         const all = [...rp.ask({ op: "facesAt", body: b.body, at, within: ON_SKIN })].sort((x, y) => x - y);
         const face = chosen && all.includes(chosen.index) ? chosen.index : (all[0] ?? rp.signedDistances(b.body, [at])[0]!.face), normal = rp.ask({ op: "faceNormal", body: b.body, face, at });
         return { class: "on" as const, face: faceRefsOf(rp, world, p.body, [face])[0]!, face_index: face, normal: normal && plain(normal) };

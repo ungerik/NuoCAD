@@ -275,6 +275,9 @@ export type TrimKeep = Held<api.TrimKeep>;
  *  body, an open chain with `extend` going on along the tangents at its ends. */
 export type SplitTool = Held<api.SplitTool>;
 
+/** What a repair found wrong with a body, what it did and what it left. */
+export type RepairReport = Held<api.RepairReport>;
+
 /** One cut of a split. `role` names a face the cut leaves on both sides of it: one name for all, one per face of the tool
  *  body it lies on (by that body's face order), or a rule from the id of the sketch curve it lies along. */
 export type SplitCut = Held<api.SplitCut>;
