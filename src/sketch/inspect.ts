@@ -10,6 +10,7 @@ import { constraintName, curvePoints, isAngle, isDimension, type SketchConstrain
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
+import { inactiveConstraints } from "./spline.js";
 import { toWorld } from "../geom/frame.js";
 
 /** A curve as the report lists it: its id, its kind and points (ids and positions), and how it is held. */
@@ -73,6 +74,9 @@ export interface SketchSolved {
   readonly reason?: string;
   /** Constraint ids that hold but add nothing: the sketch is determined without them (upstream redundancy). */
   readonly redundant: readonly string[];
+  /** Constraint ids that hold nothing as the sketch stands: a Smooth whose curves no longer share an end (spline.ts
+   *  isApart; NuoCAD's own: upstream lists it as if it held). */
+  readonly inactive: readonly string[];
   /** The solver that produced the positions (oracle values that depend on it are tagged with this name). */
   readonly solver: string;
   /** How many profiles the sketch has. */
@@ -91,6 +95,7 @@ export interface SketchInspected {
   readonly failing: readonly string[];
   readonly reason?: string;
   readonly redundant: readonly string[];
+  readonly inactive: readonly string[];
   readonly solver: string;
   /** Whether `fully_constrained` of each curve and point was measured. Measuring holds each point in turn and solves
    *  again, so a sketch past the probe budget reports "skipped": then only fixed points (and every entity when dof is 0)
@@ -126,13 +131,14 @@ function status(r: SolveReport): "solved" | "failed" {
 }
 
 /** sketch.solve's reply: the last solve of the sketch. */
-export function solvedReport(report: SolveReport, profiles: number): SketchSolved {
+export function solvedReport(report: SolveReport, profiles: number, m: SketchModel): SketchSolved {
   return {
     status: status(report),
     dof: report.status === "ok" && report.dof >= 0 ? report.dof : null,
     failing: [...report.conflicting],
     ...(report.reason === undefined ? {} : { reason: report.reason }),
     redundant: [...report.redundant],
+    inactive: inactiveConstraints(m),
     solver: report.solver,
     profiles,
   };
@@ -141,7 +147,7 @@ export function solvedReport(report: SolveReport, profiles: number): SketchSolve
 /** sketch.inspect's reply. */
 export function inspectSketch(s: InspectInput): SketchInspected {
   const m = s.model;
-  const solved = solvedReport(s.report, s.profiles.length);
+  const solved = solvedReport(s.report, s.profiles.length, m);
   const whole = solved.dof === 0;
   const pos = new Map(m.points.map((p) => [p.id, p.pos] as const));
   const at = (id: string): Vec2 => {
@@ -199,6 +205,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     failing: solved.failing,
     ...(solved.reason === undefined ? {} : { reason: solved.reason }),
     redundant: solved.redundant,
+    inactive: solved.inactive,
     solver: solved.solver,
     determination: s.determined || whole ? "measured" : "skipped",
     curves,

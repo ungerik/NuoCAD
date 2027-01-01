@@ -7,6 +7,7 @@ mod fault;
 mod freedoms;
 mod solidcraft_adapter;
 mod solve;
+mod touch;
 mod trace;
 
 use fault::Fault;

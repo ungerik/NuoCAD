@@ -9,10 +9,13 @@
 //! - An offset's arc shares its source's centre in upstream's sketch and has its own in the API's: the copy's centre is
 //!   read as the source's.
 //! - Upstream holds the radii of circles and ellipses only; an arc's is held by a radius of its own.
-//! - Upstream measures where a line touches an ellipse on a polyline of the ellipse, which leaves up to some 0.0001 mm
-//!   between them. [`SolidcraftSketch::touching`] gives such a place a point of its own, for which it takes the ellipse itself.
+//! - Upstream measures where two free-form curves (splines and ellipses) touch on polylines of them, which leaves up to some
+//!   0.01 mm between them, and takes an open curve's end that lies on the other curve for a touch, whatever its direction.
+//!   [`SolidcraftSketch::touching`] gives such a place a point of its own, for which it takes the curves themselves.
+//! - Upstream's Concentric knows no centre of an ellipse: where one is named, the two centres are held together.
 
 use crate::fault::Fault;
+use crate::touch::{Course, Touch};
 use nuocad_kernel_api::{Sketch, SketchAxis, SketchConstraintKind as Kind, SketchCurve, SketchShape as Shape, SolvedState, TwoCircles, Vec2};
 use serde_json::json;
 use solidcraft_sketch as up;
@@ -22,9 +25,14 @@ use up::{ConstraintKind, CurveKind};
 /// How near (mm) a held point has to be to where its Fix puts it.
 const SAME_PLACE: f64 = 1e-6;
 
-/// How far (mm) a line tangent to an ellipse may stay from touching it before its place is solved exactly: a tenth of what
-/// NuoCAD lets a solution miss.
+/// How far (mm) two curves held tangent may stay from touching before their place is solved exactly: a tenth of what NuoCAD
+/// lets a solution miss.
 const TOUCHES: f64 = 1e-7;
+
+/// How near to where two curves touch a point that the constraints hold on both is taken for that place: in mm, and as a share
+/// of the size of the smaller one, whichever is less.
+const THERE: f64 = 0.1;
+const THERE_OF_SIZE: f64 = 0.01;
 
 /// What stands behind a constraint of upstream's sketch.
 #[derive(Clone, Copy)]
@@ -273,7 +281,11 @@ impl<'a> SolidcraftSketch<'a> {
             }
             Kind::Concentric { a, b } => {
                 let (a, b) = self.two(a, b, Self::round)?;
-                ConstraintKind::Concentric { a, b }
+                let ellipse = [a, b].iter().any(|&c| matches!(self.sketch.curves[c].kind, CurveKind::Ellipse { .. }));
+                match (self.centre(a), self.centre(b)) {
+                    (Some(p), Some(q)) if ellipse => ConstraintKind::Coincident { p, q },
+                    _ => ConstraintKind::Concentric { a, b },
+                }
             }
             Kind::Smooth { a, b } => {
                 let (i, j) = self.two(a, b, Self::curve)?;
@@ -502,54 +514,71 @@ impl<'a> SolidcraftSketch<'a> {
         self.sketch.constraints.iter().filter(held).map(|k| k.id.clone()).collect()
     }
 
-    /// Where the line `l` comes nearest to touching the ellipse `e`: the ellipse's point there, the line's direction, and how
-    /// far they are apart. None where either has no size.
-    fn touch(&self, l: usize, e: usize) -> Option<(Vec2, Vec2, f64)> {
-        let (CurveKind::Line { a, b }, CurveKind::Ellipse { c, m, r }) = (&self.sketch.curves[l].kind, &self.sketch.curves[e].kind) else { return None };
-        let [a, b, c, m] = [a, b, c, m].map(|&p| self.position(p));
-        let (length, major) = (distance(a, b), distance(c, m));
-        if !(length > 0.0 && major > 0.0) {
-            return None;
-        }
-        let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-        let across = (c[0] - a[0]) * along[1] - (c[1] - a[1]) * along[0];
-        // The line's normal, from the centre toward the line.
-        let side = if across < 0.0 { 1.0 } else { -1.0 };
-        let normal = [side * along[1], -side * along[0]];
-        let u = [m[0] - c[0], m[1] - c[1]];
-        let v = [-u[1] / major * r, u[0] / major * r];
-        let (nu, nv) = (normal[0] * u[0] + normal[1] * u[1], normal[0] * v[0] + normal[1] * v[1]);
-        let reach = nu.hypot(nv);
-        let at = [c[0] + (u[0] * nu + v[0] * nv) / reach, c[1] + (u[1] * nu + v[1] * nv) / reach];
-        (reach > 0.0).then_some((at, along, (across.abs() - reach).abs()))
+    /// The curve as it runs now.
+    fn course(&self, c: usize) -> Option<Course> {
+        let at = |p: &usize| self.position(*p);
+        Some(match &self.sketch.curves[c].kind {
+            CurveKind::Line { a, b } => Course::Line(at(a), at(b)),
+            CurveKind::Circle { c: centre, .. } | CurveKind::Arc { c: centre, .. } => Course::Round(at(centre), self.radius(c)),
+            CurveKind::Ellipse { c, m, r } => {
+                let (c, m) = (at(c), at(m));
+                let (u, major) = ([m[0] - c[0], m[1] - c[1]], distance(c, m));
+                if !(major > 0.0) {
+                    return None;
+                }
+                Course::Ellipse(c, u, [-u[1] / major * r, u[0] / major * r])
+            }
+            CurveKind::Spline { pts, control, degree, periodic, .. } => {
+                let places: Vec<_> = pts.iter().map(|&p| self.sketch.points[p].pos).collect();
+                let pieces: Vec<Vec<_>> = if *control {
+                    up::bspline_beziers(&places, usize::from(*degree))
+                } else {
+                    up::fit_beziers_mode(&places, *periodic).ok()?.into_iter().map(Vec::from).collect()
+                };
+                let pieces: Vec<Vec<Vec2>> = pieces.into_iter().map(|piece| piece.into_iter().map(|p| [p.x, p.y]).collect()).collect();
+                if pieces.is_empty() {
+                    return None;
+                }
+                Course::Pieces { pieces, closed: *periodic }
+            }
+            CurveKind::Conic { .. } => return None,
+        })
     }
 
-    /// A point that the constraints hold on the line `l` and on the ellipse `e`, itself or through Coincident ones: a line
-    /// tangent there can touch nowhere else. With it, whether upstream takes it for the touching point: an end of the line
-    /// that is held on the ellipse itself.
-    fn contact(&self, l: usize, e: usize) -> Option<(usize, bool)> {
-        let (CurveKind::Line { a, b }, CurveKind::Ellipse { m, .. }) = (&self.sketch.curves[l].kind, &self.sketch.curves[e].kind) else { return None };
-        let (a, b, major) = (*a, *b, *m);
-        let kinds = || self.sketch.constraints.iter().map(|k| &k.kind);
-        let is_end = |p: usize| p == a || p == b;
-        let on_line = |p: usize| {
-            is_end(p) || kinds().any(|k| matches!(k, ConstraintKind::PointOnCurve { p: q, c } | ConstraintKind::Midpoint { p: q, l: c } if (*q, *c) == (p, l)))
+    fn freeform(&self, c: usize) -> bool {
+        matches!(self.sketch.curves[c].kind, CurveKind::Ellipse { .. } | CurveKind::Spline { .. })
+    }
+
+    /// The points that lie on curve `c`: its ends, and those held on it. `own`: of a free-form curve too what upstream does not
+    /// look at, which are the points held on it and the end of an ellipse's major axis.
+    fn lying_on(&self, c: usize, own: bool) -> Vec<usize> {
+        let (mut out, major): (Vec<usize>, _) = match &self.sketch.curves[c].kind {
+            CurveKind::Line { a, b } | CurveKind::Arc { a, b, .. } => (vec![*a, *b], None),
+            CurveKind::Spline { pts, periodic: false, .. } => (pts.first().into_iter().chain(pts.last()).copied().collect(), None),
+            CurveKind::Ellipse { m, .. } => (Vec::new(), Some(*m)),
+            _ => (Vec::new(), None),
         };
-        let on_ellipse: Vec<usize> =
-            kinds().filter_map(|k| if let ConstraintKind::PointOnCurve { p, c } = k { (*c == e).then_some(*p) } else { None }).collect();
-        if let Some(&end) = on_ellipse.iter().find(|&&p| is_end(p)) {
-            return Some((end, true));
+        if own || !self.freeform(c) {
+            out.extend(self.sketch.constraints.iter().filter_map(|k| match k.kind {
+                ConstraintKind::PointOnCurve { p, c: on } | ConstraintKind::Midpoint { p, l: on } if on == c => Some(p),
+                _ => None,
+            }));
+            out.extend(major);
         }
-        // The end of its major axis is on it without a constraint, which upstream does not take for a touching point.
-        on_ellipse.into_iter().chain([major]).find_map(|start| {
+        out
+    }
+
+    /// A point of `from` that is one of `to`, itself or through Coincident constraints.
+    fn joined(&self, from: &[usize], to: &[usize]) -> Option<usize> {
+        from.iter().copied().find(|&start| {
             let mut joined = vec![start];
             let mut next = 0;
             while let Some(&p) = joined.get(next) {
-                if on_line(p) {
-                    return Some((p, false));
+                if to.contains(&p) {
+                    return true;
                 }
-                for k in kinds() {
-                    if let ConstraintKind::Coincident { p: x, q: y } = *k
+                for k in &self.sketch.constraints {
+                    if let ConstraintKind::Coincident { p: x, q: y } = k.kind
                         && (x == p || y == p)
                     {
                         let other = if x == p { y } else { x };
@@ -560,56 +589,123 @@ impl<'a> SolidcraftSketch<'a> {
                 }
                 next += 1;
             }
-            None
+            false
         })
     }
 
-    /// The solved sketch with a point where each line touches the ellipse it is tangent to, and a line of a set length from
-    /// there along the line, in place of the Tangent: upstream takes the ellipse itself for a point on it and for the
-    /// direction there. Where the constraints name the touching point, it is that one. None where every such line touches
-    /// already.
-    pub fn touching(&self) -> Result<Option<up::Sketch>, Fault> {
-        let mut out = self.sketch.clone();
-        let mut apart = false;
-        let mut helpers = Vec::new();
-        out.constraints.clear();
-        for k in &self.sketch.constraints {
-            let ellipse = |i: usize| matches!(self.sketch.curves[i].kind, CurveKind::Ellipse { .. });
-            let pair = match k.kind {
-                ConstraintKind::Tangent { a, b } if ellipse(b) => self.touch(a, b).map(|t| (a, b, t)),
-                ConstraintKind::Tangent { a, b } if ellipse(a) => self.touch(b, a).map(|t| (b, a, t)),
-                _ => None,
-            };
-            let Some((l, e, (at, along, gap))) = pair else {
-                out.constraints.push(k.clone());
-                continue;
-            };
-            let contact = self.contact(l, e);
-            if let Some((_, true)) = contact {
-                out.constraints.push(k.clone());
-                continue;
+    /// Whether upstream holds the tangent of `a` and `b` at a point that they meet in: an end of one that is held on the other,
+    /// or is one of its ends, or is joined to a point on it.
+    fn tangent_at_a_point(&self, a: usize, b: usize) -> bool {
+        let ends = |c: usize| self.sketch.curves[c].kind.ends().map(|(p, q)| [p, q]);
+        let held = |ends: Option<[usize; 2]>, on: usize| {
+            self.sketch.constraints.iter().any(|k| matches!(k.kind, ConstraintKind::PointOnCurve { p, c } if c == on && ends.is_some_and(|e| e.contains(&p))))
+        };
+        held(ends(a), b) || held(ends(b), a) || self.joined(&self.lying_on(a, false), &self.lying_on(b, false)).is_some()
+    }
+
+    /// The tangents whose touching place upstream looks for itself, one of the two curves being free-form: by the index of the
+    /// constraint, the free-form curve, the other one, and where they come nearest to touching.
+    fn touches(&self) -> Vec<(usize, usize, usize, Touch)> {
+        let found = |(i, k): (usize, &up::Constraint)| {
+            let ConstraintKind::Tangent { a, b } = k.kind else { return None };
+            let (f, other) = if self.freeform(a) { (a, b) } else { (b, a) };
+            if !self.freeform(f) || self.tangent_at_a_point(a, b) {
+                return None;
             }
-            apart |= contact.map_or(gap, |(p, _)| distance(self.position(p), at)) > TOUCHES;
-            let value = self.radius(e).max(1.0);
-            let p = contact.map_or(out.points.len(), |(p, _)| p);
+            Some((i, f, other, self.course(f)?.touch(&self.course(other)?)?))
+        };
+        self.sketch.constraints.iter().enumerate().filter_map(found).collect()
+    }
+
+    /// This sketch with a point where such curves touch ([`Self::touches`]), and a line of a set length from there that is
+    /// tangent to both, in place of the Tangent: upstream takes the curves themselves for a point on them and for the
+    /// direction there. Where the constraints hold a point on both curves at that place, it is that one. None where every pair
+    /// touches already, and where there is none. `anyway`: also where they touch already. The last constraint of each place has
+    /// the Tangent's number, so that a report names the Tangent.
+    pub fn touching(&self, anyway: bool) -> Result<Option<up::Sketch>, Fault> {
+        let touches = self.touches();
+        let mut out = self.sketch.clone();
+        let mut apart = anyway && !touches.is_empty();
+        let mut helpers = Vec::new();
+        for (tangent, f, other, touch) in &touches {
+            let (f, other, at) = (*f, *other, touch.at);
+            let straight = matches!(self.sketch.curves[other].kind, CurveKind::Line { .. });
+            // A line through a point of an ellipse touches it there or nowhere; other curves can meet in one place and touch in
+            // another.
+            let only = straight && matches!(self.sketch.curves[f].kind, CurveKind::Ellipse { .. });
+            let size = |c: usize| self.course(c).map_or(0.0, |course| course.size());
+            let there = THERE.min(THERE_OF_SIZE * size(f).min(size(other)));
+            let contact = self.joined(&self.lying_on(other, true), &self.lying_on(f, true)).filter(|&p| only || distance(self.position(p), at) <= there);
+            apart |= touch.miss.max(contact.map_or(0.0, |p| distance(self.position(p), at))) > TOUCHES;
+            let value = touch_line(self.course(f).as_ref());
+            let p = contact.unwrap_or(out.points.len());
             if contact.is_none() {
                 out.points.push(point(&format!("#touch.{p}"), at, false));
-                helpers.push(ConstraintKind::PointOnCurve { p, c: l });
             }
             let (q, stub) = (out.points.len(), out.curves.len());
-            out.points.push(point(&format!("#touch.{q}"), [at[0] + along[0] * value, at[1] + along[1] * value], false));
+            out.points.push(point(&format!("#touch.{q}"), [at[0] + touch.along[0] * value, at[1] + touch.along[1] * value], false));
             out.curves.push(curve(&format!("#touch.{stub}"), false, CurveKind::Line { a: p, b: q })?);
-            helpers.extend([
-                ConstraintKind::PointOnCurve { p, c: e },
-                ConstraintKind::PointOnCurve { p: q, c: l },
-                ConstraintKind::Length { l: stub, value },
-                ConstraintKind::Tangent { a: stub, b: e },
-            ]);
+            let mut own = vec![ConstraintKind::Length { l: stub, value }];
+            for c in [f, other] {
+                let held = |k: &up::Constraint| matches!(k.kind, ConstraintKind::PointOnCurve { p: on, c: of } if (on, of) == (p, c));
+                if !self.sketch.curves[c].kind.ends().is_some_and(|(a, b)| a == p || b == p) && !self.sketch.constraints.iter().any(held) {
+                    own.push(ConstraintKind::PointOnCurve { p, c });
+                }
+                own.push(if straight && c == other { ConstraintKind::PointOnCurve { p: q, c } } else { ConstraintKind::Tangent { a: stub, b: c } });
+            }
+            let last = own.len() - 1;
+            for (i, kind) in own.into_iter().enumerate() {
+                let id = if i == last { self.sketch.constraints[*tangent].id.clone() } else { format!("#touch.{tangent}.{i}") };
+                helpers.push(constraint(&id, kind)?);
+            }
         }
-        for (i, kind) in helpers.into_iter().enumerate() {
-            out.constraints.push(constraint(&format!("#touch.{i}"), kind)?);
+        if !apart {
+            return Ok(None);
         }
-        Ok(apart.then_some(out))
+        let mut i = 0;
+        out.constraints.retain(|_| {
+            i += 1;
+            !touches.iter().any(|t| t.0 == i - 1)
+        });
+        out.constraints.extend(helpers);
+        Ok(Some(out))
+    }
+
+    /// [`Self::touching`] where a Tangent of two free-form curves is in the sketch, else None. Upstream would compare polylines of the
+    /// two for every coordinate it tries: ten times as long for splines of ten points, more for longer ones.
+    pub fn touching_freely(&self) -> Result<Option<up::Sketch>, Fault> {
+        let freely = |k: &up::Constraint| matches!(k.kind, ConstraintKind::Tangent { a, b } if self.freeform(a) && self.freeform(b));
+        if self.sketch.constraints.iter().any(freely) { self.touching(true) } else { Ok(None) }
+    }
+
+    /// The points in which a line or curve ends on an open spline that it is tangent to there, with the spline.
+    pub fn contacts(&self) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for k in &self.sketch.constraints {
+            let ConstraintKind::Tangent { a, b } = k.kind else { continue };
+            for (ending, on) in [(a, b), (b, a)] {
+                let (Some((s, e)), CurveKind::Spline { periodic: false, .. }) = (self.sketch.curves[ending].kind.ends(), &self.sketch.curves[on].kind) else {
+                    continue;
+                };
+                let held: Vec<usize> = self
+                    .sketch
+                    .constraints
+                    .iter()
+                    .filter_map(|k| if let ConstraintKind::PointOnCurve { p, c } = k.kind { (c == on).then_some(p) } else { None })
+                    .collect();
+                if let Some(p) = self.joined(&held, &[s, e])
+                    && !out.iter().any(|&(q, _)| q == p)
+                {
+                    out.push((p, on));
+                }
+            }
+        }
+        out
+    }
+
+    /// The place on spline `c` nearest to point `p`, away from the spline's ends by the share `inset` of it.
+    pub fn inside(&self, p: usize, c: usize, inset: f64) -> Option<Vec2> {
+        self.course(c)?.inside(self.position(p), inset)
     }
 
     /// Takes the places and radii of a sketch that [`SolidcraftSketch::touching`] gave.
@@ -634,6 +730,11 @@ impl<'a> SolidcraftSketch<'a> {
     pub fn radii(&self) -> Vec<Option<f64>> {
         self.sketch.curves.iter().take(self.of.curves.len()).map(|c| own_radius(&c.kind)).collect()
     }
+}
+
+/// The length of the line that shows the direction at a touching place.
+fn touch_line(of: Option<&Course>) -> f64 {
+    of.map_or(1.0, Course::size).max(1.0)
 }
 
 fn point(id: &str, at: Vec2, fixed: bool) -> up::SPoint {

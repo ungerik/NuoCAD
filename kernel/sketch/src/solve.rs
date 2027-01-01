@@ -24,15 +24,30 @@ pub fn solve(request: &SolveSketch) -> Result<SolvedSketch, Fault> {
         return Err(Fault::not_built("a point is held away from where a Fix puts it", [(CONFLICT, elsewhere)]));
     }
     let hold = of.hold(&request.hold, &request.hold_radii)?;
-    let report = match drag {
-        Some(drag) => {
-            let drag = Drag::of(&of, drag)?;
-            trace::stage("drag", || drag.solve(&mut of.sketch, &hold))
-        }
-        None if held => trace::stage("solve", || trace::solve("with what is held", || up::solve_with(&mut of.sketch, &hold, None, Analysis::Full, None))),
-        None => trace::stage("solve", || as_it_stands(&mut of.sketch)),
-    };
+    let drawn = of.sketch.clone();
+    let drag = drag.map(|drag| Drag::of(&of, drag)).transpose()?;
+    let report = named_first(&mut of, |sketch| match &drag {
+        Some(drag) => trace::stage("drag", || drag.solve(sketch, &hold)),
+        None if held => trace::stage("solve", || trace::solve("with what is held", || up::solve_with(sketch, &hold, None, Analysis::Full, None))),
+        None => trace::stage("solve", || as_it_stands(sketch)),
+    })?;
+    // A drag that went nowhere is refused: solving the sketch as it was would say that it went there.
+    let refused = drag.is_some() && !moved(&drawn, &of.sketch);
+    let report = if refused { report } else { once_more(&mut of, report, &hold, &drawn)? };
     answer(&mut of, &report, Vec::new(), &hold)
+}
+
+/// Solves the sketch by `way` with the places named where its free-form curves touch each other
+/// ([`SolidcraftSketch::touching_freely`]), and as it is where there are none, or where that does not solve.
+fn named_first(of: &mut SolidcraftSketch, way: impl Fn(&mut up::Sketch) -> SolveReport) -> Result<SolveReport, Fault> {
+    if let Some(mut there) = of.touching_freely()? {
+        let report = way(&mut there);
+        if report.keeps_orientation() && !there.curves.iter().any(|c| c.reversed) {
+            of.take(&there);
+            return Ok(report);
+        }
+    }
+    Ok(way(&mut of.sketch))
 }
 
 /// The solve after an edit, for a sketch whose geometry is taken for its last solved state: each value is measured on it.
@@ -73,11 +88,9 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
     let mut of = trace::stage("read", || SolidcraftSketch::of(&placed))?;
     let old = of.old_values(solved);
     let was = of.as_solved(solved);
-    let apart = |(a, b): (&up::SPoint, &up::SPoint)| a.pos != b.pos;
-    let resized = |(a, b): (&up::Curve, &up::Curve)| own_radius(&a.kind) != own_radius(&b.kind);
-    let moved = of.sketch.points.iter().zip(was.points.iter()).any(apart) || of.sketch.curves.iter().zip(was.curves.iter()).any(resized);
-    if !moved {
-        let report = trace::stage("solve", || after_edit("from the last solved state", &mut of.sketch, &old));
+    if !moved(&of.sketch, &was) {
+        let report = named_first(&mut of, |sketch| trace::stage("solve", || after_edit("from the last solved state", sketch, &old)))?;
+        let report = once_more(&mut of, report, &Hold::default(), &was)?;
         return answer(&mut of, &report, Vec::new(), &Hold::default());
     }
     let start = of.sketch.clone();
@@ -114,7 +127,13 @@ fn from_solved(sketch: &Sketch, solved: &SolvedState) -> Result<SolvedSketch, Fa
         }
     }
     let flipped = if report.ok() { up::side_flips_from_stored(&of.sketch, &was) } else { Vec::new() };
+    let report = once_more(&mut of, report, &Hold::default(), &was)?;
     answer(&mut of, &report, flipped, &Hold::default())
+}
+
+/// Whether a point or a radius of one is elsewhere in the other.
+fn moved(a: &up::Sketch, b: &up::Sketch) -> bool {
+    a.points.iter().zip(&b.points).any(|(p, q)| p.pos != q.pos) || a.curves.iter().zip(&b.curves).any(|(c, d)| own_radius(&c.kind) != own_radius(&d.kind))
 }
 
 /// `sketch` with everything a solve may move where `solved` has it.
@@ -133,15 +152,94 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
     placed
 }
 
-/// Brings each line that is tangent to an ellipse from where upstream's polyline of the ellipse has it to the ellipse itself,
-/// with `hold` in place. Where that does not solve, the solution stays as it is.
-fn touch_ellipses(of: &mut SolidcraftSketch, hold: &Hold) -> Result<(), Fault> {
-    let Some(mut there) = of.touching()? else { return Ok(()) };
-    let report = trace::stage("touch", || trace::solve("onto the ellipses", || up::solve_with(&mut there, hold, None, Analysis::StatusOnly, None)));
+/// Brings the curves that are tangent somewhere along them from where upstream has them to where they touch
+/// ([`SolidcraftSketch::touching`]), with `hold` in place. Where that does not solve, the touching points are kept in their
+/// places ([`by_keeping`]), and where that does not either, the solution stays as it is.
+fn touch(of: &mut SolidcraftSketch, hold: &Hold) -> Result<(), Fault> {
+    let Some(mut there) = of.touching(false)? else { return Ok(()) };
+    let report = trace::stage("touch", || trace::solve("onto one another", || up::solve_with(&mut there, hold, None, Analysis::StatusOnly, None)));
     if report.keeps_orientation() && !there.curves.iter().any(|c| c.reversed) {
         of.take(&there);
+    } else {
+        trace::stage("touch", || by_keeping(of, hold))?;
     }
     Ok(())
+}
+
+/// The report of a sketch that did not solve, or of the first way that solves it after all: [`by_touching`], [`by_keeping`]. One
+/// that puts a part on the other side of where `was` has it does not count, nor is a sketch past upstream's size tried again.
+fn once_more(of: &mut SolidcraftSketch, report: SolveReport, hold: &Hold, was: &up::Sketch) -> Result<SolveReport, Fault> {
+    if report.ok() || report.oversized.is_some() {
+        return Ok(report);
+    }
+    let before = of.sketch.clone();
+    for way in [by_touching, by_keeping] {
+        if let Some(solved) = trace::stage("touch", || way(of, hold))? {
+            if up::side_flips_from_stored(&of.sketch, was).is_empty() {
+                return Ok(solved);
+            }
+            of.sketch = before.clone();
+        }
+    }
+    Ok(report)
+}
+
+/// Solves a sketch that did not solve once more with the places named where its curves touch: upstream finds no way to some of
+/// them by itself. None where that does not solve either, or no such curves are in it.
+fn by_touching(of: &mut SolidcraftSketch, hold: &Hold) -> Result<Option<SolveReport>, Fault> {
+    let Some(mut there) = of.touching(true)? else { return Ok(None) };
+    let report = trace::solve("with the touching places named", || up::solve_with(&mut there, hold, None, Analysis::Full, None));
+    if !report.keeps_orientation() || there.curves.iter().any(|c| c.reversed) {
+        return Ok(None);
+    }
+    of.take(&there);
+    Ok(Some(report))
+}
+
+/// How much of an open spline is left out at either end where [`by_keeping`] puts a point on it.
+const INSETS: [f64; 3] = [0.05, 0.25, 0.5];
+
+/// Solves a sketch that did not solve once more with the points kept in their places where a curve ends on a spline that it is
+/// tangent to. Upstream slides such a point along the spline rather than move anything else; at the spline's open end its signed
+/// distance changes its sign from one side of the tangent to the other, and the iteration goes to and fro there. Of the places
+/// tried, the one that moves the sketch least is taken. None where none solves, or there is no such point.
+fn by_keeping(of: &mut SolidcraftSketch, hold: &Hold) -> Result<Option<SolveReport>, Fault> {
+    let drawn = of.sketch.clone();
+    if let Some(named) = of.touching(true)? {
+        of.sketch = named;
+    }
+    let contacts: Vec<_> =
+        of.contacts().into_iter().filter(|(p, _)| !of.sketch.points[*p].fixed && !of.fixed.contains(p) && !hold.points.contains(p)).collect();
+    let mut best: Option<(f64, up::Sketch)> = None;
+    for inset in INSETS {
+        let (mut there, mut kept) = (of.sketch.clone(), hold.clone());
+        for &(p, c) in &contacts {
+            if let Some(at) = of.inside(p, c, inset) {
+                there.points[p].pos = at.into();
+                kept.points.push(p);
+            }
+        }
+        if kept == *hold {
+            break;
+        }
+        let report = trace::solve("with the touching points kept in place", || up::solve_with(&mut there, &kept, None, Analysis::StatusOnly, None));
+        if !report.keeps_orientation() || there.curves.iter().any(|c| c.reversed) {
+            continue;
+        }
+        let far = drawn.points.iter().zip(&there.points).map(|(p, q)| (q.pos.x - p.pos.x).hypot(q.pos.y - p.pos.y)).fold(0.0, f64::max);
+        if best.as_ref().is_none_or(|(least, _)| far < *least) {
+            best = Some((far, there));
+        }
+    }
+    of.sketch = drawn;
+    let Some((_, mut there)) = best else { return Ok(None) };
+    // Solved already: this says what stays free once the points may move again.
+    let report = trace::solve("with the touching points let go", || up::solve_with(&mut there, hold, None, Analysis::Full, None));
+    if !report.keeps_orientation() || there.curves.iter().any(|c| c.reversed) {
+        return Ok(None);
+    }
+    of.take(&there);
+    Ok(Some(report))
 }
 
 /// What a report says, in the API's names. `flipped`: the numbers of constraints that turned over beside the report's own.
@@ -159,7 +257,7 @@ fn answer(of: &mut SolidcraftSketch, report: &SolveReport, flipped: Vec<String>,
     if !turned.is_empty() {
         return Err(Fault::not_built("the sketch solves only with a part of it turned over", [(TURNED_OVER, of.names(&turned, false))]));
     }
-    touch_ellipses(of, hold)?;
+    touch(of, hold)?;
     let (points, radii) = (of.positions(), of.radii());
     if !points.iter().flatten().chain(radii.iter().flatten()).all(|x| x.is_finite()) {
         return Err(Fault::not_built("the sketch solver answered a position that is no number", []));

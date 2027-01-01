@@ -181,7 +181,8 @@ describe("a design whose sketch fails for a reason that is no conflict", () => {
 });
 
 describe("a join whose curves came apart", () => {
-  it.each(["smooth", "tangent"] as const)("holds nothing: %s", (kind) => {
+  // A Smooth waits for its curves to meet; a Tangent goes on holding, and they touch somewhere along them.
+  it.each(["smooth", "tangent"] as const)("holds nothing as a Smooth, and touches on as a Tangent: %s", (kind) => {
     const m = emptySketch();
     const p = ([[0, 0], [10, 0], [10, 0], [15, 3], [20, 8], [30, 9]] as const).map((at, i) => addPoint(m, at, `p${i + 1}`).id);
     addLine(m, p[0]!, p[1]!, false, "l1");
@@ -191,6 +192,12 @@ describe("a join whose curves came apart", () => {
     expect(solver.solve(m)).toMatchObject({ status: "ok" });
     m.constraints = m.constraints.filter((c) => c.id !== tie);
     pointById(m, p[5]!).pos = [30, 20], pointById(m, p[3]!).pos = [12, 9];
+    if (kind === "tangent") {
+      expect(constraintError(m, join)).toBeGreaterThan(1);
+      expect(solver.solve(m)).toMatchObject({ status: "ok" });
+      expect(constraintError(m, join)).toBeLessThan(1e-6);
+      return;
+    }
     expect(constraintError(m, join)).toBe(0);
     expect(solver.solve(m)).toMatchObject({ status: "ok" });
     expect(pointById(m, p[3]!).pos).toEqual([12, 9]);

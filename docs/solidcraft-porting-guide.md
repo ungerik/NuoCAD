@@ -637,8 +637,14 @@ What NuoCAD does around the solver, whatever it is:
 - **Size:** upstream takes 4,000 unknowns (point coordinates and radii) in one connected group, and refuses more by saying
   so. The drawing import has the same limit.
 
-Curvature, Tangent and points on free-form curves: `src/sketch/spline.ts` still refuses what planegcs could not hold;
-`TODOS.md`, "What the sketch solver holds and NuoCAD does not offer".
+Constraints between free-form curves (since 2027-01-01): a point on a spline, Tangent of every pair of curves but two lines, and
+Curvature between splines, arcs and lines go to upstream's constraints. NuoCAD adds three things. Upstream's Tangent of two
+free-form curves compares polylines, which is slow and up to 0.03 mm off, so the place where they really touch is named for the
+solver from the start (`SolidcraftSketch::touching`, `kernel/sketch/src/touch.rs`); so it is in a second solve where upstream
+takes an open curve's bare end on the other curve for a touch. Where a solve fails
+because the touching point slides to a spline's open end, one more keeps it in place (`by_keeping` in
+`kernel/sketch/src/solve.rs`). And Concentric with an ellipse, which upstream refuses, holds the two centres together. What is
+still refused is in `TODOS.md`, "What is left of the constraints between free-form curves".
 
 ## 9. Feature semantics
 

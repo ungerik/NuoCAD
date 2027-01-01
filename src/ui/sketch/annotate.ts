@@ -100,16 +100,19 @@ export function glyphDeletion(sk: SketchView, id: string): string[] {
 
 /** How a glyph draws (sketch_tools.rs glyphs): failing (any constraint it stands for conflicts) in the error colour, lit
  *  (selected or hovered) in the accent, else redundant (all of them implied by others) with its content dimmed; the box
- *  itself is never dimmed, so a lit or failing glyph reads at full strength. */
-export function glyphLook(g: Glyph, s: { lit: boolean; conflicting: ReadonlySet<string>; redundant: ReadonlySet<string> }): { fill: string; edge: string; ink: string; dim: boolean } {
+ *  itself is never dimmed, so a lit or failing glyph reads at full strength. One that holds nothing now (spline.ts
+ *  inactiveConstraints; NuoCAD's own) is dimmed too, and its box is dashed also while it is lit. */
+export function glyphLook(g: Glyph, s: { lit: boolean; conflicting: ReadonlySet<string>; redundant: ReadonlySet<string>; inactive: ReadonlySet<string> }): { fill: string; edge: string; ink: string; dim: boolean; dashed: boolean } {
   const failing = g.group.some((id) => s.conflicting.has(id));
+  const dashed = g.group.every((id) => s.inactive.has(id));
   const ink = failing ? "var(--error)" : s.lit ? "var(--accent)" : "var(--glyph_text)";
-  return { fill: s.lit ? "var(--accent_soft)" : "var(--glyph_bg)", edge: failing || s.lit ? ink : "var(--glyph_edge)", ink, dim: !failing && !s.lit && g.group.every((id) => s.redundant.has(id)) };
+  return { fill: s.lit ? "var(--accent_soft)" : "var(--glyph_bg)", edge: failing || s.lit ? ink : "var(--glyph_edge)", ink, dim: !failing && !s.lit && (dashed || g.group.every((id) => s.redundant.has(id))), dashed };
 }
 
 /** A hovered glyph's label (sketch_tools.rs): its name with every id it stands for, and "redundant" when its own (first)
- *  constraint is, as upstream's label checks the hovered id (dimming needs all of them: glyphLook). */
-export function glyphLabel(g: Glyph, redundant: ReadonlySet<string>): string {
+ *  constraint is, as upstream's label checks the hovered id (dimming needs all of them: glyphLook); "inactive" when it holds nothing now. */
+export function glyphLabel(g: Glyph, redundant: ReadonlySet<string>, inactive: ReadonlySet<string>): string {
+  if (inactive.has(g.id)) return `${g.name}, inactive: its curves no longer share an end`;
   return redundant.has(g.id) ? `${g.name}, redundant: already implied by other constraints` : g.name;
 }
 
@@ -242,7 +245,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
       case "concentric": {
         for (const id of [k.a, k.b]) {
           const cu = sk.curves.find((x) => x.id === id);
-          if (cu && (cu.type === "circle" || cu.type === "arc")) put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
+          if (cu && (cu.type === "circle" || cu.type === "arc" || cu.type === "ellipse")) put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
         }
         break;
       }

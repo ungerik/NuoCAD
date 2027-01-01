@@ -33305,7 +33305,7 @@
       "toolName": "sketch_constraint_concentric",
       "method": "ops.sketch.constraintConcentric",
       "namespace": "sketch",
-      "summary": "Gives two circles or arcs the same centre, or puts a point on the centre of one.",
+      "summary": "Gives two circles, arcs or ellipses the same centre, or puts a point on the centre of one.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
@@ -33330,7 +33330,7 @@
                 "$ref": "#/$defs/model_operand"
               }
             ],
-            "description": "first curve; two circles or arcs sharing a centre"
+            "description": "first curve; two circles, arcs or ellipses sharing a centre"
           },
           "b": {
             "anyOf": [
@@ -33471,7 +33471,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; the pair shares an end: two lines, two arcs, or a line and a control point spline",
+            "description": "first curve; the pair shares an end: two lines, two arcs, or a spline and a line, an arc or another spline (not a fit point spline and an arc: a fit point spline ends straight)",
             "minLength": 1,
             "maxLength": 200
           },
@@ -34688,7 +34688,7 @@
                 "$ref": "#/$defs/model_operand"
               }
             ],
-            "description": "first curve; a line and a circle, arc or ellipse, two circles/arcs, or a spline (not periodic) and a line, an arc or a control point spline where they share an end; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
+            "description": "first curve; any two curves but two lines: they touch at an end they share, or anywhere along them; a or b can also be the end point of a line, an arc or a spline, which then lies on the other curve; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
             "anyOf": [
@@ -35805,7 +35805,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; two circles or arcs sharing a centre",
+                              "description": "first curve; two circles, arcs or ellipses sharing a centre",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -36307,7 +36307,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; a line and a circle, arc or ellipse, two circles/arcs, or a spline (not periodic) and a line, an arc or a control point spline where they share an end; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
+                              "description": "first curve; any two curves but two lines: they touch at an end they share, or anywhere along them; a or b can also be the end point of a line, an arc or a spline, which then lies on the other curve; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -38595,6 +38595,17 @@
             "x-kind": "array",
             "description": "constraints that hold but add nothing"
           },
+          "inactive": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "constraints that hold nothing now: a Smooth (curvature) whose curves no longer share an end"
+          },
           "solver": {
             "type": "string",
             "minLength": 1,
@@ -40409,6 +40420,7 @@
           "fully_constrained",
           "failing",
           "redundant",
+          "inactive",
           "solver",
           "determination",
           "curves",
@@ -43537,6 +43549,17 @@
             "x-kind": "array",
             "description": "constraints that hold but add nothing"
           },
+          "inactive": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "constraints that hold nothing now: a Smooth (curvature) whose curves no longer share an end"
+          },
           "solver": {
             "type": "string",
             "minLength": 1,
@@ -43555,6 +43578,7 @@
           "dof",
           "failing",
           "redundant",
+          "inactive",
           "solver",
           "profiles"
         ],

@@ -1215,8 +1215,8 @@ it. Where the step came out differently from its row, or decided something:
   decides about points some 600,000 mm from the origin: a smooth join 0.00001 mm off there is accepted.
 - **A line tangent to an ellipse** gets a second, short solve in `kernel/sketch`: the solver measures the ellipse on a
   polyline of it, which left the two up to 0.0002 mm apart, more than the check above lets pass.
-- **A Smooth, or a spline's Tangent, whose curves no longer share an end** holds nothing, as before and as upstream has the
-  Smooth, instead of failing every later solve.
+- **A Smooth whose curves no longer share an end** holds nothing, as before and as upstream has it, instead of failing every
+  later solve. Since 2027-01-01 it is shown as inactive, and a spline's Tangent holds wherever the curves touch, as upstream's.
 - **Crashes:** the sketch a crash happened on can be saved, by a user (Help › Save Sketch Solver Report) and by an agent
   (`sketch.solver_report`). A crash names the file and line in the crates' sources, and the saved sketch crashes a build
   with symbols the same way, so the release build keeps none. The debug record of a solve that merely fails is not kept:
@@ -1226,7 +1226,7 @@ it. Where the step came out differently from its row, or decided something:
   recorded sessions' new golden files say.
 - **Decided 2026-12-29:** a rounded corner that a dimension would flip into its mirror image stays refused, naming the
   corner's two tangents. Upstream runs the arc the other way then, which NuoCAD's arcs cannot say. The small file stays too.
-- **Open:** constraints on free-form curves that the solver holds and NuoCAD does not offer yet (`TODOS.md`).
+- **Constraints on free-form curves** that the solver holds are offered since 2027-01-01; what is left is in `TODOS.md`.
 
 **What runs side by side.** The owner asked on 2026-12-27 for the steps that can run in parallel to be started,
 up to six at a time. From the start that is three pieces of work, because everything else waits for a gate. Six

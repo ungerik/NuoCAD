@@ -1140,7 +1140,7 @@ function pickOfSelection(cmd: string, x: { readonly kind: string; readonly id?: 
     case "skpoint": return CURVE_OPERANDS.has(cmd) ? null : x.id!;
     case "skcurve": {
       const type = activeSketch()?.curves.find((c) => c.id === x.id)?.type;
-      if (!type || (LINE_OPERANDS.has(cmd) && type !== "line") || (cmd === "sketch.constraint.concentric" && type === "line")) return null;
+      if (!type || (LINE_OPERANDS.has(cmd) && type !== "line") || (cmd === "sketch.constraint.concentric" && (type === "line" || type === "spline"))) return null;
       return x.id!;
     }
     case "skmid": return cmd === "sketch.constraint.coincident" ? `mid:${x.id!}` : null;
@@ -1285,12 +1285,12 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 1 && curve(0)) return { op: "sketch.edit", command: cmd, params: { line: a! } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
-    // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
+    // A circle, an arc or an ellipse and a point, either way round (upstream #10487, tools.rs constraint_preselection).
     case "sketch.constraint.concentric": {
       if (ids.length !== 2 || curve(0) === curve(1)) return null;
-      // The curve must be a circle or an arc; a line and a point is not a Concentric.
+      // The curve must have a centre; a line or a spline and a point is not a Concentric.
       const c = activeSketch()?.curves.find((x) => x.id === (curve(0) ? a : b));
-      return c && c.type !== "line" ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+      return c && c.type !== "line" && c.type !== "spline" ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     }
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
     case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: symmetryOperands(ids as string[]) } : null;

@@ -47,8 +47,9 @@ need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 # Upstream's source at that commit, with the fixes of kernel/sketch/patches.
 "$HERE/solver-source.sh"
 
-# NuoCAD's own crates: how they are written, what clippy says of them, and the curve functions' tests. Upstream's are left
-# as they are. sketch-curves has the name of upstream's crate that it stands in for, so cargo wants its version too.
+# NuoCAD's own crates: how they are written, what clippy says of them, and the tests of the adapter and the curve functions.
+# Upstream's are left as they are. sketch-curves has the name of upstream's crate that it stands in for, so cargo wants its
+# version too.
 OWN="-p nuocad-kernel-sketch -p nuocad-kernel-wasm-sketch"
 CURVES="-p solidcraft-kernel@0.0.0"
 # shellcheck disable=SC2086 # one argument each
@@ -59,7 +60,7 @@ export CARGO_BUILD_WARNINGS=allow
 # shellcheck disable=SC2086
 (cd "$CRATE" && cargo clippy --quiet --locked --no-deps --target wasm32-unknown-unknown $OWN $CURVES -- -D warnings) || exit 1
 # shellcheck disable=SC2086
-(cd "$CRATE" && cargo test --quiet --locked --lib $CURVES) || exit 1
+(cd "$CRATE" && cargo test --quiet --locked --lib -p nuocad-kernel-sketch $CURVES) || exit 1
 
 # shellcheck disable=SC2046
 "$HERE/sketch-build.sh" $([ "$SOLIDCORE" = no ] || echo --solidcore)

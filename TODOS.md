@@ -944,25 +944,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
-## P2 — What the sketch solver holds and NuoCAD does not offer
+## P3 — What is left of the constraints between free-form curves
 
-- **What:** Since 2026-12-28 upstream's own solver solves NuoCAD's sketches, and it holds more than PlaneGCS did.
-  NuoCAD still refuses the following, with reasons that name what PlaneGCS could not do (`splineRefusal` and
-  `smoothRefusal` in `src/sketch/spline.ts`, `ellipseRefusal` in `src/sketch/ellipse.ts`):
-  - a point held on a spline's curve;
-  - Tangent of two fit point splines, of a spline and a circle or an ellipse, and of a spline and a curve that share no end;
-  - Curvature (Smooth) with a fit point spline, and of a control point spline with an arc or another spline;
-  - Tangent of an ellipse and anything but a line, and Concentric for an ellipse.
-- **Why:** Upstream offers them, and aircraft outlines are free-form.
-- **What to watch:** upstream meets a Tangent that touches a spline away from its ends only to about 0.0001 mm (the gate's
-  report, "Free-form curves"), and NuoCAD refuses a solution that misses a Tangent by more than 0.000001 mm
-  (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, a fix
-  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`SolidcraftSketch::touching` in
-  `kernel/sketch/src/solidcraft_adapter.rs`).
-- **Also:** a Smooth, or a spline's Tangent, whose curves no longer share an end (their Coincident was deleted) holds nothing,
-  as it did with PlaneGCS, and nothing says so: the sketch solves and still lists the constraint. Its glyph and the solve's
-  report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
-- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
+- **State 2027-01-01:** a point on a spline, Tangent of every pair of curves, Curvature (Smooth) between splines and arcs, and
+  Concentric with an ellipse are offered (`tests/sketch-curve-constraints.test.ts`). A Smooth whose curves no longer share an
+  end is shown as inactive. What stays:
+- **Curvature of a control point spline of degree above 3** (imported ones only) with anything but a line is refused: upstream's
+  `end_curvature` is exact up to degree 3, and NuoCAD's check would refuse the result. It needs upstream's formula for any degree.
+- **About 1 in 90 random sketches does not solve** (16 of 1,400: 35 pairs of curves drawn at random, 40 times each), most of
+  them two ellipses or an ellipse or closed spline with a spline. NuoCAD refuses these with a reason and leaves the sketch as
+  it was; drawing the curves closer to touching helps.
+- **Time:** two fit point splines held tangent take 0.03 s with 10 points each, 0.25 s with 40 and 1.2 s with 100, as upstream
+  tries every coordinate by a small step. A drag solves many times, so it stutters from some 40 points on.
+- **Effort:** CC S each. **Priority:** P3. **Depends on:** for the first and the last, upstream.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 

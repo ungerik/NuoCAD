@@ -107,6 +107,7 @@ const result = object({
   failing: array(text(), {}, "constraints the solver names as conflicting"),
   reason: optional(string("why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer")),
   redundant: array(text(), {}, "constraints that hold but add nothing"),
+  inactive: array(text(), {}, "constraints that hold nothing now: a Smooth (curvature) whose curves no longer share an end"),
   solver: text(),
   determination: oneOf(["measured", "skipped"], "whether each curve's and point's fully_constrained was measured (skipped in a sketch of more than 1000 points and radii)"),
   curves: array(curveSchema),

@@ -4,6 +4,7 @@ import type { SketchView } from "../../ops/cadops";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { asModel, pointAt } from "../../sketch/geom";
 import { arcAngles } from "../../sketch/model";
+import { splineCurve } from "../../sketch/spline";
 import type { SnapCurve } from "./snap";
 
 export function snapCurves(sk: SketchView): SnapCurve[] {
@@ -14,9 +15,8 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
       const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
       return a && b ? [{ id: c.id, type: "line", a, b, construction }] : [];
     }
-    // A spline's points snap as points; its curve takes no point (model.ts splineRefusal), so no "On" snap.
-    if (c.type === "spline") return [];
-    // An ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
+    // A spline or an ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
+    if (c.type === "spline") return [{ id: c.id, type: "spline", poly: splineCurve(m, c) }];
     if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
     const center = pointAt(sk, c.center);
     if (!center) return [];

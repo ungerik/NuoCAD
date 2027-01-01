@@ -127,13 +127,11 @@ describe("sketch.ellipse", () => {
     expectClose(view(ops).profiles[0]!.area, Math.PI * 4 * 12, 1e-6);
   });
 
-  it("refuses what is not ported, with why: Equal, Concentric, tangency to a circle, Trim, Break, Extend", () => {
+  it("refuses what is not ported, with why: Equal to a circle, Trim, Break, Extend", () => {
     const ops = open();
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4 }, meta(ops, "an ellipse")));
     must(ops.sketch.circleCenter({ center: [30, 0], radius: 4 }, meta(ops, "a circle")));
     refused(ops.sketch.constraintEqual({ a: "e1", b: "c1" }, meta(ops, "equal")), "BadParams");
-    refused(ops.sketch.constraintConcentric({ a: "e1", b: "c1" }, meta(ops, "concentric")), "BadParams");
-    expect(refused(ops.sketch.constraintTangent({ a: "e1", b: "c1" }, meta(ops, "tangent")), "BadParams").what).toContain("tangent to a line only");
     must(ops.sketch.line({ points: [[0, -10], [0, 10]] }, meta(ops, "across it")));
     expect(refused(ops.sketch.break({ curve: "e1", points: [[10, 0], [0, 4]] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
     refused(ops.sketch.trim({ curve: "e1", at: [10, 0] }, meta(ops, "trim it")), "BadParams");

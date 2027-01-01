@@ -82,13 +82,13 @@ export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: 
   return null;
 }
 
-/** Whether constraint `k` holds nothing as the sketch stands: a Smooth, or a Tangent with a spline, whose curves no longer
- *  share an end (their Coincident was deleted, or an edit moved it). It waits there rather than fail every later solve. */
+/** Whether constraint `k` holds nothing as the sketch stands: a Smooth whose curves no longer share an end (their Coincident
+ *  was deleted, or an edit moved it). It waits there rather than fail every later solve, and sketch.solve and its glyph
+ *  say so (inactiveConstraints). A Tangent goes on holding: its curves then touch anywhere along them. */
 export function isApart(m: SketchModel, k: ConstraintKind): boolean {
-  if (k.kind !== "smooth" && k.kind !== "tangent") return false;
+  if (k.kind !== "smooth") return false;
   const a = m.curves.find((c) => c.id === k.a), b = m.curves.find((c) => c.id === k.b);
-  if (!a || !b || (k.kind === "tangent" && a.type !== "spline" && b.type !== "spline")) return false;
-  return !sharedEnd(m, a, b);
+  return a !== undefined && b !== undefined && !sharedEnd(m, a, b);
 }
 
 /** A control spline's end leg at its end `end`: the end point and the next control point, which carry its direction
@@ -111,51 +111,33 @@ export function fitEndDirection(m: SketchModel, s: SketchSpline, end: string): V
   return d && l > 1e-12 && Number.isFinite(l) ? [d[0] / l, d[1] / l] : null;
 }
 
-/** Why a constraint on a spline's curve is refused, or null. A spline's points are ordinary solver points and take every
- *  point constraint. What names its curve is refused, but where NuoCAD has the constraint: Tangent of a control point spline
- *  to a line, an arc or another control point spline at an end they share, and of a fit point spline (not periodic) to a
- *  line, an arc or a control point spline there. The solver could hold more, as upstream does (TODOS.md "What the sketch
- *  solver holds and NuoCAD does not offer"). */
-export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null {
-  const curve = (id: string) => m.curves.find((c) => c.id === id);
-  const spline = (id: string) => curve(id)?.type === "spline";
-  switch (k.kind) {
-    case "point_on_curve": return spline(k.curve) ? `${k.curve} is a spline: a point cannot be held on its curve; constrain its fit or control points instead` : null;
-    case "tangent": {
-      if (!spline(k.a) && !spline(k.b)) return null;
-      const a = curve(k.a)!, b = curve(k.b)!;
-      const fits = [a, b].filter((c): c is SketchSpline => c.type === "spline" && !c.control);
-      if (fits.length === 2) return `${fits[0]!.id} and ${fits[1]!.id} are fit point splines: their directions at an end depend on all their points, so two of them take no tangency yet`;
-      const kind = fits.length ? "a fit point spline" : "a control point spline";
-      const periodic = fits.find((c) => c.periodic);
-      if (periodic) return `${periodic.id} is a periodic spline: it has no end to be tangent at`;
-      const other = [a, b].find((c) => c.type !== "spline");
-      if (other && other.type !== "line" && other.type !== "arc") return `${kind} is held tangent to a line, an arc or ${fits.length ? "a" : "another"} control point spline, not to ${other.type === "circle" ? "a circle" : "an ellipse"}`;
-      if (!sharedEnd(m, a, b)) return `${kind} is held tangent only where it and the other curve share an end`;
-      return null;
-    }
-    case "equal": return spline(k.a) || spline(k.b) ? "equal needs two lines or two circles/arcs" : null;
-    default: return null;
-  }
+/** The constraints that hold nothing as the sketch stands (isApart), which its glyphs and the solve's report show. */
+export function inactiveConstraints(m: SketchModel): string[] {
+  return m.constraints.flatMap((k) => (!k.driven && isApart(m, k.kind) ? [k.id] : []));
 }
 
-/** Upstream Smooth's checks and the pairs NuoCAD offers (curvature continuity where two curves share an end):
- *  two lines (collinear), two arcs (one centre), a line and a control point spline (its next two control points on the
- *  line); a line and an arc never are, and a fit point spline, an ellipse or a circle takes none yet. */
+/** Why a constraint on a spline's curve is refused, or null. A point is held on the curve and a Tangent touches it, at an
+ *  end it shares or anywhere along it, as upstream; a spline has no length or radius that Equal could compare. */
+export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null {
+  const spline = (id: string) => m.curves.find((c) => c.id === id)?.type === "spline";
+  return k.kind === "equal" && (spline(k.a) || spline(k.b)) ? "equal needs two lines or two circles/arcs" : null;
+}
+
+/** The highest degree of a control point spline whose curvature at an end the solver reads exactly (upstream end_curvature). */
+const SMOOTH_DEGREE = 3;
+
+/** Why a Smooth (curvature continuity where two curves share an end) is refused, or null: upstream's checks, and the pairs
+ *  that no solve can hold. */
 export function smoothRefusal(m: SketchModel, k: ConstraintKind): string | null {
   if (k.kind !== "smooth") return null;
   const a = m.curves.find((c) => c.id === k.a), b = m.curves.find((c) => c.id === k.b);
   if (!a || !b) return null;
   if (a.id === b.id || !sharedEnd(m, a, b)) return "curvature continuity needs two curves sharing an end point";
-  const kinds = [a, b].map((c) => (c.type === "spline" ? (c.control ? "control" : "fit") : c.type)).sort().join("+");
-  switch (kinds) {
-    case "line+line":
-    case "arc+arc":
-    case "control+line": return null;
-    case "arc+line": return "a line and an arc cannot be curvature continuous: a line does not bend";
-    default:
-      return kinds.includes("fit") ? "a fit point spline's curvature at an end depends on all its points: it takes no curvature continuity yet"
-        : kinds.includes("control") ? "a control point spline is held curvature continuous with a line only (its curvature to an arc or another spline is not linear in its points)"
-        : "curvature continuity needs two curves sharing an end point";
-  }
+  const pair = [a, b], has = (type: SketchCurve["type"]) => pair.some((c) => c.type === type);
+  const fit = pair.find((c) => c.type === "spline" && !c.control);
+  if (has("arc") && has("line")) return "a line and an arc cannot be curvature continuous: a line does not bend";
+  if (has("arc") && fit) return `${fit.id} is a fit point spline, which ends straight: it cannot be curvature continuous with an arc; draw a control point spline instead`;
+  const high = has("line") ? undefined : pair.find((c): c is SketchSpline => c.type === "spline" && c.control && c.degree > SMOOTH_DEGREE);
+  if (high) return `${high.id} has degree ${high.degree}: a control point spline of a degree above ${SMOOTH_DEGREE} is held curvature continuous with a line only`;
+  return null;
 }

@@ -1967,11 +1967,12 @@ function tangentEnd(m: SketchModel, v: unknown): string | null {
   return resolvePoint(m, v);
 }
 
-/** The one curve (a line or an arc) that ends at point `q`, leaving out `other`; null when none or several do (upstream
- *  ended_by). */
+/** The one curve that ends at point `q`, leaving out `other`; null when none or several do (upstream ended_by). Where a spline
+ *  ends with one line or arc there, it is the line or the arc (NuoCAD's own: upstream refuses the point). */
 function endedBy(m: SketchModel, q: string, other: string | null): string | null {
-  const owners = m.curves.filter((c) => c.id !== other && (c.type === "line" || c.type === "arc") && (c.start === q || c.end === q));
-  return owners.length === 1 ? owners[0]!.id : null;
+  const owners = m.curves.filter((c) => c.id !== other && (curveEnds(c)?.includes(q) ?? false));
+  const plain = owners.filter((c) => c.type !== "spline");
+  return owners.length === 1 ? owners[0]!.id : plain.length === 1 ? plain[0]!.id : null;
 }
 
 /** Whether `k` already holds through the sketch's own driving constraints (upstream already_held): the same coincidence
@@ -1997,14 +1998,13 @@ function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
 function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
   const pa = tangentEnd(m, p["a"]), pb = tangentEnd(m, p["b"]);
   if (pa === null && pb === null) return null;
-  const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line or an arc`);
+  const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line, an arc or a spline`);
   const ca = pa === null ? curveOrAxisRef(m, p["a"], "a") : null;
   const cb = pb === null ? curveOrAxisRef(m, p["b"], "b") : null;
   // `<curve>.start` / `.end` names its curve (upstream end_owner): at a merged joint two curves end at the one point.
   const endOwner = (v: unknown) => {
     const c = typeof v === "string" ? /^(.+)\.(start|end)$/.exec(v)?.[1] : undefined;
-    // A line or an arc, as endedBy takes: a spline's end stays refused.
-    return c !== undefined && m.curves.some((x) => x.id === c && (x.type === "line" || x.type === "arc")) ? c : null;
+    return c !== undefined && m.curves.some((x) => x.id === c && curveEnds(x) !== null) ? c : null;
   };
   const a = ca ?? endOwner(p["a"]) ?? endedBy(m, pa!, cb);
   if (!a) throw notAnEnd("a");
@@ -2030,10 +2030,10 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   return { created: created(), strict: true, constraint: tangent.id, holdFirst: holdWhile(m, [{ curve: stay }], [{ curve: moves }]), holdSecond: holdWhile(m, [{ curve: moves }], [{ curve: stay }]) };
 }
 
-/** Concentric with a circle or arc and a sketch point, either way round (upstream #10487, c_concentric): the point and
+/** Concentric with a circle, an arc or an ellipse (NuoCAD's own) and a sketch point, either way round (upstream #10487, c_concentric): the point and
  *  the centre coincide, the first pick staying. Null when the operands are not one round curve and one point. */
 function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
-  const round = (v: unknown) => (typeof v === "string" ? m.curves.find((c): c is SketchCircle | SketchArc => c.id === v && (c.type === "circle" || c.type === "arc")) : undefined);
+  const round = (v: unknown) => (typeof v === "string" ? m.curves.find((c): c is SketchCircle | SketchArc | SketchEllipse => c.id === v && (c.type === "circle" || c.type === "arc" || c.type === "ellipse")) : undefined);
   const point = (v: unknown) => (typeof v === "string" && !m.curves.some((c) => c.id === v) ? resolvePoint(m, v) : null);
   const ca = round(p["a"]), cb = round(p["b"]), pa = point(p["a"]), pb = point(p["b"]);
   const pair = ca && pb ? { c: ca, q: pb, curveFirst: true } : cb && pa ? { c: cb, q: pa, curveFirst: false } : null;

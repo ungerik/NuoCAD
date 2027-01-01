@@ -88,8 +88,7 @@ function pin(m: SketchModel, p: string, by: string): void {
     if (e !== p) addConstraint(m, { kind: "coincident", a: p, b: e });
     return;
   }
-  // A spline's curve takes no point-on-curve constraint (model.ts splineRefusal): the new end stays where it was cut.
-  if (curveById(m, by).type !== "spline") addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
+  addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
 }
 
 export function replaceCurve(m: SketchModel, id: string, next: SketchCurve): void {
