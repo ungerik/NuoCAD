@@ -11,6 +11,8 @@ import { angle, array, count, flag, integer, length, number, object, oneOf, open
 import { edgeRef } from "./bodySteps.js";
 import { fitTangent } from "../rows.js";
 import { MAX_STRENGTH } from "../../sketch/splineHandles.js";
+import { FIT_CURVES } from "../../sketch/sectionFit.js";
+import { FIT_TOLERANCE } from "../../sketch/toleranceFit.js";
 import { MAX_THROUGH } from "../../sketch/throughPlane.js";
 import { GROUP_EDITS, MAX_GROUP_EDITS } from "../groupEdit.js";
 import { INCLUDES } from "../../sketch/datumConstrain.js";
@@ -260,5 +262,47 @@ export const sketchGroupOpen = defineCommand({
   ],
 });
 
+export const sketchFitCurvesToSection = defineCommand({
+  id: "sketch.fit_curves_to_section",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Draws the outline of a body where the sketch's plane cuts it, as few curves as keep within a tolerance, free to edit and not linked, and says how far off each contour is.",
+  params: object({
+    body: object({ step: text(undefined, "a step that built or changed the body"), path: optional(array(text(), { min: 1, max: 64 }, "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)")) }, "the body: a solid, a surface or a mesh, as it is before this sketch"),
+    tolerance: optional(length(`the most the curves may be off, ${FIT_TOLERANCE.min} to ${FIT_TOLERANCE.max} mm (default ${FIT_TOLERANCE.default})`)),
+    curves: optional(oneOf(FIT_CURVES, "what a part that is no line, arc or circle becomes. auto (default): an ellipse or a spline for a solid, an ellipse or lines and arcs for a mesh; arcs: lines, arcs and circles only; splines: an ellipse or a spline, for a mesh one for each run between corners")),
+    near: optional(array(point2("a place in the sketch, in mm"), { min: 1, max: 100 }, "only the contours nearest to these places (default: all)")),
+    construction: optional(flag("true: construction curves (default false)")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    body: object({ name: string("the body, as it is called there"), kind: oneOf(["solid", "mesh"], "solid: cut exactly, a surface too; mesh: cut facet by facet") }),
+    contours: array(object({
+      curves: ids("its curves, end to end"),
+      closed: flag("whether it closes, as a profile needs"),
+      length_mm: number("how long the section is there"),
+      exact: flag("true: the curves are the section's own lines, arcs and circles"),
+      deviation_mm: number("the farthest the section and the curves are apart, measured both ways at places along them to 1/64 of the tolerance; for a mesh, the farthest a cut edge of it is from the curves"),
+      at: point2("where that is"),
+      facets_mm: optional(number("of a mesh: the farthest the curves and its flat facets are apart, both ways. A round is between the facets and the curve, so this may be more than the tolerance")),
+    }), {}, "the outlines, the longest first"),
+    deviation_mm: number("the largest deviation of all"),
+    left_out: object({ small: integer("contours shorter than twice the tolerance"), drawn_already: integer("contours the sketch has curves for already") }),
+  }),
+  supported: [
+    "the curves meet in shared points and take constraints and dimensions like drawn ones (sketch.auto_constrain adds those that hold)",
+    "they stay as they are when the body changes; sketch.section_deviation says how far off they are then, and an amend of this step fits them again",
+    "as few curves as the tolerance allows, and of those the nearest: a smaller tolerance gives more curves",
+    "bodies of other components, where their placement puts them",
+  ],
+  rejected: [
+    "a plane that misses the body, and a tolerance that loses every contour",
+    "more than 2000 curves, or one contour of more than 900 arcs",
+    "a guess at the smooth shape behind a mesh: the curves keep to the places where its edges are cut, and a round of fewer than 15 facets stays straight lines",
+  ],
+  check: (p) => (p.tolerance !== undefined && !(p.tolerance >= FIT_TOLERANCE.min && p.tolerance <= FIT_TOLERANCE.max) ? badParams("sketch.fit_curves_to_section", "/tolerance", `a length from ${FIT_TOLERANCE.min} to ${FIT_TOLERANCE.max} mm`, p.tolerance) : null),
+});
+
 /** The edits above: what cadops.ts types as checked by these definitions. */
-export type SketchAgentEdit = "sketch.group.open" | "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";
+export type SketchAgentEdit = "sketch.fit_curves_to_section" | "sketch.group.open" | "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";

@@ -409,7 +409,7 @@ int nk_surface_joints(const nk_shape* face, int* kinked, int* periodic);
 /* ---- Sections and outlines ---- */
 
 /* The curves in which a plane cuts a body or a face, in one compound. */
-int nk_section(const nk_shape* shape, const double* origin3, const double* normal3, nk_shape** out);
+int nk_section(const nk_shape* shape, const double* origin3, const double* normal3, int smooth, nk_shape** out);
 /* A face's area and its centre, integrated at fixed order. */
 int nk_face_area(const nk_shape* face, double* area, double* center3);
 /* The edges that are seen when a body is looked at against `normal3`, drawn on the plane of x and y through `origin3`: its sharp

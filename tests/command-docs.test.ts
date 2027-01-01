@@ -594,6 +594,8 @@ describe("a command's description and what it takes", () => {
       "sketch.loose_ends.tie": [{ sketch: "Bits" }],
       "sketch.auto_constrain_from_datum": [{ sketch: "Bits", datum: "l1.start" }],
       "sketch.constrainer": [{ sketch: "Bits", entities: ["l1", "l3"] }],
+      "sketch.fit_curves_to_section": [{ sketch: "Bits", body: { step: "TOP" } }],
+      "sketch.section_deviation": [{ sketch: "Bits" }],
       "joint.create": [{ kind: "ball", a: { on: { sketch: "Plan" } }, b: { occurrence: "Part:1" } }],
       "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
@@ -618,7 +620,7 @@ describe("a command's description and what it takes", () => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
       let round = "";
-      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
+      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|fit_curves_to_section|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });
@@ -653,7 +655,7 @@ describe("a command's description and what it takes", () => {
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top, round };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
       const { ops, width, height, top, round } = drawn(id);
       const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top).replace("ROUND", round)) as Record<string, unknown>;

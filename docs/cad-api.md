@@ -73,8 +73,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved` and `component.positions`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions`, `inspect.compare_designs`, `component.apply_link_update`, `component.apply_position`, `component.delete_position` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions` and `sketch.section_deviation`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions`, `sketch.section_deviation`, `inspect.compare_designs`, `component.apply_link_update`, `component.apply_position`, `component.delete_position` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -113,7 +113,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   and any resend of it is `BadParams`. A change to the section on show alone
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.section_deviation`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`,
 `model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.copies`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
@@ -676,7 +676,7 @@ upstream at `b01cd951`):
 ## 7. Seams
 
 - `Kernel` (`src/kernel/kernel.ts`; its operations in `src/kernel/operations.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
-  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
+  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), sectionPieces (its section curves as exact pieces), measure,
   tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
   faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,

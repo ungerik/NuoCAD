@@ -196,7 +196,9 @@ describe("the command definitions", () => {
       "sketch.constraint.pierce",
       "sketch.spline.handles",
       "sketch.group.open",
+      "sketch.fit_curves_to_section",
       "sketch.constrainer",
+      "sketch.section_deviation",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

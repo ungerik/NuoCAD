@@ -115,6 +115,7 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "meshToSolid", mesh: tetrahedron, tolerance: 0.01 });
   ask({ op: "section", body, frame: at([0, 0, 5]) });
   ask({ op: "sectionRegions", body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
+  ask({ op: "sectionPieces", body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
   ask({ op: "silhouette", body, frame: FLAT });
   finished(ask, block, { body, topology: cut.topology });
   const bytes = ask({ op: "writeBodies", bodies: [body, block.body] });

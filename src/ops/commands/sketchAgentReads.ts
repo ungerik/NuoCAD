@@ -2,13 +2,16 @@
 // (crates/engine/src/cmd/sketch_constraints.rs at ca999a7d371d45aae4e5380d6d927442a1d949fd, MIT OR Apache-2.0, taken under
 // MIT; see NOTICE and ATTRIBUTION.md), which adds the constraint it guesses.
 
+import type { Vec2 } from "../../kernel/types.js";
 import { fail, ok, sketchRefused } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { angle, anyObject, array, integer, length, number, object, oneOf, optional, sketchRef, string, text } from "../schema.js";
+import { angle, anyObject, array, integer, length, number, object, oneOf, optional, point2, sketchRef, string, text } from "../schema.js";
 import { constraintError } from "../../sketch/constraint-error.js";
 import { pickedEntities, pickedSize, plausible } from "../../sketch/constrainer.js";
 import { farthest } from "../../sketch/tries.js";
-import { collapsed, inTheWay, type SketchEditCommand } from "../sketchops.js";
+import { measureSection, sketchPiece } from "../../sketch/sectionDraw.js";
+import { chosenContours } from "../../sketch/sectionFit.js";
+import { collapsed, inTheWay, sketchDecision, type SketchEditCommand } from "../sketchops.js";
 
 const ids = (description: string) => array(text(), {}, description);
 
@@ -78,5 +81,51 @@ export const sketchConstrainer = defineCommand({
     const rank = (o: (typeof options)[number]) => EFFECTS.indexOf(o.effect);
     options.sort((a, b) => rank(a) - rank(b) || ("residual" in a ? (a.residual ?? Infinity) : Infinity) - ("residual" in b ? (b.residual ?? Infinity) : Infinity));
     return ok({ dof: before.dof, options });
+  },
+});
+
+export const sketchSectionDeviation = defineCommand({
+  id: "sketch.section_deviation",
+  own: true,
+  effects: "read-only",
+  summary: "How far the curves that sketch.fit_curves_to_section drew are now from where the sketch's plane cuts the body, as both are now.",
+  params: object({ sketch: optional(sketchRef()), step: optional(text(undefined, "one fit, by its step id (default: every fit of the sketch)")) }),
+  result: object({
+    fits: array(object({
+      step: string("the sketch.fit_curves_to_section step; an amend of it fits again"),
+      body: string("the body it was fitted to, as it was called then"),
+      tolerance: length("the tolerance it was given, in mm"),
+      deviation_then: length("how far off it was when it was fitted, in mm"),
+      status: oneOf(["within", "off", "missed", "lost"], "within: the curves keep to the section within the tolerance; off: they do not, as the body, the sketch's plane or a curve changed; missed: the plane no longer cuts the body, or the contours meant; lost: the body is gone, or none of the curves is left"),
+      deviation_mm: optional(length("how far the section and the curves are apart now, at most, as the fit itself measures it")),
+      at: optional(point2("where that is in the sketch, in mm")),
+      facets_mm: optional(length("of a mesh: the same with its flat facets")),
+      curves: ids("its curves that are still there"),
+      gone: ids("its curves that are not, as an edit cut or deleted them: what replaced them is not measured"),
+      reason: optional(string("why there is nothing to measure")),
+    }), {}, "the fits of the sketch, in order"),
+  }),
+  supported: ["the body is read as it is before the sketch, where the fit read it: what is made later does not count", "curves moved, constrained or dimensioned since are measured where they are now"],
+  rejected: ["curves drawn by hand or by another command"],
+  read: ({ sketch, step: only }, { state, folded, replayer }) => {
+    const id = "sketch.section_deviation", m = state.sketches.get(sketch!)!.model;
+    const steps = folded.steps.filter((s) => s.command === "sketch.fit_curves_to_section" && s.params["sketch"] === sketch && !folded.retracted.has(s.stepId) && (only === undefined || s.stepId === only));
+    if (only !== undefined && !steps.length) return fail(sketchRefused(id, `\`${only}\` is no sketch.fit_curves_to_section step of this sketch`));
+    const fits = steps.flatMap((s): { step: string; body: string; tolerance: number; deviation_then: number; status: "within" | "off" | "missed" | "lost"; deviation_mm?: number; at?: Vec2; facets_mm?: number; curves: string[]; gone: string[]; reason?: string }[] => {
+      const d = sketchDecision(s), was = d?.section;
+      if (!d || !was) return [];
+      const made = d.curves.map((c) => c.id), held = m.curves.filter((c) => made.includes(c.id)), curves = held.map((c) => c.id);
+      const row = { step: s.stepId, body: was.body, tolerance: was.tolerance, deviation_then: was.deviation, curves, gone: made.filter((c) => !curves.includes(c)) };
+      const nothing = (status: "lost" | "missed", reason: string) => [{ ...row, status, reason }];
+      const source = state.sectioned.get(s.stepId);
+      if (!source || "error" in source) return nothing("lost", source?.error ?? "its step did not run");
+      if (!held.length) return nothing("lost", "none of its curves is left");
+      const near = Array.isArray(s.params["near"]) ? (s.params["near"] as Vec2[]) : undefined;
+      const { taken } = chosenContours(replayer.sectionContours(source), was.tolerance / 8, 2 * was.tolerance, near);
+      if (!taken.length) return nothing("missed", `the sketch's plane does not cut ${source.name} now`);
+      const now = measureSection(taken, held.map((c) => sketchPiece(m, c)), was.tolerance), at: Vec2 = [now.at[0], now.at[1]];
+      return [{ ...row, status: now.mm <= was.tolerance ? "within" : "off", deviation_mm: now.mm, at, ...(now.facets ? { facets_mm: now.facets.mm } : {}) }];
+    });
+    return ok({ fits });
   },
 });

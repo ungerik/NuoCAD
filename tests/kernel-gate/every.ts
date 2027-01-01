@@ -161,6 +161,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   // Sections
   call({ op: "section", body: holed.body, frame: at([0, 0, 5]) });
   call({ op: "section", body: holed.body, frame: at([0, 0, 5]), faceAt: [30, 10, 5] });
+  call({ op: "sectionPieces", body: holed.body, plane: { origin: [0, 0, 5], normal: [0, 0.6, 0.8] } });
   call({ op: "sectionRegions", body: holed.body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
   call({ op: "silhouette", body: holed.body, frame: XZ });
 

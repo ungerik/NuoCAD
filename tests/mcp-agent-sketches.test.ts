@@ -138,11 +138,38 @@ it("edits a placed group in one step, tried first, with the rest of the sketch a
   expect(await inspect()).toMatchObject({ curves: before["curves"], groups: before["groups"] });
 });
 
+it("draws a part's outline within a tolerance, and tells when the part has moved away from it", async () => {
+  const a = agent();
+  await a.run("sketch.create", { plane: "XY", name: "Base" });
+  const circle = (await a.run("sketch.circle.center", { center: [0, 0], radius: 10 }))["feature"] as string;
+  await a.run("sketch.finish");
+  const post = (await a.run("solid.extrude", { distance: 40, name: "Post" }))["feature"] as string;
+  const sketch = (await a.run("sketch.create", { plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 0.8, 0.6] }, name: "Cut" }))["feature"] as string;
+  const call = { id: "sketch.fit_curves_to_section", params: { sketch, body: { step: post }, curves: "arcs", tolerance: 0.05 } }, revision = await a.revision();
+  const tried = await a.read("edit.try", call);
+  expect(tried).toMatchObject({ would: "land", revision });
+  expect((await a.read("sketch.inspect", { sketch }))["curves"]).toEqual([]);
+  const made = await a.good("execute", { ...call, intent: "the cut", expected_revision: revision });
+  expect(made["contours"]).toEqual(tried["result"].contours);
+  expect(made["deviation_mm"]).toBeLessThanOrEqual(0.05);
+  const fit = made["feature"] as string, off = async () => (await a.read("sketch.section_deviation", { sketch }))["fits"][0] as Said;
+  expect(await off()).toMatchObject({ step: fit, status: "within" });
+  const again = (await a.call("execute", { ...call, intent: "twice", expected_revision: revision })).structured["error"];
+  expect(again).toMatchObject({ code: "Conflict" });
+  // The post is made thinner: the curves stay, and the read says by how much they are off.
+  await a.good("amend", { step_id: circle, params: { radius: 9 }, intent: "thinner", expected_revision: await a.revision() });
+  const now = await off();
+  expect(now["status"]).toBe("off");
+  expect(now["deviation_mm"]).toBeGreaterThan(0.9);
+  await a.good("amend", { step_id: fit, params: { tolerance: 0.02 }, intent: "fitted again", expected_revision: await a.revision() });
+  expect(await off()).toMatchObject({ status: "within", tolerance: 0.02 });
+});
+
 it("describes the commands, and refuses what it cannot do without changing the design", async () => {
   const a = agent();
   await a.run("sketch.create", { plane: "XY" });
   const l = (await a.run("sketch.line", { points: [[0, 0], [10, 0]] }))["created"].curves[0] as string;
-  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles", "sketch.group.open"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
+  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles", "sketch.group.open", "sketch.fit_curves_to_section", "sketch.section_deviation"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
   const at = await a.revision();
   for (const [id, params] of [["sketch.toggle_diameter", { constraint: "nope", diameter: true }], ["sketch.loose_ends.tie", { points: [`${l}.start`, "nope"] }], ["sketch.auto_constrain_from_datum", { datum: l }]] as const) {
     expect((await a.call("execute", { id, params, intent: "no", expected_revision: at })).structured["error"], id).toMatchObject({ code: "BadParams" });

@@ -169,6 +169,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   `occurrence.drag` does not look at collisions, and at most 64 parts or rigid groups move at once.
 - **Linked designs for agents in the browser app.** It reads no folders and writes no file but its own, so `component.edit_in_place` takes
   only `destination: "here"` there and `inspect.where_used` is refused. The app has no button for either; its person opens the linked design.
+- **Fitted sections have no place in the app.** `sketch.fit_curves_to_section` is for agents; upstream has it in its Reference menu. It does not
+  guess the smooth shape behind a coarse mesh: a round of fewer than 15 facets stays straight lines.
 - **What work across designs does not do yet:** edit a design linked inside the linked one in one go, bring mesh bodies over as a result,
   or read solidcraft's own files in `inspect.where_used`.
 - **`solid.loft` takes no connectors, end angles or strengths**, so `solid.loft.handles` has none to report.
@@ -1680,7 +1682,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | More curve tools | `sketch.blend_curve3d`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 9 | — | — |
 | Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles` | 6 | — | — |
 | Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
-| Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve`, `sketch.fit_curves_to_section` | 3 | — | — |
+| Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve` | 2 | — | — |
 | Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |
 | More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.finish_auto_constrain` | 3 | — | — |
 | Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.drag_end`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 13 | — | — |

@@ -1,0 +1,31 @@
+{
+  "description": "A body's section as free curves within a tolerance (sketch.fit_curves_to_section, sketch.section_deviation, docs/plans/2027-01-01-agent-command-interfaces.md): a gasket drawn from a housing with a wavy front and a bore; a plane that misses it and no tolerance refused; the bore grows, the gasket stays and the read says how far off it is, and an amend of the step fits it again, closer; a slanted cut of the bore by arcs alone.",
+  "calls": [
+    {"intent": "a housing's foot", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Foot"}}},
+    {"intent": "its wavy front", "call": {"op": "execute", "id": "sketch.spline.fit_point", "params": {"points": [[0, 0], [15, 6], [32, -4], [50, 0]]}}},
+    {"intent": "and straight sides", "call": {"op": "execute", "id": "sketch.line", "params": {"points": ["$1.created.points.3", [50, 30], [0, 30], "$1.created.points.0"], "connect": false}}},
+    {"intent": "a bore", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [25, 18], "radius": 6}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the housing", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$0", "distance": 20, "name": "Housing"}}},
+    {"intent": "a sketch above it", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [0, 0, 30], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Gasket"}}},
+    {"intent": "nothing is cut there", "call": {"op": "execute", "id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$5.feature"}}}, "refused": "BadParams"},
+    {"intent": "one at half its height instead", "call": {"op": "execute", "id": "sketch.redefine", "params": {"sketch": "$6", "plane": {"origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}}},
+    {"intent": "no tolerance at all", "call": {"op": "execute", "id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$5.feature"}, "tolerance": 0}}, "refused": "BadParams"},
+    {"read": "edit.try", "params": {"id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$5.feature"}, "tolerance": 0.1}}, "intent": "the outline within 0.1 mm, tried", "expect": {"would": "land"}},
+    {"intent": "the outline and the bore", "call": {"op": "execute", "id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$5.feature"}, "tolerance": 0.1}}},
+    {"read": "sketch.inspect", "params": {}, "intent": "what it drew"},
+    {"read": "sketch.section_deviation", "params": {}, "intent": "how far off it is"},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the gasket", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$6", "distance": 1, "name": "Gasket"}}},
+    {"read": "inspect.measure", "params": {"body": "Gasket"}, "intent": "its size"},
+    {"intent": "a larger bore in the housing", "call": {"op": "amend", "stepId": "$3.feature", "params": {"radius": 7}}},
+    {"read": "sketch.section_deviation", "params": {"sketch": "$6"}, "intent": "the gasket's curves are off now"},
+    {"read": "inspect.measure", "params": {"body": "Gasket"}, "intent": "the gasket is as it was"},
+    {"intent": "fitted again, and closer", "call": {"op": "amend", "stepId": "$11.feature", "params": {"tolerance": 0.02}}},
+    {"read": "sketch.section_deviation", "params": {"sketch": "$6"}, "intent": "within again"},
+    {"read": "inspect.measure", "params": {"body": "Gasket"}, "intent": "the gasket now"},
+    {"intent": "a slanted cut of the bore's edge, by arcs alone", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [25, 18, 10], "x_dir": [1, 0, 0], "y_dir": [0, 0.8, 0.6]}, "name": "Slant"}}},
+    {"intent": "only the bore", "call": {"op": "execute", "id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$5.feature"}, "curves": "arcs", "near": [[7, 0]], "construction": true}}},
+    {"read": "sketch.inspect", "params": {}, "intent": "the arcs"}
+  ]
+}

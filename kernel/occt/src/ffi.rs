@@ -277,7 +277,7 @@ unsafe extern "C" {
     pub fn nk_unified(shape: *const nk_shape, keep: *const *const nk_shape, count: u32, linear: f64, angular: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_surface_distance(face: *const nk_shape, point3: *const f64, done: *mut c_int, out: *mut f64) -> c_int;
     pub fn nk_surface_joints(face: *const nk_shape, kinked: *mut c_int, periodic: *mut c_int) -> c_int;
-    pub fn nk_section(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_section(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, smooth: c_int, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_face_area(face: *const nk_shape, area: *mut f64, center3: *mut f64) -> c_int;
     pub fn nk_outline(shape: *const nk_shape, origin3: *const f64, normal3: *const f64, x3: *const f64, y3: *mut f64, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_facet(origin3: *const f64, normal3: *const f64, outer: *const nk_shape, holes: *const *const nk_shape, count: u32, out: *mut *mut nk_shape) -> c_int;

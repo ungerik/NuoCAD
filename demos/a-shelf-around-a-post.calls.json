@@ -1,0 +1,20 @@
+{
+  "title": "A shelf that fits around a post",
+  "group": "Sketch drawing",
+  "order": 2.35,
+  "description": "The outline of a lofted post where a sketch's plane cuts it, drawn as a few ordinary curves within a tolerance. They are free to edit, and here they are the opening of a shelf.",
+  "calls": [
+    {"intent": "the foot's sketch", "say": "A lofted post: round at the top.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Foot"}}},
+    {"intent": "the foot", "say": "Its foot is a rectangle.", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [-25, -15], "p1": [25, 15]}}},
+    {"intent": "done", "say": "That sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the head's sketch", "say": "The head is drawn 60 mm higher.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [0, 0, 60], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Head"}}},
+    {"intent": "the head", "say": "It is a circle.", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [0, 0], "radius": 12}}},
+    {"intent": "done", "say": "That sketch is finished too.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the post", "say": "Loft makes the post between them. Halfway up it is neither a rectangle nor a circle.", "call": {"op": "execute", "id": "solid.loft", "params": {"sections": [{"sketch": "$0"}, {"sketch": "$3"}], "name": "Post"}}},
+    {"intent": "the shelf's sketch", "say": "A shelf is to fit around it at 35 mm, so its sketch lies there.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [0, 0, 35], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Shelf"}}},
+    {"intent": "the post's outline there", "say": "Fit Curves to Section draws the post's outline at that height, within 0.05 mm, as ordinary curves.", "call": {"op": "execute", "id": "sketch.fit_curves_to_section", "params": {"body": {"step": "$6.feature"}, "tolerance": 0.05}}},
+    {"intent": "the shelf's rim", "say": "A circle around it is the shelf's rim.", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [0, 0], "radius": 45}}},
+    {"intent": "done", "say": "The sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the shelf", "say": "Extrude makes the shelf, with an opening that fits the post.", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$7", "distance": 4, "profiles": [{"point": [38, 0]}], "name": "Shelf"}}}
+  ]
+}

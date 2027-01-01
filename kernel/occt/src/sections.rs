@@ -2,6 +2,7 @@
 
 use crate::shape::list;
 use crate::{Result, Shape, Shapes, Vec3, done, ffi};
+use std::ffi::c_int;
 
 /// The numbers of a spline edge.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,9 +31,10 @@ impl Shape {
         Ok(out)
     }
 
-    /// The curves in which a plane cuts it, in one compound.
-    pub fn section(&self, origin: Vec3, normal: Vec3) -> Result<Self> {
-        Self::made(|out| unsafe { ffi::nk_section(self.raw(), origin.as_ptr(), normal.as_ptr(), out) })
+    /// The curves in which a plane cuts it, in one compound. One that is no line or conic is a polyline through places on
+    /// it, or a spline fitted to them with `smooth`.
+    pub fn section(&self, origin: Vec3, normal: Vec3, smooth: bool) -> Result<Self> {
+        Self::made(|out| unsafe { ffi::nk_section(self.raw(), origin.as_ptr(), normal.as_ptr(), c_int::from(smooth), out) })
     }
 
     /// A face's area and its centre, integrated at fixed order.

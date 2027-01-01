@@ -59,6 +59,9 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
 - **Change the curves of a group without ungrouping it.** `sketch.group.open` runs edits inside a group in one step: a fillet, another size,
   a new hole. Everything outside stays where it is, what ties the group to the sketch is kept, and the group closes on its new shape.
   An edit that would reach outside is refused.
+- **The outline of a body, as curves to work with.** `sketch.fit_curves_to_section` draws where a sketch's plane cuts a solid, a surface or
+  an imported mesh, as few lines, arcs, circles and splines as keep within a tolerance, and says how far off each outline is. The curves
+  are free to edit. When the body changes later, `sketch.section_deviation` says by how much they no longer fit it.
 - **Points on a broken link stay together.** After Break Link, a point held on the freed geometry no longer moves half way when the
   link's old source is changed.
 - **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.

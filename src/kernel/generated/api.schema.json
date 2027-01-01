@@ -3921,6 +3921,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/SectionPieces",
+          "description": "The curves where a plane cuts a body, each as exact pieces end to end.",
+          "properties": {
+            "op": {
+              "const": "sectionPieces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/SectionRegions",
           "description": "The separate regions where a plane cuts a solid, largest first.",
           "properties": {
@@ -4644,6 +4658,21 @@
       "required": [
         "body",
         "frame"
+      ],
+      "type": "object"
+    },
+    "SectionPieces": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "plane": {
+          "$ref": "#/$defs/Plane"
+        }
+      },
+      "required": [
+        "body",
+        "plane"
       ],
       "type": "object"
     },
@@ -6383,6 +6412,15 @@
           },
           "type": "array"
         },
+        "sectionPieces": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/answered.SpacePiece"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
         "sectionRegions": {
           "items": {
             "$ref": "#/$defs/answered.SectionRegion"
@@ -6555,6 +6593,7 @@
         "writeStepAssembly",
         "meshToSolid",
         "section",
+        "sectionPieces",
         "sectionRegions",
         "silhouette",
         "edgeShapes",

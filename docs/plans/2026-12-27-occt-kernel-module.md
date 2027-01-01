@@ -1405,7 +1405,7 @@ The methods of `GeometryKernel` at `c7d1004c`. KM1 may merge or split some ("Cha
 | c. Sweeps | `sweep`, `sweepPath`, `screwSweep`, `revolve`, `revolveProfiles`, `loftProfiles`, `wrap` | 7 |
 | d. Surfaces | `extrudeSheet`, `revolveSheet`, `sweepSheet`, `loftSheet`, `stitch`, `unstitch`, `reverseFaces`, `patchRegions`, `patchEdges`, `trim`, `split`, `untrim`, `extend`, `ruled`, `blend`, `boundaryLoop`, `boundaryNetwork`, `surfaceCorner`, `matchSurface`, `fairFaces` | 20 |
 | e. Exchange | `readStep`, `writeStep`, `writeStepAssembly`, `meshToSolid` | 4 |
-| f. Sections and outlines | `section`, `sectionRegions`, `silhouette` | 3 |
+| f. Sections and outlines | `section`, `sectionRegions`, `silhouette`; `sectionPieces` since 2027-01-01 | 3 |
 
 The optional `memoryBytes` belongs to no family: it is the session's `memory_bytes`, in KM1.
 

@@ -222,6 +222,8 @@ requests! {
 
     /// The curves where a plane cuts a body.
     Section(Section) = "section" in Sections -> Vec<crate::EdgeCurve>;
+    /// The curves where a plane cuts a body, each as exact pieces end to end.
+    SectionPieces(SectionPieces) = "sectionPieces" in Sections -> Vec<Vec<SpacePiece>>;
     /// The separate regions where a plane cuts a solid, largest first.
     SectionRegions(SectionRegions) = "sectionRegions" in Sections -> Vec<SectionRegion>;
     /// A body's outline seen along a frame's normal, laid onto the frame's plane.

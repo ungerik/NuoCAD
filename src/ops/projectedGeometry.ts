@@ -15,6 +15,8 @@ import { constructRefList, isConstructCommand } from "./construct.js";
 import { PLANE_ROLE, planeRefOf } from "./constructplane.js";
 import type { Helix } from "./helix.js";
 import type { PierceRead } from "./pierce.js";
+import type { SectionSource } from "./sectionCut.js";
+import type { SectionContour } from "../sketch/sectionFit.js";
 import { isSpaceCommand, spaceRefs } from "./spaceRefs.js";
 import { standingEdges } from "./standingEdge.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
@@ -725,6 +727,8 @@ export interface ReadRefs {
   readonly notes?: SpaceNotes;
   /** Of sketch.constraint.pierce: where its curve crosses the sketch's plane, and which crossing it holds its point on. */
   readonly pierced?: Pick<PierceRead, "all" | "record">;
+  /** Of sketch.fit_curves_to_section, when it is to choose its curves: the body it reads and the contours it cuts there. */
+  readonly section?: { readonly source: SectionSource; readonly contours: readonly SectionContour[] };
 }
 
 /** What a helix, an intersection curve or a projection onto a surface answers besides its curves. */

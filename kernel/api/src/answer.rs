@@ -46,6 +46,7 @@ pub enum Response {
     Triangles(ExactTriangles),
     Curve(Option<EdgeCurve>),
     Pieces(Option<Vec<SpacePiece>>),
+    CurvePieces(Vec<Vec<SpacePiece>>),
     EdgesAt(Vec<EdgeAt>),
     EdgeEnds(Vec<EdgeEnds>),
     EdgeTopology(EdgeTopology),

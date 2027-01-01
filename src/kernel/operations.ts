@@ -750,6 +750,9 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   // f. Sections and outlines
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section: { input: (r) => `plane through ${at(r.frame.origin)}` },
+  /** The curves in which a plane cuts `body`, each as its exact pieces end to end (as edgePieces gives an edge's): what a
+   *  fit to a section is measured against. In no order, and a curve's pieces run as its edge does. */
+  sectionPieces: { input: (r) => `plane through ${at(r.plane.origin)}` },
   /** The separate regions where a plane cuts a solid body, from its exact faces: largest first, none where it misses. A
    *  plane within 1e-6 mm of a flat face, on either side, measures that face. */
   sectionRegions: { input: (r) => `plane through ${at(r.plane.origin)}` },

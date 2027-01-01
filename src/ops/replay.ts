@@ -34,6 +34,8 @@ import { SolverRestarting, type Determination, type Freedoms, type SketchSolver,
 import { needsWireSolve, wireConstraintsOf, wireConstraintWires, type WireMoves } from "../sketch/wire.js";
 import { isSpaceCurve, linkReads } from "./spaceRefs.js";
 import { readPierce } from "./pierce.js";
+import { sectionOf, sectionSource, type SectionSource } from "./sectionCut.js";
+import type { SectionContour } from "../sketch/sectionFit.js";
 import { isThroughRecord } from "../sketch/throughPlane.js";
 import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource } from "./spaceCurves.js";
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
@@ -313,6 +315,9 @@ export interface ReplayState {
   /** Per sketch.project step that built on this pass, the sketch as the step left it: what its links held before the steps
    *  after it, which a freeze of the projection records. */
   readonly projected: ReadonlyMap<string, Readonly<SketchModel>>;
+  /** Per sketch.fit_curves_to_section step, the body its section was cut from as it stands at the step's place now, or why
+   *  there is none: what sketch.section_deviation measures the step's curves against. */
+  readonly sectioned: ReadonlyMap<string, SectionSource | { readonly error: string }>;
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
@@ -614,6 +619,8 @@ interface Ctx {
   removed: Map<string, TrimmedPath["removed"]>;
   /** ReplayState.projected, filled as the pass runs. */
   projected: Map<string, Readonly<SketchModel>>;
+  /** ReplayState.sectioned, filled as the pass runs. */
+  sectioned: Map<string, SectionSource | { readonly error: string }>;
   /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
    *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
   relied: Map<string, { step: string; result: StepResult }[]>;
@@ -1088,7 +1095,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>, failing: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[]; failed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), sectioned: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -1467,7 +1474,7 @@ export class Replayer {
     });
     const threads = marks.filter((t) => !t.plain), drilled = marks.filter((t) => t.plain);
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, keptByDeletes: ctx.keptByDeletes, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, keptByDeletes: ctx.keptByDeletes, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, sectioned: ctx.sectioned, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -5383,7 +5390,7 @@ export class Replayer {
     }), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
-      return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
+      return hash([...base, ...(sources ? [sources] : []), ...(read?.section && !d ? [read.section.contours] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -6183,7 +6190,7 @@ export class Replayer {
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
     const frozen = isFrozenLink(step);
     const sources: (SpaceSource | Error | null)[] = [];
-    let pierced: ReadRefs["pierced"];
+    let pierced: ReadRefs["pierced"], section: ReadRefs["section"];
     const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
@@ -6220,9 +6227,18 @@ export class Replayer {
           const read = readPierce(seenFrom, effective, step.params, isThroughRecord(was) ? was : undefined);
           pierced = read;
           geom.push(read.geom);
+        } else if (command === "sketch.fit_curves_to_section") {
+          // The step keeps the curves it chose: once it has, its body is only looked up, for who asks how far they are off.
+          const chosen = isSketchDecision(step.decided?.["sketch"]);
+          if (chosen) ctx.sectioned.set(step.stepId, { error: "its body was not read" });
+          const source = sectionSource(seenFrom, effective);
+          ctx.sectioned.set(step.stepId, source);
+          if (!chosen) section = { source, contours: this.sectionContours(source) };
+          geom.push(null);
         } else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
         unlessStopped(e);
+        if (ctx.sectioned.has(step.stepId)) ctx.sectioned.set(step.stepId, { error: describe(e) });
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
         const without: StepResult =
@@ -6243,7 +6259,7 @@ export class Replayer {
         (isSpaceCurve(command) ? sources : geom).push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom, ...(pierced ? { pierced } : {}) } };
+    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom, ...(pierced ? { pierced } : {}), ...(section ? { section } : {}) } };
     const made = spaceCurves(this.reads, command, step.params, sources, target.frame, this.recallSpace);
     // A curve that can no longer be made matters only to a link that still follows it: the step made none where a curve
     // missed its face, and a later Break Link may free one.
@@ -6259,6 +6275,11 @@ export class Replayer {
       return null;
     });
     return { read: { refs, geom: freed, notes: made.notes } };
+  }
+
+  /** The contours in which a sketch's plane cuts a body (ReplayState.sectioned); none where it misses it. */
+  sectionContours(source: SectionSource): SectionContour[] {
+    return sectionOf(source, (body, plane) => this.reads.take({ op: "sectionPieces", body, plane }));
   }
 
   /**
@@ -11477,7 +11498,7 @@ function blended(kernel: Kernel, request: RequestOf<"fillet" | "chamfer">): { re
 }
 
 /** Reads of one body, which Replayer.reads caches. */
-const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces", "edgeShapes", "faceForms", "holds"] as const;
+const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "sectionPieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces", "edgeShapes", "faceForms", "holds"] as const;
 type ReadRequest = RequestOf<(typeof READS)[number]>;
 const isRead = (request: KernelRequest): request is ReadRequest => (READS as readonly string[]).includes(request.op);
 

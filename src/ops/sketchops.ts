@@ -34,6 +34,8 @@ import type { Solve, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { addLink, addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { projected } from "./spaceRefs.js";
 import type { Through } from "../sketch/throughPlane.js";
+import { drawSection } from "../sketch/sectionDraw.js";
+import type { FitCurves } from "../sketch/sectionFit.js";
 import { MissesFace } from "./spaceCurves.js";
 import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, refJson, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
@@ -176,6 +178,8 @@ export interface SketchEdit {
   readonly linked?: LinkedRefs;
   /** What the command answers beside the ids it made, read from the sketch once it is solved. */
   readonly reply?: (m: SketchModel) => Record<string, unknown>;
+  /** sketch.fit_curves_to_section: what its decision records beside its curves. */
+  readonly section?: SectionRecord;
   /** The sketch is as it was: what was asked is so already. As it lands the call makes no step (cadops.ts editOp). */
   readonly unchanged?: true;
 }
@@ -234,6 +238,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.on_plane": ["point", "points", "plane", "sketch"],
   "sketch.spline.handles": ["curve", "set", "remove", "sketch"],
   "sketch.constraint.pierce": ["point", "curve", "crossing", "near", "sketch"],
+  "sketch.fit_curves_to_section": ["body", "tolerance", "curves", "near", "construction", "sketch"],
   "sketch.helix": ["face", "input", "turns", "pitch", "start", "end", "direction", "sketch"],
   "sketch.intersection_curve": ["a", "b", "sketch"],
   "sketch.project_to_surface": ["curves", "face", "faces", "direction", "flip", "past_edge", "sketch"],
@@ -408,6 +413,17 @@ export interface SketchDecision {
    *  a replay brings one back under these ids when that earlier step no longer makes it (retracted, or amended onto
    *  another axis), or names the axis line the sketch has by now, so the step stays on the axis it named. */
   readonly axisLines?: readonly AxisLineRecord[];
+  /** sketch.fit_curves_to_section: the body its curves were fitted to, by name, and how far they were from its section. */
+  readonly section?: SectionRecord;
+}
+
+/** What a section fit was when it landed (SketchDecision.section). */
+export interface SectionRecord {
+  readonly body: string;
+  readonly mesh: boolean;
+  readonly tolerance: number;
+  /** In mm, to a nanometre. */
+  readonly deviation: number;
 }
 
 /** One sketch axis line a step used (SketchDecision.axisLines): its link, its line and the line's two points. */
@@ -488,6 +504,7 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
     ...(edit.placed ? { placed: true as const } : {}),
     ...(patterns.length ? { patterns } : {}),
     ...(offsets.length ? { offsets } : {}),
+    ...(edit.section ? { section: edit.section } : {}),
   };
 }
 
@@ -1491,6 +1508,27 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         ...constrain(m, created, { kind: "coincident", a: there!, b: point }, [{ point: there! }], { point }),
         reply: () => ({ link, point, crossing: pierced.record.index + 1, at: [...pierced.all[pierced.record.index]!.at], crossings: pierced.all.map(row) }),
       };
+    }
+    case "sketch.fit_curves_to_section": {
+      const g = read?.geom[0], cut = read?.section;
+      if (g instanceof Error) throw g;
+      if (!cut) throw new RangeError("the step's body was not read");
+      const { name, mesh } = cut.source, tolerance = typeof p["tolerance"] === "number" ? p["tolerance"] : FIT_TOLERANCE.default;
+      const near = Array.isArray(p["near"]) ? p["near"].map((v, i) => vec2(v, `near[${i}]`)) : undefined;
+      const fit = drawSection(m, cut.contours, { tolerance, curves: (p["curves"] ?? "auto") as FitCurves, construction: p["construction"] === true, ...(near ? { near } : {}) }, name);
+      const worst = fit.rows.reduce((a, b) => (b.measured.mm > a.measured.mm ? b : a)).measured;
+      const reply = (now: SketchModel) => {
+        let at = fit.after;
+        return {
+          body: { name, kind: mesh ? "mesh" : "solid" },
+          contours: fit.rows.map(({ curves, closed, length, exact, measured }) => ({
+            curves: now.curves.slice(at, (at += curves)).map((c) => c.id), closed, length_mm: length, exact, deviation_mm: measured.mm, at: [...measured.at], ...(measured.facets ? { facets_mm: measured.facets.mm } : {}),
+          })),
+          deviation_mm: worst.mm,
+          left_out: { small: fit.small, drawn_already: fit.present },
+        };
+      };
+      return { created: created(), strict: false, reply, section: { body: name, mesh, tolerance, deviation: Math.round(worst.mm * 1e6) / 1e6 } };
     }
     case "sketch.constraint.on_plane": {
       const on = heldPlane(p, read);

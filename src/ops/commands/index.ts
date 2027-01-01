@@ -59,8 +59,8 @@ import { inspectParameterSweep, inspectParameterVariants } from "./inspect.param
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchAlongAxis, sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchHelix, sketchIntersectionCurve, sketchMergeLines, sketchMovePoints, sketchOnPlane, sketchPointDivide, sketchProjectToSurface, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
-import { sketchAutoConstrainFromDatum, sketchGroupOpen, sketchLooseEndsTie, sketchPierce, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
-import { sketchConstrainer } from "./sketchAgentReads.js";
+import { sketchAutoConstrainFromDatum, sketchFitCurvesToSection, sketchGroupOpen, sketchLooseEndsTie, sketchPierce, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
+import { sketchConstrainer, sketchSectionDeviation } from "./sketchAgentReads.js";
 import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -245,7 +245,9 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchPierce,
   sketchSplineHandles,
   sketchGroupOpen,
+  sketchFitCurvesToSection,
   sketchConstrainer,
+  sketchSectionDeviation,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

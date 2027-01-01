@@ -63901,12 +63901,318 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the curves meet in shared points and take constraints and dimensions like drawn ones (sketch.auto_constrain adds those that hold)",
+        "they stay as they are when the body changes; sketch.section_deviation says how far off they are then, and an amend of this step fits them again",
+        "as few curves as the tolerance allows, and of those the nearest: a smaller tolerance gives more curves",
+        "bodies of other components, where their placement puts them"
+      ],
+      "rejectedModes": [
+        "a plane that misses the body, and a tolerance that loses every contour",
+        "more than 2000 curves, or one contour of more than 900 arcs",
+        "a guess at the smooth shape behind a mesh: the curves keep to the places where its edges are cut, and a round of fewer than 15 facets stays straight lines"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "a step that built or changed the body"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "x-kind": "array",
+                "description": "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "x-kind": "object",
+            "description": "the body: a solid, a surface or a mesh, as it is before this sketch"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "x-kind": "length",
+            "description": "the most the curves may be off, 0.0001 to 10 mm (default 0.01)"
+          },
+          "curves": {
+            "enum": [
+              "auto",
+              "arcs",
+              "splines"
+            ],
+            "x-kind": "one-of",
+            "description": "what a part that is no line, arc or circle becomes. auto (default): an ellipse or a spline for a solid, an ellipse or lines and arcs for a mesh; arcs: lines, arcs and circles only; splines: an ellipse or a spline, for a mesh one for each run between corners"
+          },
+          "near": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "items": false,
+              "x-kind": "point2",
+              "description": "a place in the sketch, in mm"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "x-kind": "array",
+            "description": "only the contours nearest to these places (default: all)"
+          },
+          "construction": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: construction curves (default false)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "body": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the body, as it is called there"
+              },
+              "kind": {
+                "enum": [
+                  "solid",
+                  "mesh"
+                ],
+                "x-kind": "one-of",
+                "description": "solid: cut exactly, a surface too; mesh: cut facet by facet"
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "x-kind": "object"
+          },
+          "contours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "curves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its curves, end to end"
+                },
+                "closed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "whether it closes, as a profile needs"
+                },
+                "length_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how long the section is there"
+                },
+                "exact": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true: the curves are the section's own lines, arcs and circles"
+                },
+                "deviation_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the farthest the section and the curves are apart, measured both ways at places along them to 1/64 of the tolerance; for a mesh, the farthest a cut edge of it is from the curves"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "where that is"
+                },
+                "facets_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "of a mesh: the farthest the curves and its flat facets are apart, both ways. A round is between the facets and the curve, so this may be more than the tolerance"
+                }
+              },
+              "required": [
+                "curves",
+                "closed",
+                "length_mm",
+                "exact",
+                "deviation_mm",
+                "at"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the outlines, the longest first"
+          },
+          "deviation_mm": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the largest deviation of all"
+          },
+          "left_out": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "small": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "contours shorter than twice the tolerance"
+              },
+              "drawn_already": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "contours the sketch has curves for already"
+              }
+            },
+            "required": [
+              "small",
+              "drawn_already"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "body",
+          "contours",
+          "deviation_mm",
+          "left_out"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.freeze_link": {
       "canonicalId": "sketch.freeze_link",

@@ -3938,11 +3938,11 @@
       "id": "sketch.fit_curves_to_section",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:79",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.fit_curves_to_section",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: built anew for agents: the body by a step, solids exact, deviation answered and measured again by sketch.section_deviation; docs/plans/2027-01-01-agent-command-interfaces.md"
     },
     {
       "id": "sketch.freeze_link",

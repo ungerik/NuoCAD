@@ -210,6 +210,7 @@ describe("execute as the generic entry", () => {
       "sketch.constraint.on_plane",
       "sketch.spline.handles",
       "sketch.constraint.pierce",
+      "sketch.fit_curves_to_section",
       "sketch.helix",
       "sketch.intersection_curve",
       "sketch.project_to_surface",
@@ -529,6 +530,7 @@ describe("execute as the generic entry", () => {
       "component.paste_from_design",
       "inspect.where_used",
       "sketch.constrainer",
+      "sketch.section_deviation",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

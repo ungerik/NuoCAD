@@ -50,12 +50,15 @@ int nk_edge_values(const nk_shape* edge, const double* parameters, uint32_t coun
   });
 }
 
-int nk_section(const nk_shape* shape, const double* origin, const double* normal, nk_shape** out) {
+// `smooth`: where the plane crosses a face along no line or conic, a smooth spline through the crossing (OCCT fits it to
+// 1e-7) rather than a polyline through places on it.
+int nk_section(const nk_shape* shape, const double* origin, const double* normal, int smooth, nk_shape** out) {
   NK_RECIPE({
     nk::alerts().clear();
     nk::step("copy the input");
     nk::Copies copies;
     BRepAlgoAPI_Section section(copies.of(shape->shape), gp_Pln(point(origin), direction(normal)), false);
+    section.Approximation(smooth != 0);
     nk::step("build");
     section.Build(nk::indicator()->Start());
     nk::check_stopped();
