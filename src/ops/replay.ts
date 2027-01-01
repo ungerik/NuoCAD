@@ -802,7 +802,7 @@ export class Replayer {
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
    *  design holds no such asset or the kernel cannot read it. `factors`: its units read by their factors, as an import
    *  that records `complex_unit_factors` reads them; false: as builds before upstream's #40672 did. */
-  stepFile(name: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string } {
+  stepFile(name: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string; readonly failure?: KernelFailure } {
     // Most files read the same either way: one read serves old and new imports.
     const anew = factors && this.unitsRead(name) !== null;
     const key = `${name}\u0000${up}\u0000${frame}${anew ? "\u0000factors" : ""}`;
@@ -817,7 +817,7 @@ export class Replayer {
     if (!file) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
     const units = anew ? stepUnits(file) : null;
     const bytes = units?.bytes ?? file;
-    let read: StepFileRead | { readonly error: string };
+    let read: ReturnType<Replayer["stepFile"]>;
     try {
       const shapes = this.kernel.take({ op: "readStep", file: bytes, up, frame });
       // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
@@ -839,7 +839,7 @@ export class Replayer {
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       const why = stepNotes(bytes).nothing;
-      read = { error: `the STEP file cannot be read: ${e.detail}${why ? ` (${why})` : ""}` };
+      read = { error: `the STEP file cannot be read: ${e.detail}${why ? ` (${why})` : ""}`, failure: e };
     }
     this.stepReads.set(key, read);
     while (this.stepReads.size > STEP_READS_LIMIT) this.stepReads.delete(this.stepReads.keys().next().value!);
@@ -3750,7 +3750,7 @@ export class Replayer {
         // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
         return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined, ...(factors ? ["factors"] : [])]), [name], () => {
           const read = this.stepFile(path, up, frame, factors);
-          if ("error" in read) throw new Error(read.error);
+          if ("error" in read) throw new Error(read.error, { cause: read.failure });
           const shape = read.shapes[k - 1];
           if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);
           // Loose faces and edges (construction geometry, reference surfaces) belong to no body: every Import step of

@@ -103,6 +103,57 @@ describe("a change the kernel refuses", () => {
     expect(file.log).not.toContain("solid.sphere");
     expect(file.crash).toBeTruthy();
   });
+
+  /** A design on a kernel of its own that ends on the requests `on` picks, and is built anew after that. */
+  async function crashing(on: (request: Parameters<typeof kernel.run>[0]) => boolean) {
+    const own = await initKernel(), ops = new DesignOps(own, solver), run = own.run.bind(own);
+    own.run = ((request, budget) => {
+      if (on(request)) own.request({ op: "fail", how: "trap" });
+      return run(request, budget);
+    }) as typeof own.run;
+    return { ops, again: async () => (await Promise.all([own.restart(), restartsOf(kernel)!.restart()]), ops.rebuild()) };
+  }
+
+  it("reports the crash of a later step, not what the changed step came to before it", async () => {
+    let armed = false;
+    const { ops, again } = await crashing((r) => armed && r.op === "boolean");
+    const box = must(ops.execute("solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "B" }, meta(ops, "a box"))).feature;
+    const round = must(ops.execute("solid.fillet", { edges: [{ step: box, role: "+x|+y" }], radius: 2 }, meta(ops, "a round"))).feature;
+    must(ops.execute("solid.sphere", { radius: 2, center: [0, 0, 10], name: "S" }, meta(ops, "a ball")));
+    must(ops.execute("solid.combine", { operation: "cut", target: "B", tools: ["S"] }, meta(ops, "a hollow")));
+    armed = true;
+    // A round that can't be made, so the cut is built anew on the box without it.
+    const r = ops.amend(round, { radius: 30 }, meta(ops, "a round too large"));
+    armed = false;
+    expect(!r.ok && r.error.what).toContain("crashed");
+    await again();
+    const found = report(ops), file = JSON.parse(found.file!);
+    expect(found.failures[0]).toMatchObject({ step: null, kernel: { kind: "crashed" } });
+    expect(file).toMatchObject({ format: "nuocad-failure-report" });
+    expect(file.crash).toBeTruthy();
+  });
+
+  it("holds the design and the files as they were when the kernel crashed, whatever happens after", async () => {
+    const { ops, again } = await crashing((r) => r.op === "readStep");
+    must(ops.execute("solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "B" }, meta(ops, "a box")));
+    const bytes = fs.readFileSync("tests/fixtures/step/cylinder_twice.step"), { asset } = must(ops.addAsset(new Uint8Array(bytes)));
+    expect(ops.execute("file.insert_step", { path: asset }, meta(ops, "a part")).ok).toBe(false);
+    await again();
+    expect(ops.dropAsset(asset)).toBe(true);
+    must(ops.execute("solid.box", { corner: [20, 0, 0], length: 1, width: 1, height: 1, name: "Later" }, meta(ops, "another box")));
+    const file = JSON.parse(report(ops).file!);
+    expect(file.call).toMatchObject({ command: "file.insert_step", params: { path: asset } });
+    expect(Buffer.from(file.assets[asset], "base64").equals(bytes)).toBe(true);
+    expect(file.log).toContain("solid.box");
+    expect(file.log).not.toContain("Later");
+  });
+
+  it("is kept where the kernel cannot read a STEP file", () => {
+    const { ops } = design(), { asset } = must(ops.addAsset(new TextEncoder().encode("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n")));
+    const r = ops.execute("file.insert_step", { path: asset }, meta(ops, "a part"));
+    expect(!r.ok && r.error).toMatchObject({ code: "BadParams", context: { kernel: { operation: "readStep" } } });
+    expect(report(ops).failures).toMatchObject([{ step: null, command: "file.insert_step", kernel: { operation: "readStep" } }]);
+  });
 });
 
 describe("the report", () => {

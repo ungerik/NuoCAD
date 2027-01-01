@@ -7,7 +7,9 @@
 #   scripts/occt-bump.sh [<tag>]     to OCCT's newest release, or to that tag (V8_0_2)
 #
 # With the tag of the pin itself nothing moves and the same checks run. scripts/kernel/newest.sh looks at a release without
-# moving the pin.
+# moving the pin. Stopped or failed while it builds, it puts the pin and the module back. A release that needs a patch of
+# kernel/occt/patches or the shim changed is built by changing them and running it again with the tag; the module compared
+# with stays the one before, as long as the moved pin is not committed.
 #
 # The report goes to standard output and to kernel/build/occt-bump.md. It sorts what moved: nothing, names (the same geometry
 # under other names or in another order), geometry within the tolerance, geometry beyond it. Anything but the first and third
@@ -26,7 +28,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 cd "$ROOT"
 USAGE="usage: scripts/occt-bump.sh [<tag>]"
 case "${1:-}" in
-  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   -*) usage_fail "$USAGE" ;;
 esac
 [ $# -le 1 ] || usage_fail "$USAGE"
@@ -42,22 +44,33 @@ need_tool docker "https://docs.docker.com/get-docker/"
 docker info >/dev/null 2>&1 || fail E_PREREQ "start Docker" "a running Docker"
 need_tool bun "https://bun.sh"
 need_tool node "https://nodejs.org"
-# What the new module is compared with.
-scripts/kernel/fetch.sh --check || exit 3
+# What the new module is compared with. It need not be of the sources as they are: a patch may be changed for the release.
+[ -f kernel/build/module/nuocad-kernel.id ] && [ -f kernel/build/module/nuocad-kernel.wasm ] || { echo "kernel/build/module has no kernel module to compare with: get it with scripts/kernel/fetch.sh" >&2; exit 3; }
 
 mkdir -p kernel/build
 REPORT=kernel/build/occt-bump.md BEFORE=kernel/build/module-before
-OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
+OUT=$(mktemp -d) BUILDING=0
+put_back() {
+  cp "$OUT/sources.txt" "$LIST"
+  # The container may have left a folder without its name.
+  rm -rf kernel/build/module; cp -R "$OUT/module" kernel/build/module
+  BUILDING=0
+}
+trap '[ $BUILDING = 0 ] || put_back; rm -rf "$OUT"' EXIT
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 say() { printf '%s\n' "$@" >> "$OUT/report"; }
 fence() { say "" '```'; tail -n "$2" "$1" | cut -c1-300 >> "$OUT/report"; say '```'; }
 finish() { cp "$OUT/report" "$REPORT"; cat "$REPORT"; exit "$1"; }
 step() { printf '\n== %s\n' "$1" >&2; }
-rm -rf "$BEFORE"; cp -R kernel/build/module "$BEFORE"
+# A pin that is moved and not committed is a move under way, whose first run has put the module before there.
+if git diff --quiet HEAD -- "$LIST" || [ ! -f "$BEFORE/nuocad-kernel.id" ]; then rm -rf "$BEFORE"; cp -R kernel/build/module "$BEFORE"; fi
+cp -R kernel/build/module "$OUT/module"
 
 step "the source of OCCT $TAG"
 occt_source "$OUT"
 say "# OCCT $TAG in the kernel" "" "OCCT \`$COMMIT\`, archive SHA-256 \`${SOURCE%% *}\`. The pin before: \`${PIN##*/}\`."
 cp "$LIST" "$OUT/sources.txt"
+BUILDING=1
 sed "s|^occt .*|occt $SOURCE|" "$OUT/sources.txt" > "$LIST"
 FAILED=0
 check() { # title, log, lines of it to show when it fails, command...
@@ -70,11 +83,10 @@ check() { # title, log, lines of it to show when it fails, command...
 step "the kernel module, built from it"
 say "" "## Build" ""
 if ! scripts/kernel/dev.sh >"$OUT/build.log" 2>&1; then
-  cp "$OUT/sources.txt" "$LIST"
-  # The container may have left a folder without its name.
-  rm -rf kernel/build/module; cp -R "$BEFORE" kernel/build/module
+  put_back
   say "It can't be built, a patch of \`kernel/occt/patches\` that does not fit included. The pin is put back:"; fence "$OUT/build.log" 60; finish 1
 fi
+BUILDING=0
 say "Module \`$(cat kernel/build/module/nuocad-kernel.id)\`, $(wc -c < kernel/build/module/nuocad-kernel.wasm | tr -d ' ') bytes; before, \`$(cat $BEFORE/nuocad-kernel.id)\`, $(wc -c < $BEFORE/nuocad-kernel.wasm | tr -d ' ') bytes."
 
 step "the new module beside the one before"

@@ -40,7 +40,7 @@ import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from ".
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
-import { recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
+import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
@@ -1494,7 +1494,7 @@ export class DesignOps implements CadOps {
   /** What the kernel said of the last step it did not build, in a trial too, since the change under way began. */
   private fault: Fault | null = null;
   /** The change, preview or read that the kernel refused last. Nothing of it is in the log; kept until the next one. */
-  private refused: { readonly command: string; readonly params: unknown; readonly what: string; readonly fault: Fault } | null = null;
+  private refused: { readonly command: string; readonly params: unknown; readonly what: string; readonly fault: Fault; readonly design: { readonly entries: readonly LogEntry[]; readonly assets: ReadonlyMap<string, Uint8Array> } } | null = null;
   private draft: { state: ReplayState; log?: DocumentLog; start?: TrialStart } | null = null;
   /** The expression texts of the call being run (expressed): the entry it appends records them in place of the numbers
    *  they came to. `stepId`: an amend's step; absent, the op the call appends. */
@@ -2930,7 +2930,7 @@ export class DesignOps implements CadOps {
         // A body an import makes reads its file as the import records it.
         const factors = this.owning ? params["complex_unit_factors"] === true : this.readsFactors(path, params["complex_unit_factors"]);
         const read = this.replayer.stepFile(path, up, frame, factors);
-        if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
+        if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path, read.failure));
         const solid = params["solid"] as number;
         if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
         const name = (params["name"] as string | undefined) ?? this.freshBodyName();
@@ -5908,7 +5908,7 @@ export class DesignOps implements CadOps {
     if (!resolved.ok) return resolved;
     const r = def.read!(resolved.value, doc);
     const fault = r.ok ? null : faultBehind(r.error);
-    if (!r.ok && fault) this.refused = { command: id, params: structuredClone(params), what: r.error.what, fault };
+    if (!r.ok && fault) this.keepRefused(id, params, r.error.what, fault);
     if (!r.ok || !id.startsWith("appearance.")) return r;
     // The looks a read answers with are the design's own objects: the caller gets copies, so changing one changes nothing.
     const value = structuredClone(r.value);
@@ -7420,7 +7420,7 @@ export class DesignOps implements CadOps {
   private stepFileInfo(asset: string, up: StepUp, factors: boolean, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
     if (!STEP_ASSET.test(asset)) return { error: badParams("file.insert_step", "/path", "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
     const read = this.replayer.stepFile(asset, up, "file", factors);
-    if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
+    if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset, read.failure) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
     return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
@@ -8485,7 +8485,8 @@ export class DesignOps implements CadOps {
     if (crash) {
       back();
       const error = kernelCrashed(id, crash);
-      this.refused = { command: id, params: structuredClone(request), what: error.what, fault: this.fault ?? { crash } };
+      // The fault kept can be of another step, which came to nothing before the one that crashed.
+      this.keepRefused(id, request, error.what, this.fault && isCrash(this.fault) ? this.fault : { crash });
       return fail(error);
     }
     if (limits?.stopped) {
@@ -8501,12 +8502,24 @@ export class DesignOps implements CadOps {
     r = r!;
     // A preview shows a step that failed; a change that lands with one has it in the log.
     const unbuilt = r.ok ? (this.draft ? r.value.evaluation.error : undefined) : r.error;
-    if (outermost && this.fault && unbuilt?.context["kernel"]) this.refused = { command: id, params: structuredClone(request), what: unbuilt.what, fault: this.fault };
+    const fault = unbuilt?.context["kernel"] ? (faultBehind(unbuilt) ?? this.fault) : null;
+    if (outermost && fault) this.keepRefused(id, request, unbuilt!.what, fault);
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
     }
     return r;
+  }
+
+  /** Keeps what the kernel refused for its report, with the design as it is now: it goes on changing, and the files that
+   *  only the refused call names are let go. */
+  private keepRefused(command: string, params: unknown, what: string, fault: Fault): void {
+    const named = new Set(this.assetNames()), look = (x: unknown): void => {
+      if (typeof x === "string") named.add(x);
+      else if (typeof x === "object" && x !== null) Object.values(x).forEach(look);
+    };
+    look(params);
+    this.refused = { command, params: structuredClone(params), what, fault, design: { entries: [...this.log.all()], assets: this.assets.hold(named) } };
   }
 
   /** What inspect.failure_report reads (ReadContext.failures). */
@@ -8519,8 +8532,9 @@ export class DesignOps implements CadOps {
       list: () => found().map(({ step, command, what, fault }) => ({ step, command, what, kernel: recordOf(fault) })),
       report: (step) => {
         const { command, params, what, fault } = found().find((f) => f.step === step)!, kernel = reportsOf(this.kernel);
+        const { entries, assets } = step === null ? this.refused!.design : { entries: this.log.all(), assets: this.assets.hold(this.assetNames()) };
         const again = "failure" in fault && fault.request ? (kernel?.reproduction(fault.request, fault.failure) ?? null) : null;
-        const design = () => ({ log: serializeLog(this.entries(), this.stamp()), assets: new Map(this.assets.pick(this.assetNames())), step, call: { command, params }, what });
+        const design = () => ({ log: serializeLog(entries, this.stamp()), assets, step, call: { command, params }, what });
         return { again: again !== null, text: reportText(fault, again, kernel?.build ?? null, design) };
       },
     };

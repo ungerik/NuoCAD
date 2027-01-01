@@ -6,14 +6,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: why the geometry kernel failed, and time limits (2027-01-01)
 
-This is no port iteration, so it names no solidcraft commit. Designs come out as with 0.23.0, but for the one change named
+This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the one change named
 under "Changed".
 
 ### Added
 
 - **Kernel failures say more, and can be saved as a file.** When the geometry kernel can't build a step, Help › Kernel Failure
   Report… (also in the menu of a failed step) shows what it tried, what it checked and which faces or edges are at fault.
-  The saved file repeats the failure by itself, which makes it the best thing to attach to a bug report. It contains your geometry, and NuoCAD
+  The saved file repeats the failure by itself, or after a crash holds the design and the call that crashed, which makes it the best thing to attach to a bug report. It contains your geometry, and NuoCAD
   sends it nowhere. Agents get the same from `inspect.failure_report`, and every error of the kernel carries the kind of
   failure and the parts at fault in `context.kernel`.
 - **Agents can limit how long a call may take:** `limit_s` on `execute`, `batch`, `amend`, `retract`, `resolve` and `read`. A call

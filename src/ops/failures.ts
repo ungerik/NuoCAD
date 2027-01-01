@@ -11,8 +11,15 @@ import { clip } from "../util/clip.js";
  *  keeps those (held.ts). `crash`: it ended on it, twice, and is not asked again, so nothing more is known. */
 export type Fault = { readonly failure: Failure; readonly request?: KernelRequest } | { readonly crash: string };
 
-/** The fault of something thrown; null for what the kernel has no part in, as a refusal of NuoCAD's own. */
-export const faultOf = (e: unknown): Fault | null => (e instanceof KernelFailure && e.failure ? { failure: e.failure, ...(e.request ? { request: e.request } : {}) } : null);
+/** The fault of something thrown, or of the kernel's failure it was made from (`cause`); null for what the kernel has no
+ *  part in, as a refusal of NuoCAD's own. */
+export function faultOf(e: unknown): Fault | null {
+  const f = e instanceof Error && !(e instanceof KernelFailure) ? e.cause : e;
+  return f instanceof KernelFailure && f.failure ? { failure: f.failure, ...(f.request ? { request: f.request } : {}) } : null;
+}
+
+/** Whether the kernel ended on it. */
+export const isCrash = (fault: Fault): boolean => "crash" in fault || fault.failure.kind.type === "crashed";
 
 /** A part of a body the kernel holds to be at fault: `input` counts the bodies it was given from 0, `index` the body's parts
  *  of that kind (an edge has no name in it: the kernel counts them another way than the names do), and `role` is a face's name. */

@@ -1771,6 +1771,20 @@ expect "occt-bump: takes no OCCT but the pin's" 3 "the pin alone says what is bu
 expect "occt-bump: --help exits 0" 0 "scripts/occt-bump.sh" -- "$D/scripts/occt-bump.sh" --help
 expect "occt-bump: unknown flag exits 2 with usage" 2 "usage: scripts/occt-bump.sh" -- "$D/scripts/occt-bump.sh" --no-such-flag
 expect "occt-bump: none of these moved the pin" 0 "" -- pin_stays
+# Stopped while it builds, it puts back the pin and the module that the container was writing.
+mkdir -p "$TMP/bumped" "$D/kernel/build/module"
+printf '#!/bin/sh\necho 0123456789012345678901234567890123456789 refs/tags/V9_9_9\n' > "$TMP/bumped/git.ls"
+printf '#!/bin/sh\n[ "$1" = ls-remote ] && exec sh "%s"\nexec "%s" "$@"\n' "$TMP/bumped/git.ls" "$(command -v git)" > "$TMP/bumped/git"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bumped/docker"
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && : > "$2"; shift; done\n' > "$TMP/bumped/curl"; chmod +x "$TMP/bumped"/*
+DEV=$(cat "$K/dev.sh" 2>/dev/null || true)
+printf '#!/bin/sh\nrm -f kernel/build/module/nuocad-kernel.id\nkill -TERM $PPID\n' > "$K/dev.sh"; chmod +x "$K/dev.sh"
+echo before > "$D/kernel/build/module/nuocad-kernel.id"; echo wasm > "$D/kernel/build/module/nuocad-kernel.wasm"
+expect "occt-bump: stopped while it builds" 143 "" -- env PATH="$TMP/bumped:$PATH" "$D/scripts/occt-bump.sh"
+expect "occt-bump: ... puts the pin back" 0 "" -- pin_stays
+expect "occt-bump: ... and the module" 0 "" -- grep -qx before "$D/kernel/build/module/nuocad-kernel.id"
+rm -rf "$D/kernel/build/module" "$D/kernel/build/module-before"
+if [ -n "$DEV" ]; then printf '%s\n' "$DEV" > "$K/dev.sh"; else rm "$K/dev.sh"; fi
 expect "source-archive: refuses another OCCT than licenses/sources.txt has" 3 "NUOCAD_KERNEL_OCCT_SOURCE is set" -- env NUOCAD_KERNEL_OCCT_SOURCE="$OCCT_SHA https://example.invalid/newer" "$K/source-archive.sh"
 for s in module-id fetch publish source-archive newest; do
   expect "$s.sh: --help exits 0" 0 "scripts/kernel/$s.sh" -- "$K/$s.sh" --help

@@ -294,6 +294,11 @@ export class AssetStore {
   }
 
   /** Lets an asset go (DesignOps.dropAsset decides whether it may): whether it was held. */
+  /** The assets among `names` themselves, no copies: for whoever keeps them and only reads. */
+  hold(names: Iterable<string>): Map<string, Uint8Array> {
+    return new Map([...names].flatMap((n) => { const b = this.held.get(n); return b ? [[n, b] as const] : []; }));
+  }
+
   drop(name: string): boolean {
     this.images.delete(name);
     this.adds.delete(name);

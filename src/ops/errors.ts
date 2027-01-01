@@ -152,16 +152,20 @@ export function designNotBuilt(id: string, cause?: string): ErrorBase {
   };
 }
 
-export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
+/** `cause`: the kernel's failure that showed it. */
+export function badParams(id: string, path: string, expected: string, got: unknown, cause?: KernelFailure): ErrorBase {
   const pointer = clip(path); // an unknown key is part of the pointer
-  return {
+  const fault = faultOf(cause);
+  const error: ErrorBase = {
     code: "BadParams",
     what: `${id}: ${pointer} must be ${expected}, got ${show(got)}`,
     fix: `set ${pointer} to ${expected}`,
     recovery: "fix the arguments and retry; nothing was changed",
     sideEffects: "none",
-    context: { id, pointer, expected, got: preview(got) },
+    context: { id, pointer, expected, got: preview(got), ...(fault ? { kernel: recordOf(fault) } : {}) },
   };
+  if (fault) faults.set(error, fault);
+  return error;
 }
 
 /** `changelog` holds the latest entries since expectedRevision; `omitted` counts the older ones left out. */
@@ -197,13 +201,15 @@ export function unresolvedReference(ref: unknown, step: string, candidates: read
 export const LISTED_CANDIDATES = 5;
 
 export function evaluationFailed(stepId: string, command: string, detail: string, cause?: string, fault?: Fault): ErrorBase {
-  return {
+  const error: ErrorBase = {
     code: "EvaluationFailed",
     what: `step ${stepId} (${command}) is unbuildable: ${detail}`,
     recovery: "the entry landed; amend the step's parameters or retract the step; downstream steps are skipped until then",
     sideEffects: "committed",
     context: { stepId, command, detail, ...(cause ? { cause } : {}), ...(fault ? { kernel: recordOf(fault) } : {}) },
   };
+  if (fault) faults.set(error, fault);
+  return error;
 }
 
 /** A sketch edit the open sketch cannot take (an unknown point, a zero-length line, a constraint that over-constrains

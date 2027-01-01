@@ -261,6 +261,7 @@ async function startFreedEdit(id: string): Promise<void> {
   const r = await s.dryRun({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } });
   if (ticket !== editTicket) return;
   const c = activeSketch()?.constraints.find((x) => x.id === id);
+  if (r?.kind === "preview" && !r.ok && r.error.code === "Stopped") return s.say("Finding out whether the sketch determines this dimension took too long and was stopped", true);
   if (!c || !isDimension(c.kind) || !(r?.kind === "preview" && r.ok)) return s.say("A driven (reference) dimension the sketch determines shows a value; it has none to change", true);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   let value = c.kind.value;
