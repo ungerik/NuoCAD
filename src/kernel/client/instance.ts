@@ -246,7 +246,12 @@ export class KernelSession {
     this.instance.close(this.id);
   }
 
-  private failed(request: Request, kind: FailureKind, detail: string, input: string): { readonly ok: false; readonly failure: Failure } {
+  /** A refusal in the client's own words: of what a request can't hold, which the module never sees. */
+  refusal(operation: string, detail: string, input: string): Failure {
+    return this.failed({ op: operation }, { type: "refused", refusal: "input" }, detail, input).failure;
+  }
+
+  private failed(request: { readonly op: string }, kind: FailureKind, detail: string, input: string): { readonly ok: false; readonly failure: Failure } {
     const area = this.instance.crash?.debug;
     const debug: DebugRecord = {
       call: null,

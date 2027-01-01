@@ -4,6 +4,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import type * as api from "./generated/api.js";
+import type { KernelRequest } from "./kernel.js";
 import type { TessellationPaint } from "../mesh/paint.js";
 
 export type { Frame, Vec2, Vec3 };
@@ -359,8 +360,14 @@ export class KernelFailure extends Error {
     readonly detail: string,
     readonly inputSummary: string,
     readonly failure?: api.Failure,
+    /** What the kernel was asked, as far as it was the kernel that failed. */
+    readonly request?: KernelRequest,
   ) {
     super(`${operation}: ${detail}`);
+  }
+
+  static of(failure: api.Failure, request?: KernelRequest): KernelFailure {
+    return new KernelFailure(failure.operation, failure.detail, failure.input, failure, request);
   }
 }
 

@@ -69,6 +69,7 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   own: `scripts/test.sh --kernel` runs every executable `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel
   module's, `lane-occt.sh`, needs Docker and, once, the network. Run it for a change to `kernel/` (but `sketch/`,
   `sketch-curves/` and `wasm-sketch/`), `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/keeps.ts`,
+  `src/kernel/kernel.ts`, `src/kernel/operations.ts`,
   `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/requests.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
   `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports

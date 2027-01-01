@@ -1465,6 +1465,63 @@ How a family moves:
 - **With it,** at the owner's word that no backwards compatibility is needed while NuoCAD is an alpha: the rules by which the
   kernel and the replay built a step of an older version as that version did ([`../cad-api.md`](../cad-api.md)).
 
+### KM7 in more detail: the app on the new API
+
+Written on 2027-01-01 against the code after step KM4 (removing replicad). Today about 280 calls in `src/` and 870 in
+`tests/` use the methods of `GeometryKernel`. `ModuleKernel` turns each into a request and each failure into a thrown
+`KernelFailure`. The step's error keeps the sentence; kind, debug record and request are dropped.
+
+**What takes the place of `GeometryKernel`.** An interface `Kernel` with two ways to ask and no method for each operation:
+
+- `run(request, budget?)` answers `{ ok: true, value, history, notices, spent }` or `{ ok: false, failure }`, as a session
+  does.
+- `take(request)` answers the value alone, and throws a `KernelFailure` that carries the failure and the request. The code that
+  builds a step is hundreds of calls deep in functions that only go on when a call worked, so it uses `take`, and the one
+  place that runs a step turns what was thrown into data. Code that acts on a failure uses `run`.
+
+A request is the generated type with a `Body` where the API has a body's id. A `Body` becomes that id, as an object that is
+freed when nothing holds it, so a request goes to the module as it is. Since ids count from the start again after a crash, a
+kernel still checks that a body is its own.
+
+What `ModuleKernel` does besides sending stays in TypeScript, in one table by operation: the name a user reads, the summary
+of the input, the refusals of what JSON can't carry (their sentences unchanged), and the answers for mesh bodies.
+
+**The moves.** Each ends with the tests green and is a commit of its own.
+
+| Move | What | Shown by |
+| --- | --- | --- |
+| 1 | `Kernel` beside `GeometryKernel`, both on `ModuleKernel`; the table | the tests as they are; the frozen set, through either |
+| 2 | `src/` asks by request. The calls are rewritten by a script over the syntax tree, so that it can run again after a rebase | the recorded sessions; `scripts/bench.ts` beside `main` |
+| 3 | `tests/` and the harness of the gate the same; `GeometryKernel` goes | the whole suite; every operation still needs a rule, or `bun run check` fails |
+| 4 | Failures as data: a step that failed keeps the failure and its request; `evaluationFailed` and `kernelFailed` carry kind, parts at fault and debug record; a read command gives the report file; the UI shows the record and saves the file | tests through `DesignOps`, the runtime and MCP; a saved file fails the same way again; a recorded session |
+| 5 | Time limits | a stopped edit leaves the design, its revision and its memos as they were |
+| 6 | The second copy of shared geometry ends where the kernel is at hand | the same sentences for the same sweeps, coils and tapers; the vectors whose TypeScript is gone are held by Rust alone |
+
+**Failures (move 4).** The report is one JSON file. After a failure that left the kernel running it holds the reproduction
+file of [`../kernel-api.md`](../kernel-api.md). To be able to write that later, the failed step's memo keeps the request, and
+with it the bodies the request names: most are held by earlier steps already. An edit that was refused is in no log, so the
+last refused one is kept the same way, until the next. After a crash the bodies are gone: the file then holds the design with
+its files, the call that was tried and the failure. Sessions are not traced, as a trace keeps every file and mesh.
+
+**Time limits (move 5).** The rules are those under "The TypeScript API": a stop is not a result, and building a saved
+design sets no deadline. So a stop is thrown as an error of its own, which the places that recover from a `KernelFailure` do
+not catch. It ends the replay, is kept in no memo and lands nothing. OCCT looks at the deadline only at some points of a
+boolean, a meshing and a STEP read, so a limit is the earliest moment a call can stop, not the latest. An agent may give a
+limit with a call. In the app a preview stops after 30 seconds and says so; an edit the user confirmed has no limit.
+
+**Shared geometry (move 6).** `mitre.ts`, `sectionCurves.ts`, `taperclose.ts` and the checks in `twist.ts` are asked only by
+code that runs beside the kernel (`replay.ts`, `coil.ts`): the kernel answers instead, by requests whose Rust exists, and the
+TypeScript goes. `spacePath.ts`, `bezier.ts` and `tessellation.ts` stay: sketches, the viewport and plain path arithmetic use
+them without a kernel. This changes the module, so it is built with the new OCCT and published once.
+
+**Edges by number** ([`../kernel-api.md`](../kernel-api.md) left this to KM7) stay out: a saved step names an edge by its
+faces, and `namedOn` finds what is left of an edge of an earlier body by its midpoint, which a number can't.
+
+**What is measured,** beside `main` on one machine, before the pull request: editing, opening and pointer times of
+`scripts/bench.ts`; the time of a request that does nothing much (`measure` of a box), which both ways must match within the
+noise; the kernel's memory after opening the largest recorded design. The recorded sessions must give the same answers without
+a golden file being written again.
+
 ### KR0 in more detail: how a Rust kernel is measured
 
 Written with decision 9's answer and made more exact after review. Its last detail is settled on the day it

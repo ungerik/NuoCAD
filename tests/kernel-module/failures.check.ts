@@ -122,7 +122,7 @@ describe("a failure", () => {
     const later = failureOf(kernel, { op: "topology", body: id });
     expect(later.kind).toEqual({ type: "crashed", retried: false });
     expect(later.detail).toBe(`the OCCT module trapped earlier (${crash.message}); restart the process before building again`);
-    expect(() => kernel.measure(body)).toThrow(new KernelFailure("measure", later.detail, "module state"));
+    expect(() => kernel.measure(body)).toThrow(expect.objectContaining({ operation: "measure", detail: later.detail, inputSummary: "module state" }));
     expect(() => kernel.primitive({ kind: "sphere", radius: 1 }, FLAT)).toThrow(later.detail);
     expect(other.measure(other.primitive({ kind: "box", size: [2, 2, 2] }, FLAT).body).volume_mm3).toBeCloseTo(8, 9);
   });

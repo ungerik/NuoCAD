@@ -127,19 +127,19 @@ describe("the module's surfaces", () => {
   it("are refused after a crash under the names the app knows them by", async () => {
     const kernel = await openModule(), wall = wallOf(kernel), side = { source: wall, name: "a", keep: [0, 0, 0] } as const;
     failureOf(kernel, { op: "fail", how: "trap" });
-    const calls: Record<string, () => unknown> = {
-      match: () => kernel.matchSurface(wall, 0, wall, [TOP], "g1"),
-      fair: () => kernel.fairFaces(wall, "all", { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 }),
-      surfaceFillet: () => kernel.surfaceCorner(side, side, { kind: "fillet", radius: 1 }, "both"),
-      surfaceChamfer: () => kernel.surfaceCorner(side, side, { kind: "chamfer", distance: 1, distance2: null, angle: null, flip: false }, "both"),
-      boundaryLoop: () => kernel.boundaryLoop(FLAT, [], 0),
-      boundaryNetwork: () => kernel.boundaryNetwork([], []),
-      revolveSheet: () => kernel.revolveSheet([], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET),
-      sweepSheet: () => kernel.sweepSheet([], FLAT, PATH, AHEAD),
-      loftSheet: () => kernel.loftSheet([], SHEET),
-      split: () => kernel.joinLumps([], { source: [], cuts: [] } as never),
-    };
-    for (const [name, call] of Object.entries(calls)) expect(call, name).toThrow(expect.objectContaining({ operation: name, inputSummary: "module state" }));
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["match", () => kernel.matchSurface(wall, 0, wall, [TOP], "g1")],
+      ["fair", () => kernel.fairFaces(wall, "all", { strength: 0.5, iterations: 2, keepEdges: true, tolerance: 0.1 })],
+      ["surfaceFillet", () => kernel.surfaceCorner(side, side, { kind: "fillet", radius: 1 }, "both")],
+      ["surfaceChamfer", () => kernel.surfaceCorner(side, side, { kind: "chamfer", distance: 1, distance2: null, angle: null, flip: false }, "both")],
+      ["boundary", () => kernel.boundaryLoop(FLAT, [], 0)],
+      ["boundary", () => kernel.boundaryNetwork([], [])],
+      ["revolve", () => kernel.revolveSheet([], FLAT, AXIS, { start: 0, sweep: 90 }, SHEET)],
+      ["sweep", () => kernel.sweepSheet([], FLAT, PATH, AHEAD)],
+      ["loft", () => kernel.loftSheet([], SHEET)],
+      ["split", () => kernel.joinLumps([], { source: [], cuts: [] } as never)],
+    ];
+    for (const [name, call] of calls) expect(call, name).toThrow(expect.objectContaining({ operation: name, inputSummary: "module state" }));
   });
 
   it("say that a drawn sheet's names were read off the geometry, and that no body went in", async () => {
