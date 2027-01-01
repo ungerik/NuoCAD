@@ -19,7 +19,7 @@ export interface Written {
 /** The fields whose points pick edges by their midpoints (kernel/api/src/request.rs, `places`). */
 const PICKED = /^(?:from\.|to\.)?(?:edges|holes)\.\d+\.\d+$/;
 /** The fields that hold a whole number, wherever they are; tests/kernel-api.test.ts holds them to the schema. */
-export const WHOLE = /(?:^|\.)(?:root|product|face|other|index|iterations|session|serial|buffer|(?:faces|aFaces|bFaces|open)\.\d+|faces\.\d+\.0)$/;
+export const WHOLE = /(?:^|\.)(?:root|product|face|other|index|iterations|across|samples|session|serial|buffer|(?:faces|aFaces|bFaces|open)\.\d+|faces\.\d+\.0)$/;
 
 /** `request` as text and buffers, or the place of a number in it that is not finite. */
 export function written(request: Request): Written | { readonly broken: string } {

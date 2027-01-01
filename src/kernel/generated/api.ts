@@ -360,7 +360,11 @@ export type EdgeRange = { start: number, count: number, midpoint: readonly [numb
 /**
  * An edge: what curve it runs along and where.
  */
-export type EdgeShape = { kind: CurveKind, length: number, 
+export type EdgeShape = { 
+/**
+ * Its place in the body's order of edges, which counts one without length (a cone's tip) that is left out here.
+ */
+index: number, kind: CurveKind, length: number, 
 /**
  * Whether it ends where it starts.
  */

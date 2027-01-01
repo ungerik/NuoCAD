@@ -7321,6 +7321,12 @@
           },
           "type": "array"
         },
+        "index": {
+          "description": "Its place in the body's order of edges, which counts one without length (a cone's tip) that is left out here.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "kind": {
           "$ref": "#/$defs/answered.CurveKind"
         },
@@ -7370,6 +7376,7 @@
         }
       },
       "required": [
+        "index",
         "kind",
         "length",
         "closed",

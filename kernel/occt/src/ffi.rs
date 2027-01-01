@@ -181,6 +181,7 @@ unsafe extern "C" {
     pub fn nk_edge_on_face(edge: *const nk_shape, face: *const nk_shape, at: *const f64, count: u32, out: *mut f64) -> c_int;
     pub fn nk_face_kind(face: *const nk_shape, out: *mut c_int) -> c_int;
     pub fn nk_face_range(face: *const nk_shape, out4: *mut f64) -> c_int;
+    pub fn nk_face_exact_range(face: *const nk_shape, out4: *mut f64) -> c_int;
     pub fn nk_surface_range(face: *const nk_shape, out4: *mut f64) -> c_int;
     pub fn nk_face_cylinder(face: *const nk_shape, origin3: *mut f64, axis3: *mut f64, x3: *mut f64, radius: *mut f64, along2: *mut f64) -> c_int;
     pub fn nk_face_center(face: *const nk_shape, out3: *mut f64) -> c_int;

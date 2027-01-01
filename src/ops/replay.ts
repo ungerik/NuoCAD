@@ -319,6 +319,8 @@ export interface ReplayState {
   /** Threads recorded by tapped holes and solid.thread on live bodies (body name updated on rename, removed if body is
    *  gone). */
   readonly threads: readonly ThreadInfo[];
+  /** Where the plain holes of live bodies were drilled from (ThreadInfo.plain); not whether their walls are still there. */
+  readonly drilled: readonly ThreadInfo[];
   /** The looks the appearance steps on the path give (appearance.ts): bodies by maker, faces, components by id. They
    *  build no geometry. */
   readonly appearances: Readonly<Appearances>;
@@ -416,7 +418,7 @@ interface AppliedBlend {
 }
 
 /** What every spot of a hole step is drilled with. */
-interface HoleSpec extends Pick<ResolvedHoleSizing, "diameter" | "form" | "thread"> {
+interface HoleSpec extends Pick<ResolvedHoleSizing, "diameter" | "form" | "thread" | "clearance"> {
   /** How deep; through everything ahead without it, or to each spot's own `to`. */
   readonly depth?: number;
   /** Measured from the spot itself, wherever the material begins (`from_position`). */
@@ -877,6 +879,11 @@ export class Replayer {
     return this.reads.take({ op: "faceDescriptors", body });
   }
 
+  /** What a read asks the kernel of finished bodies; the answers of those that READS names are kept per body. */
+  ask<const R extends KernelRequest>(request: R): AnswerOf<R> {
+    return this.reads.take(request);
+  }
+
   /** How the edges and faces of `body` hang together (the kernel's edgeTopology, cached per body). */
   edgeTopology(body: Body): EdgeTopology {
     return this.reads.take({ op: "edgeTopology", body });
@@ -1319,15 +1326,17 @@ export class Replayer {
     for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
     const liveByMaker = new Map<string, { readonly name: string; readonly body: Body }>();
     for (const [name, b] of ctx.bodies) liveByMaker.set(b.maker, { name, body: b.body });
-    const threads = ctx.threads.flatMap((t) => {
+    const marks = ctx.threads.flatMap((t) => {
       if (ctx.deletedSteps.has(t.step)) return [];
       const live = liveByMaker.get(t.maker);
       if (!live) return [];
-      if (!this.hasThreadWall(live.body, t)) return [];
+      // Whether a plain hole's wall is left is asked where its mark is read (inspect.holes).
+      if (!t.plain && !this.hasThreadWall(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
+    const threads = marks.filter((t) => !t.plain), drilled = marks.filter((t) => t.plain);
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -6243,7 +6252,7 @@ export class Replayer {
       ...(made.bodies ? { bodies: made.bodies } : {}),
       ...(outcome.warning ? { warning: outcome.warning } : {}),
       ...(outcome.landRefusal ? { landRefusal: outcome.landRefusal } : {}),
-      ...(outcome.threads?.length ? { threads: outcome.threads } : {}),
+      ...(outcome.threads?.some((t) => !t.plain) ? { threads: outcome.threads.filter((t) => !t.plain) } : {}),
       ...(outcome.radiusApplied !== undefined ? { radiusApplied: outcome.radiusApplied } : {}),
       memoHit,
     });
@@ -7798,7 +7807,7 @@ export class Replayer {
 
     const sized = resolveHoleSizing(p);
     if (!sized.ok) return failed(sized.expected);
-    const { diameter, form, thread: threadSpec } = sized.value;
+    const { diameter, form, thread: threadSpec, clearance } = sized.value;
 
     // Resolve targets (recorded makers in decided.targets, or face-sketch default, else all bodies before this step).
     const useSketch = typeof p["sketch"] === "string";
@@ -7958,10 +7967,11 @@ export class Replayer {
       scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]),
       ...crossKeys(ctx, toolComp, scope.targets),
       ...leftKey(ctx, scope),
+      ...(clearance ? [clearance] : []),
     ]);
 
     const res = this.buildBodies(step, ctx, key, scopeNames(scope), () => {
-      const spec: HoleSpec = { diameter, form, ...(threadSpec ? { thread: threadSpec } : {}), ...(toTarget || explicitDepth === undefined ? {} : { depth: explicitDepth }), fromPosition };
+      const spec: HoleSpec = { diameter, form, ...(clearance ? { clearance } : {}), ...(threadSpec ? { thread: threadSpec } : {}), ...(toTarget || explicitDepth === undefined ? {} : { depth: explicitDepth }), fromPosition };
       const placed = spots.map((spot): HoleSpot => ({ ...spot, dir, ...(toTarget ? { to: toTarget } : {}) }));
       const tools = this.holeTools(spec, placed, viewed);
       const { changes, warnings, threads } = this.drill(ctx, step, spec, tools, scope.targets.map((target, i) => ({ target, ...seenAll[i]! })));
@@ -8236,6 +8246,12 @@ export class Replayer {
           threadTurns = cut.turns;
         }
         threads.push(...found.filter((info) => this.hasThreadWall(made.body!, info)));
+      }
+      if (!threadSpec && made.body) {
+        for (const { spot } of hitting) {
+          const plain = spec.clearance ? { clearance: spec.clearance } : {};
+          threads.push({ step: step.stepId, body: t.name, maker: t.maker, designation: "", size: "", series: "iso_metric_coarse", major_diameter: diameter, pitch: 0, drill_diameter: diameter, internal: true, axis_point: into ? applyPoint(into, spot.at) : spot.at, axis: into ? applyDir(into, spot.dir) : spot.dir, start: 0, end: 0, hand: "right", plain });
+        }
       }
       changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
       if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
@@ -10380,7 +10396,7 @@ function blended(kernel: Kernel, request: RequestOf<"fillet" | "chamfer">): { re
 }
 
 /** Reads of one body, which Replayer.reads caches. */
-const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces"] as const;
+const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces", "edgeShapes", "faceForms", "holds"] as const;
 type ReadRequest = RequestOf<(typeof READS)[number]>;
 const isRead = (request: KernelRequest): request is ReadRequest => (READS as readonly string[]).includes(request.op);
 

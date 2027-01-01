@@ -1,0 +1,29 @@
+{
+  "description": "Geometry queries on finished parts (docs/plans/2027-01-01-agent-cad-commands.md): a plate with a clearance hole, a tapped hole, a rounded corner and a cover with a hole above; model.faces, model.edges, model.select, model.threads, model.body_features and model.mesh; inspect.holes and inspect.hole_stacks; inspect.classify_points, inspect.face_kernel_info, inspect.continuity, inspect.minimum_radius and inspect.thickness; inspect.tolerance_stack; the cover as a component: inspect.free_occurrences and inspect.sweep_clearance; refusals.",
+  "calls": [
+    { "intent": "the plate", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 0], "length": 60, "width": 40, "height": 10, "operation": "new", "name": "Plate" } } },
+    { "intent": "a tapped hole", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 20, 10], "thread": "M5", "targets": ["Plate"] } } },
+    { "intent": "a corner rounded", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "radius": 4 } } },
+    { "intent": "the cover, a part of its own", "call": { "op": "execute", "id": "component.create", "params": { "name": "Cover", "grounded": false } } },
+    { "intent": "its plate", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 12], "length": 60, "width": 40, "height": 3, "operation": "new", "name": "Lid" } } },
+    { "intent": "a hole for the screw", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 20, 15], "clearance": "M5", "targets": ["Lid"] } } },
+    { "read": "model.faces", "params": { "body": "Plate" }, "intent": "the plate's faces" },
+    { "read": "model.edges", "params": { "body": "Plate" }, "intent": "the plate's edges" },
+    { "read": "model.body_features", "params": { "body": "Plate" }, "intent": "what made the plate" },
+    { "read": "model.select", "params": { "kind": "face", "body": "Plate", "normal": [0, 0, 1] }, "intent": "the plate's top face" },
+    { "read": "model.mesh", "params": { "body": "Lid", "tolerance": 0.5 }, "intent": "the cover as triangles" },
+    { "read": "model.threads", "params": {}, "intent": "every thread" },
+    { "read": "inspect.holes", "params": {}, "intent": "every hole", "expect": { "holes": [{ "body": "Plate" }, { "body": "Lid" }] } },
+    { "read": "inspect.hole_stacks", "params": {}, "intent": "the holes one screw goes through" },
+    { "read": "inspect.classify_points", "params": { "body": "Plate", "points": [[30, 20, 5], [30, 20, 10], [30, 20, 11]] }, "intent": "inside, on and above the plate", "expect": { "results": [{ "class": "inside" }, { "class": "on", "normal": [0, 0, 1] }, { "class": "outside" }] } },
+    { "read": "inspect.face_kernel_info", "params": { "body": "Plate", "face": 0 }, "intent": "how the kernel holds one face", "expect": { "kind": "plane" } },
+    { "read": "inspect.continuity", "params": { "body": "Plate" }, "intent": "the round meets its neighbours tangent", "expect": { "summary": { "curvature_jump": 2, "gap": 0 } } },
+    { "read": "inspect.minimum_radius", "params": {}, "intent": "the smallest radius" },
+    { "read": "inspect.thickness", "params": { "bodies": ["Lid"], "min": 2 }, "intent": "no wall of the cover under 2 mm", "expect": { "complete": true, "bodies": [{ "body": "Lid", "below_min": 0 }] } },
+    { "read": "inspect.tolerance_stack", "params": { "contributors": [{ "name": "depth", "nominal": 12, "plus": 0.1, "minus": 0.1, "sign": 1 }, { "name": "plate", "nominal": 10, "plus": 0.2, "minus": 0.2, "sign": -1 }], "trials": 1000, "seed": 1 }, "intent": "the gap over the plate at its worst" },
+    { "read": "inspect.free_occurrences", "params": {}, "intent": "what nothing holds", "expect": { "summary": { "free": 1 } } },
+    { "read": "inspect.sweep_clearance", "params": { "occurrence": "$3", "direction": [0, 0, -1], "from": 0, "to": 4, "step": 1 }, "intent": "lowering the cover onto the plate", "expect": { "pairs": [{ "a": "Lid", "b": "Plate", "min_clearance": 0, "at": 2, "first_contact": 3 }] } },
+    { "read": "inspect.sweep_clearance", "params": { "occurrence": "Lid", "direction": [0, 0, -1], "from": 0, "to": 4, "step": 1 }, "intent": "a body is no occurrence", "refused": "BadParams" },
+    { "read": "inspect.classify_points", "params": { "body": "Rib", "points": [[0, 0, 0]] }, "intent": "a body there is not", "refused": "UnresolvedReference" }
+  ]
+}

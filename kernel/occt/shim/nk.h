@@ -161,6 +161,8 @@ int nk_edge_on_face(const nk_shape* edge, const nk_shape* face, const double* at
 int nk_face_kind(const nk_shape* face, int* out);
 /* The range of the parameters the face takes up: u from, u to, v from, v to. */
 int nk_face_range(const nk_shape* face, double* out4);
+/* The same to its borders' own extremes; nk_face_range may be a little wide where a border is a free curve. */
+int nk_face_exact_range(const nk_shape* face, double* out4);
 /* The range of the whole surface's parameters, as above; a direction without an end has +-2e100. */
 int nk_surface_range(const nk_shape* face, double* out4);
 /* A cylinder's place, axis, the direction its angles start at, its radius, and from where to where along the axis. */

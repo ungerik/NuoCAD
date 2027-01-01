@@ -520,6 +520,7 @@ describe("a command's description and what it takes", () => {
   // sketch sends that.
   it("takes a sketch's name wherever it says so", () => {
     const calls: Record<string, readonly Json[]> = {
+      "inspect.minimum_radius": [{ sketch: "Plan", curves: ["l1"] }],
       "parameters.name_driven": [{ sketch: "Plan", constraint: "WIDTH", name: "width" }],
       "sketch.edit": [{ sketch: "Plan" }],
       "sketch.export_dxf": [{ sketch: "Plan" }],
@@ -560,7 +561,7 @@ describe("a command's description and what it takes", () => {
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height };
     };
-    const reads = new Set(["sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
       const { ops, width, height } = drawn(id);
       const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height)) as Record<string, unknown>;

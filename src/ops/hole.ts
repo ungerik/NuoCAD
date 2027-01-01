@@ -252,6 +252,9 @@ export interface ThreadInfo {
   readonly starts?: number;
   /** Its groove is cut into the body; absent: cosmetic, the wall is left smooth. */
   readonly modeled?: true;
+  /** No thread at all: a plain hole, kept for where it was drilled from (`axis`, into the material) and for which bolt.
+   *  Replay carries it with its body as it carries a thread, and lists it apart (ReplayState.drilled). */
+  readonly plain?: { readonly clearance?: ClearanceRecord };
 }
 
 /** Recorded clearance metadata on a clearance hole (for Edit Hole and part libraries). */

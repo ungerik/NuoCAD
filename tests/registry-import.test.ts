@@ -87,6 +87,22 @@ describe("the command definitions", () => {
       "timeline.reorder_many",
       "timeline.dependents",
       "timeline.compute_all",
+      "model.faces",
+      "model.edges",
+      "model.select",
+      "model.threads",
+      "model.body_features",
+      "model.mesh",
+      "inspect.holes",
+      "inspect.hole_stacks",
+      "inspect.tolerance_stack",
+      "inspect.classify_points",
+      "inspect.face_kernel_info",
+      "inspect.continuity",
+      "inspect.minimum_radius",
+      "inspect.thickness",
+      "inspect.free_occurrences",
+      "inspect.sweep_clearance",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

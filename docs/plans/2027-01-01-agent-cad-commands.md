@@ -45,22 +45,22 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `timeline.dependents` | built | `read timeline.dependents`. |
 | `timeline.reorder_many` | built | An op that the fold applies: a later step order, one undo. Refused when a feature would break or come before what it uses, unless `allow_errors`. |
 | `timeline.suppress` | built | An op that the fold applies. The app's timeline keeps the feature, dimmed, with Suppress and Unsuppress in its menu. |
-| `model.body_features` | todo | |
-| `model.edges` | todo | |
-| `model.faces` | todo | |
-| `model.mesh` | todo | |
-| `model.select` | todo | |
-| `model.threads` | todo | |
-| `inspect.classify_points` | todo | |
-| `inspect.continuity` | todo | |
-| `inspect.face_kernel_info` | todo | |
-| `inspect.free_occurrences` | todo | |
-| `inspect.hole_stacks` | todo | |
-| `inspect.holes` | todo | |
-| `inspect.minimum_radius` | todo | |
-| `inspect.sweep_clearance` | todo | |
-| `inspect.thickness` | todo | |
-| `inspect.tolerance_stack` | todo | |
+| `model.body_features` | built | `read model.body_features`: the steps behind a body, in order. |
+| `model.edges` | built | `read model.edges`: curve, sizes and ends of each edge, with the reference `{step, role}` a command takes. |
+| `model.faces` | built | `read model.faces`: surface, sizes, area and maker of each face, with the reference a command takes. |
+| `model.mesh` | built | `read model.mesh`: triangles at a tolerance, bounded in size. |
+| `model.select` | built | `read model.select`: faces and edges by what they are and where they lie. It answers references and leaves the user's selection alone. |
+| `model.threads` | built | `read model.threads`: every thread with its size, class and hand, where it stands. |
+| `inspect.classify_points` | built | `read inspect.classify_points`: inside, outside or on, with the face and its normal. |
+| `inspect.continuity` | built | `read inspect.continuity`: gap, angle and jumps of the bend along each edge, G0 to G4. A sampled measure, which the answer says. `add` and `clear` are about upstream's view and left out. |
+| `inspect.face_kernel_info` | built | `read inspect.face_kernel_info`: the surface the kernel stores, its spline net, range, borders and maker. No build times, as NuoCAD keeps none per feature. |
+| `inspect.free_occurrences` | built | `read inspect.free_occurrences`: the occurrences not grounded, their nearest neighbour, and mirrored ones apart. NuoCAD has no joints and no standard parts, so dof is always 6 and no fastener is told apart. |
+| `inspect.hole_stacks` | built | `read inspect.hole_stacks`: the holes of several parts that line up for one bolt. |
+| `inspect.holes` | built | `read inspect.holes`: each hole's whole profile, thread, fit and source, cut ones too, grouped by size. |
+| `inspect.minimum_radius` | built | `read inspect.minimum_radius`: of sketch curves, edges and faces, and how curves join. Without targets it reads every face, not the view's selection. |
+| `inspect.sweep_clearance` | built | `read inspect.sweep_clearance`: along a direction. `joint` is refused, as NuoCAD has no joints. A sampled measure, which the answer says. |
+| `inspect.thickness` | built | `read inspect.thickness`: by ray or ball, at places spread over the exact faces. A sampled measure: the answer says so, and says when a place was not measured. `focus` and `clear` are about upstream's view and left out. |
+| `inspect.tolerance_stack` | built | `read inspect.tolerance_stack`: worst case, root sum square and a seeded simulation. No `drawing_dimension`, as NuoCAD has no drawings. |
 | `sketch.blend_curve` | todo | |
 | `sketch.chain` | todo | |
 | `sketch.conic` | todo | |

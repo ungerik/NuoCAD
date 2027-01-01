@@ -30,6 +30,11 @@ import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
 import { inspectEdges } from "./inspect.edges.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
+import { modelBodyFeatures, modelEdges, modelFaces, modelMesh, modelSelect, modelThreads } from "./model.js";
+import { inspectHoles, inspectHoleStacks } from "./inspect.holes.js";
+import { inspectClassifyPoints, inspectContinuity, inspectFaceKernelInfo, inspectMinimumRadius, inspectThickness } from "./inspect.faces.js";
+import { inspectFreeOccurrences, inspectSweepClearance } from "./inspect.placed.js";
+import { inspectToleranceStack } from "./inspect.tolerance_stack.js";
 import { requirementList } from "./requirement.list.js";
 import { exprEvaluate, parametersComplete, parametersExport, parametersGraph, parametersList, parametersUsers } from "./parameters.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
@@ -124,6 +129,22 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   timelineReorderMany,
   timelineDependents,
   timelineComputeAll,
+  modelFaces,
+  modelEdges,
+  modelSelect,
+  modelThreads,
+  modelBodyFeatures,
+  modelMesh,
+  inspectHoles,
+  inspectHoleStacks,
+  inspectToleranceStack,
+  inspectClassifyPoints,
+  inspectFaceKernelInfo,
+  inspectContinuity,
+  inspectMinimumRadius,
+  inspectThickness,
+  inspectFreeOccurrences,
+  inspectSweepClearance,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

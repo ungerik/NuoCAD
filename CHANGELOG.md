@@ -19,6 +19,14 @@ every command with what differs from solidcraft.
   builds the design from nothing and compares.
 - **Agents can ask what a design holds** with `document.inspect`, and with `document.revision` whether it changed. `document.units` sets
   the unit lengths are shown in, which a sketch's DXF export can follow. It changes no size.
+- **Agents can ask for the exact geometry of a finished part.** `model.faces`, `model.edges` and `model.select` give each face and edge
+  with its sizes and the reference a command takes, `inspect.holes` every hole with its thread, fit and recess, and
+  `inspect.hole_stacks` the holes of several parts that one screw goes through.
+- **Agents can check a part before it is made**: wall thickness (`inspect.thickness`), smallest radius (`inspect.minimum_radius`), how
+  smoothly faces meet (`inspect.continuity`), whether material is where it should be (`inspect.classify_points`), and a chain of
+  tolerances (`inspect.tolerance_stack`).
+- **Agents can check how parts go together**: which placed parts nothing holds (`inspect.free_occurrences`), and what a part meets on
+  its way along a line (`inspect.sweep_clearance`). Measures taken at samples say so in their answer.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

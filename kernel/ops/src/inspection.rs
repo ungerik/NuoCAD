@@ -56,19 +56,26 @@ fn real_edges(shape: &Shape) -> Result<Shapes> {
 
 pub fn edge_shapes(shape: &Shape) -> Result<Vec<EdgeShape>> {
     let read = || -> Result<Vec<EdgeShape>> {
-        let edges = real_edges(shape)?;
+        let edges = edges_of(shape)?;
         let owners = bounded(&edges, &faces_of(shape)?)?;
-        edges.iter().zip(owners).map(|(e, faces)| edge_shape(e, faces)).collect()
+        let mut out = Vec::new();
+        for (index, (e, faces)) in edges.iter().zip(owners).enumerate() {
+            if !e.is_degenerated()? {
+                out.push(edge_shape(index as u32, e, faces)?);
+            }
+        }
+        Ok(out)
     };
     read().explain("edgeShapes", || "the body's edges".into())
 }
 
-fn edge_shape(e: &Shape, faces: Vec<u32>) -> Result<EdgeShape> {
+fn edge_shape(index: u32, e: &Shape, faces: Vec<u32>) -> Result<EdgeShape> {
     let conic = e.conic()?;
     let kind = kind_of(conic.kind);
     let round = matches!(kind, CurveKind::Circle | CurveKind::Ellipse);
     let p = e.points_at(&[0.0, 0.5, 1.0])?;
     Ok(EdgeShape {
+        index,
         kind,
         length: e.length()?,
         closed: dist(p[0], p[2]) < 1e-6 && e.curve()?.closed,
@@ -130,7 +137,7 @@ fn face_form(f: &Shape) -> Result<FaceForm> {
         places.add(&e, used.len());
         used.push(e);
     }
-    let (range, at) = (f.range()?, inside_point(f)?);
+    let (range, at) = (f.exact_range()?, inside_point(f)?);
     Ok(FaceForm {
         kind,
         reversed: f.is_reversed()?,

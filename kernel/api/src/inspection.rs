@@ -22,6 +22,8 @@ pub enum CurveKind {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct EdgeShape {
+    /// Its place in the body's order of edges, which counts one without length (a cone's tip) that is left out here.
+    pub index: u32,
     pub kind: CurveKind,
     pub length: f64,
     /// Whether it ends where it starts.

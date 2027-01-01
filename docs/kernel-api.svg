@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1398" width="1200" height="1398" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1570" width="1200" height="1570" role="img" aria-labelledby="t d">
   <title id="t">The API of NuoCAD&#x27;s kernel</title>
-  <desc id="d">A request names its operation in op; the answer is a result with value, history, notices and spent, or a failure. The solids module has 80 operations in 7 families, the sketch solver 4. There are six kinds of failure.</desc>
+  <desc id="d">A request names its operation in op; the answer is a result with value, history, notices and spent, or a failure. The solids module has 94 operations in 9 families, the sketch solver 4. There are six kinds of failure.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: #1f2933; }
     .title { font-size: 28px; font-weight: 700; } .sub { font-size: 17px; fill: #52606d; }
@@ -13,7 +13,7 @@
     .line { stroke: #3e4c59; stroke-width: 2; fill: none; marker-end: url(#tip); }
   </style>
   <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#3e4c59"/></marker></defs>
-  <rect x="1" y="1" width="1198" height="1396" rx="12" class="page"/>
+  <rect x="1" y="1" width="1198" height="1568" rx="12" class="page"/>
   <text x="40" y="52" class="title">The API of NuoCAD's kernel</text>
   <text x="40" y="80" class="sub">Every operation is a request with its name in “op”, and every request gets the same kind of answer: a result or a failure.</text>
 
@@ -60,7 +60,7 @@
   <text x="54" y="427">session.release(body) frees one, session.close() all of a session. Lengths are millimetres.</text>
 
   <!-- The operations, by the families of src/kernel/generated/api.ts -->
-  <text x="40" y="476" class="name">nuocad-kernel.wasm: 80 operations in 7 families</text>
+  <text x="40" y="476" class="name">nuocad-kernel.wasm: 94 operations in 9 families</text>
   <rect x="40" y="490" width="1120" height="96" rx="8" class="rust"/>
   <text x="92" y="520" class="count right">34</text>
   <text x="108" y="518" class="name">solids</text>
@@ -103,42 +103,54 @@
   <text x="108" y="986">outline</text>
   <text x="392" y="946" class="code">section, sectionRegions, silhouette</text>
   <rect x="40" y="1006" width="1120" height="78" rx="8" class="rust"/>
-  <text x="92" y="1036" class="count right">3</text>
-  <text x="108" y="1034" class="name">session</text>
-  <text x="108" y="1054">Bodies as bytes; a failure for</text>
-  <text x="108" y="1072">tests</text>
-  <text x="392" y="1032" class="code">writeBodies, readBodies, fail</text>
-  <text x="40" y="1120" class="name">nuocad-sketch.wasm: 4 operations</text>
-  <rect x="40" y="1134" width="1120" height="78" rx="8" class="rust"/>
-  <text x="92" y="1164" class="count right">4</text>
-  <text x="108" y="1162" class="name">sketches</text>
-  <text x="108" y="1182">Solve a sketch; which parts are</text>
-  <text x="108" y="1200">fixed or free; a crash for tests</text>
-  <text x="392" y="1160" class="code">solveSketch, sketchDetermined, sketchFreedoms, crashSketch</text>
+  <text x="92" y="1036" class="count right">8</text>
+  <text x="108" y="1034" class="name">inspection</text>
+  <text x="108" y="1054">What edges and faces are, how</text>
+  <text x="108" y="1072">they bend, meet and cross</text>
+  <text x="392" y="1032" class="code">edgeShapes, faceForms, sampleFaces, tightest, seams, rays, crossings, projectOnto</text>
+  <rect x="40" y="1092" width="1120" height="78" rx="8" class="rust"/>
+  <text x="92" y="1122" class="count right">6</text>
+  <text x="108" y="1120" class="name">edits</text>
+  <text x="108" y="1140">A finished body: faces moved,</text>
+  <text x="108" y="1158">removed or split, carried, mended</text>
+  <text x="392" y="1118" class="code">scale, removeFaces, moveFaces, splitFaces, carryBody, repair</text>
+  <rect x="40" y="1178" width="1120" height="78" rx="8" class="rust"/>
+  <text x="92" y="1208" class="count right">3</text>
+  <text x="108" y="1206" class="name">session</text>
+  <text x="108" y="1226">Bodies as bytes; a failure for</text>
+  <text x="108" y="1244">tests</text>
+  <text x="392" y="1204" class="code">writeBodies, readBodies, fail</text>
+  <text x="40" y="1292" class="name">nuocad-sketch.wasm: 4 operations</text>
+  <rect x="40" y="1306" width="1120" height="78" rx="8" class="rust"/>
+  <text x="92" y="1336" class="count right">4</text>
+  <text x="108" y="1334" class="name">sketches</text>
+  <text x="108" y="1354">Solve a sketch; which parts are</text>
+  <text x="108" y="1372">fixed or free; a crash for tests</text>
+  <text x="392" y="1332" class="code">solveSketch, sketchDetermined, sketchFreedoms, crashSketch</text>
 
   <!-- Kinds of failure -->
-  <text x="40" y="1248" class="name">The six kinds of failure</text>
-  <rect x="40" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="52" y="1288" class="name">refused</text>
-  <text x="52" y="1310">Not done with this</text>
-  <text x="52" y="1328">input</text>
-  <rect x="228" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="240" y="1288" class="name">notBuilt</text>
-  <text x="240" y="1310">Tried, but no valid</text>
-  <text x="240" y="1328">part came out</text>
-  <rect x="416" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="428" y="1288" class="name">stopped</text>
-  <text x="428" y="1310">The time limit passed</text>
-  <rect x="604" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="616" y="1288" class="name">outOfMemory</text>
-  <text x="616" y="1310">No memory was left</text>
-  <rect x="792" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="804" y="1288" class="name">internal</text>
-  <text x="804" y="1310">A fault in the</text>
-  <text x="804" y="1328">kernel, caught</text>
-  <rect x="980" y="1262" width="180" height="84" rx="8" class="bad"/>
-  <text x="992" y="1288" class="name">crashed</text>
-  <text x="992" y="1310">It broke down, its</text>
-  <text x="992" y="1328">bodies are gone</text>
-  <text x="40" y="1374" class="sub">docs/kernel-api.md has the rules in full; the types are in src/kernel/generated.</text>
+  <text x="40" y="1420" class="name">The six kinds of failure</text>
+  <rect x="40" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="52" y="1460" class="name">refused</text>
+  <text x="52" y="1482">Not done with this</text>
+  <text x="52" y="1500">input</text>
+  <rect x="228" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="240" y="1460" class="name">notBuilt</text>
+  <text x="240" y="1482">Tried, but no valid</text>
+  <text x="240" y="1500">part came out</text>
+  <rect x="416" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="428" y="1460" class="name">stopped</text>
+  <text x="428" y="1482">The time limit passed</text>
+  <rect x="604" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="616" y="1460" class="name">outOfMemory</text>
+  <text x="616" y="1482">No memory was left</text>
+  <rect x="792" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="804" y="1460" class="name">internal</text>
+  <text x="804" y="1482">A fault in the</text>
+  <text x="804" y="1500">kernel, caught</text>
+  <rect x="980" y="1434" width="180" height="84" rx="8" class="bad"/>
+  <text x="992" y="1460" class="name">crashed</text>
+  <text x="992" y="1482">It broke down, its</text>
+  <text x="992" y="1500">bodies are gone</text>
+  <text x="40" y="1546" class="sub">docs/kernel-api.md has the rules in full; the types are in src/kernel/generated.</text>
 </svg>

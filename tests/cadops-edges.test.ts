@@ -416,6 +416,22 @@ describe("execute as the generic entry", () => {
       "timeline.reorder_many",
       "timeline.dependents",
       "timeline.compute_all",
+      "model.faces",
+      "model.edges",
+      "model.select",
+      "model.threads",
+      "model.body_features",
+      "model.mesh",
+      "inspect.holes",
+      "inspect.hole_stacks",
+      "inspect.tolerance_stack",
+      "inspect.classify_points",
+      "inspect.face_kernel_info",
+      "inspect.continuity",
+      "inspect.minimum_radius",
+      "inspect.thickness",
+      "inspect.free_occurrences",
+      "inspect.sweep_clearance",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

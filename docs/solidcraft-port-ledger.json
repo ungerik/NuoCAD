@@ -2023,11 +2023,11 @@
       "id": "inspect.classify_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:65",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.classify_points",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kernel's where, facesAt and faceNormal; `face` is a reference or an index"
     },
     {
       "id": "inspect.clearance",
@@ -2073,11 +2073,11 @@
       "id": "inspect.continuity",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:129",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.continuity",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the faces' exact derivatives (kernel's seams); a read, so nothing stays drawn"
     },
     {
       "id": "inspect.control_net",
@@ -2153,41 +2153,41 @@
       "id": "inspect.face_kernel_info",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:100",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.face_kernel_info",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kernel's faceForms; upstream's kernel names and times have no counterpart"
     },
     {
       "id": "inspect.free_occurrences",
       "kind": "command",
       "source": "crates/engine/src/cmd/free_occurrences.rs:35",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.placed.ts#inspect.free_occurrences",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: without joints, is_fastener and unseated_fastener; neighbours through inspect.clearance"
     },
     {
       "id": "inspect.hole_stacks",
       "kind": "command",
       "source": "crates/engine/src/cmd/hole_stacks.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.holes.ts#inspect.hole_stacks",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the exact faces (src/ops/holes.ts)"
     },
     {
       "id": "inspect.holes",
       "kind": "command",
       "source": "crates/engine/src/cmd/holes.rs:68",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.holes.ts#inspect.holes",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the exact faces (src/ops/holes.ts), with the marks solid.hole leaves for where it drilled from"
     },
     {
       "id": "inspect.interference",
@@ -2233,11 +2233,11 @@
       "id": "inspect.minimum_radius",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_inspect.rs:57",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.minimum_radius",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact for curves, the kernel's tightest for edges and faces"
     },
     {
       "id": "inspect.overhang",
@@ -2373,11 +2373,11 @@
       "id": "inspect.sweep_clearance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sweep_clearance.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.placed.ts#inspect.sweep_clearance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel measures each pair with one body shifted; joint sweeps left out"
     },
     {
       "id": "inspect.terminals",
@@ -2393,21 +2393,21 @@
       "id": "inspect.thickness",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:94",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.thickness",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: places from sampleFaces instead of the drawn mesh's corners, `samples` sets how close; 20,000 places a call"
     },
     {
       "id": "inspect.tolerance_stack",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.tolerance_stack.ts#inspect.tolerance_stack",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: same arithmetic and random numbers as upstream; drawing_dimension left out"
     },
     {
       "id": "inspect.undercuts",
@@ -2613,11 +2613,11 @@
       "id": "model.body_features",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:210",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.body_features",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over the replay's history; each feature by step id and timeline name"
     },
     {
       "id": "model.control_net",
@@ -2633,51 +2633,51 @@
       "id": "model.edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:183",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.edges",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact kernel curves (edgeShapes); an edge is named by reference instead of upstream's persistent name or point"
     },
     {
       "id": "model.faces",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:189",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.faces",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact kernel surfaces (faceForms); a face is named by reference instead of upstream's persistent name or point"
     },
     {
       "id": "model.mesh",
       "kind": "command",
       "source": "crates/engine/src/cmd/plugin.rs:20",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.mesh",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel's own tessellation of the finished body"
     },
     {
       "id": "model.select",
       "kind": "command",
       "source": "crates/engine/src/cmd/model_select.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.select",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a query; upstream's also puts the hits in the view's selection, which view tools do here"
     },
     {
       "id": "model.threads",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:200",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.threads",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the replay's thread marks"
     },
     {
       "id": "occurrence.align",

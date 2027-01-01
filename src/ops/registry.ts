@@ -88,6 +88,8 @@ export interface ReadContext {
     | "faceIndexOn"
     | "faceNormal"
     | "edgeTopology"
+    | "ask"
+    | "partAt"
     | "measurePlaced"
     | "stepAssemblyText"
     | "placedBody"

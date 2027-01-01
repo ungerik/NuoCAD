@@ -16,9 +16,12 @@
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <BndLib_Add2dCurve.hxx>
+#include <Bnd_Box2d.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -119,6 +122,24 @@ int nk_face_kind(const nk_shape* face, int* out) {
 
 int nk_face_range(const nk_shape* face, double* out) {
   NK_RECIPE({ BRepTools::UVBounds(TopoDS::Face(face->shape), out[0], out[1], out[2], out[3]); });
+}
+
+int nk_face_exact_range(const nk_shape* face, double* out) {
+  NK_RECIPE({
+    const TopoDS_Face& on = TopoDS::Face(face->shape);
+    Bnd_Box2d box;
+    for (TopExp_Explorer at(on, TopAbs_EDGE); at.More(); at.Next()) {
+      double first = 0, last = 0;
+      const Handle(Geom2d_Curve) curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(at.Current()), on, first, last);
+      if (!curve.IsNull()) BndLib_Add2dCurve::AddOptimal(curve, first, last, 0, box);
+    }
+    if (box.IsVoid()) {
+      BRepTools::UVBounds(on, out[0], out[1], out[2], out[3]);
+      return;
+    }
+    box.SetGap(0);
+    box.Get(out[0], out[2], out[1], out[3]);
+  });
 }
 
 int nk_surface_range(const nk_shape* face, double* out) {

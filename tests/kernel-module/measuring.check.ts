@@ -45,6 +45,15 @@ describe("edges and faces as they are", () => {
     expect(hole.normal[0] * (20 - hole.at[0]) + hole.normal[1] * (15 - hole.at[1])).toBeCloseTo(5, 6);
     expect(top).toMatchObject({ kind: "plane", loops: 2, edges: 5, seams: 0, axis: null, net: null, area: expect.closeTo(1200 - 25 * Math.PI, 6) });
   });
+  it("tells how far a face runs where a slant cuts it", () => {
+    // The slant z = 24 + x/2 meets the wall of a post of radius 5 at most 26.5 up.
+    const r = Math.sqrt(5), along: Vec3 = [2 / r, 0, 1 / r], up: Vec3 = [-1 / r, 0, 2 / r];
+    const above = k.take({ op: "primitive", solid: { kind: "box", size: [40, 40, 40] }, frame: { origin: [-20 * along[0], -20, 24 - 20 * along[2]], xDir: along, yDir: [0, 1, 0], normal: up } });
+    const post = combined("cut", cylinder(5, 40), rename(above, "-z", "slant"));
+    const wall = k.take({ op: "faceForms", body: post.body }).find((f) => f.kind === "cylinder")!;
+    const [low, high] = [...wall.domain[1]!].sort((a, b) => a - b);
+    expect(high! - low!).toBeCloseTo(26.5, 6);
+  });
   it("tells a cone's tip, a ball and a ring", () => {
     const cone = blunt();
     const side = k.take({ op: "faceForms", body: cone.body }).find((f) => f.kind === "cone")!;
