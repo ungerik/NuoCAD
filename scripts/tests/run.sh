@@ -1417,46 +1417,44 @@ if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
 
 elif part 9; then
 # --- whether a merge's files were checked already (scripts/checked-already.sh, which deploy.yml asks) ---------------------
-CA="$TMP/checked"; mkdir -p "$CA/repo/scripts/lib" "$CA/repo/scripts/kernel" "$CA/bin" "$CA/artifact"
+CA="$TMP/checked"; mkdir -p "$CA/repo/scripts/lib" "$CA/repo/kernel/build/module" "$CA/repo/kernel/build/sketch" "$CA/bin"
 cp "$S/checked-already.sh" "$CA/repo/scripts/"; cp "$S/lib/errors.sh" "$CA/repo/scripts/lib/"
-printf '#!/bin/sh\necho 0123\n' > "$CA/repo/scripts/kernel/module-id.sh"
-printf '#!/bin/sh\n[ -s "$(dirname "$0")/../../kernel/build/sketch/nuocad-sketch.wasm" ]\n' > "$CA/repo/scripts/kernel/sketch-file.sh"
-chmod +x "$CA/repo/scripts/kernel/"*.sh
 cg() { git -C "$CA/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
 cg init -q && echo kernel/ > "$CA/repo/.gitignore" && cg add -A && cg commit -q -m main && echo change > "$CA/repo/a" && cg add -A && cg commit -q -m merged
-mkdir -p "$CA/repo/kernel/build/sketch"; echo solver | tee "$CA/repo/kernel/build/sketch/nuocad-sketch.wasm" > "$CA/artifact/nuocad-sketch.wasm"
-CA_SHA=$(cg rev-parse HEAD) CA_TREE=$(cg rev-parse 'HEAD^{tree}') CA_BEFORE=$(cg rev-parse HEAD^)
-# GitHub's answers: a merged pull request #7 whose last commit has the merge's files and holds main, and whose newest run passed.
+for f in module/nuocad-kernel.js module/nuocad-kernel.wasm sketch/nuocad-sketch.wasm; do echo "$f" > "$CA/repo/kernel/build/$f"; done
+CA_SHA=$(cg rev-parse HEAD)
+"$CA/repo/scripts/checked-already.sh" --note HEAD > "$CA/same.txt"
+"$CA/repo/scripts/checked-already.sh" --note HEAD^ > "$CA/files.txt"
+sed 's/^[0-9a-f]*\(  .*kernel\.wasm\)$/0000\1/' "$CA/same.txt" > "$CA/kernel.txt"
+# GitHub's answers: a merged pull request #7, the newest run of whose last commit passed and left the note $CA_NOTE.
 cat > "$CA/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-if [ "$1 $2" = "run download" ]; then [ -n "${CA_NO_ARTIFACT:-}" ] || cp "$CA/artifact/nuocad-sketch.wasm" "${@: -1}/"; exit; fi
+if [ "$1 $2 $3" = "run download 5" ]; then cp "$CA/${CA_NOTE:-same}.txt" "${@: -1}/tested.txt" 2>/dev/null; exit; fi
 case "$2" in
   */commits/"$CA_SHA"/pulls) j='[{"number":7,"merged_at":"x","merge_commit_sha":"'${CA_MERGE:-$CA_SHA}'","head":{"sha":"head7"}},{"number":8,"merged_at":null,"merge_commit_sha":"'$CA_SHA'","head":{"sha":"head8"}}]' ;;
-  */git/commits/head7) j='{"tree":{"sha":"'${CA_HEAD_TREE:-$CA_TREE}'"}}' ;;
-  */compare/"$CA_BEFORE"...head7) j='{"behind_by":'${CA_BEHIND:-0}'}' ;;
-  */docs-check.yml/runs\?head_sha=head7*) j='{"workflow_runs":[{"run_number":2,"conclusion":"'${CA_RUN:-success}'","created_at":"2027-01-01T12:00:00Z","id":5,"html_url":"u"},{"run_number":1,"conclusion":"success","created_at":"2027-01-01T11:00:00Z","id":4,"html_url":"u"}]}' ;;
-  */releases/tags/kernel-0123) [ -z "${CA_NO_KERNEL:-}" ] || exit 1; j='{"published_at":"'${CA_KERNEL_AT:-2026-12-31T23:00:00Z}'"}' ;;
+  */docs-check.yml/runs\?head_sha=head7*) j='{"workflow_runs":['${CA_RUNS-'{"run_number":2,"conclusion":"'${CA_RUN:-success}'","id":5,"html_url":"u"},{"run_number":1,"conclusion":"success","id":4,"html_url":"u"}'}']}' ;;
   *) echo "gh: $2 (HTTP 404)" >&2; exit 1 ;;
 esac
 jq -r "$4" <<<"$j"
 EOF
-chmod +x "$CA/bin/gh"; export CA CA_SHA CA_TREE CA_BEFORE
+chmod +x "$CA/bin/gh"; export CA CA_SHA
 checked() { env PATH="$CA/bin:$PATH" NUOCAD_CHECKED_WAIT=0 "$@" "$CA/repo/scripts/checked-already.sh" "$CA_SHA"; }
+refused() { checked "$@" | grep '^passed=false$' >&2; }
 # Value: protects=no version and no site is published from files whose checks did not run; fails_when=the script says
-# passed=true although one of the things it stands on is missing; why_new=deploy.yml skips the checks on its word (2027-01-01);
-# seam=gh and the two scripts that name the WebAssembly files; no_claim=what GitHub's API really answers.
+# passed=true although the checks ran on other files or another WebAssembly build, or did not pass; why_new=deploy.yml skips the
+# checks on its word (2027-01-01); seam=gh; no_claim=what GitHub's API really answers.
 expect "checked-already: the files that a pull request's newest run tested" 0 "^passed=true" -- checked
-expect "checked-already: ... no pull request made the commit" 0 "^passed=false" -- checked CA_MERGE=other
-expect "checked-already: ... its last commit has other files" 0 "^passed=false" -- checked CA_HEAD_TREE=other
-expect "checked-already: ... it lacks a commit of main" 0 "^passed=false" -- checked CA_BEHIND=1
-expect "checked-already: ... its newest run failed, and an older one passed" 0 "^passed=false" -- checked CA_RUN=failure
-expect "checked-already: ... the kernel module was published after the run" 0 "^passed=false" -- checked CA_KERNEL_AT=2027-01-01T12:00:01Z
-expect "checked-already: ... or is not published" 0 "^passed=false" -- checked CA_NO_KERNEL=1
-expect "checked-already: ... the run's sketch solver is gone" 0 "^passed=false" -- checked CA_NO_ARTIFACT=1
-echo another > "$CA/artifact/nuocad-sketch.wasm"
-expect "checked-already: ... or is another" 0 "ran on another file of the sketch solver" -- checked
+expect "checked-already: ... no pull request made the commit" 0 "not one merged pull request made" -- refused CA_MERGE=other
+expect "checked-already: ... no run is known" 0 "no docs-check run of head7" -- refused CA_RUNS=
+expect "checked-already: ... its newest run failed, and an older one passed" 0 "did not pass (failure)" -- refused CA_RUN=failure
+expect "checked-already: ... the run left no note" 0 "what the run tested can't be read" -- refused CA_NOTE=none
+expect "checked-already: ... it tested other files, for another branch or before main moved" 0 "^< files" -- refused CA_NOTE=files
+expect "checked-already: ... it ran on another build of the kernel module" 0 "^< 0000 .*nuocad-kernel.wasm" -- refused CA_NOTE=kernel
+rm "$CA/repo/kernel/build/module/nuocad-kernel.wasm"
+expect "checked-already: ... there is no kernel module here" 0 "nuocad-kernel.wasm is missing" -- refused
+expect "checked-already: a note without it exits 3" 3 "nuocad-kernel.wasm is missing" -- "$CA/repo/scripts/checked-already.sh" --note HEAD
 expect "checked-already: a short sha exits 2 with usage" 2 "not a full commit sha: abc" -- "$S/checked-already.sh" abc
-expect "checked-already: --help" 0 "passed=true" -- "$S/checked-already.sh" --help
+expect "checked-already: --help" 0 "no note to print" -- "$S/checked-already.sh" --help
 
 # --- the release of nuocad.com (scripts/build-release.sh, docs/deploy.md) --------------------------------------------
 expect "release: no arguments exit 2 with usage" 2 "usage: scripts/build-release.sh" -- "$S/build-release.sh"

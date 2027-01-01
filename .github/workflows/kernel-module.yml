@@ -1,12 +1,12 @@
 name: kernel-module
 
-# Gets the kernel module of the commit's sources once, for the jobs that need it (checks.yml, deploy.yml, release.yml, the
-# other kernel workflows): the published one, by scripts/kernel/fetch.sh. For sources that no release was made of, as in a
+# Gets the kernel module of the commit's sources once, for the jobs that need it (checks.yml, deploy.yml, release.yml,
+# desktop.yml, the other kernel workflows): the published one, by scripts/kernel/fetch.sh. For sources that no release was made of, as in a
 # pull request that changes the kernel, it builds the module.
 #
 # It hands the module on in the cache, under the module's name, which only the repository's own workflows can read. A run's
 # artifacts can be downloaded by others, and a module that others can download is a distribution of OCCT, which its release
-# is for (docs/kernel-api.md "Publishing a module"). So only a published module becomes an artifact, for release.yml's
+# is for (docs/kernel-api.md "Publishing a module"). So only a published module becomes an artifact, for desktop.yml's
 # runners of other systems, which do not share the cache.
 on:
   workflow_call:
@@ -45,20 +45,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: name
-        env:
-          # Apart from one that was built here: what goes to users is the very file of the release.
-          PUBLISHED: ${{ inputs.published && '-published' || '' }}
-        run: echo "key=kernel-module-$(scripts/kernel/module-id.sh)$PUBLISHED" >> "$GITHUB_OUTPUT"
       - id: published
         if: inputs.published
         env:
           WAIT: ${{ inputs.wait }}
         run: |
           # After a merge that changes the kernel its module is published by hand, which takes a few minutes.
-          until=$(($(date +%s) + WAIT * 60))
+          end=$(($(date +%s) + WAIT * 60))
           until scripts/kernel/fetch.sh; do
-            [ "$(date +%s)" -lt "$until" ] && { sleep 15; continue; }
+            [ "$(date +%s)" -lt "$end" ] && { sleep 15; continue; }
             echo "::error::the kernel module of these sources is not published, and what goes to users links its release: publish it (docs/kernel-api.md, \"Publishing a module\"), then re-run the failed jobs"
             exit 1
           done
@@ -67,16 +62,23 @@ jobs:
             echo "::error::the kernel module's release lacks the archive of its source, which has to be offered with it (docs/kernel-api.md, \"Publishing a module\")"
             exit 1
           }
+      # Before the cache, which may have a build from before the module was published: that differs by a few bytes, and the
+      # checks are to run on what users get.
+      - id: fetch
+        if: ${{ !inputs.published }}
+        run: if scripts/kernel/fetch.sh; then echo "there=true" >> "$GITHUB_OUTPUT"; fi
+      - id: name
+        env:
+          # Apart from one that was built here: what goes to users is the very file of the release.
+          PUBLISHED: ${{ (inputs.published || steps.fetch.outputs.there == 'true') && '-published' || '' }}
+        run: echo "key=kernel-module-$(scripts/kernel/module-id.sh)$PUBLISHED" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: kernel/build/module
           key: ${{ steps.name.outputs.key }}
           # A published one is in the folder by now; this only says whether the cache has it.
-          lookup-only: ${{ inputs.published }}
-      - id: fetch
-        if: ${{ !inputs.published && steps.cache.outputs.cache-hit != 'true' }}
-        run: if scripts/kernel/fetch.sh; then echo "there=true" >> "$GITHUB_OUTPUT"; fi
+          lookup-only: ${{ inputs.published || steps.fetch.outputs.there == 'true' }}
       - name: OCCT's libraries
         if: ${{ !inputs.published && steps.cache.outputs.cache-hit != 'true' && steps.fetch.outputs.there != 'true' }}
         uses: ./.github/actions/occt-libraries

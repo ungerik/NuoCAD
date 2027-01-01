@@ -33,7 +33,7 @@ trap cleanup EXIT
 
 step() { printf '· %s\n' "$*" >&2; }
 
-# The tarball: npm pack runs prepack (bun run build:lib) in the repository, as the release workflow does.
+# The tarball: npm pack runs prepack (bun run build:lib) in the repository, as package.yml does.
 step "pack"
 cd "$ROOT"
 TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)

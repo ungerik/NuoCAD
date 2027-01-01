@@ -65,6 +65,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The tag names the VERSION file's version
+        if: env.RELEASE == 'true'
+        run: |
+          version=$(tr -d '\r\n' < VERSION)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5"
@@ -151,10 +156,10 @@ jobs:
             [ -f "$f" ] || { echo "::error::the desktop build made no $f"; exit 1; }
           done
           [ "$(gh release view "$tag" --json isDraft -q .isDraft)" = false ] || { echo "::error::$tag has no published release: publish.yml makes it first"; exit 1; }
-          # The published versions that have every desktop file, one a line.
+          # The published versions that have every desktop file, one a line. Fails when the releases can't be listed.
           complete() {
-            gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft | not) | select((\"$needed\" | split(\" \")) - [.assets[] | select(.state == \"uploaded\") | .name] == []) | .tag_name" |
-              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || [ $? = 1 ]
+            list=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft | not) | select((\"$needed\" | split(\" \")) - [.assets[] | select(.state == \"uploaded\") | .name] == []) | .tag_name") || return 1
+            printf '%s\n' "$list" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true
           }
           # The files are not byte-reproducible, and each latest*.yml names its installer's hash, so they go up as one set.
           # A release that has them all keeps them. One that lacks some was never marked as the latest, so no installed app
@@ -163,8 +168,13 @@ jobs:
           if printf '%s\n' "$there" | grep -qxF "$tag"; then
             echo "$tag has its desktop files already"
           else
+            # The latest*.yml go first and come back last, so one is there only beside the installers of its own build,
+            # wherever an upload breaks off.
+            assets=$(gh release view "$tag" --json assets -q '.assets[].name')
+            for old in $assets; do
+              case $old in latest*.yml) gh release delete-asset "$tag" "$old" --yes ;; esac
+            done
             gh release upload "$tag" NuoCAD-* --clobber
-            # Last, as they are what says that the set is whole.
             gh release upload "$tag" latest-mac.yml latest.yml latest-linux.yml --clobber
           fi
           # Latest only for the highest version that has its desktop files: a late or repeated run of an older one must not

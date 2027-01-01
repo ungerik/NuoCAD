@@ -5,7 +5,7 @@
 # .claude-plugin/marketplace.json. The launcher installs from the two files with `npm ci` the first time it runs.
 #
 # Run it after a release, in its own commit: the lockfile needs the release's tarball, which exists only once the
-# release workflow has published it, so the plugin pins a released version at or below the VERSION file's (docs/release.md).
+# publish.yml has published it, so the plugin pins a released version at or below the VERSION file's (docs/release.md).
 # NuoCAD brings its own kernel since the first release after 0.18.3, so the script takes no older one. npm locks what else a
 # release asks for by itself.
 # When the MCP SDK changes between releases, rerun this script with the version in plugins/nuocad/package.json and Node 20

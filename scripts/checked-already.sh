@@ -1,40 +1,51 @@
 #!/usr/bin/env bash
 # Says whether the full checks (.github/workflows/checks.yml) passed already for the files of a commit on main, on its pull
-# request. deploy.yml asks before it runs them again (docs/deploy.md): a merge mostly puts the very files on main that the
-# pull request's last run tested.
+# request. deploy.yml asks before it runs them again (docs/release.md, "What the merge does"): a merge mostly puts the very
+# files on main that the pull request's last run tested.
 #
-#   scripts/checked-already.sh <40-char commit sha>      prints passed=true or passed=false, and why on stderr
+#   scripts/checked-already.sh <40-char commit sha>   prints passed=true or passed=false, and why on stderr
+#   scripts/checked-already.sh --note <commit>        prints what checks of that commit run on here: a hash of all its files,
+#                                                     and those of the WebAssembly files in kernel/build
 #
-# passed=true takes all of this:
-#   - one merged pull request made the commit, its head has the commit's files, and holds all that main had before. So what
-#     its run tested, the head merged into main as it was then, had these files as well;
-#   - the newest docs-check run of that head passed;
-#   - that run had the WebAssembly files that go to users. The kernel module comes out a few bytes different on another
-#     machine (measured 2027-01-01 on three modules), so its release has to be older than the run, which else built one
-#     itself (kernel-module.yml). The sketch solver's file comes out the same: the run's own is compared with the one in
-#     kernel/build/sketch.
+# The checks leave such a note with their run once all of them passed, as the artifact `tested`. passed=true says that the
+# newest docs-check run of the pull request's last commit passed, and that its note is the one of this commit here, to the
+# byte. So it does not matter which branch that run was for, what main had then, or where its kernel module came from.
 # Whatever can't be read counts as not passed: then the checks run.
 #
-# Needs git with the commit's parent there (fetch-depth: 2), the sketch solver's file (scripts/kernel/sketch-file.sh), and gh
-# with GH_REPO. Exit 0 answered · 2 usage · 3 environment.
+# Needs git with the commit, kernel/build/module and kernel/build/sketch, and gh with GH_REPO. NUOCAD_CHECKED_WAIT is for the
+# tests: the seconds between two looks for the pull request. Exit 0 answered · 2 usage · 3 environment, or no note to print.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/errors.sh
 . "$HERE/lib/errors.sh"
-USAGE="usage: scripts/checked-already.sh <40-char commit sha>"
-case "${1:-}" in -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+USAGE="usage: scripts/checked-already.sh <40-char commit sha> | --note <commit>"
+cd "$HERE/.."
+
+note() { # the commit
+  local tree f
+  tree=$(git rev-parse -q --verify "$1^{tree}") || { echo "git has no commit $1" >&2; return 1; }
+  echo "files $tree"
+  for f in kernel/build/module/nuocad-kernel.js kernel/build/module/nuocad-kernel.wasm kernel/build/sketch/nuocad-sketch.wasm; do
+    [ -s "$f" ] || { echo "$f is missing" >&2; return 1; }
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f"; else shasum -a 256 "$f"; fi || return 1
+  done
+}
+
+case "${1:-}" in
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --note) [ $# -eq 2 ] || usage_fail "$USAGE"; note "$2" || exit 3; exit 0 ;;
+esac
 [ $# -eq 1 ] || usage_fail "$USAGE"
 SHA=$1
 printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a full commit sha: $SHA"
 need_tool gh "brew install gh"
 REPO=${GH_REPO:-ungerik/NuoCAD}
-cd "$HERE/.."
 
 no() { echo "the checks have to run: $1" >&2; echo "passed=false"; exit 0; }
 ask() { gh api "$@" 2>/dev/null; }
 
-TREE=$(git rev-parse -q --verify "$SHA^{tree}") || no "git has no commit $SHA"
-BEFORE=$(git rev-parse -q --verify "$SHA^1^{commit}") || no "git has not the parent of $SHA"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+note "$SHA" > "$TMP/here.txt" || no "what they would run on here is not known"
 
 # GitHub may know a moment late which pull request made the commit.
 PULL=
@@ -46,25 +57,14 @@ done
 [ "$(printf '%s' "$PULL" | grep -c .)" = 1 ] || no "not one merged pull request made $SHA"
 NUMBER=${PULL% *} HEAD=${PULL#* }
 
-[ "$(ask "repos/$REPO/git/commits/$HEAD" --jq .tree.sha)" = "$TREE" ] || no "#$NUMBER's last commit $HEAD has other files than $SHA"
-[ "$(ask "repos/$REPO/compare/$BEFORE...$HEAD" --jq .behind_by)" = 0 ] || no "#$NUMBER's last commit $HEAD lacks commits that main had"
-
 RUN=$(ask "repos/$REPO/actions/workflows/docs-check.yml/runs?head_sha=$HEAD&event=pull_request&per_page=50" \
-  --jq '[.workflow_runs[]] | sort_by(.run_number) | last | select(. != null) | "\(.conclusion) \(.created_at) \(.id) \(.html_url)"') || RUN=
+  --jq '[.workflow_runs[]] | sort_by(.run_number) | last | select(. != null) | "\(.conclusion) \(.id) \(.html_url)"') || RUN=
 [ -n "$RUN" ] || no "no docs-check run of $HEAD was found"
-read -r CONCLUSION STARTED ID URL <<<"$RUN"
+read -r CONCLUSION ID URL <<<"$RUN"
 [ "$CONCLUSION" = success ] || no "the docs-check run of $HEAD did not pass ($CONCLUSION): $URL"
-
-KERNEL=kernel-$("$HERE/kernel/module-id.sh")
-AT=$(ask "repos/$REPO/releases/tags/$KERNEL" --jq .published_at) || AT=
-[ -n "$AT" ] || no "$KERNEL is not published"
-# Both as GitHub writes them, 2027-01-01T14:02:28Z, so the order of the texts is the order in time.
-[[ "$AT" < "$STARTED" ]] || no "$KERNEL was published after the checks of #$NUMBER started, which ran on another build of it: $URL"
-
-"$HERE/kernel/sketch-file.sh" --check 2>/dev/null || no "kernel/build/sketch has not the sketch solver's file of these sources"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-gh run download "$ID" --repo "$REPO" --name sketch-solver --dir "$TMP" >/dev/null 2>&1 || no "the sketch solver's file of the run can't be read: $URL"
-cmp -s "$TMP/nuocad-sketch.wasm" kernel/build/sketch/nuocad-sketch.wasm || no "the checks of #$NUMBER ran on another file of the sketch solver: $URL"
+gh run download "$ID" --repo "$REPO" --name tested --dir "$TMP" >/dev/null 2>&1 && [ -s "$TMP/tested.txt" ] || no "the note of what the run tested can't be read: $URL"
+cmp -s "$TMP/tested.txt" "$TMP/here.txt" || no "the checks of #$NUMBER ran on something else ($URL):
+$(diff "$TMP/tested.txt" "$TMP/here.txt" || true)"
 
 echo "the checks passed already for these files, on #$NUMBER: $URL" >&2
 echo "passed=true"
