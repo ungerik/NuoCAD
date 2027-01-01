@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: a merge is online sooner (2027-01-01)
+## v0.24.1 (2027-01-01): a merge is online sooner
 
 This is no port iteration, so it names no solidcraft commit. NuoCAD itself does not change.
 
