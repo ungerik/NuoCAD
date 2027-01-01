@@ -104903,7 +104903,7 @@
       ],
       "rejectedModes": [
         "components and placements (component.paste_new, occurrence.copy)",
-        "`translate` of a step that stands by itself at a place, other than a sketch, a basic solid or a hole"
+        "`translate` of a step that stands by itself at a place, other than a sketch, a basic solid or a hole, and of a sketch with 3D curves"
       ],
       "dependencies": [],
       "paramsSchema": {

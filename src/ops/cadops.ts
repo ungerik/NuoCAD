@@ -5756,6 +5756,10 @@ export class DesignOps implements CadOps {
     const decided = this.movedSketch(s);
     return decided === s.decided ? s : { ...s, decided: decided! };
   }
+  /** The answered steps, each sketch where it stands now: what a recipe copies, read from here or carried elsewhere. */
+  private standingAnswers(): ReadonlyMap<string, FoldedStep> {
+    return new Map([...this.answeredSteps(this.rawFolded ?? this.folded)].map(([k, v]) => [k, this.standing(v)]));
+  }
 
   /** component.move_features with `to_parts` (upstream component_sketches_to_parts.rs to_parts): each sketch on a flat face
    *  of a part's body goes to that part, as one undo step. */
@@ -6444,7 +6448,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { stored: () => this.rawFolded ?? this.folded, answered: () => this.answeredSteps(this.rawFolded ?? this.folded), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { stored: () => this.rawFolded ?? this.folded, answered: () => this.standingAnswers(), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6559,7 +6563,7 @@ export class DesignOps implements CadOps {
       now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
       stored: () => this.rawFolded ?? this.folded,
       head: () => (this.draft?.log ?? this.log).head,
-      answered: () => this.answeredSteps(this.rawFolded ?? this.folded),
+      answered: () => this.standingAnswers(),
       revision: () => this.log.revision,
       entries: () => (this.draft?.log ?? this.log).all(),
       path: () => (this.draft?.log ?? this.log).path(),
@@ -6912,7 +6916,7 @@ export class DesignOps implements CadOps {
         case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
         case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
         case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
-        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: new Map([...this.answeredSteps(this.rawFolded ?? this.folded)].map(([k, v]) => [k, this.standing(v)])) }), params as unknown as PasteParams, meta);
+        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: this.standingAnswers() }), params as unknown as PasteParams, meta);
         case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
         case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
         case CONVERT_BLEND_COMMAND: return convertBlends(this.agentHost(), params as unknown as Parameters<typeof convertBlends>[1], meta);

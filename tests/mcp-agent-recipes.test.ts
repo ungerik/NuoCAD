@@ -276,7 +276,7 @@ it.each([["along the face's normal", [0, 0, 50], true], ["along the face", [40, 
   const r = await a.run("timeline.paste", { features, translate });
   const box = async () => (await a.measure(r["bodies"]["Pin"]))["bbox"], now = await box();
   for (const k of [0, 1, 2]) expectClose(now.min[k], was.min[k] + translate[k]!, 1e-9);
-  expect(JSON.stringify(r["warnings"] ?? []).includes("does not follow the face")).toBe(!follows);
+  expect(JSON.stringify(r["warnings"] ?? []).includes("does not follow the face or plane")).toBe(!follows);
   // The copied cube grows: a copy that follows the face goes up with it, and one that cannot stays, as the reply said.
   const cube = r["features"].find((f: Said) => f["from"] === features[0]).feature;
   await a.run("timeline.edit", { edits: [{ feature: cube, set: { height: 30 } }] });
@@ -323,6 +323,9 @@ it.each(["the part it is drawn on", "a third component"])("copies a sketch that 
     const r = await a.run("timeline.paste", { features: [sketch], translate, component });
     await same(r["features"][0].feature, translate);
   }
+  // As a recipe it goes to the same place.
+  const script = (await a.read("timeline.export_script", { features: [sketch] }))["recipe"];
+  await same((await a.run("timeline.paste", { recipe: script, component: home }))["features"][0].feature, [0, 0, 0]);
 });
 it("copies features of several components, each from where its own component stands", async () => {
   const { a, cube, block } = await apart(), corner = { Cube: [0, 50, 0], Block: [100, 50, 0] };
@@ -335,6 +338,50 @@ it("copies features of several components, each from where its own component sta
     const now = (await a.measure(r["bodies"][name]))["bbox"];
     for (const k of [0, 1, 2]) expectClose(now.min[k], corner[name][k]!, 1e-9);
   }
+});
+
+it("takes the places and directions among a feature's values along", async () => {
+  const a = agentClient();
+  const outline = async (plane: unknown, name: string) => {
+    const s = (await a.run("sketch.create", { plane, name }))["feature"] as string;
+    await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [6, 4] });
+    await a.run("sketch.finish", {});
+    return s;
+  };
+  // Up to a point: 7 mm, also 20 mm higher.
+  const low = await outline("XY", "Low"), post = (await a.run("solid.extrude", { sketch: low, to: { point: [50, 50, 7] }, name: "Post" }))["feature"];
+  const up = await a.run("timeline.paste", { features: [low, post], translate: [0, 0, 20] }), box = (await a.measure(up["bodies"]["Post"]))["bbox"];
+  expectClose([box.min[2], box.max[2]], [20, 27], 1e-9);
+  // A row along X of a part that is turned a quarter runs along the design's Y, and so does its copy in the design.
+  const part = (await a.run("component.create", { name: "Turned", activate: true }))["component"] as string;
+  const foot = await outline("XY", "Foot"), peg = (await a.run("solid.extrude", { sketch: foot, distance: 3, name: "Peg" }))["feature"];
+  const row = (await a.run("solid.pattern.rectangular", { bodies: ["Peg"], dir1: [1, 0, 0], count1: 3, spacing1: 10 }))["feature"];
+  const cut = (await a.run("solid.vertex_chamfer", { vertices: [{ step: peg, role: "side:l1|side:l2|top" }], distance: 1, distance2: 2, distance3: 2.5 }))["feature"];
+  await a.run("component.activate", { component: "root" });
+  const o = (await a.read("component.list"))["components"].find((c: Said) => c["id"] === part)["occurrences"][0]["id"] as string;
+  await a.run("occurrence.ground", { occurrence: o, grounded: false });
+  await a.run("occurrence.move", { occurrence: o, axis: [0, 0, 1], angle: 90, origin: [0, 0, 0] });
+  const r = await a.run("timeline.paste", { features: [foot, peg, row], component: "root" }), rows = (await a.read("component.properties", { component: "root" }))["bodies"] as Said[];
+  const along = (names: string[]) => rows.filter((b) => names.includes(b["name"])).map((b) => b["bbox"].min[1] as number).sort((x, y) => x - y);
+  expectClose(along(["Peg", "Peg (2)", "Peg (3)"]), [0, 10, 20], 1e-9);
+  expectClose(along(Object.values(r["bodies"])), [0, 10, 20], 1e-9);
+  // Distances go to edges by the way these run: turned, they would change places.
+  expect((await a.refused("timeline.paste", { features: [foot, peg, cut], component: "root" }))["context"]).toMatchObject({ pointer: "/translate", step: cut });
+});
+
+it("does not shift a sketch with curves in space, and says what a shifted one no longer follows", async () => {
+  const a = agentClient();
+  await a.run("construct.plane.offset", { base: "XY", offset: 5, name: "High" });
+  const flat = (await a.run("sketch.create", { plane: "High", name: "Flat" }))["feature"];
+  await a.run("sketch.circle.center", { center: [0, 0], radius: 3 });
+  await a.run("sketch.finish", {});
+  expect((await a.run("timeline.paste", { features: [flat], translate: [20, 0, 0] }))["warnings"]).toEqual([expect.stringMatching(/copy of Flat .* does not follow the face or plane/)]);
+  const wire = (await a.run("sketch.create", { plane: "XY", name: "Wire" }))["feature"];
+  await a.run("sketch.options", { sketch_3d: true });
+  await a.run("sketch.line3d", { points: [[0, 0, 0], [10, 0, 5]] });
+  await a.run("sketch.finish", {});
+  expect((await a.refused("timeline.paste", { features: [wire], translate: [20, 0, 0] }))["context"]).toMatchObject({ pointer: "/translate", step: wire });
+  await a.run("timeline.paste", { features: [wire] });
 });
 
 it("shifts a cut corner with the body it is on", async () => {

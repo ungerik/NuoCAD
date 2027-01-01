@@ -7,7 +7,7 @@
 // The steps are copied as component.break_link copies them (historyCopy.ts): each keeps what it decided when it landed, so
 // curve ids, picked faces and targets mean in the copy what they meant in the original.
 
-import { invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
+import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
 import { dist3 } from "../../geom/vec3.js";
 import type { Vec3 } from "../../kernel/types.js";
 import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
@@ -27,6 +27,7 @@ import { isPrimitive, placeKey } from "../primitives.js";
 import { namesBody } from "../replay.js";
 import { makerStep, PLACE_MARK } from "../roles.js";
 import { faceFrame, parseFacePlane } from "../sketchplane.js";
+import { wiresOf } from "../../sketch/wire.js";
 import { featureByKey, featuresOf, groupOf, usedBy, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
 import { harmOf, harmRefused, impactOf, type Side } from "./impact.js";
@@ -150,6 +151,42 @@ export interface PasteParams {
 /** The steps whose values name no place of the world: they go where the sketches and bodies they name go. */
 export const FOLLOWS = /^(solid\.(extrude|fillet|chamfer|vertex_chamfer|offset_face|combine|shell|pipe|sweep|loft|emboss|engrave|rib|web|remove|thread|pattern\.rectangular|pattern\.path)|surface\.(thicken|extrude|loft|sweep|stitch|unstitch|offset|patch|extend|reverse_normal|fillet|chamfer|blend)|sketch\..*)$/;
 
+/** Among them, the values that name a place of the world or a way through it all the same: they are taken along. */
+const PLACES: Readonly<Record<string, readonly string[]>> = {
+  "solid.extrude": ["to", "to.point"], "solid.thread": ["from"], "surface.patch": ["points.*"], "surface.extend": ["up_to.origin"],
+  "surface.blend": ["seam.*"], "surface.fillet": ["a.point", "b.point"], "surface.chamfer": ["a.point", "b.point"],
+};
+const WAYS: Readonly<Record<string, readonly string[]>> = {
+  "solid.pattern.rectangular": ["dir1", "dir2"], "solid.sweep": ["orientation", "orientation.direction"], "surface.sweep": ["orientation"],
+  "solid.rib": ["pull"], "solid.web": ["pull"], "surface.extend": ["up_to.normal"],
+};
+const AXES: Readonly<Record<string, Vec3>> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
+
+/** A point or a direction among a step's values, as [x, y, z] or {x, y, z}; null for anything else. */
+function vectorOf(v: unknown): Vec3 | null {
+  const q = Array.isArray(v) ? v : v !== null && typeof v === "object" && "x" in v ? [v.x, (v as { y?: unknown }).y, (v as { z?: unknown }).z] : null;
+  return q?.length === 3 && q.every((x) => typeof x === "number") ? (q as unknown as Vec3) : null;
+}
+/** `v` with what stands at `path` ("a.b", `*` every item) put through `to`. */
+function changedAt(v: unknown, path: readonly string[], to: (x: unknown) => unknown): unknown {
+  if (!path.length) return to(v);
+  if (v === null || typeof v !== "object") return v;
+  const [key, ...rest] = path as [string, ...string[]];
+  if (Array.isArray(v)) return key === "*" ? v.map((x) => changedAt(x, rest, to)) : v;
+  return Object.hasOwn(v, key) ? { ...v, [key]: changedAt((v as Record<string, unknown>)[key], rest, to) } : v;
+}
+/** A following step's own places and ways taken along `by`; null where they cannot be. `turned`: `by` is no mere shift. */
+function carriedValues(command: string, params: Record<string, unknown>, by: Mat34, turned: boolean): Record<string, unknown> | null {
+  // Its distances go to the edges by the way these run in the world.
+  if (turned && command === "solid.vertex_chamfer" && (params["distance2"] !== undefined || params["distance3"] !== undefined)) return null;
+  // One of the origin's planes stays where it is.
+  if (command === "surface.extend" && ["XY", "XZ", "YZ"].includes(params["up_to"] as string)) return null;
+  let out: unknown = params;
+  for (const at of PLACES[command] ?? []) out = changedAt(out, at.split("."), (v) => { const q = vectorOf(v); return q ? applyPoint(by, q) : v; });
+  if (turned) for (const at of WAYS[command] ?? []) out = changedAt(out, at.split("."), (v) => { const q = vectorOf(v) ?? (typeof v === "string" ? AXES[v] : undefined); return q ? applyDir(by, q) : v; });
+  return out as Record<string, unknown>;
+}
+
 /** Lands the steps of a recipe under ids of their own, checks that each builds, and says what became of it. */
 export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, meta: Meta): Result<OpResult> {
   const id = "timeline.paste", before = h.now(), { state, folded } = before;
@@ -257,7 +294,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const fallback: string[] = [], loose: string[] = [], holes: { step: string; position: unknown }[] = [];
     for (const s of recipe.steps) {
       const c = copiedStep({ stepId: s.step, command: s.command, params: s.params, intent: s.intent ?? meta.intent, ...(s.decided ? { decided: s.decided as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(s.local !== undefined ? { local: s.local } : {}) }, ROOT_COMPONENT, map);
-      const params: Record<string, unknown> = { ...c.params };
+      let params: Record<string, unknown> = { ...c.params };
       if ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof params["name"] === "string") params["name"] = ownName(params["name"]);
       let decided = c.decided;
       const from = homeOf(s.step), by = shiftFrom(from);
@@ -266,13 +303,15 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         const moved = (v: unknown): unknown => (Array.isArray(v) ? v.map((x, k) => (typeof x === "number" ? x + d[k]! : `(${String(x)}) + (${d[k]!} mm)`)) : v);
         const sketch = s.command === "sketch.create" ? state.sketches.get(s.step) : undefined;
         const links = s.command.startsWith("sketch.") && firstNamed([params, decided], outside) !== undefined;
-        if (s.command === "sketch.create" && sketch && here.has(s.step)) {
+        // 3D curves are in the component's coordinates, whatever the sketch's plane.
+        if (sketch && wiresOf(sketch.model).length) fallback.push(s.step);
+        else if (s.command === "sketch.create" && sketch && here.has(s.step)) {
           // On a face that is copied with it the copy follows that, where the face gives it the very place it is to have: the
           // origin of a face's sketch is below the design's, so a shift along the face would leave the curves behind.
           const f = placeFrame(by, sketch.frame), face = parseFacePlane(s.params["plane"]), there = faceFrame(f.origin, f.normal);
           const held = face !== null && own.has(face.step) && from === target && firstNamed([params, decided], outside) === undefined && [[there.origin, f.origin], [there.xDir, f.xDir], [there.yDir, f.yDir]].every(([a, b]) => dist3(a!, b!) < 1e-9);
           if (!held) {
-            if (face) loose.push(featuresOf(state, folded).find((x) => x.id === s.step)?.name ?? s.step);
+            if (face || firstNamed([s.params["plane"]], new Set(here.keys())) !== undefined) loose.push(featuresOf(state, folded).find((x) => x.id === s.step)?.name ?? s.step);
             params["plane"] = { origin: f.origin, x_dir: f.xDir, y_dir: f.yDir };
             delete params["flip"], delete params["project_edges"];
             decided = undefined;
@@ -282,6 +321,11 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           params[key] = moved(params[key] ?? [0, 0, 0]);
         } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, position: moved(params["position"]) });
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d") fallback.push(s.step);
+        else {
+          const carried = carriedValues(s.command, params, by, !shift);
+          if (carried) params = carried;
+          else fallback.push(s.step);
+        }
       }
       entries.push({ kind: "op", stepId: c.stepId, command: c.command, params: json(params), ...(target !== ROOT_COMPONENT ? { component: target } : {}), ...(decided ? { decided } : {}), ...(c.owner !== undefined ? { owner: c.owner } : {}), ...(c.local !== undefined ? { local: c.local } : {}), ...at(c.intent) } as Entry);
     }
@@ -310,7 +354,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const impact = impactOf(before, after, h.replayer());
     if (harmOf(impact)) return fail(withContext(disabled(id, "the copies break something of the design", "another place for them"), { impact }));
     const reply = h.reply(meta, state, minted[0] ?? "");
-    const warnings = [...(reply.warnings ?? []), ...loose.map((name) => `the copy of ${name} stands at a place of its own and does not follow the face it was drawn on: a shift along the face cannot be kept on it. After a change of that face move it with sketch.create's \`plane\` (timeline.edit)`)];
+    const warnings = [...(reply.warnings ?? []), ...loose.map((name) => `the copy of ${name} stands at a place of its own and does not follow the face or plane it was drawn on. After a change of that, move it with sketch.create's \`plane\` (timeline.edit)`)];
     return ok({
       ...reply,
       ...(warnings.length ? { warnings } : {}),
