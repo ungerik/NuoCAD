@@ -62,36 +62,61 @@ function renamed(value: unknown, called: ReadonlyMap<string, string>): unknown {
   return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamed(v, called)])) : value;
 }
 
-/** The `entries` of a design and the design `files` they read, without any record of where a linked file lies (the param
- *  `link` of a step or an amend), in the files linked in those files too: what goes to somebody else says nothing of the
- *  folders it came from. `done`: the files seen so far. */
-export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly [string, Uint8Array]>, done = new Map<string, Uint8Array>()): { entries: T[]; files: Map<string, Uint8Array> } {
-  const called = new Map<string, string>(), places = new Set<string>(), out = new Map<string, Uint8Array>();
+/** What an entry holds, in a log's record or alone. */
+const entryOf = (e: unknown): unknown => (isRecord(e) && isRecord(e["entry"]) ? e["entry"] : e);
+
+/** The record of where the file lies that an entry (a step or an amend) links, or null. */
+function linkOf(at: unknown): Record<string, unknown> | null {
+  const link = isRecord(at) && isRecord(at["params"]) ? at["params"]["link"] : null;
+  return isRecord(link) && typeof link["file"] === "string" ? link : null;
+}
+
+/** The log of a design file as its first line and its records. A last line that was cut off is none, as to any reader of it. */
+function recordsOf(log: string): { head: string; records: unknown[]; cut: boolean } {
+  const [head, ...lines] = log.split("\n").filter((l) => l.trim());
+  const records = lines.flatMap((l): unknown[] => { try { return [JSON.parse(l)]; } catch { return []; } });
+  return { head: head ?? "", records, cut: records.length < lines.length };
+}
+
+const designIn = (name: string, bytes: Uint8Array) => { const read = name.endsWith(".nuocad") ? readDesignFile(bytes) : null; return read?.ok ? read.project : null; };
+
+/** Where the files lie that the `entries` of a design link, and those the design `files` in it do. */
+export function placesIn(entries: readonly unknown[], files: Iterable<readonly [string, Uint8Array]>, seen = new Set<string>()): Set<string> {
+  const out = new Set<string>();
+  for (const e of entries) for (const v of Object.values(linkOf(entryOf(e)) ?? {})) if (typeof v === "string" && baseName(v) !== v) out.add(v);
+  for (const [name, bytes] of files) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const project = designIn(name, bytes);
+    if (project) for (const p of placesIn(recordsOf(project.log).records, Object.entries(assetsOf(project)), seen)) out.add(p);
+  }
+  return out;
+}
+
+/** The `entries` of a design and the design `files` they read, without any record of where a linked file lies, in the files
+ *  linked in those files too: what goes to somebody else says nothing of the folders it came from. What an entry says it was
+ *  done for names only the file of each of the `places` (placesIn). `done`: the files seen so far. */
+export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly [string, Uint8Array]>, places: ReadonlySet<string>, done = new Map<string, readonly [string, Uint8Array]>()): { entries: T[]; files: Map<string, Uint8Array> } {
+  const called = new Map<string, string>(), out = new Map<string, Uint8Array>();
   for (const [name, bytes] of files) {
     let now = done.get(name);
     if (!now) {
-      const read = name.endsWith(".nuocad") ? readDesignFile(bytes) : null;
-      now = bytes;
-      if (read?.ok) {
-        // A last line that was cut off is none to a reader of the file either.
-        const [head, ...lines] = read.project.log.split("\n").filter((l) => l.trim()), said = lines.flatMap((l): unknown[] => { try { return [JSON.parse(l)]; } catch { return []; } });
-        const inner = withoutPaths(said, Object.entries(assetsOf(read.project)), done);
-        if (said.length < lines.length || JSON.stringify(inner.entries) !== JSON.stringify(said)) now = writeProject({ ...newProject([head, ...inner.entries.map((e) => JSON.stringify(e)), ""].join("\n")), files: inner.files });
+      now = [name, bytes];
+      const project = designIn(name, bytes);
+      if (project) {
+        const { head, records, cut } = recordsOf(project.log), held = assetsOf(project), inner = withoutPaths(records, Object.entries(held), places, done);
+        if (cut || [...inner.files.keys()].some((k) => !(k in held)) || JSON.stringify(inner.entries) !== JSON.stringify(records)) {
+          const clean = writeProject({ ...newProject([head, ...inner.entries.map((e) => JSON.stringify(e)), ""].join("\n")), files: inner.files });
+          now = [assetName(clean, "nuocad"), clean];
+        }
       }
       done.set(name, now);
     }
-    const as = now === bytes ? name : assetName(now, "nuocad");
-    if (as !== name) called.set(name, as);
-    out.set(as, now);
+    if (now[0] !== name) called.set(name, now[0]);
+    out.set(...now);
   }
-  const entryOf = (e: unknown): unknown => (isRecord(e) && isRecord(e["entry"]) ? e["entry"] : e);
-  const linkOf = (at: unknown): Record<string, unknown> | null => {
-    const link = isRecord(at) && isRecord(at["params"]) ? at["params"]["link"] : null;
-    return isRecord(link) && typeof link["file"] === "string" ? link : null;
-  };
-  for (const e of entries) for (const v of Object.values(linkOf(entryOf(e)) ?? {})) if (typeof v === "string" && baseName(v) !== v) places.add(v);
-  // What an entry says it was done for can name the file too, a longer path before one it holds.
-  const long = [...places].sort((a, b) => b.length - a.length), told = (text: string) => long.reduce((t, p) => t.replaceAll(p, baseName(p)), text);
+  // A longer path before one it holds.
+  const long = [...places].sort((a, b) => b.length - a.length), told = (text: string) => long.reduce((t, p) => t.replaceAll(p, () => baseName(p)), text);
   const clean = (e: T): T => {
     const at = entryOf(e);
     if (!isRecord(at)) return e;

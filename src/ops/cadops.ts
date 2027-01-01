@@ -131,7 +131,7 @@ import type { FaceMatch } from "./linkMatch.js";
 import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/file.insert_step.js";
 import { DESIGN_ASSET, meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../project/container.js";
-import { withoutPaths } from "../project/content.js";
+import { placesIn, withoutPaths } from "../project/content.js";
 import { designFingerprint } from "./exportStamp.js";
 import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody, localOfComponent, localOfPlacement, placeInDesign, TOO_DEEP, type DesignFileRead, type LinkedDesign, type LinkValues } from "./linkedDesign.js";
 import { linkedDesignOf } from "./linkedRead.js";
@@ -8910,7 +8910,7 @@ export class DesignOps implements CadOps {
       if (!made.ok) return made;
       const { entries: own, files: read, whole, ...said } = { whole: false, ...made.value };
       // A linked design that stays a file says nothing of where the files it links lie.
-      const { entries, files: clean } = withoutPaths(own, read.hold(read.names())), files = new AssetStore();
+      const { entries, files: clean } = withoutPaths(own, read.hold(read.names()), placesIn(this.entries(), this.assets.hold(this.assets.names()))), files = new AssetStore();
       files.load(clean);
       if (whole) notices.push("the features of deleted components are in the package too, unseen, as others were suppressed, moved or changed together with them; keep_history: false leaves every feature out");
       const alone = DesignOps.fromEntries(this.kernel, this.solver, entries, { replayer: this.replayer.fork(), assets: files, now: this.now, random: this.random });

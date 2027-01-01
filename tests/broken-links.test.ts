@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { AssetStore } from "../src/ops/assets.js";
 import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { withoutPaths } from "../src/project/content.js";
+import { placesIn, withoutPaths } from "../src/project/content.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
 import { fromBase64 } from "../src/util/base64.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -195,6 +195,9 @@ describe("a linked design beside a deleted one with the same names", () => {
 });
 
 describe("a package", () => {
+  /** The logs of a design file and of every design file in it. */
+  const inside = (bytes: Uint8Array): string => { const r = readDesignFile(bytes); return r.ok ? r.project.log + Object.values(assetsOf(r.project)).map(inside).join("") : ""; };
+
   it("says nothing of the folders linked files lie in, in linked designs either", () => {
     const rod = design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 10]); }), frame = design();
     insert(frame, rod, { link: { file: "/home/me/secret/rod.nuocad" } });
@@ -213,16 +216,37 @@ describe("a package", () => {
 
   it("says nothing of it in what a relink was done for", () => {
     const middle = design(), at = insert(middle, design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 10]); }), { structure: true });
-    const path = must(middle.addAsset(fileOf(design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 12]); })))).asset, file = "/home/me/secret/rod.nuocad";
+    const path = must(middle.addAsset(fileOf(design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 12]); })))).asset, file = "/home/me/secret/rod$&.nuocad";
     must(middle.execute("component.apply_link_update", { updates: [{ step: at.feature, path, link: { file } }] }, meta(middle, `Relink Arm to ${file}`)));
     const ops = design();
     insert(ops, middle, { name: "Frame", structure: true });
     const rod = [...(ops as any).state.bodies.values()][0];
     run(ops, "appearance.assign", { faces: [{ step: rod.step, role: (ops as any).state.parts.get(rod.step)[0].topology.faces[0].role }], color: "#ff0000" });
-    const inside = (bytes: Uint8Array): string => { const r = readDesignFile(bytes); return r.ok ? r.project.log + Object.values(assetsOf(r.project)).map(inside).join("") : ""; };
     const text = inside(fileOf(packed(ops)));
-    expect(text).toContain("Relink Arm to rod.nuocad");
+    expect(text).toContain("Relink Arm to rod$&.nuocad");
     expect(text).not.toContain("secret");
+  });
+
+  it("says nothing of it in what an insert was done for, nor in a file that is only kept in a linked one", () => {
+    const rod = design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 10]); }), file = "/home/me/secret/rod.nuocad", ops = design();
+    must(ops.execute("component.insert_design", { path: must(ops.addAsset(fileOf(rod))).asset, link: { file } }, meta(ops, `Insert ${file}`)));
+    expect(inside(fileOf(packed(ops)))).not.toContain("secret");
+    const middle = design((d) => { box(d, "Plate", [0, 0, 0], [5, 5, 5]); }), held = must(middle.addAsset(fileOf(ops))).asset;
+    const bytes = writeProject({ ...newProject(serializeLog(middle.entries(), "2027-01-01T00:00:00.000Z")), files: middle.assets.pick([held]) });
+    const { files } = withoutPaths([], [["assets/m.nuocad", bytes]], placesIn([], [["assets/m.nuocad", bytes]]));
+    expect(inside(bytes)).toContain("secret");
+    expect(inside([...files.values()][0]!)).not.toContain("secret");
+  });
+
+  it("opens again with a STEP file in a linked design", () => {
+    const middle = design(), path = must(middle.addAsset(new Uint8Array(readFileSync("tests/fixtures/step/cylinder_twice.step")))).asset;
+    run(middle, "file.insert_step", { path, name: "Pins", flatten: true });
+    for (const p of [{}, { structure: true }]) {
+      const ops = design();
+      insert(ops, middle, { name: "Frame", ...p });
+      expect(looks(packed(ops)).length).toBe(2);
+      expect(volumes(packed(ops))).toEqual(volumes(ops));
+    }
   });
 
   it("keeps properties that only look like a link", () => {
@@ -239,7 +263,8 @@ describe("a package", () => {
       const outer = design(), name = must(outer.addAsset(bytes)).asset, log = serializeLog(design((d) => { box(d, "B", [0, 0, 0], [1, 1, 1]); }).entries(), "2027-01-01T00:00:00.000Z");
       bytes = writeProject({ ...newProject(`${log.trimEnd()}\n{"index":`), files: outer.assets.pick([name]) });
     }
-    const { entries, files } = withoutPaths([entry({ file: "/home/me/secret/a.nuocad" })], [["assets/x", new Uint8Array()], ["assets/deep.nuocad", bytes]]);
+    const said = [entry({ file: "/home/me/secret/a.nuocad" })], held: [string, Uint8Array][] = [["assets/x", new Uint8Array()], ["assets/deep.nuocad", bytes]];
+    const { entries, files } = withoutPaths(said, held, placesIn(said, held));
     expect(entries).toEqual([{ kind: "op", command: "component.insert_design", params: { path: "assets/x" } }]);
     const texts = (b: Uint8Array): string => { const r = readDesignFile(b); return r.ok ? r.project.log + Object.values(assetsOf(r.project)).map(texts).join("") : ""; };
     expect(texts(bytes)).toContain("secret");
@@ -294,6 +319,14 @@ describe("a suppressed feature in a deleted component and a body outside", () =>
     expect(volumes(ops)).toEqual([bored(1)]);
     run(ops, "timeline.suppress", { feature: row, suppressed: false });
     expect(volumes(ops)).toEqual([bored(2)]);
+  });
+
+  it("stays where it takes the body out of the design", () => {
+    const { ops, c } = start(), gone = run(ops, "solid.remove", { bodies: ["A"] }).feature!;
+    end(ops, c, gone);
+    expect(volumes(ops)).toEqual([1000]);
+    run(ops, "timeline.suppress", { feature: gone, suppressed: false });
+    expect(volumes(ops)).toEqual([]);
   });
 
   it("goes where it only copied the body", () => {

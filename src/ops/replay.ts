@@ -11216,10 +11216,11 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component])), before = { ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(del)) };
   // The bodies the step changes: where it does not say, all it recorded and names, and what the features it repeats change.
   const bodiesChangedBy = (s: FoldedStep, seen: Set<string>): { bodies: string[]; sure: boolean } => {
-    const held = bodiesHeldBy(s.stepId, folded, byId, new Map());
-    if (held) return { bodies: [...held], sure: true };
+    const held = bodiesHeldBy(s.stepId, folded, byId, new Map()), texts = (v: unknown): string[] => [v].flat().filter((m): m is string => typeof m === "string");
+    // One that takes bodies out of the design holds none of them.
+    if (held) return { bodies: [...held, ...(s.command === "solid.remove" ? texts(s.decided?.["bodies"]) : [])], sure: true };
     seen.add(s.stepId);
-    const named = namedReads(s, folded, ctx), texts = (v: unknown): string[] => [v].flat().filter((m): m is string => typeof m === "string");
+    const named = namedReads(s, folded, ctx);
     const own = ["targets", "target", "bodies"].flatMap((k) => texts(s.decided?.[k]));
     const steps = [...named.steps, ...(featureIds(s.command, s.params) ?? []), ...texts(s.params["features"])];
     return { bodies: [...own, ...named.makers, ...steps, ...steps.flatMap((id) => { const x = seen.has(id) ? undefined : byId.get(id); return x ? bodiesChangedBy(x, seen).bodies : []; })], sure: false };
