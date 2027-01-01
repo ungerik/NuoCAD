@@ -289,7 +289,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  change twice. Null for one that did not land. */
   const landedBefore = async (ctx: ToolContext, tool: string, args: Record<string, unknown>): Promise<ErrorBase | null> => {
     const op = args["operationId"], done = typeof op === "string" ? await ctx.request({ kind: "operation", operationId: op }) : null;
-    if (done?.kind === "operation" && done.operation.status === "committed") return { code: "Conflict", what: `${tool}: a call with operationId ${JSON.stringify(op)} landed already, at revision ${done.operation.revision}, and a file this one names is gone or says something else since`, recovery: `${nameOf("get_operation")} says what landed with it: if that is this call, nothing is left to send; another call takes a fresh operationId`, sideEffects: "none", context: { pointer: "/operationId", revision: done.operation.revision } };
+    if (done?.kind === "operation" && done.operation.status === "committed") return { code: "Conflict", what: `${tool}: a call with operationId ${JSON.stringify(op)} landed already, at revision ${done.operation.revision}, and a file this one names is gone or says something else since`, recovery: `${nameOf("get_operation")} says what landed with it, and ${nameOf("get_history")} the change at that revision: if that is this call, nothing is left to send; another call takes a fresh operationId`, sideEffects: "none", context: { pointer: "/operationId", revision: done.operation.revision } };
     return null;
   };
   /** Why the files a call read (`held`, what each holds) are not those it was decided on, or null. */

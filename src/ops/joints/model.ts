@@ -124,14 +124,15 @@ export function statusOf(s: JointScene, n: JointNow, moved?: ReadonlyMap<string,
 /** A joint's values as a call gives and reads them: degrees and mm. */
 export const shown = (kind: JointKind, values: readonly number[]): number[] => values.map((v, i) => { const x = VALUES[kind][i]!.kind === "angle" ? v / DEG : v; return Math.abs(x) < 1e-9 ? 0 : Number(x.toPrecision(12)); });
 
-/** The placements `moved` with the mirrors that go along with them, where they would stand. */
-export function withMirrors(s: JointScene, moved: ReadonlyMap<string, Mat34>): ReadonlyMap<string, Mat34> {
+/** The placements `moved` with the mirrors that go along with them, where they would stand. `least`: how far one has to go to count
+ *  (mm, and what its directions change by). */
+export function withMirrors(s: JointScene, moved: ReadonlyMap<string, Mat34>, least: readonly [number, number] = [1e-7, 1e-10]): ReadonlyMap<string, Mat34> {
   const { state, folded } = s.doc, mirrors = new Map(moved.size ? folded.steps.flatMap((x) => { const m = state.occurrences.has(x.stepId) ? mirrorSpecOf(x.params) : null; return m ? [[x.stepId, m] as const] : []; }) : []);
   if (!mirrors.size) return moved;
   const then = new Map([...state.occurrences].map(([id, o]) => [id, { ...o, transform: moved.get(id) ?? o.transform }])), lost = resolveMirroredPlacements(then, mirrors, middlesOf(state.bodies, (b) => s.doc.replayer.measure(b).bbox)), out = new Map(moved);
   for (const id of mirrors.keys()) {
     const now = then.get(id)!.transform, was = state.occurrences.get(id)!.transform;
-    if (!lost.has(id) && now.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? 1e-7 : 1e-10))) out.set(id, now);
+    if (!lost.has(id) && now.some((v, i) => Math.abs(v - was[i]!) > least[i % 4 === 3 ? 0 : 1])) out.set(id, now);
   }
   return out;
 }

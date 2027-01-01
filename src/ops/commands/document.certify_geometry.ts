@@ -144,18 +144,23 @@ function seamAcross(s: Skin, edge: EdgeRow, a: number, t: Skin, other: EdgeRow, 
   return { gap: judge("gap"), angle: judge("angle") };
 }
 
-/** How far past a side a corner may come out by rounding alone, in mm. No tolerance: past two sides of a sharp corner at once, a
- *  place is farther from the face than from either side. */
+/** How far past a side a corner may come out by rounding alone, in mm. */
 const ROUNDING = 1e-9;
+/** How far the place that the kernel gives as the nearest may be from the nearest one, in mm. */
+const NEAREST = 2e-7;
 
 /** Whether a flat face lies over another one for sure, seen square to that one: that one is a polygon bulging outward all round, and
- *  no corner or arc of the first reaches past a side of it. False where that can't be told so. */
-function within(s: Skin, face: number, t: Skin, from: number, limit: number): boolean {
-  const slack = Math.min(ROUNDING, limit);
+ *  no corner or arc of the first reaches past a side of it but for rounding, and for no more than `left`. False where that can't be
+ *  told so. */
+function within(s: Skin, face: number, t: Skin, from: number, left: number): boolean {
   const a = s.faces[face]!.form, b = t.faces[from]!.form;
   if (a.kind !== "plane" || b.kind !== "plane" || b.loops !== 1) return false;
   const edgesOf = (x: Skin, k: number) => x.edges.filter((e) => e.shape.faces.includes(k)).map((e) => e.shape), mine = edgesOf(s, face), sides = edgesOf(t, from);
   if (sides.length < 3 || sides.some((e) => e.kind !== "line") || mine.some((e) => e.kind !== "line" && !(e.kind === "circle" && e.axis && e.radius != null))) return false;
+  // Past two sides of a sharp corner at once, a place is farther from the face than from either side.
+  const ways = sides.flatMap((e) => [{ at: e.start, way: unit(sub(e.end, e.start)) }, { at: e.end, way: unit(sub(e.start, e.end)) }]);
+  const sharpest = Math.min(...ways.flatMap((a, i) => ways.slice(i + 1).filter((b) => dist3(a.at, b.at) < ROUNDING).map((b) => Math.sqrt(Math.max(0, 1 - dot(a.way, b.way)) / 2))));
+  const slack = Math.min(ROUNDING, left * sharpest);
   const corners = sides.flatMap((e) => [e.start, e.end]), middle = scale(corners.reduce((p, q) => add(p, q)), 1 / corners.length);
   return sides.every((e) => {
     const across = unit(cross(b.normal, sub(e.end, e.start))), inward = dot(across, sub(middle, e.start)) < 0 ? scale(across, -1) : across, far = (p: Vec3) => dot(inward, sub(p, e.start));
@@ -175,8 +180,9 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
   ].flatMap((p) => {
     const q = rp.ask({ op: "faceNearest", body: t.b.body, face: from, at: p.at });
     if (!q) return [];
-    const way = sub(p.at, q.at), out = dot(way, q.normal);
-    return [{ off: Math.abs((out < 0 ? -1 : 1) * len3(way) - distance), at: p.at as Vec3, past: len3(cross(way, q.normal)) > limit }];
+    // How far from the place that lies `distance` out of the nearest one, out and aside.
+    const way = sub(p.at, q.at), out = dot(way, q.normal) - distance, aside = len3(cross(way, q.normal));
+    return [{ off: Math.sqrt(out * out + aside * aside), at: p.at as Vec3, past: aside > limit + NEAREST }];
   });
   return (limit, work) => {
     let all: ReturnType<typeof places> | null = null;
@@ -189,7 +195,7 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
     all ??= places(limit);
     const past = all.filter((x) => x.past), facing = { looked: all.length, past_edges: past.length };
     if (v.outcome === "disproven") return { ...v, facing };
-    if (!past.length) return v.outcome !== "proven" || within(s, face, t, from, limit) ? { ...v, facing } : { ...atSamples(worstOf([{ off: v.lower, at: v.at ?? all[0]?.at ?? [0, 0, 0] }, ...all]), all.length, limit, ""), facing, why: `its distance from the surface \`from\` lies on is proven; that it lies over \`from\` itself was looked at in ${all.length} places. \`past_edges: true\` claims the distance alone` };
+    if (!past.length) return v.outcome !== "proven" || within(s, face, t, from, limit - (v.upper ?? limit)) ? { ...v, facing } : { ...atSamples(worstOf([{ off: v.lower, at: v.at ?? all[0]?.at ?? [0, 0, 0] }, ...all.map((x) => ({ off: x.off - NEAREST, at: x.at }))]), all.length, limit, ""), facing, why: `its distance from the surface \`from\` lies on is proven; that it lies over \`from\` itself was looked at in ${all.length} places. \`past_edges: true\` claims the distance alone` };
     const worst = worstOf(past);
     return { ...v, facing, outcome: "disproven", method: "samples", lower: Math.max(v.lower, worst.off), upper: null, at: worst.at, share: 0, open: [], why: `${past.length} of ${all.length} places looked at lie past the edges of \`from\`, not over it. To hold the face to the surface \`from\` lies on, also past its edges, give \`past_edges: true\`` };
   };

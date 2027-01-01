@@ -229,13 +229,17 @@ describe("component.edit_in_place over files", () => {
     } finally {
       seen.mockRestore();
     }
-    const [computer, pid, turn] = held.split(" ");
+    const [computer, pid, since, turn] = held.split(" ");
     expect([pid, turn?.length]).toEqual([String(process.pid), 36]);
     const aged = new Date(Date.now() - 60_000), next = { ...edit(9), expected_definition: contentOf(file) };
-    write(lock, `${computer} ${process.ppid} another`);
+    write(lock, `${computer} ${process.ppid} 1 another`);
     fs.utimesSync(lock, aged, aged);
     expect((await whole.change("execute", { id: "component.edit_in_place", params: next }))["error"].what).toContain("another program is writing it");
-    write(lock, `${computer} ${pid} another`);
+    // Another thread of this very program, and an earlier program that had its number.
+    write(lock, `${computer} ${pid} ${since} another`);
+    fs.utimesSync(lock, aged, aged);
+    expect((await whole.change("execute", { id: "component.edit_in_place", params: next }))["error"].what).toContain("another program is writing it");
+    write(lock, `${computer} ${pid} ${Number(since) - 100} another`);
     fs.utimesSync(lock, aged, aged);
     await whole.run("component.edit_in_place", next);
     expect(fs.existsSync(lock)).toBe(false);

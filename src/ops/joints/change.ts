@@ -82,7 +82,7 @@ function keepsJoints(s: JointScene, id: string, all: readonly JointNow[], moved:
  *  would go along. */
 function keepsHeld(s: JointScene, id: string, hold: ReadonlySet<string>, moved: ReadonlyMap<string, Mat34>): ErrorBase | null {
   // One that `withMirrors` gives a place of its own goes there, whatever the call said of it.
-  const along = hold.size ? [...withMirrors(s, moved)].filter(([o, m]) => hold.has(o) && m !== moved.get(o)).map(([o]) => o) : [];
+  const along = hold.size ? [...withMirrors(s, moved, [1e-9, 1e-12])].filter(([o, m]) => hold.has(o) && m !== moved.get(o)).map(([o]) => o) : [];
   return along.length ? withContext(disabled(id, `${list(along.map((o) => occurrenceLabel(s.doc, o)))}, which the call says stays, would go along as a mirror of what moves`, "the call without it, or with what it mirrors held too"), { held: along }) : null;
 }
 
@@ -363,7 +363,7 @@ function posed(s: JointScene, id: string, component: string, all: readonly Joint
   }
   if (!r.ok || open.length) {
     const first = states(s, here, start).filter((x) => x.state === "open");
-    return fail(withContext(disabled(id, `the joints of ${componentNameOf(s.doc.state, component)} can't all hold${at.length ? " with the values asked for" : ""} where ${hold.size || start?.size ? "what is given stays" : "the grounded parts are"}: ${open.length ? list(open.map((o) => `${o.name}: ${o.why}`)) : "the parts get stuck on the way to the values"}`, "other values, fewer parts held, wider limits, or one joint less (joint.list says which equations repeat others)"), { open: open.length ? open : first, held: a.heldBy.flatMap((w, k) => (a.m.held[k] && w.occurrence ? [{ occurrence: w.occurrence, name: occurrenceLabel(s.doc, w.occurrence), why: w.why }] : [])) }));
+    return fail(withContext(disabled(id, `the joints of ${componentNameOf(s.doc.state, component)} can't all hold${at.length ? " with the values asked for" : ""} where ${hold.size || start?.size ? "what is given stays" : "the grounded parts are"}: ${open.length ? list(open.map((o) => `${o.name}: ${o.why}`)) : "the parts get stuck on the way to the values"}`, "other values, fewer of them in one call, fewer parts held, wider limits, or one joint less (joint.list says which equations repeat others)"), { open: open.length ? open : first, held: a.heldBy.flatMap((w, k) => (a.m.held[k] && w.occurrence ? [{ occurrence: w.occurrence, name: occurrenceLabel(s.doc, w.occurrence), why: w.why }] : [])) }));
   }
   return ok({ moved, kept });
 }
@@ -544,8 +544,10 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
     if (start.has(o)) return wrong(id, `/placements/${k}/occurrence`, "each placement once", g.occurrence);
     if (!isPlacement(g.transform, 1e-6)) return wrong(id, `/placements/${k}/transform`, "a rigid placement: 12 numbers, a rotation and a translation, row by row", g.transform);
     const why = heldWhy(s.doc, o, hold.value), to = clean(g.transform), was = s.doc.state.occurrences.get(o)!.transform;
-    if (why && to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
-    start.set(o, to);
+    // Given where it stands, but for rounding, a part stays there to the last digit.
+    const there = !to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD));
+    if (why && !there) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
+    start.set(o, there ? was : to);
   }
   const asked = valuesAsked(h, id, p.values, "/values");
   if (!asked.ok) return asked;
@@ -554,7 +556,7 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   if (broken.length) return fail(withContext(disabled(id, `joints of ${called} are broken: ${list(broken.map((b) => `${b.name} (${b.why})`))}`, "joint.create with `joint`, or joint.delete"), { joints: broken }));
   const solved = here.length ? posed(s, id, component, all, new Set([...hold.value, ...start.keys()]), asked.value, start) : ok({ moved: start, kept: [] });
   if (!solved.ok) return solved;
-  const { moved } = solved.value, stand = withMirrors(s, moved), placements = Object.fromEntries(parts.map((o) => [o, [...clean(stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
+  const moved = new Map([...solved.value.moved].filter(([o, m]) => m !== s.doc.state.occurrences.get(o)!.transform)), stand = withMirrors(s, moved), placements = Object.fromEntries(parts.map((o) => [o, [...clean(stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
   const at = new Map(Object.entries(placements)), joints = Object.fromEntries(here.map((n) => { const st = statusOf(s, n, at); return [n.joint.id, "values" in st ? shown(n.kind, st.values) : []]; }));
   // A pose that is not applied may yet be one that breaks something further out: said, since it would be refused later.
   const stays = new Set([...hold.value, ...[...start.keys()].filter((o) => heldWhy(s.doc, o, hold.value) === "mirrored")]);

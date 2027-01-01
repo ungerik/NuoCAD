@@ -245,17 +245,21 @@ export interface Settled {
 export function settled(m: Mechanism, asked: readonly Fixed[] = []): Settled {
   const short = turnedTo(m, asked, () => false);
   if (short.ok || !short.round.length) return short;
-  // Something else may bar the shorter way of some of them. What no joint connects is looked at by itself: the longer way is
-  // tried for one of its angles, then for two together and so on.
-  const chains = chainsOf(m), long = new Set<number>();
-  for (const chain of new Set(short.round.map((k) => chains[asked[k]!.link]!))) {
-    const mine = asked.flatMap((f, k) => (chains[f.link] === chain ? [k] : [])), only = mine.map((k) => asked[k]!);
-    const way = waysOf(mine.filter((k) => short.round.includes(k))).find((w) => turnedTo(m, only, (i) => w.includes(mine[i]!)).ok);
-    if (!way) return short;
-    for (const k of way) long.add(k);
+  // Something else may bar the shorter way of some of them. What no joint connects goes one after the other, each from where the
+  // ones before it left the rest: of its angles the longer way is tried for one, then for two together and so on.
+  const { bodies, links } = chainsOf(m), first = closed(new System(m), m.poses);
+  if (!first) return short;
+  let poses: readonly Mat34[] = first;
+  for (const chain of new Set(asked.map((f) => links[f.link]!))) {
+    // The chain alone, with all else as it stands: what an assembly of many parts would take long for otherwise.
+    const own = m.links.flatMap((_, k) => (links[k] === chain ? [k] : [])), from: Mechanism = chain < 0 ? { ...m, poses } : { ...m, poses, held: bodies.map((b) => b !== chain), links: own.map((k) => m.links[k]!) };
+    const only = asked.filter((f) => links[f.link] === chain).map((f) => (chain < 0 ? f : { ...f, link: own.indexOf(f.link) })), { round } = turnedTo(from, only, () => false);
+    let done: Settled | undefined;
+    for (const way of waysOf(round)) if ((done = turnedTo(from, only, (k) => way.includes(k))).ok) break;
+    if (!done?.ok) return short;
+    poses = done.poses;
   }
-  const r = turnedTo(m, asked, (k) => long.has(k));
-  return r.ok ? r : short;
+  return { poses, ok: true };
 }
 /** Angles of one chain whose longer way is tried in every combination; of more, each alone and all of them together as well. */
 const MOST_WAYS = 4;
@@ -267,11 +271,12 @@ function waysOf(angles: readonly number[]): readonly (readonly number[])[] {
   return [...all, ...rest.map((k) => [k]), ...(rest.length ? [angles] : [])];
 }
 
-/** Per joint, a number for what it is connected to by others over bodies that can move. */
-function chainsOf(m: Mechanism): readonly number[] {
+/** Per body and per joint, a number for the chain it is in: what joints connect over bodies that can move. Of a body that stays -1, and
+ *  of a joint between two of those less than 0. */
+function chainsOf(m: Mechanism): { readonly bodies: readonly number[]; readonly links: readonly number[] } {
   const root = m.held.map((_, k) => k), top = (k: number): number => (root[k] === k ? k : top(root[k]!)), free = (l: Link) => [l.a, l.b].filter((k) => k >= 0 && !m.held[k]);
   for (const l of m.links) { const [a, b] = free(l); if (a !== undefined && b !== undefined) root[top(a)] = top(b); }
-  return m.links.map((l, k) => { const [a] = free(l); return a === undefined ? -1 - k : top(a); });
+  return { bodies: m.held.map((h, k) => (h ? -1 : top(k))), links: m.links.map((l, k) => { const [a] = free(l); return a === undefined ? -1 - k : top(a); }) };
 }
 
 /** `settled` with the angles that nothing limits turned the shorter way, or the longer one where `long` says so of their place in

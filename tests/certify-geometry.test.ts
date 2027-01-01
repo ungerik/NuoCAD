@@ -191,6 +191,18 @@ describe("document.certify_geometry", () => {
     run(ops, "solid.move", { bodies: ["Turned"], axis: [0, 0, 1], angle: 22.5 });
     run(ops, "solid.cylinder", { diameter: 10.0000000016, height: 1, base: [0, 0, 109], name: "Hair" });
     expect(certify(ops, { tolerance_mm: 1e-10, claims: [{ kind: "offset", face: up("Hair"), from: up("Turned"), distance: 0 }] }).all_proven).not.toBe(true);
+    run(ops, "solid.box", { corner: [8e-11, 0, 8e-11], length: 10, width: 10, height: 10, name: "Close" });
+    expect(certify(ops, { tolerance_mm: 1e-10, claims: [{ kind: "offset", face: up("Close"), from: up("A"), distance: 0 }] }).all_proven).not.toBe(true);
+    // The kernel tells the nearest place only so exactly: that disproves nothing.
+    run(ops, "solid.cylinder", { diameter: 10, height: 10, base: [60, 0, 0], name: "Under" });
+    run(ops, "solid.cylinder", { diameter: 9.99999984, height: 10, base: [60, 0, 8e-8], name: "Over" });
+    expect(certify(ops, { tolerance_mm: 1e-7, claims: [{ kind: "offset", face: up("Over"), from: up("Under"), distance: 0 }] }).claims[0].outcome).toBe("sampled");
+    // Nearer than the tolerance, out and aside together, whichever side of the face by a hair.
+    for (const [name, z] of [["Level", 0], ["Lower", -1e-9]] as const) {
+      run(ops, "solid.box", { corner: [200.08, 0, z], length: 10, width: 10, height: 10, name });
+      run(ops, "solid.box", { corner: [200, 0, 0], length: 10, width: 10, height: 10, name: `${name} base` });
+      expect(certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up(name), from: up(`${name} base`), distance: 0.05 }] }).claims[0].outcome).toBe("sampled");
+    }
     const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
     expect(dot.all_proven).not.toBe(true);
     expect(dot.claims[0].outcome).not.toBe("proven");

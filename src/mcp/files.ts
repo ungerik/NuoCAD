@@ -845,7 +845,7 @@ class Locked extends Error {}
  *  the file as they left it, and the one that writes last would undo the other's change. `still`, asked right before the file
  *  is replaced, throws where another writer took this one for gone meanwhile, as of a computer that slept. */
 function whileLocked<T>(target: string, run: (still: () => void) => T): T {
-  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), turn = randomUUID(), mine = `${HERE} ${process.pid} ${turn}`;
+  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), turn = randomUUID(), mine = `${HERE} ${process.pid} ${startedAt()} ${turn}`;
   for (const began = Date.now(); ; ) {
     try {
       fs.writeFileSync(lock, mine, { flag: "wx" });
@@ -882,14 +882,18 @@ function whileLocked<T>(target: string, run: (still: () => void) => T): T {
 function staleText(lock: string): string | null {
   const text = readText(lock), there = fs.statSync(lock, { throwIfNoEntry: false }), age = there ? Date.now() - there.mtimeMs : 0;
   if (text === null || age <= LOCK_STALE_MS) return null;
-  const [computer, pid] = text.split(" ");
-  return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid)) ? null : text;
+  const [computer, pid, since] = text.split(" ");
+  return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid), Number(since)) ? null : text;
 }
 
-/** Whether another program of that number runs on this computer: this one holds no lock while it looks at one, so a lock in its
- *  name is of an earlier program that had its number. */
-function runs(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+/** When this program started, in seconds: the same for all its threads. */
+const startedAt = (): number => Math.round(Date.now() / 1000 - process.uptime());
+
+/** Whether the program of that number, started at `since`, runs on this computer. One of this program's own number that started
+ *  at another time is an earlier one, as of a container that was started again. */
+function runs(pid: number, since: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return Math.abs(since - startedAt()) <= 5;
   try {
     process.kill(pid, 0);
     return true;

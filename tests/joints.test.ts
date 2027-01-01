@@ -442,6 +442,18 @@ describe("parts that a command would move without being asked", () => {
     expect(list(ops).joints.map((j: any) => Math.round(j.values[0].value))).toEqual([...Array(8).fill(10), -170, -170]);
   });
 
+  it("solves parts that nothing connects each by its own steps", () => {
+    const ops = new DesignOps(kernel, solver), at = { One: 0, Two: 100 };
+    part(ops, "Frame", 140, [0, 100]);
+    for (const [name, x] of Object.entries(at)) {
+      part(ops, name, 30, [0], [x, 0, 0]);
+      turning(ops, "Frame", x, name, 0, { name: `Free${name}` });
+      turning(ops, "Frame", x, name, 0, { name: `Stop${name}`, limits: name === "One" ? [[-175, 175]] : [[-179, 179]] });
+    }
+    for (const to of [170, -170]) run(ops, "joint.solve", { values: Object.keys(at).map((n) => ({ joint: `Free${n}`, values: [to] })) });
+    expect(list(ops).joints.every((j: any) => j.state === "holds" && Math.round(j.values[0].value) === -170)).toBe(true);
+  });
+
   it("moves no mirror that the call holds", () => {
     const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
     const said = [...placements, { occurrence: "Arm:2", transform: poses(ops)["Arm:2"] }];
@@ -450,6 +462,14 @@ describe("parts that a command would move without being asked", () => {
     // Not by a little either, which would add up.
     expect(no(ops, "occurrence.drag", { occurrence: "Arm:1", translate: [9e-6, 9e-6, 0], hold: ["Arm:2"], exact: true }, "Disabled").what).toMatch(/Arm:2/);
     expect(asIs(ops)).toBe(before);
+    // Given but for rounding where it stands, a part moves by nothing, and no mirror with it.
+    const was = poses(ops);
+    for (let k = 1; k <= 3; k++) run(ops, "component.capture_position", { name: `P${k}`, hold: ["Arm:2"], placements: [{ occurrence: "Arm:1", transform: [1, 0, 0, 20 + k * 8e-8, 0, 1, 0, 0, 0, 0, 1, 30] }], apply: true });
+    expect(poses(ops)).toEqual(was);
+    run(ops, "occurrence.move", { occurrence: "Arm:1", axis: [0, 0, 1], angle: 33.3333 });
+    const turned = poses(ops), rounded = (name: string) => ({ occurrence: name, transform: turned[name]!.map((v) => Number(v.toFixed(9))) });
+    run(ops, "component.capture_position", { name: "Here", placements: [rounded("Arm:1"), rounded("Arm:2")], apply: true });
+    expect(poses(ops)).toEqual(turned);
   });
 
   it("never moves a part that the call holds", () => {
