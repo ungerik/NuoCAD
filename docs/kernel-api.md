@@ -43,7 +43,7 @@ envelope:
 - `spent` is the time by stage, and with a deadline `spent.asked` is how often the kernel looked at it (`0` where it could
   not have stopped). How long a stopped request ran is `afterMs` of the failure kind `stopped`.
 
-There are 95 operations. 92 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
+There are 96 operations. 93 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
 the eight operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
 `tests/kernel-gate/families`, so that two of them can be moved in step KM2 at the same time without meeting in a file;
 `session` has only `kernel/ops/src/family/session.rs`, and its request types live in `kernel/api/src/request.rs`.

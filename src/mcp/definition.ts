@@ -51,7 +51,8 @@ export async function withDefinitionFiles(ctx: ToolContext, params: Record<strin
     const at = files.target(rest["path"]);
     // A file that is there may be the one an earlier send of this very call wrote: the core knows that call again, and
     // refuses any other.
-    const host: HostFile = "error" in at ? { file: rest["path"], content: null, problem: `\`path\` must be ${String(at.error.context?.["expected"] ?? at.error.what)}` } : { file: at.file, content: null, ...(at.relative ? { relative: at.relative } : {}) };
+    const no = "error" in at ? at.error : at.taken;
+    const host: HostFile = no || "error" in at ? { file: rest["path"], content: null, problem: `\`path\` must be ${String(no!.context?.["expected"] ?? no!.what)}` } : { file: at.file, content: null, ...(at.relative ? { relative: at.relative } : {}) };
     return { ok: true, value: { ...rest, host: [host] } };
   }
   if (destination === "here" || !files.links || !files.writer) return { ok: true, value: rest };
@@ -74,8 +75,12 @@ class Changed extends Error {}
 
 /** Sends the edit, `params` as withDefinitionFiles gave them, and writes its file: both or neither. */
 export async function editDefinition(ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, files: DefinitionFiles): Promise<Result<OpResult>> {
+  const before = await ctx.state();
+  if (!before.ok) return before;
   const r = await ctx.mutate({ op: "execute", id: EDIT_IN_PLACE, params }, meta);
   if (!r.ok) return r;
+  // The answer of an earlier call with this operationId: the design did not change now, so nothing is taken back for it.
+  const again = r.value.revision <= before.value.revision;
   const said = r.value as unknown as { definition: { content_before: string; content: string; copy: string }; destination: { kind: string; file?: string } };
   const { definition: d, destination: to } = said;
   if (to.kind === "here") return r;
@@ -84,12 +89,16 @@ export async function editDefinition(ctx: ToolContext, params: Record<string, un
     if (copy.kind !== "asset" || !copy.ok) throw new Error("the changed design could not be read back");
     if (to.kind === "new_file") {
       const at = files.target!(String(params["path"]));
-      // The same call sent again after a lost answer: its file is there.
-      if (!("error" in at)) at.write(copy.bytes);
-      else if (files.links?.content?.(readBack(files.links, to.file!)) !== d.content) throw new Error(at.error.what);
+      // The same call sent again after a lost answer: its file is there, and is the link's from then on, whatever it says by now.
+      if (!("error" in at) && !at.taken) at.write(copy.bytes);
+      else if (!again && files.links?.content?.(readBack(files.links, to.file!)) !== d.content) throw new Error("error" in at ? at.error.what : at.taken!.what);
     } else if (!files.writer!.replace(to.file!, { before: d.content_before, after: d.content, design: copy.bytes })) throw new Changed("it was changed while the edit was made");
     return r;
   } catch (e) {
+    if (again) {
+      const what = `${EDIT_IN_PLACE}: this design has the change since this call was first sent, and ${to.file} ${e instanceof Changed ? "says something else now" : `was not written: ${errorText(e)}`}`;
+      return { ok: false, error: { code: e instanceof Changed ? "Conflict" : "Internal", what, recovery: "look at both (component.links), then bring the file's changes in (component.update_links) or undo the edit here (edit.undo) and send it again with a fresh operationId", sideEffects: "none", context: { id: EDIT_IN_PLACE, pointer: to.kind === "new_file" ? "/params/path" : "/params/destination", file: to.file } } };
+    }
     const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EDIT_IN_PLACE}: the file could not be written`, r.value.revision));
     const error: ErrorBase = {
       ...(to.kind === "new_file" ? badParams(EDIT_IN_PLACE, "/params/path", "a file this server can write", params["path"]) : {}),

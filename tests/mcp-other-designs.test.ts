@@ -163,6 +163,10 @@ describe("component.edit_in_place over files", () => {
     expect(contentOf(file)).toBe(content);
     expect(await whole.change("execute", call)).toEqual(first);
     expect(contentOf(file)).toBe(first["definition"].content);
+    // Changed by someone else since: the edit made here then is not taken back for it.
+    fs.copyFileSync(path.join(path.dirname(file), "whole.nuocad"), file);
+    expect((await whole.change("execute", call))["error"]).toMatchObject({ code: "Conflict", sideEffects: "none" });
+    expect(await whole.height("Bar")).toBe(8);
   });
 
   it("writes a new file and links it, and is no part of a batch", async () => {

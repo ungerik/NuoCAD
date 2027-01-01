@@ -35,6 +35,7 @@ export const rebindingShape = object({
     regions: optional(object({ was: integer(), is: integer(), area_was_mm2: number(), area_is_mm2: nullable(number()) }, "of the regions a feature builds from: how many and how large")),
   }), {}, "the references that are not where they were, the worst first"),
   changed_omitted: optional(integer("how many more there are than listed")),
+  unchecked: array(object({ step: string(), feature: string(), names: array(string(), {}, "what it names of the sketch"), why: string() }), {}, "features that name the sketch and were not built before the change (suppressed, or failing already), so that there was nothing to compare"),
 });
 export type Rebinding = Infer<typeof rebindingShape>;
 type Row = Rebinding["changed"][number];
@@ -104,6 +105,14 @@ function curvesInRole(ref: EntityRef, sketch: string, side: Side, ids: ReadonlyS
 
 const idsOf = (m: SketchModel) => new Set([...m.curves.map((c) => c.id), ...m.points.map((p) => p.id)].filter((id) => id !== "origin"));
 
+/** What of `sketch` a step names, by its params, the faces it refers to and the regions it builds from. */
+function namesIn(side: Side, sketch: string, ids: ReadonlySet<string>, s: { readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Readonly<Record<string, unknown>> | undefined }): Set<string> {
+  const names = new Set([...sketchNames(s.params, sketch, ids), ...heldRefs(s).flatMap((r) => curvesInRole(r, sketch, side, ids))]);
+  const regions = s.command !== "requirement" && profileSketches(s.command, s.params).some((id) => id === sketch) ? givenProfiles(s as never) : undefined;
+  for (const pick of Array.isArray(regions) ? regions : []) for (const c of (pick as { curves?: unknown } | null)?.curves as unknown[] | undefined ?? []) if (typeof c === "string" && ids.has(c)) names.add(c);
+  return names;
+}
+
 /** The steps whose references a change of `sketch` can move: all that built but the sketch's own edits. */
 function holders(side: Side, sketch: string) {
   const built = new Set(side.state.steps.filter((s) => s.status === "ok").map((s) => s.stepId));
@@ -118,10 +127,7 @@ function holders(side: Side, sketch: string) {
 export function namedOf(side: Side, sketch: string): Map<string, string[]> {
   const model = side.state.sketches.get(sketch)!.model, ids = idsOf(model), out = new Map<string, string[]>();
   for (const s of holders(side, sketch)) {
-    const names = new Set([...sketchNames(s.params, sketch, ids), ...heldRefs(s).flatMap((r) => curvesInRole(r, sketch, side, ids))]);
-    const regions = s.command !== "requirement" && profileSketches(s.command, s.params).some((id) => id === sketch) ? givenProfiles(s as never) : undefined;
-    for (const pick of Array.isArray(regions) ? regions : []) for (const c of (pick as { curves?: unknown } | null)?.curves as unknown[] | undefined ?? []) if (typeof c === "string" && ids.has(c)) names.add(c);
-    for (const id of names) out.set(id, [...(out.get(id) ?? []), s.stepId]);
+    for (const id of namesIn(side, sketch, ids, s)) out.set(id, [...(out.get(id) ?? []), s.stepId]);
   }
   return out;
 }
@@ -201,9 +207,17 @@ export function rebindingOf(before: Side, after: Side, sketch: string, told: Rea
     const change = !b || !("value" in b.kind) ? "lost" : b.kind.kind !== a.kind.kind && !told.has(d.constraint) ? "rebound" : null;
     if (change) rows.push({ step: d.name, feature: d.name, reference: `dimension ${d.constraint}`, change });
   }
+  // A suppressed feature, or one that fails already, has nothing to compare: it is named, so that no one takes it for checked.
+  const status = new Map(before.state.steps.map((s) => [s.stepId, s])), unchecked: Rebinding["unchecked"] = [];
+  for (const s of before.folded.steps) {
+    const off = before.folded.suppressed?.has(s.stepId) === true, r = status.get(s.stepId);
+    if (s.stepId === sketch || (before.folded.retracted.has(s.stepId) && !off) || (r?.status === "ok" && !off) || before.state.deletedSteps.has(s.stepId) || (s.params["sketch"] === sketch && s.command.startsWith("sketch."))) continue;
+    const names = [...namesIn(before, sketch, ids, s)];
+    if (names.length || profileSketches(s.command, s.params).includes(sketch)) unchecked.push({ step: s.stepId, feature: feature.get(s.stepId) ?? s.stepId, names: names.slice(0, 20), why: off ? "suppressed" : (r?.error ?? "not built") });
+  }
   const rank = { rebound: 0, lost: 1, moved: 2 } as const;
   rows.sort((x, y) => rank[x.change] - rank[y.change]);
-  return { checked, same: checked - rows.length, changed: rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? { changed_omitted: rows.length - MAX_ROWS } : {}) };
+  return { checked, same: checked - rows.length, changed: rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? { changed_omitted: rows.length - MAX_ROWS } : {}), unchecked: unchecked.slice(0, MAX_ROWS) };
 }
 
 /** Whether a later feature lost what it named, or names something else now. */

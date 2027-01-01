@@ -74458,7 +74458,7 @@
             "additionalProperties": true,
             "properties": {},
             "x-kind": "object",
-            "description": "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}]}"
+            "description": "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}], unchecked: [{step, feature, names, why}]}, the last for features that were suppressed or failing already"
           },
           "impact": {
             "type": "object",

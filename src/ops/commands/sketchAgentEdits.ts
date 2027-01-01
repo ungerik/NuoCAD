@@ -331,7 +331,7 @@ export const sketchReplace = defineCommand({
     removed: ids("the curves, points and dimensions whose ids are gone"),
     dimensions: array(object({ dimension: string("its id here"), from: string("and there"), value: number(), unit: oneOf(["mm", "deg"]), driven: flag() }), {}, "the dimensions copied, after the solve"),
     unlinked: array(object({ curves: ids("its curves here"), points: ids("its points here"), construction: flag("true: an outline to draw against, which bounds no profile") }), {}, "geometry that followed the design in `from` and does not here"),
-    references: openObject({}, "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}]}"),
+    references: openObject({}, "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}], unchecked: [{step, feature, names, why}]}, the last for features that were suppressed or failing already"),
     impact: openObject({}, "what the change does to the design, as edit.try says it; of a sketch still being edited, once it is finished"),
   }),
   supported: [

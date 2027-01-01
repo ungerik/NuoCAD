@@ -222,6 +222,18 @@ describe(ID, () => {
     expect(failing(ops)).toEqual([]);
   });
 
+  it("says which features it could not compare, and outlives its source", () => {
+    const { ops, right } = plate();
+    run(ops, "timeline.suppress", { feature: "Pin", suppressed: true });
+    draw(ops, "Longer", LONGER);
+    const r = run(ops, ID, { sketch: "Plan", from: "Longer" });
+    expect(r["references"].unchecked).toContainEqual(expect.objectContaining({ names: [right], why: "suppressed" }));
+    const was = structuredClone(model(ops, "Plan"));
+    run(ops, "timeline.delete", { features: ["Longer"] });
+    expect(model(ops, "Plan")).toEqual(was);
+    expect(refused(ops.amend(r.feature!, {}, meta(ops, "no source")), "BadParams").what).toMatch(/a sketch of the design/);
+  });
+
   it("names a parameter that reads a dimension that goes", () => {
     const { ops } = plate(false);
     run(ops, "sketch.edit", { sketch: sketchId(ops, "Plan") });

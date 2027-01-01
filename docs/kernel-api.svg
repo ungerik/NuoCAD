@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1570" width="1200" height="1570" role="img" aria-labelledby="t d">
   <title id="t">The API of NuoCAD&#x27;s kernel</title>
-  <desc id="d">A request names its operation in op; the answer is a result with value, history, notices and spent, or a failure. The solids module has 95 operations in 9 families, the sketch solver 4. There are six kinds of failure.</desc>
+  <desc id="d">A request names its operation in op; the answer is a result with value, history, notices and spent, or a failure. The solids module has 96 operations in 9 families, the sketch solver 5. There are six kinds of failure.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: #1f2933; }
     .title { font-size: 28px; font-weight: 700; } .sub { font-size: 17px; fill: #52606d; }
@@ -60,7 +60,7 @@
   <text x="54" y="427">session.release(body) frees one, session.close() all of a session. Lengths are millimetres.</text>
 
   <!-- The operations, by the families of src/kernel/generated/api.ts -->
-  <text x="40" y="476" class="name">nuocad-kernel.wasm: 95 operations in 9 families</text>
+  <text x="40" y="476" class="name">nuocad-kernel.wasm: 96 operations in 9 families</text>
   <rect x="40" y="490" width="1120" height="96" rx="8" class="rust"/>
   <text x="92" y="520" class="count right">34</text>
   <text x="108" y="518" class="name">solids</text>
@@ -97,7 +97,7 @@
   <text x="108" y="900">meshes</text>
   <text x="392" y="860" class="code">readStep, writeStep, writeStepAssembly, meshToSolid</text>
   <rect x="40" y="920" width="1120" height="78" rx="8" class="rust"/>
-  <text x="92" y="950" class="count right">3</text>
+  <text x="92" y="950" class="count right">4</text>
   <text x="108" y="948" class="name">sections</text>
   <text x="108" y="968">Cuts through a body, and its</text>
   <text x="108" y="986">outline</text>
