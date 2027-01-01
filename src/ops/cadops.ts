@@ -64,7 +64,7 @@ import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstrain
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, sessionRetracted, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, suppressedWithin, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, sessionRetracted, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { KernelFailure, MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
@@ -1551,7 +1551,7 @@ export class DesignOps implements CadOps {
   /** How often the kernel had started again when the design was built on it (rebuild). */
   private builtOn: number;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), keptByDeletes: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
   private readonly section = new SectionHistory();
   /** Active component (session state, not logged; `"root"` for the design itself). */
@@ -5364,28 +5364,10 @@ export class DesignOps implements CadOps {
         if (ownLock) return fail(ownLock);
       }
     }
-    // That counts what is built. A suppressed feature that is left outside without what it uses, or whose body was moved out
-    // while it was built, could not come back.
-    if (this.folded.suppressed) {
-      const all = new Set([...gone, ...suppressedWithin(this.folded, gone, (s) => this.stepComponentOf(s.stepId))]);
-      const own = new Set(this.folded.steps.filter((s) => all.has(s.stepId) || all.has(this.stepComponentOf(s.stepId))).map((s) => s.stepId));
-      for (const s of this.folded.steps) if (s.owner !== undefined && own.has(s.stepId)) own.add(s.owner);
-      // A feature moved out of a component was made in it, and stays without it.
-      for (const c of all) own.delete(c);
-      const out = this.folded.steps.find((s) => own.has(s.stepId) && this.folded.suppressed!.has(s.stepId) && !all.has(this.bodyMovedTo(s.stepId) ?? resolved.id));
-      const user = this.asleepUser(own) ?? (out ? this.stepLabel(featureNamesOf(this.folded, this.state.deletedSteps), out.stepId) : null);
-      if (user) return fail(componentRefused(id, "/component", `${user} is suppressed and stands outside \`${target.name}\`, but needs what goes with it: bring it back (timeline.suppress with suppressed: false) or delete it first`, params["component"]));
-    }
     // Steps of the tree that other components still use stay in the history (decision 63 of the extensions plan): replay
     // keeps them and warns (usedFromOutside in replay.ts), where upstream's component_removal.rs refuses a tree that
     // supplies a body transfer recorded outside it.
     return this.appendOp(id, { component: resolved.id }, meta, this.mintStep(), undefined, target.parent);
-  }
-
-  /** The component a live component.move_bodies last moved a body of the step to, or undefined. */
-  private bodyMovedTo(stepId: string): string | undefined {
-    const moved = this.folded.steps.filter((s) => s.command === "component.move_bodies" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && Array.isArray(s.decided?.["bodies"]) && (s.decided["bodies"] as unknown[]).some((m) => typeof m === "string" && makerStep(m) === stepId)).at(-1);
-    return moved && (typeof moved.params["component"] === "string" ? moved.params["component"] : (moved.component ?? ROOT_COMPONENT));
   }
 
   private moveBodiesComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -8945,7 +8927,7 @@ export class DesignOps implements CadOps {
    *  where a linked file lies. */
   private asItStands(): { entries: Entry[]; files: AssetStore } {
     const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw), asleep = raw.suppressed ?? new Set<string>();
-    const entries: Entry[] = [], there = this.inDesign(raw);
+    const entries: Entry[] = [], there = this.historyToCopy(raw);
     const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
     for (const s of raw.steps) {
       if (!there.has(s.stepId)) continue;
@@ -9077,16 +9059,37 @@ export class DesignOps implements CadOps {
     const status = new Map(this.state.steps.map((s) => [s.stepId, s.status])), asleep = folded.suppressed;
     const there = (s: FoldedStep): boolean => {
       if (this.state.deletedSteps.has(s.stepId)) return false;
-      // A delete whose component is gone altogether says nothing any more.
-      if (s.command === "component.delete" && this.state.deletedSteps.has(String(s.params["component"]))) return false;
       const home = s.owner === undefined ? this.stepComponentOf(s.stepId) : ROOT_COMPONENT;
-      if (asleep?.has(s.stepId)) return home === ROOT_COMPONENT || this.state.components.has(home) || asleep.has(home);
+      if (asleep?.has(s.stepId)) return home === ROOT_COMPONENT || this.state.components.has(home) || asleep.has(home) || this.state.keptByDeletes.has(s.stepId);
       if (folded.retracted.has(s.stepId)) return false;
       if (status.get(s.stepId) !== "retracted") return true;
       const sketch = s.params["sketch"];
       return typeof sketch === "string" && asleep?.has(sketch) === true && !sessionRetracted(folded, s);
     };
     return new Set(folded.steps.filter(there).map((s) => s.stepId));
+  }
+
+  /** The steps a copy of the design's history needs: those in the design (inDesign), and the components they were made in or
+   *  moved to, also where those were deleted since and only what was moved out of them stays. */
+  private historyToCopy(folded: Folded): Set<string> {
+    const there = this.inDesign(folded), byId = new Map(folded.steps.map((s) => [s.stepId, s]));
+    const add = (c: unknown): void => {
+      const made = typeof c === "string" && !there.has(c) ? byId.get(c) : undefined;
+      if (!made || (folded.retracted.has(made.stepId) && !folded.suppressed?.has(made.stepId))) return;
+      there.add(made.stepId);
+      add(made.component), add(made.params["parent"]);
+    };
+    // What moved bodies or features of them into a component deleted since took those out of the design.
+    for (const s of folded.steps) {
+      const moved = s.command === "component.move_bodies" ? s.decided?.["bodies"] : s.command === "component.move_features" ? s.params["features"] : null;
+      if (!Array.isArray(moved) || folded.retracted.has(s.stepId) || !moved.some((m) => typeof m === "string" && there.has(makerStep(m)))) continue;
+      there.add(s.stepId);
+      add(s.params["component"]);
+    }
+    for (const s of folded.steps) if (there.has(s.stepId)) add(s.component);
+    // A delete whose component is gone altogether says nothing any more.
+    for (const s of folded.steps) if (s.command === "component.delete" && !there.has(String(s.params["component"]))) there.delete(s.stepId);
+    return there;
   }
 
   /** The suppressed step that uses one of `steps` without being one of them, as its timeline names it, or null. */
@@ -9244,7 +9247,7 @@ export class DesignOps implements CadOps {
     const ids = new Map<string, string>();
     const user = this.asleepUser(new Set([link.stepId, ...generated.values()].map((s) => (typeof s === "string" ? s : s.stepId))));
     if (user) return refuse(`${user} uses it and is suppressed, so it can not go on with the copied steps: bring it back (timeline.suppress with suppressed: false) first`);
-    const there = src.inDesign(folded);
+    const there = src.historyToCopy(folded);
     const steps = folded.steps.filter((s) => {
       if (!there.has(s.stepId)) return false;
       if (isParameterCommand(s.command) || isMetadataCommand(s.command) || isSectionStep(s.command) || (s.command === "component.rename" && s.params["component"] === ROOT_COMPONENT)) return false;

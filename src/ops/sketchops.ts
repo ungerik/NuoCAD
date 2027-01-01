@@ -650,15 +650,15 @@ function heldPlane(p: Record<string, unknown>, read: ReadRefs | undefined): Wire
 
 /**
  * What the recorded `steps` name of the equation curve `curve` by its place, which another number of points would move.
- * A 3D curve (`spatial`): 1 where they name a point past its first, as `w1.3`, `w1@3` or in a recorded 3D constraint. A plane
- * curve: into how many stretches each of its own has to be divided, at least, for the points between its own they name
+ * A 3D curve (`spatial`): 1 where they name a point past its first by its number, as `w1.3`, `w1@3` or in a recorded 3D
+ * constraint; its end is its end with any number of them. A plane curve: into how many stretches each of its own has to be divided, at least, for the points between its own they name
  * (`s1.m0_1_2`, followEquation). 0: nothing.
  */
 export function namedPlaces(steps: readonly { readonly params: unknown; readonly decided?: unknown }[], curve: string, spatial: boolean): number {
-  const named = spatial ? new RegExp(`"${curve}[.@][1-9][0-9]*"|"wire":"${curve}","index":[1-9]|"index":[1-9][0-9]*,"wire":"${curve}"`, "g") : new RegExp(`"${curve}\\.m[0-9]+_[0-9]+_([1-9][0-9]{0,2})"`, "g");
+  const named = spatial ? new RegExp(`"${curve}[.@](?:0*[1-9][0-9]*|through)"|"wire":"${curve}","index":[1-9]|"index":[1-9][0-9]*,"wire":"${curve}"`, "g") : new RegExp(`"${curve}\\.m[0-9]+_[0-9]+_([1-9][0-9]{0,2})"`, "g");
   let parts = 0;
   for (const s of steps) {
-    for (const [, of] of JSON.stringify([s.params, s.decided ?? null]).matchAll(named)) {
+    for (const [, of] of JSON.stringify([s.params, s.decided ?? null], (key, v: unknown) => (key === "name" ? undefined : v)).matchAll(named)) {
       if (spatial) return 1;
       const n = Number(of), had = Math.max(parts, 1);
       parts = (had / gcd(had, n)) * n;

@@ -382,6 +382,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   // One extract after the other: two calls with the same operationId would both take the change for their own, and one that
   // failed to write would undo it for the other.
   let extracting: Promise<unknown> = Promise.resolve();
+  /** The operationIds of the extracts whose file was written. */
+  const written = new Set<string>();
   const extracted = (...call: Parameters<typeof extractedNow>): Promise<ToolResult> => {
     const r = extracting.then(() => extractedNow(...call));
     extracting = r.catch(() => undefined);
@@ -390,17 +392,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   /** component.extract where the host writes files: the component linked to the file it then writes, both or neither. */
   const extractedNow = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
     if ("error" in at) return refusal({ ...at.error, context: { ...at.error.context, pointer: "/params/path" } });
-    // The components linked to the file, each with the copy of it the design holds now.
-    const linked = async () => {
-      const links = await ctx.read("component.links", {});
-      return links.ok ? { ok: true as const, value: ((links.value.value as { links?: { component?: unknown; name?: unknown; file?: unknown; path?: unknown }[] }).links ?? []).filter((l) => l.file === at.file) } : links;
-    };
-    if (at.taken) {
-      // There is such a file: only an extract sent again, whose component is linked to it, may go on.
-      const links = await linked(), of = params["component"];
-      if (!links.ok) return refusal(links.error);
-      if (!links.value.some((l) => l.component === of || l.name === of)) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
-    }
+    // There is such a file: only an extract sent again, whose own it is, goes on.
+    if (at.taken && !written.has(meta.operationId)) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
     const before = await ctx.state();
     if (!before.ok) return refusal(before.error);
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: { ...params, link: { file: at.file, ...(at.relative ? { relative: at.relative } : {}) } } }, meta);
@@ -410,9 +403,9 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const again = r.value.revision <= before.value.revision;
     let name = String((r.value as { file?: unknown }).file);
     if (again) {
-      const links = await linked();
+      const links = await ctx.read("component.links", {});
       if (!links.ok) return refusal(links.error);
-      const own = links.value.find((l) => l.component === (r.value as { component?: unknown }).component);
+      const own = ((links.value.value as { links?: { component?: unknown; file?: unknown; path?: unknown }[] }).links ?? []).find((l) => l.file === at.file && l.component === (r.value as { component?: unknown }).component);
       // The file is the link's from then on: one that is there stays, and a missing one is written as the design has it now.
       if (own && at.taken) return answer({ ...r.value, operationId: meta.operationId });
       if (own) name = String(own.path);
@@ -427,6 +420,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EXTRACT}: the file could not be written`, r.value.revision));
       return refusal({ code: "Internal", what: `${EXTRACT}: ${String(params["path"])} could not be written: ${errorText(e)}`, recovery: back.ok ? "give another path; the design is as it was before" : "undo the extract (the component is linked to a file that is not there), then give another path", sideEffects: back.ok ? "none" : "unknown", context: { id: EXTRACT, pointer: "/params/path" } });
     }
+    written.add(meta.operationId);
     return answer({ ...r.value, operationId: meta.operationId });
   };
   /** A step's command, when the pick holds it: amend and retract change a step of that command. */

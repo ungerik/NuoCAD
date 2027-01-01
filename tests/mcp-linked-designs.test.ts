@@ -231,6 +231,10 @@ describe("the MCP server's linked designs", () => {
     expect(await s.links()).toMatchObject([{ component: arm, found: true, changed: false }]);
     expect(await s.call("execute", call)).toMatchObject({ revision: one["revision"] });
     expect([await s.revision(), Buffer.compare(fs.readFileSync(file), bytes)]).toEqual([at, 0]);
+    // Renamed since, it is still the same extract.
+    await s.run("component.rename", { component: arm, name: "Lever arm" });
+    expect(await s.call("execute", call)).toMatchObject({ revision: one["revision"] });
+
     // Another component is refused before anything changes: what a redo would bring back is still there.
     const leg = (await s.run("component.create", { name: "Leg", activate: true }))["component"];
     await s.run(...box("Foot", 8));

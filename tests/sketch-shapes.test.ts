@@ -391,6 +391,9 @@ describe("sketch.equation_curve", () => {
     const count = () => inspect(ops).wires.find((x) => x.id === w)!["points"] as number, was = count();
     run(ops, "parameters.change", { name: "r", expression: "40 mm" });
     expect(count()).toBe(was);
+    // Its end is named as such with any number of points.
+    run(ops, "sketch.move", { entities: [`${w}.end`], z: 1 });
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
     // An amend of the move, which names the point already, goes on with it.
     must(ops.amend(moved.feature, { spatial: { translate: [0, 0, 2] } }, meta(ops, "further")));
     expect(count()).toBe(was);
@@ -414,7 +417,7 @@ describe("sketch.equation_curve", () => {
     // A step that records no decision names one too: a group by its origin. A body of such a name says nothing of it.
     const [g1, g2] = line(ops, [20, 0], [25, 0], [25, 5]);
     const other = points().find((id) => /_1_2$/.test(id) && id !== mid)!;
-    const g = run(ops, "sketch.group.make", { curves: [g1, g2], origin: other });
+    const g = run(ops, "sketch.group.make", { curves: [g1, g2], origin: other, name: `${c}.m0_1_499` });
     run(ops, "parameters.change", { name: "height", expression: "0 mm" });
     expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
     expect(points()).toContain(other);
@@ -427,6 +430,22 @@ describe("sketch.equation_curve", () => {
     run(ops, "sketch.finish");
     run(ops, "solid.box", { corner: [0, 0, 50], length: 1, width: 1, height: 1, name: `${c}.m0_1_499` });
     expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+  });
+
+  it("keeps a point between a plane curve's own that another sketch projects", () => {
+    const ops = sketching(), s = sketchId(ops);
+    run(ops, "parameters.add", { name: "height", expression: "5 mm" });
+    const c = run(ops, "sketch.equation_curve", { explicit: true, y: "height * sin(x * 180)", start: 0, end: 8 });
+    run(ops, "parameters.change", { name: "height", expression: "0 mm" });
+    must(ops.amend(c.feature, { y: "height * sin(x * 180)" }, meta(ops, "flat")));
+    run(ops, "parameters.change", { name: "height", expression: "5 mm" });
+    const mid = (curve(ops, c["curve"])["points"] as string[]).find((id) => /_1_2$/.test(id))!;
+    run(ops, "sketch.finish");
+    run(ops, "sketch.create", { plane: "XY", name: "T" });
+    run(ops, "sketch.project", { refs: [{ sketch: s, point: mid }] });
+    run(ops, "parameters.change", { name: "height", expression: "0 mm" });
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.getState().steps.filter((x) => x.status !== "ok")).toEqual([]);
   });
 
   it("draws y = f(x), angles and lengths as upstream reads them", () => {

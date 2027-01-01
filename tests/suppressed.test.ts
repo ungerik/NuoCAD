@@ -201,22 +201,101 @@ describe("a suppressed feature in a component that is deleted", () => {
     expect(volumes(ops)).toEqual([1000]);
   });
 
-  it("refuses the delete where a suppressed feature is left outside without what it needs", () => {
-    const ops = design(), c = run(ops, "component.create", { name: "Part", activate: true }).component as string;
-    const a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
-    run(ops, "component.activate", { component: "root" });
+  /** The design, and a package of it: each comes back with `feature` to bodies of these volumes. */
+  const comesBack = (ops: DesignOps, feature: string, now: number[], then: number[]) => {
+    expect(volumes(ops)).toEqual(now);
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    // A body's move waits for the body, as it does in the design.
+    const waiting = (d: DesignOps) => d.getState().steps.filter((s) => s.status === "failed").map((s) => s.command);
+    expect(waiting(p)).toEqual(waiting(ops));
+    expect(volumes(p)).toEqual(now);
+    for (const d of [ops, p]) {
+      expect(on(d, feature).failing).toEqual([]);
+      expect(volumes(d).sort((x, y) => x - y)).toEqual(then);
+    }
+  };
+  const part = (ops: DesignOps) => run(ops, "component.create", { name: "Part", activate: true }).component as string;
+  const leave = (ops: DesignOps) => run(ops, "component.activate", { component: "root" });
+
+  it("comes back in a package too where it was moved to another component before", () => {
+    const ops = design(), c = part(ops), a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    leave(ops);
+    run(ops, "component.move_features", { features: [a], component: "root" });
+    off(ops, a);
+    run(ops, "component.delete", { component: c });
+    comesBack(ops, a, [], [1000]);
+  });
+
+  it("keeps what a suppressed feature outside uses, with its parameters", () => {
+    const ops = design(), c = part(ops);
+    run(ops, "parameters.add", { name: "span", expression: "10 mm" });
+    box(ops, "A", [0, 0, 0], ["span", 10, 10]);
+    leave(ops);
     const h = hole(ops, [5, 5, 10], 4, "A");
     off(ops, h);
-    expect(no(ops, "component.delete", { component: c })).toMatch(/Hole1 is suppressed/);
-    on(ops, h);
-    must(ops.retract(h, meta(ops, "no hole")));
-    // Its body was moved out: the step that makes it stays in the component.
-    run(ops, "component.move_bodies", { bodies: ["A"], component: "root" });
-    off(ops, a);
-    expect(no(ops, "component.delete", { component: c })).toMatch(/is suppressed/);
-    on(ops, a);
     run(ops, "component.delete", { component: c });
-    expect(volumes(ops)).toEqual([1000]);
+    expect(no(ops, "parameters.delete", { name: "span" })).toContain("span");
+    on(ops, h);
+    const built = volumes(ops);
+    // As with the hole built when the component was deleted.
+    const same = design(), d = part(same);
+    box(same, "A", [0, 0, 0], [10, 10, 10]);
+    leave(same);
+    hole(same, [5, 5, 10], 4, "A");
+    run(same, "component.delete", { component: d });
+    expect(built).toEqual(volumes(same));
+  });
+
+  it("stays where one of its bodies was moved out and another one back", () => {
+    const ops = design(), c = part(ops);
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const pattern = run(ops, "solid.pattern.rectangular", { bodies: ["A"], dir1: [1, 0, 0], count1: 3, spacing1: 20 }).feature!;
+    leave(ops);
+    run(ops, "component.move_bodies", { bodies: ["A (2)", "A (3)"], component: "root" });
+    run(ops, "component.move_bodies", { bodies: ["A (3)"], component: c });
+    off(ops, pattern);
+    run(ops, "component.delete", { component: c });
+    comesBack(ops, pattern, [], [1000]);
+  });
+
+  it("is packaged as it is where nothing is suppressed and a component something was moved out of is gone", () => {
+    const ops = design(), c = part(ops), a = box(ops, "A", [0, 0, 0], [10, 10, 10]), k = run(ops, "component.create", { name: "K", parent: c, activate: true }).component as string;
+    box(ops, "B", [20, 0, 0], [5, 5, 5]);
+    leave(ops);
+    run(ops, "component.move_features", { features: [a], component: "root" });
+    run(ops, "occurrence.copy", { component: k, parent: "root", translate: [0, 50, 0] });
+    run(ops, "component.delete", { component: c });
+    expect(volumes(ops).sort((x, y) => x - y)).toEqual([125, 1000]);
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    expect(volumes(p)).toEqual(volumes(ops));
+    expect(p.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+    // And linked into another design, whose history then comes in.
+    const host = design(), r = run(host, "component.insert_design", { path: must(host.addAsset(fileOf(ops))).asset });
+    const was = volumes(host).sort((x, y) => x - y);
+    expect(run(host, "component.break_link", { component: r.component }).break_link).toMatchObject({ history: true, notices: [] });
+    expect(volumes(host).sort((x, y) => x - y)).toEqual(was);
+  });
+
+  it("stays with a linked component that is placed outside too", () => {
+    const ops = design(), c = part(ops), { link, component } = linked(ops, "50 mm");
+    leave(ops);
+    run(ops, "occurrence.copy", { component, parent: "root", translate: [0, 90, 0] });
+    off(ops, link);
+    run(ops, "component.delete", { component: c });
+    expect(read(ops, "component.links").links).toMatchObject([{ step: link, suppressed: true }]);
+    expect(on(ops, link).failing).toEqual([]);
+    expect(volumes(ops)).toEqual([2500]);
+  });
+
+  it("does not stand in the way of a delete that leaves its component", () => {
+    const ops = design(), c = part(ops), k = run(ops, "component.create", { name: "K", parent: c, activate: true }).component as string;
+    const a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    box(ops, "B", [20, 0, 0], [5, 5, 5]);
+    leave(ops);
+    run(ops, "occurrence.copy", { component: k, parent: "root", translate: [0, 50, 0] });
+    off(ops, a);
+    run(ops, "component.delete", { component: c });
+    comesBack(ops, a, [125], [125, 1000]);
   });
 });
 

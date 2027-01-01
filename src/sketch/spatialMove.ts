@@ -387,7 +387,7 @@ function drawnPick(m: SketchModel, id: string): { wire: string; index?: number }
   const index = role === "start" ? 0 : role === "end" ? w.fit.length - 1 : role === "through" ? 1 : /^[0-9]+$/.test(role) ? Number(role) : NaN;
   if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not an editable drawn 3D curve`);
   if (!(index >= 0 && index < w.fit.length)) throw new RangeError(`\`${w.id}\` has no drawn point ${role}`);
-  keepsPlace(w, index);
+  if (role !== "end") keepsPlace(w, index);
   return { wire: w.id, index };
 }
 

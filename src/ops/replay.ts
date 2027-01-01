@@ -276,6 +276,8 @@ export interface ReplayState {
   readonly stepComponent: ReadonlyMap<string, string>;
   /** Steps removed by `component.delete`. */
   readonly deletedSteps: ReadonlySet<string>;
+  /** Steps of a deleted component that stay in the history, as something outside it uses them. */
+  readonly keptByDeletes: ReadonlySet<string>;
   /** Per step that built a body, the maker of the body it built (a join's, the target's). */
   readonly makerOf: ReadonlyMap<string, string>;
   /** Per maker whose body a step removed (a boolean consumed it), that step. */
@@ -1463,7 +1465,7 @@ export class Replayer {
     });
     const threads = marks.filter((t) => !t.plain), drilled = marks.filter((t) => t.plain);
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, keptByDeletes: ctx.keptByDeletes, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -3340,11 +3342,12 @@ export class Replayer {
         const gone = new Set([...tree, ...earlier]);
         const stepComp = (s: FoldedStep) => ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
         // The components in it whose steps are suppressed are not in the tree, which holds what is built.
-        for (const c of suppressedWithin(folded, gone, stepComp, step)) gone.add(c), ctx.deletedComponents.add(c);
+        const asleep = suppressedWithin(folded, gone, stepComp, step);
+        for (const c of asleep.gone) gone.add(c), ctx.deletedComponents.add(c);
         // What an earlier delete kept, an import's owner step in another component included.
         const keptBefore = (s: FoldedStep) => ctx.keptByDeletes.has(s.stepId) || earlier.has(s.stepId) || earlier.has(stepComp(s));
         const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
-        const use = usedFromOutside(step, folded, ctx, gone, owners);
+        const use = usedFromOutside(step, folded, ctx, gone, owners, asleep.placed);
         const componentName = (c: string) => (c === ROOT_COMPONENT ? ctx.rootName : (ctx.components.get(c)?.name ?? c));
         const userNames = new Map([...use.users].map((c) => [c, componentName(c)]));
         const up = ctx.components.get(target)!.parent;
@@ -5347,7 +5350,7 @@ export class Replayer {
     const spatial = p["z"] !== undefined, drawn = command === "sketch.equation_curve" ? (spatial ? decided?.wires?.[0] : decided?.curves[0])?.id : undefined;
     const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.flatMap((s) => {
       if (s === step || (folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId))) return [];
-      const sketch = s.params["sketch"], reads = typeof sketch === "string" ? sketch === target.stepId : editsSketch(s.command) || JSON.stringify(s.params).includes(target.stepId);
+      const sketch = s.params["sketch"], reads = (typeof sketch !== "string" && editsSketch(s.command)) || JSON.stringify(s.params).includes(target.stepId);
       const named = s.stepId === ctx.trialStart?.stepId ? ctx.trialStart.was : s;
       return reads && named ? [named] : [];
     }), drawn, spatial);
@@ -11037,19 +11040,31 @@ function stepsBehind(folded: Folded, byId: ReadonlyMap<string, FoldedStep>, ids:
   return closure;
 }
 
-/** The components that suppressed steps (before `before`) make inside the components `within`, at every level. */
-export function suppressedWithin(folded: Folded, within: ReadonlySet<string>, componentOf: (s: FoldedStep) => string, before?: FoldedStep): Set<string> {
-  const out = new Set<string>();
-  const end = before ? folded.steps.indexOf(before) : folded.steps.length;
-  const made = folded.suppressed ? folded.steps.slice(0, end).filter((s) => s.command === "component.create" && folded.suppressed!.has(s.stepId)) : [];
-  for (let size = -1; size !== out.size; ) {
-    size = out.size;
-    for (const s of made) {
-      const parent = typeof s.params["parent"] === "string" ? s.params["parent"] : componentOf(s);
-      if (within.has(parent) || out.has(parent)) out.add(s.stepId);
+/**
+ * The components that suppressed steps before `before` make inside the components `within`, at every level: `gone`, and
+ * `placed`, those of them with a placement outside, which stay as one that is built does (keptByOutsidePlacements).
+ */
+function suppressedWithin(folded: Folded, within: ReadonlySet<string>, componentOf: (s: FoldedStep) => string, before: FoldedStep): { readonly gone: Set<string>; readonly placed: Set<string> } {
+  const gone = new Set<string>(), placed = new Set<string>();
+  const steps = folded.suppressed ? folded.steps.slice(0, folded.steps.indexOf(before)).filter((s) => !folded.retracted.has(s.stepId) || folded.suppressed!.has(s.stepId)) : [];
+  const parentOf = (s: FoldedStep) => (typeof s.params["parent"] === "string" ? s.params["parent"] : componentOf(s));
+  const made = steps.filter((s) => s.command === "component.create" && folded.suppressed!.has(s.stepId));
+  const copies = steps.filter((s) => s.command === "occurrence.copy"), moves = steps.filter((s) => s.command === "occurrence.reparent");
+  const outside = (c: string): boolean => {
+    const own = copies.filter((s) => s.params["component"] === c), ids = new Set([c, ...own.map((s) => s.stepId)]);
+    return [...own, ...moves.filter((s) => ids.has(String(s.params["occurrence"])))].some((s) => !within.has(parentOf(s)) && !gone.has(parentOf(s)));
+  };
+  while (made.length) {
+    gone.clear();
+    for (let size = -1; size !== gone.size; ) {
+      size = gone.size;
+      for (const s of made) if (!placed.has(s.stepId) && (within.has(parentOf(s)) || gone.has(parentOf(s)))) gone.add(s.stepId);
     }
+    const more = [...gone].filter(outside);
+    if (!more.length) break;
+    for (const c of more) placed.add(c);
   }
-  return out;
+  return { gone, placed };
 }
 
 /** The step a reference of `step` names, after the step's resolution. */
@@ -11117,9 +11132,11 @@ export function ownersWithin(folded: Folded, inside: (s: FoldedStep) => boolean,
  * its sketch's earlier steps, its owner and every step that owner generated (`owners`: the owners whose generated steps
  * all lie in the tree, deleted or kept with them), and the steps that created its components. `gone` also holds the
  * components earlier deletes removed, so what they kept counts again and leaves once its last user goes; an earlier delete
- * is no user. `users`: the components outside that use a kept step.
+ * is no user. A suppressed step counts as if it were built, so that it can be again: one outside uses what it names, and one
+ * of the tree stays where a step outside uses it or its component is placed outside (`placed`). `users`: the components
+ * outside that use a kept step.
  */
-function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>, owners: ReadonlySet<string>): { readonly kept: Set<string>; readonly users: Set<string> } {
+function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>, owners: ReadonlySet<string>, placed: ReadonlySet<string>): { readonly kept: Set<string>; readonly users: Set<string> } {
   const kept = new Set<string>();
   const users = new Set<string>();
   const delOrder = ctx.order.get(del.stepId) ?? Infinity;
@@ -11127,7 +11144,8 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   const compOf = (id: string) => ctx.stepComponent.get(id) ?? byId.get(id)?.component ?? ROOT_COMPONENT;
   const inside = (id: string) => gone.has(id) || gone.has(compOf(id)) || owners.has(id);
   const generated = new Map<string, string[]>();
-  for (const s of folded.steps) if (s.owner !== undefined && owners.has(s.owner)) generated.set(s.owner, [...(generated.get(s.owner) ?? []), s.stepId]);
+  const asleep = (id: string) => folded.suppressed?.has(id) === true && !ctx.deletedSteps.has(id);
+  for (const s of folded.steps) if (s.owner !== undefined && (owners.has(s.owner) || asleep(s.owner))) generated.set(s.owner, [...(generated.get(s.owner) ?? []), s.stepId]);
   const live = (s: FoldedStep) => !folded.retracted.has(s.stepId) && !ctx.deletedSteps.has(s.stepId) && ctx.onPath.has(s.stepId) && (ctx.order.get(s.stepId) ?? Infinity) < delOrder;
   // Each body's history entries by maker, whatever names the body had.
   const byMaker = new Map<string, BodyAt[]>();
@@ -11145,7 +11163,7 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   }
   const work: string[] = [];
   const keep = (id: string, user: string | null) => {
-    if (!inside(id) || folded.retracted.has(id) || ctx.deletedSteps.has(id)) return;
+    if (!inside(id) || (folded.retracted.has(id) && !asleep(id)) || ctx.deletedSteps.has(id)) return;
     if (user !== null) users.add(user);
     if (kept.has(id)) return;
     kept.add(id);
@@ -11172,9 +11190,10 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   for (const s of folded.steps) {
     if (s === del) break;
     // An earlier delete recorded the bodies it removed, but uses none of them.
-    if (!live(s) || inside(s.stepId) || s.command === "component.delete") continue;
+    if ((!live(s) && !asleep(s.stepId)) || inside(s.stepId) || s.command === "component.delete") continue;
     for (const id of usesOf(s)) keep(id, compOf(s.stepId));
   }
+  for (const c of placed) keep(c, ROOT_COMPONENT);
   // A body that outlives the delete outside the tree.
   for (const b of ctx.bodies.values()) {
     if (gone.has(b.component)) continue;
