@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: why the geometry kernel failed, and time limits (2027-01-01)
+## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
 
 This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named
 under "Changed".
