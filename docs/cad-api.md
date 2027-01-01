@@ -414,7 +414,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
 
 **Built 2026-11-23** (`DesignOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
-is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result, `"$2~3:top"` a name made of its step id, and `"${2.created.curves.0}"` a value inside a longer name. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
 its own `intent`.
 

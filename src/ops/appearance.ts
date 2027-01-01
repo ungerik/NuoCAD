@@ -380,6 +380,8 @@ export function importedLook(c: { readonly color: string; readonly opacity: numb
  *  by face name. */
 export interface ImportedPaint {
   readonly body: Look | null;
+  /** The body's look was given to it where it comes from (a linked design), so it shows before its material's. */
+  readonly own?: true;
   readonly faces: readonly { readonly role: string; readonly point: Vec3; readonly look: Look }[];
 }
 

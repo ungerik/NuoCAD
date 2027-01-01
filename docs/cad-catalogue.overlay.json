@@ -4986,11 +4986,10 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "a linked STEP file (its record removed by an amend of the import)"
+        "a linked STEP file (its record removed by an amend of the import)",
+        "a linked design, with the links inside it; one whose history cannot go on here keeps its bodies, and notices says why (history: false)"
       ],
-      "rejectedModes": [
-        "a linked design's history brought in (step A3b)"
-      ],
+      "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -5131,12 +5130,66 @@
       "namespace": "component",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "bodies compared in their component's frame, face by face, within 1e-6 mm, whatever they are called"
+      ],
+      "rejectedModes": [
+        "a component that is not linked"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a linked component, by id or name"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "by id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "copies"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.copy_bodies": {
       "canonicalId": "component.copy_bodies",
@@ -5515,12 +5568,187 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the steps, parameters they read, looks, materials and part properties go along",
+        "every placement stays, and what other features built on the bodies goes on with the linked ones",
+        "where the host writes files (nuocad-mcp), the file is written and the component linked to it, or neither; elsewhere this design alone keeps the new one, and notices says so"
+      ],
+      "rejectedModes": [
+        "a linked component",
+        "a component whose steps use something outside it, or that something outside changed: the refusal names both",
+        "a file that is there already"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a component that is not linked, by id or name"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-kind": "text",
+            "description": "the design file to write (.nuocad), as the host takes paths; an existing file is not written over"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the linked file as the host read it: an absolute path (the MCP server), or the file's name (the app in a browser, which knows no path)"
+                  },
+                  "relative": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the same file relative to the project file's folder, written when the design has a project file and the file lies in that folder or below it"
+                  },
+                  "handle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "x-kind": "text",
+                    "description": "the app in a browser: the id under which it keeps the file's handle (IndexedDB), written anew by each insert and relink"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "x-kind": "object",
+                "description": "a linked file's record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "component",
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "path": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file written"
+          },
+          "file": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the copy this design keeps: assets/<sha256>.nuocad"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the linked component, by id"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step that holds the link"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "its bodies here, by name"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "what": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "what"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what the new design holds otherwise than this one"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "components that build the same bodies (component.replace_with_link)"
+          }
+        },
+        "required": [
+          "revision",
+          "path",
+          "file",
+          "component",
+          "feature",
+          "bodies",
+          "notices",
+          "warnings",
+          "copies"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.finish_edit": {
       "canonicalId": "component.finish_edit",
@@ -5593,14 +5821,1385 @@
       "toolName": "component_insert_design",
       "method": "ops.component.insertDesign",
       "namespace": "component",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "path (a design asset), name, parent, parameters, structure",
+        "matrix, to_matrix and tolerance; translate, axis, angle and origin",
+        "reuse",
+        "link (NuoCAD's own, as file.insert_step keeps one)",
+        "bodies with their looks, materials, masses and threads, and the design's part properties on the component"
+      ],
+      "rejectedModes": [
+        "configuration, configuration_identity (a design has no configurations)",
+        "document (give the design as a file)",
+        "format, options (importer plugins)",
+        "the linked design's canvases",
+        "surface bodies, which are left out and named, as upstream links solid bodies only"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the design file (.nuocad): an asset of this design, assets/<sha256>.nuocad (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the new component's name (default: the linked design's name)"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component it goes into (default: the active one); only when it is inserted, by id or name"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "x-kind": "expression",
+                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                }
+              ]
+            },
+            "maxProperties": 64,
+            "x-kind": "record",
+            "description": "values to build the linked design with, by the names of its parameters: {\"length\": \"800 mm\"}; each a number or an expression over this design's parameters, which the link follows; a plain number counts in the parameter's own unit"
+          },
+          "structure": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false: every body goes into the one new component, whatever components the design has; true: the design's own components and their placements are kept as components inside the new one, each with its part properties, and stay where that design has them"
+          },
+          "flexible": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false; true: the components are kept as with `structure`. A design has no joints to move them by, so the placement stays rigid, with a warning"
+          },
+          "matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 12,
+                "maxItems": 12,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  }
+                ],
+                "minItems": 16,
+                "maxItems": 16,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 4,
+                "maxItems": 4,
+                "items": false,
+                "x-kind": "tuple"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where the new component is placed in its parent: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows; its translation entries (4, 8 and 12) may be length expressions, and the component follows their parameters unless it is grounded or was moved since; a scale, shear or mirror is refused"
+          },
+          "to_matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 12,
+                "maxItems": 12,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  }
+                ],
+                "minItems": 16,
+                "maxItems": 16,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 4,
+                "maxItems": 4,
+                "items": false,
+                "x-kind": "tuple"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the same as matrix (upstream takes both names)"
+          },
+          "translate": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where the new component is moved to in its parent, in mm, after the turn; not with matrix"
+          },
+          "axis": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the direction of a turn about `origin`; with angle, not with matrix"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "angle"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far to turn about axis, in degrees or as an expression"
+          },
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "a point of the turn's axis, in the parent's frame (default its origin)"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far matrix's rotation may be from a rotation and still be taken (and made exact): above 0, at most 0.001 (default 1e-9)"
+          },
+          "reuse": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false; true: where the same file is linked already with the same parameters, a further placement of that component is made instead, free to move, an expression in its place counting as its value now; only when it is inserted"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the linked file as the host read it: an absolute path (the MCP server), or the file's name (the app in a browser, which knows no path)"
+                  },
+                  "relative": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the same file relative to the project file's folder, written when the design has a project file and the file lies in that folder or below it"
+                  },
+                  "handle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "x-kind": "text",
+                    "description": "the app in a browser: the id under which it keeps the file's handle (IndexedDB), written anew by each insert and relink"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "x-kind": "object",
+                "description": "a linked file's record"
+              }
+            ],
+            "x-kind": "union",
+            "description": "keep the file linked, so Update Links (component.update_links) reads it again when it changes: default true where the host can read the file again, false elsewhere; the design keeps a copy either way"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the step"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies the step and the steps it landed made"
+          },
+          "changed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they changed"
+          },
+          "removed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they removed"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and open conflicts elsewhere"
+          },
+          "generated": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "each local name of the builder: the step id it got"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the step's own component (component: own)"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "removed_bodies",
+          "warnings"
+        ],
+        "x-kind": "object",
+        "description": "the mutation's reply (OpResult); other keys may be present"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.link_mode": {
       "canonicalId": "component.link_mode",
@@ -5609,12 +7208,113 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "structure",
+        "flexible, answered as upstream answers for a design without joints"
+      ],
+      "rejectedModes": [
+        "neither structure nor flexible",
+        "a linked STEP file, whose parts are components unless it was inserted with flatten"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a component linked to a design, by id or name"
+          },
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "one of its placements, by id or name, to make flexible or rigid (default: every one)"
+          },
+          "structure": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: the linked design's components are components inside this one; false: every body is in this one (default: as the link is)"
+          },
+          "flexible": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: the linked design's joints move its components here; a design has none, so nothing becomes flexible and the answer says so; needs structure"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component, by id"
+          },
+          "structure": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the linked design's components are kept"
+          },
+          "flexible": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the flexible placements, by id: none, as a design has no joints"
+          },
+          "subcomponents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the linked design's components inside this one, by id"
+          },
+          "joints": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "0"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "component",
+          "structure",
+          "flexible",
+          "subcomponents",
+          "joints",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.links": {
       "canonicalId": "component.links",
@@ -5625,10 +7325,11 @@
       "batchable": false,
       "supportedVariants": [
         "linked STEP files (file.insert_step with link)",
+        "linked designs (component.insert_design with link)",
         "found, changed, state (missing, unreadable, not_allowed, ambiguous, needs_permission) and reason, added by the host (the MCP server, the app)"
       ],
       "rejectedModes": [
-        "linked designs, configuration, structure, flexible (step A3b)",
+        "configuration (NuoCAD's designs have none)",
         "host: NuoCAD does not look on network locations",
         "component (upstream #43477 at ca999a7d371d)"
       ],
@@ -5662,12 +7363,12 @@
                 "step": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "the file.insert_step step that holds the link"
+                  "description": "the step that holds the link: file.insert_step's, or component.insert_design's for a linked design"
                 },
                 "path": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "the copy the design builds from: the asset, assets/<sha256>.step (its name is the SHA-256 of the bytes last read)"
+                  "description": "the copy the design builds from: the asset, assets/<sha256>.step or .nuocad (its name is the SHA-256 of the bytes last read)"
                 },
                 "file": {
                   "type": "string",
@@ -5690,15 +7391,47 @@
                   "properties": {
                     "format": {
                       "enum": [
-                        "step"
+                        "step",
+                        "nuocad"
                       ],
-                      "x-kind": "one-of"
+                      "x-kind": "one-of",
+                      "description": "step: a STEP file's import; nuocad: a linked design"
                     }
                   },
                   "required": [
                     "format"
                   ],
                   "x-kind": "object"
+                },
+                "content": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "a linked design: the SHA-256 of its history, without when it was saved: a file is changed when its content is"
+                },
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a value the link gives"
+                  },
+                  "maxProperties": 1000,
+                  "x-kind": "record",
+                  "description": "a linked design: the values the link gives its parameters"
+                },
+                "structure": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a linked design: whether the link keeps its components"
                 },
                 "read_at": {
                   "type": "string",
@@ -5723,7 +7456,7 @@
                     {
                       "type": "boolean",
                       "x-kind": "flag",
-                      "description": "the host's: whether the file's SHA-256 is no longer the copy's (null: not found)"
+                      "description": "the host's: whether the file says something else than the copy: another SHA-256, for a design another content (null: not found)"
                     },
                     {
                       "type": "null"
@@ -7499,10 +9232,13 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "a STEP link (NuoCAD's own: upstream refuses it, decision 57)"
+        "a STEP link (NuoCAD's own: upstream refuses it, decision 57)",
+        "a linked design"
       ],
       "rejectedModes": [
-        "configuration, parameters, names, occurrence, structure, flexible (linked designs, step A3b)"
+        "configuration, names, occurrence",
+        "parameters: component.set_link_parameters",
+        "structure, flexible: component.link_mode"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -7521,7 +9257,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "x-kind": "text",
-            "description": "the STEP file to link to (the host decides which paths it reads)"
+            "description": "the STEP or design file to link to (the host decides which paths it reads)"
           }
         },
         "required": [
@@ -7567,7 +9303,7 @@
               "step": {
                 "type": "string",
                 "x-kind": "text",
-                "description": "its file.insert_step step"
+                "description": "the step that holds the link"
               },
               "file": {
                 "anyOf": [
@@ -7784,7 +9520,7 @@
                 "items": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "a step whose reference into the import is a conflict now: pick it again or retract it"
+                  "description": "a step or requirement whose reference into the linked file is a conflict now: pick it again or retract it"
                 },
                 "x-kind": "array"
               },
@@ -7895,14 +9631,149 @@
       "toolName": "component_replace_with_link",
       "method": "ops.component.replaceWithLink",
       "namespace": "component",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "all or nothing, and one undo",
+        "what other features built on the bodies goes on with the linked ones",
+        "grounding and the placements' own parts-list types are kept"
+      ],
+      "rejectedModes": [
+        "a component whose bodies are not the same as the linked one's",
+        "a linked component, or one that holds the link",
+        "a component with components inside it",
+        "both with and path, or neither"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component to replace, by id or name"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a component to replace, by id or name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array"
+          },
+          "with": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the linked component that takes their place; give this or path, by id or name"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a design file to link in their place, an asset of this design (the MCP server takes a file path): the component it is linked to already, else a new one"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the linked file as the host read it: an absolute path (the MCP server), or the file's name (the app in a browser, which knows no path)"
+                  },
+                  "relative": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the same file relative to the project file's folder, written when the design has a project file and the file lies in that folder or below it"
+                  },
+                  "handle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "x-kind": "text",
+                    "description": "the app in a browser: the id under which it keeps the file's handle (IndexedDB), written anew by each insert and relink"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "x-kind": "object",
+                "description": "a linked file's record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the linked component, by id"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its name"
+          },
+          "replaced": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the components that went, by name"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "component",
+          "name",
+          "replaced",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.revert_position": {
       "canonicalId": "component.revert_position",
@@ -7953,12 +9824,131 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "values as numbers or expressions over this design's parameters, which the component follows",
+        "merge",
+        "what was built on the component stays on the faces that are still there"
+      ],
+      "rejectedModes": [
+        "a name the linked design has no parameter of",
+        "a value of another kind than the parameter's (an angle for a length)",
+        "text parameters",
+        "reading the linked file again: component.update_links does"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a component linked to a design, by id or name"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "text"
+                        }
+                      ],
+                      "x-kind": "union"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "maxProperties": 64,
+                "x-kind": "record",
+                "description": "values to build the linked design with, by the names of its parameters: {\"length\": \"800 mm\"}; each a number or an expression over this design's parameters, which the link follows; a plain number counts in the parameter's own unit; null or {} clears them, so the design has the values it was saved with"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "merge": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false: these values replace the link's; true: only these change, null taking one away"
+          }
+        },
+        "required": [
+          "component",
+          "parameters"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component, by id"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              ],
+              "x-kind": "union"
+            },
+            "maxProperties": 64,
+            "x-kind": "record",
+            "description": "what the link sets now"
+          },
+          "updated": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the components built again, by id"
+          }
+        },
+        "required": [
+          "revision",
+          "component",
+          "parameters",
+          "updated"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.show_history": {
       "canonicalId": "component.show_history",
@@ -8011,13 +10001,15 @@
       "batchable": false,
       "supportedVariants": [
         "component, components, every link",
+        "linked designs, built again with the values the link gives (a file with other parameters than those is named in failed)",
         "keep_units (upstream #40672)",
         "a file whose SHA-256 is its copy's is unchanged without being read by the kernel, unless its import gets its real size",
         "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)",
         "report (NuoCAD's own)"
       ],
       "rejectedModes": [
-        "linked_bodies, allow_failing_features (linked designs, step A3b)"
+        "linked_bodies (NuoCAD links no single bodies)",
+        "allow_failing_features: what fails in a linked design is a warning, and its other bodies come in"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -8118,7 +10110,7 @@
                 "step": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "the import's file.insert_step step"
+                  "description": "the step that holds the link"
                 },
                 "error": {
                   "type": "string",
@@ -8162,7 +10154,7 @@
                 "step": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "its file.insert_step step"
+                  "description": "the step that holds the link"
                 },
                 "file": {
                   "anyOf": [
@@ -8379,7 +10371,7 @@
                   "items": {
                     "type": "string",
                     "x-kind": "text",
-                    "description": "a step whose reference into the import is a conflict now: pick it again or retract it"
+                    "description": "a step or requirement whose reference into the linked file is a conflict now: pick it again or retract it"
                   },
                   "x-kind": "array"
                 },
@@ -20669,14 +22661,201 @@
       "toolName": "file_package",
       "method": "ops.file.package",
       "namespace": "file",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "linked designs at every level, brought in as component.break_link does",
+        "linked STEP files, which keep their bodies and are no longer linked",
+        "keep_history and as_mesh"
+      ],
+      "rejectedModes": [
+        "format: json (upstream's second format)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "format": {
+            "enum": [
+              "container"
+            ],
+            "x-kind": "one-of",
+            "description": "container: NuoCAD's one design file format"
+          },
+          "compression": {
+            "enum": [
+              "fast",
+              "compact"
+            ],
+            "x-kind": "one-of",
+            "description": "taken as upstream takes it; a design file is always written the one way"
+          },
+          "keep_history": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default true; false: the finished bodies only, each exact, without the steps that made them"
+          },
+          "as_mesh": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "with keep_history: false: bodies to hold as meshes, by name"
+          },
+          "chord": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "with as_mesh: how far a mesh may be from the surface, in mm (default 0.01)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "nuocad": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file, as base64; absent where the host wrote it to path"
+          },
+          "bytes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the file's size"
+          },
+          "brought_in": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the linked designs whose history came in"
+          },
+          "not_included": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the links that keep their bodies only, and why"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "breps": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "with keep_history: false: how many bodies are exact"
+          },
+          "meshes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "with keep_history: false: how many are meshes"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with keep_history: false: what the file does not hold"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "bytes",
+          "brought_in",
+          "not_included",
+          "notices",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.revert_saved": {
       "canonicalId": "file.revert_saved",

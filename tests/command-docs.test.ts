@@ -4,10 +4,12 @@
 
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
+import { serializeLog } from "../src/log/file.js";
 import { DesignOps, MAX_FILLET_REFS } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
+import { newProject, writeProject } from "../src/project/container.js";
 import { describeCommand, listCommandSummaries } from "../src/runtime/commands.js";
 import type { CommandDescription } from "../src/runtime/protocol.js";
 import { UNRECORDED } from "./command-docs-unrecorded.js";
@@ -440,6 +442,16 @@ const CASES: readonly Case[] = [
       const ops = newOps();
       const file = { path: meshFile(ops), mesh: 1, gap: 0 };
       return { ops, takes: [{ ...file, units: "cm" }, { ...file, units: "mm", name: "Scan", up: "y" }], refuses: [{ ...file, units: "km" }, { ...file, units: "mm", mesh: 0 }, { ...file, units: "mm", gap: 11 }, { ...file, units: "mm", up: "x" }, { ...file, units: "mm", path: "scan.stl" }, { path: file.path, mesh: 1, units: "mm" }] };
+    },
+  },
+  {
+    id: "file.import_design_body",
+    design: () => {
+      const { step: body, ops: linked } = boxed();
+      const ops = newOps();
+      const path = must(ops.addAsset(writeProject(newProject(serializeLog(linked.entries(), "2027-01-01T00:00:00.000Z"))))).asset;
+      const file = { path, body };
+      return { ops, takes: [file, { ...file, name: "Linked" }, { ...file, parameters: {} }], refuses: [{ path }, { body }, { ...file, path: "beam.nuocad" }, { ...file, body: 3 }, { ...file, at: "nowhere" }, { ...file, parameters: [3] }] };
     },
   },
   { id: "edit.undo", design: () => ({ ops: boxed().ops, takes: [{}], refuses: [{ steps: 2 }] }) },

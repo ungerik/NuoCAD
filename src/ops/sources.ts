@@ -9,13 +9,15 @@
 // were (`f6`, its body's maker being the import). So each face, edge or corner reference a step makes records every
 // import its role reaches through those names (importsBehind), with the file each read then: the asset's hash and the
 // solid's number (`decided.sources`, written with the entry, src/ops/cadops.ts appendEntry; a rebind's in its resolution
-// entry). The replayer compares them with what the imports read now (Replayer.staleReference): another file is a
+// entry). A body of a linked design (file.import_design_body) has the faces that design gave it: an import in there is
+// recorded as `<the body's step>/<the import's step in that design>`, with the file it read there. The replayer compares them with what the imports read now (Replayer.staleReference): another file is a
 // conflict on the reference, answered as any orphaned reference is, by a rebind (to the face meant, in the new file) or
 // a retract. A reference an amend leaves as it was keeps the files it was picked on; one it changes takes the current
 // ones.
 
 import type { EntityRef } from "../log/document.js";
 import { patternSource } from "./bodyPattern.js";
+import { DESIGN_BODY } from "./linkedDesign.js";
 import { IMPORTED_FACE, makerStep } from "./roles.js";
 
 /** The `decided` key the sources are recorded under. */
@@ -34,6 +36,8 @@ export interface RefSource {
 export interface SourceLookup {
   step(id: string): { readonly command: string; readonly params: Readonly<Record<string, unknown>>; readonly decided?: Readonly<Record<string, unknown>> } | undefined;
   maker(id: string): string | undefined;
+  /** The steps of the design the step `id` shows a body of (file.import_design_body), as that design holds them. */
+  inner?(id: string): SourceLookup | undefined;
 }
 
 const ASSET = /^assets\/([0-9a-f]{64})\.step$/u;
@@ -46,6 +50,14 @@ export function importSource(step: { readonly command: string; readonly params: 
   const m = typeof step.params["path"] === "string" ? ASSET.exec(step.params["path"]) : null;
   const solid = step.params["solid"];
   return m && typeof solid === "number" ? `${m[1]}#${solid}` : null;
+}
+
+/** What the import recorded as `id` reads now (importSource); one in a linked design is looked up in there. */
+export function importNow(look: Pick<SourceLookup, "step" | "inner">, id: string): string | null {
+  const own = importSource(look.step(id)), slash = id.indexOf("/");
+  if (own !== null || slash < 0) return own;
+  const inner = look.inner?.(id.slice(0, slash));
+  return inner ? importNow(inner, id.slice(slash + 1)) : null;
 }
 
 /** Splits an import source (`<sha256>#<solid>`) back into its STEP asset path and 1-based solid number. */
@@ -72,6 +84,15 @@ export function importsBehind(ref: EntityRef, look: SourceLookup): Record<string
       out[stepId] = file;
       return;
     }
+    if (step.command === DESIGN_BODY) {
+      const inner = look.inner?.(stepId);
+      // Each face has the name the other design gave it, behind this step's id and that of the step that made the body.
+      for (const part of (inner && role?.split("|")) || []) {
+        const name = part.startsWith(`${stepId}:`) ? part.slice(stepId.length + 1) : part, colon = name.indexOf(":");
+        if (colon > 0) for (const [id, file] of Object.entries(importsBehind({ step: name.slice(0, colon), role: name.slice(colon + 1) }, inner!))) out[`${stepId}/${id}`] = file;
+      }
+      return;
+    }
     // A pattern's copy has the faces of the body it is of, by their numbers too.
     const holds = maker === stepId ? look.maker(stepId) : patternSource({ ...step, stepId }, maker);
     if (role === undefined) {
@@ -82,7 +103,7 @@ export function importsBehind(ref: EntityRef, look: SourceLookup): Record<string
     for (const part of role.split("|")) {
       const colon = part.indexOf(":");
       if (colon > 0 && look.step(makerStep(part.slice(0, colon)))) follow(part.slice(0, colon), part.slice(colon + 1), depth + 1);
-      else if (IMPORTED_FACE.test(part) && holds && makerStep(holds) !== stepId) follow(holds, part, depth + 1);
+      else if (holds && makerStep(holds) !== stepId && (IMPORTED_FACE.test(part) || look.step(makerStep(holds))?.command === DESIGN_BODY)) follow(holds, part, depth + 1);
     }
   };
   follow(ref.step, ref.role, 0);
@@ -169,10 +190,10 @@ export function sourcesFor(params: unknown, look: SourceLookup, before: readonly
 
 /** The first recorded reference one of whose imports now reads another file than the one it was picked on, or null. An
  *  import no longer on the path is no change of file: the reference fails or retracts as its step's other references do. */
-export function staleSource(recorded: readonly RefSource[], look: Pick<SourceLookup, "step">): { ref: EntityRef; was: string; now: string } | null {
+export function staleSource(recorded: readonly RefSource[], look: Pick<SourceLookup, "step" | "inner">): { ref: EntityRef; was: string; now: string } | null {
   for (const s of recorded) {
     for (const [stepId, was] of Object.entries(s.imports)) {
-      const now = importSource(look.step(stepId));
+      const now = importNow(look, stepId);
       if (now !== null && now !== was) return { ref: s.role !== undefined ? { step: s.step, role: s.role } : { step: s.step, index: s.index ?? 0 }, was, now };
     }
   }

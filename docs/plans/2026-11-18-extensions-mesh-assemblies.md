@@ -1566,6 +1566,33 @@ Planned in full 2026-12-20 on the A3a branch, after A3a was built. Upstream read
 below is recommended and not put to the owner. A2 (references across components, #78), whose frames and occurrence
 paths a reference into a placed linked design reads, is now merged on `main`, so A3b is unblocked.
 
+##### A3b as built (2027-01-01)
+
+Built on the branch of `docs/plans/2027-01-01-agent-cad-commands.md`, from upstream at `ca999a7d`, with the four commands the plan
+below had put off (`component.link_mode`, `.extract`, `.copies`, `.replace_with_link`) and `file.package`. The code is
+`src/ops/linkedDesign.ts` (reading a design to be linked), `src/ops/linkedRead.ts` (its replay and the cache),
+`src/ops/historyCopy.ts` (steps copied from one design to another), `src/ops/commands/linked.ts` and `src/project/content.ts`.
+
+- **Steps.** `component.insert_design` is one step that generates steps, as a STEP assembly's import does: a
+  `file.import_design_body` for each body, and with `structure` a component and its placements for each component of the linked
+  design. The bodies come from a replay of the copy, kept by the copy's SHA-256 and the link's values.
+- **Departure from decision 67 (a reference names the link step), open for the owner:** a reference names the body's generated step:
+  `{step: "<generated>", role: "<generated>:<inner step>:<role>"}`, and an inner import's source is kept under
+  `"<generated>/<inner import>"`. As each body is a step, commands that take a body, its faces or its maker work on a linked body as on
+  any other, and the references survive an update as decision 67 wants: the generated step's id stays as long as the linked design has the
+  body. The other way round, one step would own several bodies, which no command of NuoCAD expects.
+- **Update Links, Relink, the badges and `component.apply_link_update`** take both kinds of link. A file whose content is unchanged
+  (the log without its header line, `designContent`) is no change. A file that links back to this design is refused in the host, which
+  knows the paths (`linkCycle`).
+- **Break Link** (decision 64) copies the history in, with the links inside it, to 32 levels; one whose history does not build the same
+  bodies here keeps its bodies, and `notices` says so.
+- **Extract** links a component with components inside it with `structure: true` (upstream puts all bodies into the one component). A
+  component whose bodies were built or changed by steps outside it is refused. Requirements, saved sections and parameter groups stay
+  behind, which `notices` says. The file's parameters are not bound to this design's (as upstream). A name with a dot gets `_` for it.
+- **Left:** extensions of a linked design in `requires` (decision 66), which waits for that header; an Insert Design… dialog in the app
+  (the commands work through Agent access with an asset, and through the MCP server with a path); faces of a STEP file imported
+  *inside* a linked design, which become conflicts when that import reads another file (A3a matches only its own imports).
+
 ##### What upstream does
 
 - **`component.insert_design`** (CL:94-115, 4499-4852) takes a `.sc` file's `path` (or an open `document`), a

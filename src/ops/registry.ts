@@ -23,6 +23,8 @@ import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js"
 import type { MeshKind } from "../mesh/trimesh.js";
 import type { AssetStore } from "./assets.js";
 import type { DesignLog, DesignSource, DesignStates } from "./designState.js";
+import type { LinkedDesignInfo, LinkValues } from "./linkedDesign.js";
+import type { Packaged, PackageParams } from "./commands/linked.js";
 import type { SolverCrash } from "../sketch/solver.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
@@ -64,6 +66,10 @@ export interface ReadContext {
   readonly logAt: (source: DesignSource, pointer: string, label: string) => Result<DesignLog>;
   /** A STEP asset's bytes, by asset name: what a read of a STEP file looks into. */
   readonly stepBytes: (name: string) => Uint8Array | undefined;
+  /** The components whose own history builds the same bodies as the linked component named (component.copies). */
+  readonly componentCopies: (component: string) => Result<{ copies: { component: string; name: string }[] }>;
+  /** The design as one file with every design linked in it brought in (file.package). */
+  readonly packaged: (p: PackageParams) => Result<Packaged>;
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<
@@ -194,6 +200,8 @@ export interface BuildContext {
   /** NuoCAD's own builders only (file.insert_mesh): the meshes of the mesh asset `asset` as imported with `options`, done
    *  once per file and options (the file is fixed by its hash). */
   readonly meshFile?: (asset: string, options: MeshImportOptions) => MeshFileInfo | { readonly error: ErrorBase };
+  /** NuoCAD's own builders only (component.insert_design): the design the asset `asset` holds, built with `values`. */
+  readonly designFile?: (asset: string, values: LinkValues) => LinkedDesignInfo | { readonly error: ErrorBase };
 }
 
 /** What a builder reads of a mesh asset (BuildContext.meshFile): the unit and up axis the import took (the file's own

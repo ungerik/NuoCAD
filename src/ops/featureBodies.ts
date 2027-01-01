@@ -73,7 +73,7 @@ export interface FeatureBodies {
 /** Whether a step of `command` can make or change a body: a solid, surface or mesh tool, an import, a mirrored part's
  *  body, an extension's step. A remove leaves none (upstream FeatureKind::can_supply_bodies). */
 export function canHaveBodies(command: string): boolean {
-  return (command !== "solid.remove" && /^(solid|surface|mesh)\.|\//.test(command)) || command === "file.import_body" || command === "file.import_mesh" || command === "file.insert_step" || command === "file.insert_mesh" || command === "component.mirror.body";
+  return (command !== "solid.remove" && /^(solid|surface|mesh)\.|\//.test(command)) || command === "file.import_body" || command === "file.import_mesh" || command === "file.insert_step" || command === "file.insert_mesh" || command === "file.import_design_body" || command === "component.insert_design" || command === "component.mirror.body";
 }
 
 /** Each owner's generated steps, and each split's further pieces, in log order. */

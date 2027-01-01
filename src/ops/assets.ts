@@ -277,6 +277,11 @@ export class AssetStore {
     return refused;
   }
 
+  /** Every asset held. */
+  names(): string[] {
+    return [...this.held.keys()];
+  }
+
   has(name: string): boolean {
     return this.held.has(name);
   }

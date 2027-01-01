@@ -457,7 +457,17 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     }
   }
   place();
+  // What a step made stays when that step alone is taken out of the design: then nothing manages it any more, as the
+  // component of a link whose history came in (component.break_link).
+  if (retracted.size) steps = steps.map((s) => (s.owner === undefined || !retracted.has(s.owner) || suppressed.has(s.owner) || retracted.has(s.stepId) ? s : free(s)));
   return { steps, retracted, resolutions, path, ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+}
+
+/** `s` as a step nothing else made. */
+function free(s: FoldedStep): FoldedStep {
+  const { owner: _owner, local: _local, ...own } = s;
+  void _owner, void _local;
+  return own;
 }
 
 /** Whether a record holds more than the files a step's references were picked on (`sources`), which are said of a step

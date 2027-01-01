@@ -360,9 +360,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Linked files: what step A3a left (2026-12-20)
 
 - **What:** A3a (linked STEP files) landed (CHANGELOG "linked STEP files"). Left:
-  - **A3b, linked designs** (`component.insert_design` of a `.nuocad`, `component.set_link_parameters`): planned in full
-    in the plan's "Linked designs (A3b)" (decisions 64 to 67); A2 (references across components, #78) is now merged, so
-    A3b is ready to build. L.
+  - **A3b, linked designs,** built 2027-01-01 for agents ("A3b as built" in the plan). Left of it: an Insert Design… dialog, and
+    Extract and Replace with Link in the app's component menu (M); the linked design's extensions in `requires` (waits for that
+    header); references to faces of a STEP file imported inside a linked design, which become conflicts when that import
+    reads another file (M).
   - **The app's Update Links** leaves out, as smaller than the plan: a picker for a link with no handle inside Update
     (a browser allows one picker per click; Relink… does it), and an in-viewport conflict-picking flow beyond opening
     the conflicting step's editor (`Pick again…` in the report opens it). S each.
@@ -380,8 +381,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     face split in two or two merged are not found, by design. S to M each, if a fixture asks for it.
   - **A test of the part numbering on a first update:** the fix that moves new part and placement numbers past the
     old ones when an import has no maps yet has no test; no fixture found so far makes them clash. S.
-- **Why:** linked files are how a supplier's revised part comes into a design; A3b is the same for a design of one's
-  own.
+- **Why:** linked files are how a supplier's revised part comes into a design, and a design of one's own.
 - **Effort:** see each.
 
 ## P2 — Parameters: what the 2026-12-20 port (step P1) left
@@ -1665,8 +1665,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **Components and assemblies** | | | | |
 | Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history`, `component.unlock` | 5 | — | — |
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.drag` | 4 | — | — |
-| Links and other designs | `component.link_mode`, `component.replace_with_link`, `component.set_link_parameters`, `component.insert_design`, `component.paste_from_design`, `component.save_part` | 6 | — | — |
-| Restructure components | `component.copies`, `component.extract`, `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 6 | — | — |
+| Links and other designs | `component.paste_from_design`, `component.save_part` | 2 | — | — |
+| Restructure components | `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 4 | — | — |
 | Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |
 | Occurrence on/off, name and BOM type | `occurrence.enable`, `occurrence.rename` | 2 | — | — |
 | **Inspect** | | | | |
@@ -1686,7 +1686,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all` | 9 | — | — |
 | **Files and documents** | | | | |
 | Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_view_dxf`, `file.export_parts` | 6 | — | — |
-| Saving | `file.save_as`, `file.save_all`, `file.revert_saved`, `file.package` | 4 | — | — |
+| Saving | `file.save_as`, `file.save_all`, `file.revert_saved` | 3 | — | — |
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
 | Open documents | `doc.open`, `doc.info` | 2 | — (`doc.recover`, `doc.recovery_list` and `doc.recovery_discard` ported 2026-12-30) | — |

@@ -118,6 +118,9 @@ function walk(s: Schema<unknown>, v: unknown, at: string, out: ExprField[]): voi
     case "array":
       if (Array.isArray(v) && s.item) v.forEach((x, i) => walk(s.item!, x, `${at}/${i}`, out));
       return;
+    case "record":
+      if (typeof v === "object" && !Array.isArray(v) && s.item) for (const [k, x] of Object.entries(v as object)) walk(s.item, x, `${at}/${token(k)}`, out);
+      return;
     case "tuple":
       if (Array.isArray(v) && s.items) v.forEach((x, i) => s.items![i] && walk(s.items![i]!, x, `${at}/${i}`, out));
       return;

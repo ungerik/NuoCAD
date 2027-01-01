@@ -238,7 +238,7 @@ function placedFor(state: Omit<ReplayState, "requirements">, folded: Folded, rp:
 }
 
 /** Each requirement step on the path, evaluated against the design `state` leaves. */
-export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody" | "crashes">): RequirementVerdict[] {
+export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody" | "crashes" | "linkedSources">): RequirementVerdict[] {
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
@@ -285,7 +285,7 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
     }
     // A face picked on a file its import no longer reads names whatever face holds its role now: measuring it would
     // check another face than the one meant (decision 55). An update of the link moves the faces it matched.
-    const stale = staleSource(recordedSources(req), { step: (id) => steps.get(id) });
+    const stale = staleSource(recordedSources(req), { step: (id) => steps.get(id), inner: (id) => rp.linkedSources(steps.get(id)) });
     if (stale) {
       const same = (r: { step: string; role?: string; index?: number }) => r.step === stale.ref.step && r.role === stale.ref.role && r.index === stale.ref.index;
       const side = (["a_faces", "b_faces", "along"] as const).find((k) => entityRefsIn(p[k]).some(same)) ?? "a_faces";

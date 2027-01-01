@@ -35,13 +35,15 @@ import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
 import { withStepHeader } from "./step.js";
+import { stlBinary } from "./stl.js";
+import { toBase64 } from "../util/base64.js";
 import type { CenterOfMassParams, CenterOfMassResult } from "./commands/inspect.center_of_mass.js";
 import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
-import { serializeLog } from "../log/file.js";
+import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
-import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -61,7 +63,7 @@ import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, name
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
-import { MAX_TWIST_DEG } from "../kernel/types.js";
+import { KernelFailure, MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
@@ -98,7 +100,7 @@ import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, t
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
-import { copiedFeatureFailed, copyRefusal } from "./copycheck.js";
+import { bodyDiffers, copiedFeatureFailed, copyRefusal } from "./copycheck.js";
 import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSketchKey, rebasedProfileFrame, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, withRebinds, type BodyChange, type Brought, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
 import { alignMotion, type AlignHow } from "./align.js";
@@ -118,21 +120,27 @@ import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
 import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, moveOf, movesNothing, newlyBroken, suppressedSteps, warningChanges, type Feature } from "./timeline.js";
-import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importNow, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
 import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/file.insert_step.js";
-import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
+import { DESIGN_ASSET, meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
+import { assetsOf, newProject, readDesignFile, writeProject } from "../project/container.js";
+import { designFingerprint } from "./exportStamp.js";
+import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody, localOfComponent, localOfPlacement, placeInDesign, TOO_DEEP, type DesignFileRead, type LinkedDesign, type LinkValues } from "./linkedDesign.js";
+import { linkedDesignOf } from "./linkedRead.js";
+import { copiedStep, firstNamed, narrowedSaying, rolesChanged, type CopyMap } from "./historyCopy.js";
+import { designSteps, MAX_LINK_PARAMETERS, type InsertDesignParams, type Packaged, type PackageParams } from "./commands/linked.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand, BOM_TYPES } from "./metadata.js";
-import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, takesTexts, valueAt, type ExprField } from "./exprFields.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
-import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
-import { componentMetadataCall, isVirtual } from "./partprops.js";
+import { defaultUnit, definition, evaluate, type Kind, kindOf, references, rustDisplay, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
+import { COMPONENT_METADATA_SET, componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { isSectionStep, planeRows, type KeptSection, type SectionState } from "./section.js";
 import { planeNamed, sectionCall, type SectionPlanes, type SectionReply } from "./sectionCalls.js";
@@ -372,6 +380,15 @@ export interface OpResult extends ParameterReply {
   readonly notices?: readonly Notice[];
   /** An extension step: the steps its builder generated, by their local names (each the step id it has in the design). */
   readonly generated?: Readonly<Record<string, string>>;
+  /** A linked design: its components kept as components here, by id, and how many joints move them (none). */
+  readonly subcomponents?: readonly string[];
+  readonly joints?: number;
+  /** component.link_mode: whether the linked design's components are kept, and its flexible placements (none). */
+  readonly structure?: boolean;
+  readonly flexible?: readonly string[];
+  /** component.set_link_parameters: what the link sets now, and the components built again. */
+  readonly parameters?: Readonly<Record<string, number | string>>;
+  readonly updated?: readonly string[];
   /** A batch: each step's result, in order (the batch's own fields are its last step's, with the final revision). */
   readonly batch?: readonly OpResult[];
 }
@@ -968,6 +985,9 @@ export interface CadOps {
     /** NuoCAD's own file.import_mesh: one mesh of a mesh asset (`mesh`, 1-based in the file's order), imported with
      *  `units`, `gap` and `up` as a mesh body named `name`. file.insert_mesh generates one per mesh of the file. */
     importMesh(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** NuoCAD's own file.import_design_body: one finished body of a design asset, by the step that made it there.
+     *  component.insert_design generates one per body of the linked design. */
+    importDesignBody(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     /** file.insert_mesh (src/ops/commands/file.insert_mesh.ts): a mesh asset's meshes as mesh bodies in a new component,
      *  one file.import_mesh step per mesh, owned and locked by this step. */
     insertMesh(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
@@ -1182,6 +1202,8 @@ const KEYS = {
   "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
+  // NuoCAD's own: one body of a linked design, the step component.insert_design generates per body.
+  "file.import_design_body": ["path", "body", "at", "parameters", "name"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
   "surface.stitch": ["bodies", "body_features", "tolerance", "allow_open", "stays_surface", "name"],
   "surface.unstitch": ["body", "faces", "name"],
@@ -1516,7 +1538,7 @@ export class DesignOps implements CadOps {
   /** How often the kernel had started again when the design was built on it (rebuild). */
   private builtOn: number;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
   private readonly section = new SectionHistory();
   /** Active component (session state, not logged; `"root"` for the design itself). */
@@ -1584,7 +1606,9 @@ export class DesignOps implements CadOps {
     this.replayer.valueCheck ??= loadedParamsError;
     this.assets = options.assets ?? new AssetStore();
     // A file.import_body or file.import_mesh step reads its file from the design's assets as it replays.
-    this.replayer.useAssets((name) => this.assets.stepBytes(name) ?? this.assets.meshBytes(name));
+    this.replayer.useAssets((name) => this.assets.stepBytes(name) ?? this.assets.meshBytes(name) ?? this.assets.designBytes(name));
+    // A linked design is built by a document of its own (readLinked).
+    this.replayer.designReader ??= (bytes, values, inner) => DesignOps.readLinked(kernel, solver, bytes, values, inner);
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
   }
@@ -1600,6 +1624,53 @@ export class DesignOps implements CadOps {
     ops.folded = ops.log.fold();
     ops.state = ops.replayer.replay(ops.folded);
     return ops;
+  }
+
+  /** A design file built from its own history with `values` for its parameters, in a document of its own over the replayer
+   *  `inner`, or why it is none. A kernel that refuses is thrown on. */
+  private static openLinked(kernel: Kernel, solver: SketchSolver, bytes: Uint8Array, values: LinkValues, inner: Replayer): { readonly ops: DesignOps; readonly hash: string } | { readonly error: string; readonly refusal?: ErrorBase } {
+    const read = readDesignFile(bytes);
+    if (!read.ok) return { error: `the file is no design that opens: ${read.what}` };
+    const log = parseLog(read.project.log, loadableCommands(), loadedParamsError);
+    if (!log.ok) return { error: `the file is no design that opens: ${log.error.what}` };
+    const assets = new AssetStore();
+    assets.load(Object.entries(assetsOf(read.project)));
+    // What the values have it make anew gets the same ids every time it is read, so what was built on it stays.
+    let seed = 0x6e75;
+    const random = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const ops = DesignOps.fromEntries(kernel, solver, log.log.entries.map((e) => e.entry), { replayer: inner, assets, now: () => 0, random });
+    const hash = designFingerprint(ops.log.path());
+    const changes: Record<string, string> = {}, known = linkedDesignOf(ops.state, ops.folded, inner, hash).parameters;
+    for (const [name, value] of Object.entries(values)) {
+      const p = known.find((x) => x.name === name), at = `/parameters/${name.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      if (!p || p.kind === "text") return { error: p ? `its parameter ${name} holds text` : `it has no parameter ${name}`, refusal: badParams(INSERT_DESIGN, at, p ? "a parameter that holds a number: a link sets no text" : `a parameter of the linked design: ${known.filter((x) => x.kind !== "text").map((x) => x.name).join(", ") || "it has none"}`, name) };
+      changes[name] = withUnit(value, p.kind);
+    }
+    if (Object.keys(changes).length) {
+      const r = ops.parameters.change({ changes }, { intent: "the values of the link", expected_revision: ops.log.revision, operationId: "~link-values" });
+      if (!r.ok) return { error: `the values do not fit it: ${r.error.what}`, refusal: badParams(INSERT_DESIGN, "/parameters", `values the linked design takes: ${r.error.what}`, values) };
+    }
+    return { ops, hash };
+  }
+
+  /** A design file as a link reads it (Replayer.designFile). */
+  private static readLinked(kernel: Kernel, solver: SketchSolver, bytes: Uint8Array, values: LinkValues, inner: Replayer): DesignFileRead {
+    try {
+      const opened = DesignOps.openLinked(kernel, solver, bytes, values, inner);
+      if ("error" in opened) return opened;
+      const design = linkedDesignOf(opened.ops.state, opened.ops.folded, inner, opened.hash);
+      if (design.tooDeep) return { error: TOO_DEEP };
+      if (!design.bodies.length) return { error: `it has no solid body${design.warnings.length ? ` (${design.warnings.join("; ")})` : ""}` };
+      return design;
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return { error: `it cannot be built: ${e.detail}` };
+    }
   }
 
   private get kernelStarts(): number {
@@ -3008,6 +3079,23 @@ export class DesignOps implements CadOps {
         if (params["up"] !== undefined) p["up"] = params["up"];
         return this.appendOp(id, p, meta, this.mintStep());
       }),
+    importDesignBody: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
+      this.mutate("file.import_design_body", params, meta, () => {
+        const id = "file.import_design_body";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const path = params["path"] as string, body = params["body"] as string, at = params["at"] as string[] | undefined;
+        const read = this.replayer.designFile(path, (params["parameters"] ?? {}) as LinkValues);
+        if ("error" in read) return fail(read.refusal ?? badParams(id, "/path", `a design that can be linked: ${read.error}`, path));
+        const made = read.bodies.find((b) => b.maker === body);
+        if (!made) return fail(badParams(id, "/body", `the step that made a body of that design: ${read.bodies.map((b) => `${b.maker} (${b.name})`).join(", ")}`, body));
+        if (at && !placeInDesign(read, made.component, at)) return fail(badParams(id, "/at", "placements the body's component stands at in that design", at));
+        const name = (params["name"] as string | undefined) ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        return this.appendOp(id, { ...params, name }, meta, this.mintStep());
+      }),
   };
 
   /**
@@ -3397,7 +3485,7 @@ export class DesignOps implements CadOps {
         const look = this.sourceLookup();
         const stale = (ref: EntityRef) => {
           const src = own.get(refKey(ref));
-          return src !== undefined && Object.entries(src.imports).some(([imp, was]) => importSource(look.step(imp)) !== was);
+          return src !== undefined && Object.entries(src.imports).some(([imp, was]) => importNow(look, imp) !== was);
         };
         const repicked: string[] = [];
         for (const k of ["a_faces", "b_faces", "along"] as const) {
@@ -4490,6 +4578,26 @@ export class DesignOps implements CadOps {
     return ok(undefined);
   }
 
+  /** The steps of `folded` with the references a rebind answered as the answers, so a copy asks no question the design has
+   *  answered. */
+  private answeredSteps(folded: Folded): Map<string, FoldedStep> {
+    return new Map(
+      folded.steps.map((s) => {
+        const a = withRebinds(s, folded);
+        // The edges a blend's index picks meant are recorded beside its params: each rebound one is the answer.
+        const edges = a !== s && a.decided?.["edges"] !== undefined ? recordedPicks(s, folded.resolutions) : undefined;
+        const refs = a !== s && EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null, was = recordedPlaces(s.decided, refs?.refs.length ?? 0);
+        // How each answer's edge lies was recorded with the answer.
+        const places = (refs?.all ? [] : (refs?.refs ?? [])).map((r, i) => {
+          const res = folded.resolutions.get(conflictKey(s.stepId, r));
+          return (res && "rebind" in res ? res.edge_place : was[i]) ?? null;
+        });
+        const held = places.some((x) => x !== null);
+        return [s.stepId, edges || held ? { ...a, decided: { ...a.decided, ...(edges ? { edges } : {}), ...(held ? { [EDGE_PLACES]: places } : {}) } } : a] as const;
+      }),
+    );
+  }
+
   /**
    * component.paste_new: an independent copy of a component, its history and the components inside it, placed where the
    * source is (or translated). Every step of the source's components on the path is landed again under a new step id, its
@@ -4562,22 +4670,7 @@ export class DesignOps implements CadOps {
       if (!isIdentityMat(d, 1e-9) && ((from !== ROOT_COMPONENT && placedTimes(from) > 1) || (to !== ROOT_COMPONENT && placedTimes(to) > 1))) return null;
       return d;
     };
-    // The copy asks no question the design has answered: a reference a rebind answered is copied as the answer.
-    const answers = new Map(
-      this.folded.steps.map((s) => {
-        const a = withRebinds(s, this.folded);
-        // The edges a blend's index picks meant are recorded beside its params: each rebound one is the answer.
-        const edges = a !== s && a.decided?.["edges"] !== undefined ? recordedPicks(s, this.folded.resolutions) : undefined;
-        const refs = a !== s && EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null, was = recordedPlaces(s.decided, refs?.refs.length ?? 0);
-        // How each answer's edge lies was recorded with the answer.
-        const places = (refs?.all ? [] : (refs?.refs ?? [])).map((r, i) => {
-          const res = this.folded.resolutions.get(conflictKey(s.stepId, r));
-          return (res && "rebind" in res ? res.edge_place : was[i]) ?? null;
-        });
-        const held = places.some((x) => x !== null);
-        return [s.stepId, edges || held ? { ...a, decided: { ...a.decided, ...(edges ? { edges } : {}), ...(held ? { [EDGE_PLACES]: places } : {}) } } : a] as const;
-      }),
-    );
+    const answers = this.answeredSteps(this.folded);
     const answered = (sid: string): FoldedStep => answers.get(sid)!;
     const attempt = (bringing: boolean): Result<OpResult> => {
       const order = new Map(this.folded.steps.map((s, i) => [s.stepId, i]));
@@ -6200,7 +6293,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), documentId: this.documentId, undoable: () => this.undoable(), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6394,6 +6487,7 @@ export class DesignOps implements CadOps {
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
       case "file.import_body": return this.file.importBody(params, meta);
       case "file.import_mesh": return this.file.importMesh(params, meta);
+      case "file.import_design_body": return this.file.importDesignBody(params, meta);
       case "mesh.convert": return this.mesh.convert(params, meta);
       case "surface.stitch": return this.surface.stitch(params as { bodies?: string[] }, meta);
       case "surface.unstitch": return this.surface.unstitch(params as { body: string }, meta);
@@ -6488,6 +6582,10 @@ export class DesignOps implements CadOps {
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
         case "occurrence.align": return this.alignOccurrences(params, meta);
+        case "component.set_link_parameters": return this.setLinkParameters(params as Parameters<DesignOps["setLinkParameters"]>[0], meta);
+        case "component.replace_with_link": return this.replaceWithLink(params as Parameters<DesignOps["replaceWithLink"]>[0], meta);
+        case "component.extract": return this.extractComponent(params as Parameters<DesignOps["extractComponent"]>[0], meta);
+        case "component.link_mode": return this.setLinkMode(params as Parameters<DesignOps["setLinkMode"]>[0], meta);
         case "occurrence.bom_type": return this.typeOccurrence(params as Parameters<DesignOps["typeOccurrence"]>[0], meta);
         default: return BODY_STEPS.has(def.id) ? this.bodyStep(def.id, params, meta) : fail(unknownCommand(def.id, null));
       }
@@ -8146,6 +8244,961 @@ export class DesignOps implements CadOps {
     };
   }
 
+  /** What a design asset holds as built with `values`, for component.insert_design's builder (BuildContext.designFile). */
+  private designFileInfo(asset: string, values: LinkValues, owner: string): ReturnType<NonNullable<BuildContext["designFile"]>> {
+    if (!DESIGN_ASSET.test(asset)) return { error: badParams(INSERT_DESIGN, "/path", "a design asset of this design, assets/<sha256>.nuocad: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
+    const read = this.replayer.designFile(asset, values);
+    if ("error" in read) return { error: read.refusal ?? badParams(INSERT_DESIGN, "/path", `a design that can be linked: ${read.error}`, asset) };
+    return { design: read, taken: this.namesTakenOutside(owner) };
+  }
+
+  /** The live step that links a design into component `c` (component.insert_design), or undefined. */
+  private designLinkOf(c: string): FoldedStep | undefined {
+    return this.folded.steps.find((s) => s.command === INSERT_DESIGN && s.decided?.["component"] === c && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+  }
+
+  /** What an insert of a design says beside its step: where it goes, its name, and, with `reuse`, the component that links
+   *  the same file with the same values already. */
+  private insertDesignSaid(values: Record<string, unknown>, v: InsertDesignParams): Result<{ parent: string; values: Record<string, unknown>; again: string | null }> {
+    if (this.state.openSketch) return fail(disabled(INSERT_DESIGN, "a sketch is being edited", "sketch.finish"));
+    let parent = this._activeComponent;
+    if (v.parent !== undefined) {
+      const c = resolveComponent(this.state, v.parent);
+      if ("error" in c) return fail(badParams(INSERT_DESIGN, "/parent", c.error, v.parent));
+      const held = this.linkHolding(c.id);
+      if (held) return fail(disabled(INSERT_DESIGN, `component ${this.componentNameOf(c.id)} is part of linked component ${this.componentNameOf(held)}, whose file manages it`, "insert the design outside the linked component"));
+      parent = c.id;
+    }
+    const wrong = this.linkValueKinds(values, "");
+    if (wrong) return fail(wrong);
+    const { parent: _parent, reuse, ...rest } = values;
+    const kept = (p: Readonly<Record<string, unknown>>) => canonical([p["path"], p["parameters"] ?? {}, p["structure"] === true || p["flexible"] === true]);
+    const same = reuse === true ? this.folded.steps.find((s) => s.command === INSERT_DESIGN && typeof s.decided?.["component"] === "string" && this.designLinkOf(s.decided["component"]) === s && kept(s.params) === kept(rest)) : undefined;
+    if (rest["name"] === undefined) {
+      const read = DESIGN_ASSET.test(v.path) ? this.replayer.designFile(v.path, v.parameters ?? {}) : null;
+      const file = typeof v.link === "object" ? v.link.file.split(/[\\/]/).at(-1)!.replace(/\.nuocad$/i, "") : "";
+      const name = read && !("error" in read) && read.name !== DEFAULT_ROOT_NAME ? read.name : file;
+      if (name.trim()) rest["name"] = name.trim().slice(0, 200);
+    }
+    return ok({ parent, values: rest, again: same ? (same.decided!["component"] as string) : null });
+  }
+
+  /** The linked component whose link made component `c` as one of its design's own, or null. */
+  private linkHolding(c: string): string | null {
+    const owner = this.folded.steps.find((s) => s.stepId === c)?.owner;
+    const step = owner === undefined ? undefined : this.folded.steps.find((s) => s.stepId === owner && s.command === INSERT_DESIGN);
+    const own = step?.decided?.["component"];
+    return typeof own === "string" && own !== c ? own : null;
+  }
+
+  /** A further placement of a component that links the same design already (component.insert_design `reuse`). */
+  private placedAgain(component: string, parent: string, at: Mat34 | null, meta: Meta): Result<OpResult> {
+    return this.inUnit(meta, (next) => {
+      const r = this.execute("occurrence.copy", { component, parent, ...(at ? { transform: at } : {}) }, next());
+      return r.ok ? ok({ ...r.value, component, operationId: meta.operationId }) : r;
+    });
+  }
+
+  /** The reply of a link's insert or change with what its design says: its warnings, the components it kept, and that a
+   *  design has no joints to be flexible by. */
+  private withLinkSaid(r: OpResult, v: Pick<InsertDesignParams, "path" | "parameters" | "flexible">): OpResult {
+    const d = this.replayer.designFile(v.path, v.parameters ?? {});
+    const warnings = [...("error" in d ? [] : d.warnings.map((w) => `the linked design: ${w}`)), ...(v.flexible ? [NO_JOINTS] : [])];
+    const subcomponents = Object.entries(r.generated ?? {}).flatMap(([local, id]) => (componentOfLocal(local) !== null ? [id] : []));
+    return { ...r, subcomponents, joints: 0, warnings: [...r.warnings, ...warnings] };
+  }
+
+  /** component.set_link_parameters: the link's step amended with other values, which builds its bodies again. */
+  private setLinkParameters(p: { component: string; parameters: Record<string, number | string | null> | null; merge?: boolean }, meta: Meta): Result<OpResult> {
+    const id = "component.set_link_parameters";
+    const link = this.designLinkNamed(id, p.component);
+    if (!link.ok) return link;
+    const { step, component } = link.value;
+    const now = (step.params["parameters"] ?? {}) as Record<string, unknown>;
+    const next: Record<string, unknown> = { ...(p.merge ? now : {}), ...(p.parameters ?? {}) };
+    for (const [k, v] of Object.entries(next)) if (v === null) delete next[k];
+    const bad = this.extensionNumbers(REGISTRY.get(INSERT_DESIGN)!, { ...step.params, parameters: next }, id, "");
+    if (!bad.ok) return bad;
+    if (canonical(next) === canonical(now)) return this.nothingChanged(meta, (r) => ({ ...r, component, parameters: next as Record<string, number | string>, updated: [] }));
+    const r = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, step.stepId, { parameters: Object.keys(next).length ? next : null }, meta);
+    if (!r.ok) return fail(linkRefusal(id, r.error));
+    return ok({ ...this.withLinkSaid(r.value, { ...(bad.value as InsertDesignParams) }), component, parameters: next as Record<string, number | string>, updated: [component] });
+  }
+
+  /** component.link_mode: whether the link keeps its design's components. */
+  private setLinkMode(p: { component: string; occurrence?: string; structure?: boolean; flexible?: boolean }, meta: Meta): Result<OpResult> {
+    const id = "component.link_mode";
+    const link = this.designLinkNamed(id, p.component);
+    if (!link.ok) return link;
+    const { step, component } = link.value;
+    if (p.occurrence !== undefined) {
+      const o = resolveOccurrence(this.state.occurrences, (c) => this.componentNameOf(c), p.occurrence);
+      if ("error" in o) return fail(badParams(id, "/occurrence", o.error, p.occurrence));
+      if (this.state.occurrences.get(o.id)?.component !== component) return fail(badParams(id, "/occurrence", `a placement of ${this.componentNameOf(component)}`, p.occurrence));
+    }
+    const was = step.params["structure"] === true || step.params["flexible"] === true;
+    const structure = p.structure ?? (p.flexible === true ? true : was);
+    const said = (r: OpResult): OpResult => {
+      const now = this.folded.steps.find((s) => s.stepId === step.stepId)!;
+      const subcomponents = Object.entries((now.decided?.["generated"] ?? {}) as Record<string, string>).flatMap(([local, x]) => (componentOfLocal(local) !== null ? [x] : []));
+      return { ...r, component, structure, flexible: [], subcomponents, joints: 0, warnings: [...r.warnings, ...(p.flexible === true ? [NO_JOINTS] : [])] };
+    };
+    if (structure === was) return this.nothingChanged(meta, said);
+    const r = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, step.stepId, { structure: structure ? true : null, flexible: null }, meta);
+    return r.ok ? ok(said(r.value)) : fail(linkRefusal(id, r.error));
+  }
+
+  /** The component a call names and the step that links its design. */
+  private designLinkNamed(id: string, key: string, pointer = "/component"): Result<{ step: FoldedStep; component: string }> {
+    const c = resolveComponent(this.state, key);
+    if ("error" in c) return fail(badParams(id, pointer, c.error, key));
+    const step = this.designLinkOf(c.id);
+    if (!step) return fail(badParams(id, pointer, "a component linked to a design (component.insert_design)", key));
+    return ok({ step, component: c.id });
+  }
+
+  /** The bodies of component `c` and of those inside it, by maker. */
+  private bodiesWithin(inside: ReadonlySet<string>): { readonly name: string; readonly maker: string; readonly body: Body; readonly component: string }[] {
+    return [...this.state.bodies].filter(([, b]) => inside.has(b.component)).map(([name, b]) => ({ name, maker: b.maker, body: b.body, component: b.component }));
+  }
+
+  /** The maker in `b` of the same body as each of `a`, compared in their components' frames as component.paste_new compares
+   *  its copy, whatever they are called; null where the two lists do not hold the same bodies. */
+  private sameBodies(a: readonly { readonly maker: string; readonly body: Body }[], b: readonly { readonly maker: string; readonly body: Body }[]): Map<string, string> | null {
+    if (a.length !== b.length) return null;
+    const left = [...b], out = new Map<string, string>();
+    for (const x of a) {
+      const k = left.findIndex((y) => bodyDiffers(x.body, y.body, this.replayer) === null);
+      if (k < 0) return null;
+      out.set(x.maker, left.splice(k, 1)[0]!.maker);
+    }
+    return out;
+  }
+
+  /** Why the linked component `c` can not be compared with others, or null (upstream kept_refusal). */
+  private keptApart(c: string): string | null {
+    return componentsWithin(this.state.components, c).size > 1 ? `${this.componentNameOf(c)} keeps its design's components, so its bodies are not in one place to compare: component.link_mode with structure: false puts them in one` : null;
+  }
+
+  /** Why component `c` is none that a link could stand for, or null: it is the design, linked, or part of a link. */
+  private notPlain(c: string): string | null {
+    if (c === ROOT_COMPONENT) return "the design itself is no component of it";
+    if (this.linkedFile(c)) return `${this.componentNameOf(c)} is linked to a file already`;
+    const held = this.linkHolding(c);
+    return held ? `${this.componentNameOf(c)} is part of linked component ${this.componentNameOf(held)}, whose file manages it` : null;
+  }
+
+  /** Whether component `c` holds what a file of a link or an import gives it. */
+  private linkedFile(c: string): boolean {
+    return this.folded.steps.some((s) => (s.command === INSERT_DESIGN || s.command === "file.insert_step") && s.decided?.["component"] === c && this.isLive(s.stepId));
+  }
+
+  /** component.copies: the components not linked whose bodies are those of a linked one. */
+  private componentCopies(key: string): Result<{ copies: { component: string; name: string }[] }> {
+    const id = "component.copies";
+    const link = this.designLinkNamed(id, key);
+    if (!link.ok) return link;
+    const { component } = link.value, apart = this.keptApart(component);
+    if (apart) return fail(badParams(id, "/component", apart, key));
+    return ok({ copies: this.copiesOf(component) });
+  }
+
+  private copiesOf(linked: string): { component: string; name: string }[] {
+    const bodies = this.bodiesWithin(new Set([linked]));
+    return [...this.state.components.keys()].flatMap((c) => {
+      if (c === linked || this.notPlain(c) !== null || this.state.deletedSteps.has(c)) return [];
+      const inside = componentsWithin(this.state.components, c);
+      return inside.size === 1 && this.sameBodies(this.bodiesWithin(inside), bodies) ? [{ component: c, name: this.componentNameOf(c) }] : [];
+    });
+  }
+
+  /**
+   * The history of component `c` and of those inside it, which may leave the design as a whole: its steps where they stand
+   * now, without the one that makes the component; `done`: those that only moved features into it, which go with them.
+   * Refused, naming both, where a step outside changes one of its bodies, or one of its steps changes a body outside or
+   * moves one in or out (upstream scope, which takes the history of a body built outside along).
+   */
+  private historyOf(id: string, c: string, pointer: string, key: unknown): Result<{ inside: Set<string>; steps: FoldedStep[]; done: string[] }> {
+    const name = this.componentNameOf(c), refuse = (why: string): Result<never> => fail(badParams(id, pointer, why, key));
+    const plain = this.notPlain(c);
+    if (plain) return refuse(`a component that is not linked: ${plain}`);
+    const names = featureNamesOf(this.folded, this.state.deletedSteps), label = (sid: string) => this.stepLabel(names, sid);
+    const inside = componentsWithin(this.state.components, c);
+    const live = this.folded.steps.filter((s) => this.isLive(s.stepId));
+    const steps = live.filter((s) => s.stepId !== c && s.command !== "component.move_features" && s.command !== "component.delete" && !(SAYS_OF_COMPONENT.has(s.command) && s.params["component"] === c) && inside.has(s.command === "component.create" ? s.stepId : this.stepComponentOf(s.stepId)));
+    const own = new Set(steps.map((s) => s.stepId));
+    const failing = steps.find((s) => this.state.steps.some((r) => r.stepId === s.stepId && r.status !== "ok"));
+    if (failing) return refuse(`a component that builds: ${label(failing.stepId)} fails, fix it first`);
+    const made = steps.find((s) => s.owner !== undefined && !own.has(s.owner));
+    if (made) return refuse(`a component made by its own steps: ${label(made.stepId)} was made by ${label(made.owner!)}, which stays outside ${name}`);
+    const crossing = bodyMovesOf(this.folded, this.state, (s) => this.isLive(s.stepId)).find((m) => inside.has(m.from) !== inside.has(m.to));
+    if (crossing) return refuse(`a component whose bodies were made in it: ${label(crossing.step.stepId)} moves a body ${inside.has(crossing.to) ? "into" : "out of"} ${name}`);
+    const { changes } = bodyChangesOf(this.folded, this.state, inside, own, (sid) => this.isLive(sid), (sid) => this.stepComponentOf(sid));
+    if (changes.length) return refuse(`a component nothing outside changes: ${label(changes[0]!.by)} changes ${changes[0]!.name} from outside ${name}`);
+    const reaches = sourceChangeOf([...own], (m) => own.has(makerStep(m)), this.state);
+    if (reaches) return refuse(`a component whose steps change only its own bodies: ${label(reaches.step)} ${reaches.kind === "modify" ? "changes" : "removes"} a body outside ${name}`);
+    const movers = live.filter((s) => s.command === "component.move_features" && Array.isArray(s.params["features"]));
+    const listed = (s: FoldedStep) => (s.params["features"] as unknown[]).map((x) => (typeof x === "string" && own.has(x)));
+    const torn = movers.find((s) => listed(s).some(Boolean) && !listed(s).every(Boolean));
+    if (torn) return refuse(`a component whose features came on their own: ${label(torn.stepId)} moved features of ${name} together with others`);
+    return ok({ inside, steps, done: movers.filter((s) => listed(s).length > 0 && listed(s).every(Boolean)).map((s) => s.stepId) });
+  }
+
+  /** The entries that take what is said of the bodies `makers` and the components `components` (looks, materials, masses,
+   *  part properties) out of the steps that say it: the history that made them goes. */
+  private letGoOf(makers: ReadonlySet<string>, components: ReadonlySet<string>, next: (intent?: string) => Meta): Entry[] {
+    const out: Entry[] = [];
+    for (const s of this.folded.steps) {
+      if (!this.isLive(s.stepId) || s.stepId === ROOT_COMPONENT) continue;
+      const of = narrowedSaying(s, (m) => !makers.has(m), (c) => !components.has(c));
+      if (of === undefined || (of !== null && canonical(of) === canonical(s.decided ?? {}))) continue;
+      out.push(of === null ? { kind: "retract", stepId: s.stepId, ...this.entryMeta(next(s.intent)) } : { kind: "amend", stepId: s.stepId, params: {}, decided: json(of) as Decided, ...this.entryMeta(next(s.intent)) });
+    }
+    return out;
+  }
+
+  /** component.replace_with_link (upstream component_extract.rs replace_with_link). */
+  private replaceWithLink(p: { component?: string; components?: string[]; with?: string; path?: string; link?: LinkRecord | null }, meta: Meta): Result<OpResult> {
+    const id = "component.replace_with_link";
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and this changes several", "the call itself"));
+    const targets: string[] = [], keys = p.components ?? [p.component!];
+    for (const [i, key] of keys.entries()) {
+      const c = resolveComponent(this.state, key);
+      const pointer = p.components ? `/components/${i}` : "/component";
+      if ("error" in c) return fail(badParams(id, pointer, c.error, key));
+      const plain = this.notPlain(c.id);
+      if (plain) return fail(badParams(id, pointer, `a component that is not linked: ${plain}`, key));
+      if (componentsWithin(this.state.components, c.id).size > 1) return fail(badParams(id, pointer, `a component without others inside it: ${this.componentNameOf(c.id)} holds ${[...componentsWithin(this.state.components, c.id)].filter((x) => x !== c.id).map((x) => this.componentNameOf(x)).join(", ")}`, key));
+      if (!targets.includes(c.id)) targets.push(c.id);
+    }
+    let linked: string | null = null;
+    if (p.with !== undefined) {
+      const named = this.designLinkNamed(id, p.with, "/with");
+      if (!named.ok) return named;
+      linked = named.value.component;
+    } else {
+      const to = this.folded.steps.filter((s) => s.command === INSERT_DESIGN && this.isLive(s.stepId) && typeof s.decided?.["component"] === "string" && s.params["path"] === p.path && s.params["parameters"] === undefined);
+      const found = to.find((s) => this.keptApart(s.decided!["component"] as string) === null) ?? to[0];
+      linked = found ? (found.decided!["component"] as string) : null;
+    }
+    const apart = linked === null ? null : this.keptApart(linked);
+    if (apart) return fail(badParams(id, p.with !== undefined ? "/with" : "/path", apart, p.with ?? p.path));
+    const prior = this.state, goes = targets.map((c) => this.componentNameOf(c));
+    return this.inUnit(meta, (next) => {
+      let fresh = false;
+      if (linked === null) {
+        // A new link stands where the first component stood.
+        const at = [...this.state.occurrences.values()].find((o) => o.component === targets[0])!;
+        const r = this.execute(INSERT_DESIGN, { path: p.path, parent: at.parent, matrix: [...at.transform], ...(p.link ? { link: p.link } : {}) }, next());
+        if (!r.ok) return fail(linkRefusal(id, r.error));
+        linked = r.value.component!;
+        fresh = true;
+      }
+      const to = linked, step = this.designLinkOf(to)!;
+      for (const c of targets) {
+        const before = this.state, name = this.componentNameOf(c);
+        const history = this.historyOf(id, c, p.components ? "/components" : "/component", c);
+        if (!history.ok) return history;
+        const makers = this.sameBodies(this.bodiesWithin(new Set([c])), this.bodiesWithin(new Set([to])));
+        if (!makers) return fail(badParams(id, p.components ? "/components" : "/component", `a component with the same bodies: ${name} is not the same as ${this.componentNameOf(to)}`, c));
+        const names = featureNamesOf(this.folded, this.state.deletedSteps);
+        const gone = new Set([...history.value.steps.map((s) => s.stepId), ...history.value.done, c]);
+        for (const s of this.folded.steps) if (this.isLive(s.stepId) && SAYS_OF_COMPONENT.has(s.command) && s.params["component"] === c) gone.add(s.stepId);
+        for (const o of this.state.occurrences.values()) if (o.component === c) gone.add(o.id);
+        const order = this.folded.steps.map((s) => s.stepId), first = order.find((s) => gone.has(s))!;
+        const entries: Entry[] = [], placements = new Map<string, string>();
+        const op = (command: string, params: Record<string, unknown>, intent: string, component: string, stepId = this.mintStep()): string => {
+          entries.push({ kind: "op", stepId, command, params: json(params), ...(component !== ROOT_COMPONENT ? { component } : {}), ...this.entryMeta(next(intent)) });
+          return stepId;
+        };
+        // What the link makes stands before what was built on the component, which goes on with it.
+        const block = this.folded.steps.filter((s) => this.isLive(s.stepId) && (s.stepId === step.stepId || s.stepId === to || s.owner === step.stepId)).map((s) => s.stepId);
+        if (order.indexOf(first) < order.indexOf(block[0]!)) op(REORDER_COMMAND, { steps: block, before: first }, `${this.componentNameOf(to)} before what is built on it`, ROOT_COMPONENT);
+        for (const o of this.state.occurrences.values()) {
+          if (o.component !== c) continue;
+          if (fresh) {
+            fresh = false;
+            placements.set(o.id, to);
+            if (o.grounded || o.bomType) entries.push({ kind: "amend", stepId: to, params: json({ ...(o.grounded ? { grounded: true } : {}), ...(o.bomType ? { bom_type: o.bomType } : {}) }), ...this.entryMeta(next(`${name} replaced`)) });
+            continue;
+          }
+          const made = op("occurrence.copy", { component: to, parent: o.parent, transform: o.transform, grounded: o.grounded, ...(o.bomType ? { bom_type: o.bomType } : {}) }, `${this.componentNameOf(to)} in place of ${name}`, o.parent);
+          op(REORDER_COMMAND, { steps: [made], before: o.id }, `In place of ${name}`, ROOT_COMPONENT);
+          placements.set(o.id, made);
+        }
+        const own = new Set(before.bodies.size ? makers.keys() : []);
+        entries.push(...this.letGoOf(own, new Set([c]), next));
+        for (const stepId of gone) entries.push({ kind: "retract", stepId, ...this.entryMeta(next(`${name} replaced`)) });
+        const landed = this.landEntries(entries);
+        if (!landed.ok) return landed;
+        const until = Math.max(...[...gone].map((s) => order.indexOf(s))) + 1;
+        const moved = this.moveReferences({ prior: before, names, makers, gone, came: new Set(block), until, placements }, next);
+        if (!moved.ok) return fail(linkRefusal(id, moved.error));
+        const out = new Set([...gone, ...entries.flatMap((e) => (e.kind === "retract" ? [e.stepId] : []))]);
+        const changed = this.changedSince(before, names, out, makers);
+        if (changed !== null) return fail(disabled(id, changed, "a change of that step first"));
+      }
+      return ok({ ...this.unitReply(meta, prior, step.stepId), component: to, name: this.componentNameOf(to), replaced: goes });
+    });
+  }
+
+  /** component.extract (upstream component_extract.rs extract). */
+  private extractComponent(p: { component: string; path: string; link?: LinkRecord | null }, meta: Meta): Result<OpResult> {
+    const id = "component.extract";
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and this changes several", "the call itself"));
+    const c = resolveComponent(this.state, p.component);
+    if ("error" in c) return fail(badParams(id, "/component", c.error, p.component));
+    const history = this.historyOf(id, c.id, "/component", p.component);
+    if (!history.ok) return history;
+    const { inside, steps, done } = history.value, name = this.componentNameOf(c.id);
+    const bodies = this.bodiesWithin(inside);
+    if (!bodies.length) return fail(badParams(id, "/component", `a component with a body: ${name} has none`, p.component));
+    const open = bodies.find((b) => !this.replayer.measure(b.body).closed);
+    if (open) return fail(badParams(id, "/component", `a component of solid bodies: ${open.name} is a surface body, which a link leaves out`, p.component));
+    const part = this.partDesign(id, c.id, inside, steps, p.component);
+    if (!part.ok) return part;
+    const { bytes, notices } = part.value;
+    const asset = this.addAsset(bytes);
+    if (!asset.ok) return asset;
+    const file = asset.value.asset, prior = this.state, names = featureNamesOf(this.folded, this.state.deletedSteps);
+    const r = this.inUnit(meta, (next) => {
+      const read = this.replayer.designFile(file, {});
+      if ("error" in read) return fail(disabled(id, `the new design does not open: ${read.error}`, "nothing"));
+      const structure = inside.size > 1, link = this.mintStep(), def = REGISTRY.get(INSERT_DESIGN)!;
+      const gone = new Set([...steps.map((s) => s.stepId), ...done]);
+      const taken = new Set([...this.namesHeld()].filter((n) => !bodies.some((b) => b.name === n)));
+      const entries: Entry[] = [], generated: Record<string, string> = {};
+      const op = (command: string, params: Record<string, unknown>, intent: string, component: string, more: object = {}, stepId = this.mintStep()): string => {
+        entries.push({ kind: "op", stepId, command, params: json(params), ...(component !== ROOT_COMPONENT ? { component } : {}), ...more, ...this.entryMeta(next(intent)) });
+        return stepId;
+      };
+      for (const raw of designSteps(file, read, undefined, structure, taken)) {
+        const g = withLocals(def, raw, generated, c.id);
+        generated[g.local] = op(g.command, g.params, g.intent ?? g.local, raw.component !== undefined ? generated[raw.component]! : c.id, { owner: link, local: g.local });
+      }
+      op(INSERT_DESIGN, { path: file, name, ...(structure ? { structure } : {}), ...(p.link ? { link: p.link } : {}) }, `${name} linked to its own design`, c.id, { decided: { extension: null, generated, component: c.id } }, link);
+      const order = this.folded.steps.map((s) => s.stepId), came = [...Object.values(generated), link];
+      op(REORDER_COMMAND, { steps: came, before: order.find((s) => gone.has(s))! }, "At the place of its history", ROOT_COMPONENT);
+      const makers = new Map(bodies.map((b) => [b.maker, generated[localOfBody(b.maker, null)]!]));
+      if ([...makers.values()].some((m) => m === undefined)) return fail(disabled(id, `the new design does not hold every body of ${name}`, "nothing"));
+      const placements = new Map<string, string>();
+      for (const [local, now] of Object.entries(generated)) {
+        const was = local.startsWith("use:") ? local.slice(4) : componentOfLocal(local);
+        if (was !== null) placements.set(was, now);
+      }
+      entries.push(...this.letGoOf(new Set(makers.keys()), new Set([...inside].filter((x) => x !== c.id)), next));
+      for (const stepId of gone) entries.push({ kind: "retract", stepId, ...this.entryMeta(next(`${name} goes to its own design`)) });
+      const landed = this.landEntries(entries);
+      if (!landed.ok) return landed;
+      const until = Math.max(...[...gone].map((s) => order.indexOf(s))) + 1;
+      const moved = this.moveReferences({ prior, names, makers, gone, came: new Set(came), until, placements }, next);
+      if (!moved.ok) return fail(linkRefusal(id, moved.error));
+      const changed = this.changedSince(prior, names, new Set([...gone, ...entries.flatMap((e) => (e.kind === "retract" ? [e.stepId] : []))]), makers);
+      if (changed !== null) return fail(disabled(id, changed, "a change of that step first"));
+      if (!p.link) notices.push(`no file was written to ${p.path}: this design alone holds the new one, as ${file}`);
+      const copies = structure ? [] : this.copiesOf(c.id);
+      return ok({ ...this.unitReply(meta, prior, link), component: c.id, path: p.path, file, bodies: [...this.state.bodies].filter(([, b]) => came.includes(makerStep(b.maker))).map(([n]) => n), notices: notices.map((what): Notice => ({ code: "kept_value", what, entities: [] })), copies });
+    });
+    if (!r.ok) this.dropAsset(file);
+    else this.assets.release(file);
+    return r;
+  }
+
+  /** Component `c` as a design of its own: its `steps` with their ids, the parameters they read, what is said of its bodies
+   *  (looks, materials, masses) and its part properties. Refused where a step uses something outside, or the design does
+   *  not build the same bodies on its own. */
+  private partDesign(id: string, c: string, inside: ReadonlySet<string>, steps: readonly FoldedStep[], key: unknown): Result<{ bytes: Uint8Array; notices: string[] }> {
+    const name = this.componentNameOf(c), refuse = (why: string): Result<never> => fail(badParams(id, "/component", why, key));
+    const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw);
+    const own = new Set(steps.map((s) => s.stepId)), names = featureNamesOf(this.folded, this.state.deletedSteps);
+    const makers = new Set(this.bodiesWithin(inside).map((b) => b.maker));
+    // The steps in their order, with what is said of its bodies among them.
+    const used = new Set<string>(), kept: { step: FoldedStep; component: string }[] = [];
+    for (const s of raw.steps) {
+      if (!this.isLive(s.stepId)) continue;
+      if (own.has(s.stepId)) {
+        kept.push({ step: answers.get(s.stepId)!, component: this.stepComponentOf(s.stepId) });
+        continue;
+      }
+      const said = narrowedSaying(s, (m) => makers.has(m), (x) => x !== c && inside.has(x));
+      if (said === undefined || said === null) continue;
+      const own_ = (said as { material?: { step?: unknown } }).material?.step;
+      if (typeof own_ === "string") used.add(own_);
+      kept.push({ step: s.decided ? { ...s, decided: said as Decided } : s, component: ROOT_COMPONENT });
+    }
+    const materials = raw.steps.filter((s) => this.isLive(s.stepId) && ((s.command === "material.create" && used.has(s.stepId)) || (s.command === "material.edit" && used.has(String(s.decided?.["material"])))));
+    // The parameters its values read, and the ones those read.
+    const table = this.state.parameters, wanted = new Set<string>();
+    const want = (names: Iterable<string>): void => {
+      for (const n of names) {
+        if (wanted.has(n) || !(findParam(table, n) || drivenOf(table, n))) continue;
+        wanted.add(n);
+        const param = findParam(table, n);
+        if (param) want(readsOf(param));
+      }
+    };
+    for (const k of kept) want(stepReads(k.step.command, k.step.params, extensionSchema));
+    const values = parameterValues(this.state), notices: string[] = [], renamed = new Map<string, string>();
+    for (const n of wanted) if (n.includes(".")) renamed.set(n, uniqueName(n.replace(/\./g, "_"), (x) => wanted.has(x) || [...renamed.values()].includes(x)));
+    const rename = renamer(renamed), here = (n: string) => renamed.get(n) ?? n;
+    const entries: Entry[] = [], driven: DrivenName[] = [];
+    const op = (command: string, params: Record<string, unknown>, intent: string): void => {
+      entries.push({ kind: "op", stepId: this.mintStep(), command, params: json(params), ...this.entryMeta({ intent, operationId: `~extract-${entries.length}` } as Meta) });
+    };
+    op("component.rename", { component: ROOT_COMPONENT, name }, name);
+    for (const q of table.params) if (wanted.has(q.name)) op("parameters.add", { name: here(q.name), expression: rename(q.expression), unit: q.unit, ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${here(q.name)}`);
+    for (const d of table.driven) {
+      if (!wanted.has(d.name) || own.has(d.sketch)) continue;
+      const v = values.values.get(d.name);
+      if (!v) return refuse(`a component whose parameters have values: ${d.name} has none`);
+      op("parameters.add", { name: here(d.name), expression: withUnit(reported(v)!, kindOf(v)) }, `Parameter ${here(d.name)}`);
+      notices.push(`${d.name} is the value of a dimension outside ${name}: the new design holds the number it has now`);
+    }
+    const ids = new Map<string, string>([[c, ROOT_COMPONENT]]);
+    const map: CopyMap = {
+      ids,
+      root: ROOT_COMPONENT,
+      names: new Map(),
+      placements: new Set(this.state.occurrences.keys()),
+      path: (path) => {
+        const at = path.findIndex((o) => this.state.occurrences.get(o)?.component === c);
+        return at < 0 ? path : path.slice(at + 1);
+      },
+      expressions: renamed.size ? (s) => ({ ...s.params, ...renameInStep(s.command, s.params, rename, extensionSchema) }) : null,
+    };
+    for (const s of [...own, ...materials.map((m) => m.stepId)]) ids.set(s, s);
+    const others = new Set([...raw.steps.map((s) => s.stepId)].filter((s) => !ids.has(s)));
+    for (const k of [...materials.map((step) => ({ step, component: ROOT_COMPONENT })), ...kept]) {
+      const e = copiedStep(k.step, k.component, map);
+      const { feature_frames: _frames, ...decided } = (e.decided ?? {}) as Record<string, unknown>;
+      void _frames;
+      const outside = firstNamed([e.params, decided], others);
+      if (outside !== undefined) return refuse(`a component that uses nothing outside it: ${this.stepLabel(names, k.step.stepId)} uses ${this.stepLabel(names, outside)}, which stays outside ${name}`);
+      entries.push({ kind: "op", ...e, ...this.entryMeta({ intent: k.step.intent, operationId: `~extract-${entries.length}` } as Meta) } as Entry);
+      for (const d of table.driven) if (k.step.stepId === d.sketch && wanted.has(d.name)) driven.push(d);
+    }
+    for (const d of driven) op("parameters.name_driven", { sketch: d.sketch, constraint: d.constraint, name: here(d.name) }, `Parameter ${here(d.name)}`);
+    const assets = new AssetStore();
+    assets.load([...this.assets.hold(JSON.stringify(entries).match(ASSET_NAMES) ?? [])]);
+    let part: DesignOps;
+    try {
+      part = DesignOps.fromEntries(this.kernel, this.solver, entries, { replayer: this.replayer.within(), assets, now: this.now, random: this.random });
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return refuse(`a component that builds on its own: ${e.detail}`);
+    }
+    const about = this.state.components.get(c);
+    if (about && (Object.keys(about.metadata).length || Object.keys(about.properties).length)) {
+      const { virtual: _virtual, bom_quantity: _quantity, bom_type: _type, ...of } = about.metadata as Record<string, unknown>;
+      void _virtual, void _quantity, void _type;
+      const values = { ...of, ...(Object.keys(about.properties).length ? { properties: { ...about.properties } } : {}) };
+      const r = Object.keys(values).length ? part.execute("document.metadata.set", { values }, { intent: "Its part properties", expected_revision: part.log.revision, operationId: "~extract-properties" }) : null;
+      if (r && !r.ok) notices.push(`its part properties stay here: ${r.error.what}`);
+    }
+    const failed = part.state.steps.filter((s) => s.status === "failed" || s.status === "conflict" || s.status === "skipped");
+    if (failed.length) return refuse(`a component that builds on its own: ${this.stepLabel(names, failed[0]!.stepId)} does not${failed[0]!.error ? `: ${failed[0]!.error}` : ""}`);
+    const built = new Map([...part.state.bodies.values()].map((b) => [b.maker, b.body])), had = this.bodiesWithin(inside);
+    if (built.size !== had.length) return refuse(`a component that builds the same bodies on its own: ${built.size} instead of ${had.length}`);
+    for (const b of had) {
+      const now = built.get(b.maker);
+      if (!now || bodyDiffers(b.body, now, this.replayer) !== null) return refuse(`a component that builds the same bodies on its own: ${b.name} comes out differently`);
+    }
+    const log = serializeLog(part.entries(), new Date(this.now()).toISOString());
+    return ok({ bytes: writeProject({ ...newProject(log), files: part.assets.pick(part.assetNames()) }), notices });
+  }
+
+  /**
+   * file.package (upstream crates/engine/src/cmd/file.rs package): a copy of the design with every link broken as
+   * component.break_link breaks it, written as a log of its own: the steps as they stand now, without the changes that led
+   * there, the undone ones or the paths of the files that were linked. This design stays as it is.
+   */
+  private packaged(p: PackageParams): Result<Packaged> {
+    const id = "file.package";
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const unknown = (p.as_mesh ?? []).find((n) => !this.state.bodies.has(n));
+    if (unknown !== undefined) return fail(badParams(id, `/as_mesh/${p.as_mesh!.indexOf(unknown)}`, `a body of the design (${[...this.state.bodies.keys()].join(", ")})`, unknown));
+    try {
+      const assets = new AssetStore();
+      assets.load([...this.assets.hold(this.assetNames())]);
+      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((r) => r.entry), { replayer: this.replayer.fork(), assets, now: this.now, random: this.random });
+      const brought: { component: string; name: string }[] = [], apart: { component: string; name: string; reason: string }[] = [], notices: string[] = [];
+      for (const s of copy.folded.steps.filter((x) => x.command === INSERT_DESIGN && copy.isLive(x.stepId))) {
+        const component = String(s.decided?.["component"]), name = copy.componentNameOf(component);
+        const r = copy.breakDesignLink(copy.folded.steps.find((x) => x.stepId === s.stepId)!, { intent: `${name} brought in`, expected_revision: copy.log.revision, operationId: `~package-${s.stepId}`.slice(0, MAX_ID_CHARS) });
+        const said = r.ok ? r.value.break_link! : null;
+        if (said?.history) brought.push({ component, name });
+        else apart.push({ component, name, reason: said?.notices[0] ?? (r.ok ? "" : r.error.what) });
+        if (said?.history) notices.push(...said.notices, ...said.renamed_parameters.map((x) => `${name}: its parameter ${x.from} is ${x.to} in the package`));
+      }
+      const made = p.keep_history === false ? copy.bodiesAlone(new Set(p.as_mesh ?? []), p.chord ?? 0.01) : ok(copy.asItStands());
+      if (!made.ok) return made;
+      const { entries, files, ...said } = made.value;
+      const alone = DesignOps.fromEntries(this.kernel, this.solver, entries, { replayer: this.replayer.fork(), assets: files, now: this.now, random: this.random });
+      const built = [...alone.state.bodies.values()].map((x) => ({ maker: x.maker, body: x.body }));
+      // With the history the very bodies; without, one import for each.
+      if (p.keep_history === false ? alone.state.steps.some((s) => s.status !== "ok") : !copy.sameBodies([...copy.state.bodies.values()], built)) return fail(disabled(id, "the packaged design would not hold the same bodies", "file.save"));
+      const log = serializeLog(alone.entries(), new Date(this.now()).toISOString());
+      const bytes = writeProject({ ...newProject(log), files: alone.assets.pick(alone.assetNames()) });
+      return ok({ nuocad: toBase64(bytes), bytes: bytes.length, brought_in: brought, not_included: apart, notices, ...said, warnings: [] });
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return fail(kernelFailed(id, `the copy of the design does not build: ${e.detail}`, "file.save", e));
+    }
+  }
+
+  /** The design's log as its steps stand now: each once with its last values, no undone or retracted one, no record of
+   *  where a linked file lies. */
+  private asItStands(): { entries: Entry[]; files: AssetStore } {
+    const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw), asleep = raw.suppressed ?? new Set<string>();
+    const entries: Entry[] = [];
+    const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
+    for (const s of raw.steps) {
+      if (raw.retracted.has(s.stepId) && !asleep.has(s.stepId)) continue;
+      if (!asleep.has(s.stepId) && this.state.steps.find((r) => r.stepId === s.stepId)?.status === "retracted") continue;
+      const now = answers.get(s.stepId)!, { link, ...rest } = now.params as Record<string, unknown>;
+      const decided = now.decided ?? (this.state.decided.get(s.stepId) as Decided | undefined) ?? now.prior;
+      entries.push({ kind: "op", stepId: s.stepId, command: s.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
+    }
+    for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
+    if (asleep.size) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: [...asleep], suppressed: true }, ...at("Suppressed steps") });
+    if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
+    return { entries, files: this.assets };
+  }
+
+  /** The design as its bodies alone: components and their placements, each body an import of its exact shape or, in
+   *  `meshes` or a mesh already, a mesh within `chord` mm, with looks, materials and part properties. */
+  private bodiesAlone(meshes: ReadonlySet<string>, chord: number): Result<{ entries: Entry[]; files: AssetStore; breps: number; meshes: number; left_out: string[] }> {
+    const files = new AssetStore(), entries: Entry[] = [], ids = new Map<string, string>();
+    let exact = 0, meshed = 0;
+    const op = (command: string, params: Record<string, unknown>, intent: string, component: string = ROOT_COMPONENT, decided?: unknown, stepId = this.mintStep()): string => {
+      entries.push({ kind: "op", stepId, command, params: json(params), ...(component !== ROOT_COMPONENT ? { component } : {}), ...(decided ? { decided: json(decided as Record<string, unknown>) as Decided } : {}), intent, operationId: `~step-${entries.length}`, at: this.stamp() });
+      return stepId;
+    };
+    if (this.state.rootName !== DEFAULT_ROOT_NAME) op("component.rename", { component: ROOT_COMPONENT, name: this.state.rootName }, this.state.rootName);
+    if (Object.keys(this.state.metadata).length) op("document.metadata.set", { values: this.state.metadata }, "Design properties");
+    // The components and placements keep their ids.
+    const made = new Set<string>([ROOT_COMPONENT]), waiting = [...this.state.occurrences.values()];
+    for (let moved = true; moved && waiting.length; ) {
+      moved = false;
+      for (let k = 0; k < waiting.length; ) {
+        const o = waiting[k]!;
+        // A component's own placement makes it, a further one stands after that.
+        if (!made.has(o.parent) || (o.id !== o.component && !made.has(o.component))) {
+          k++;
+          continue;
+        }
+        waiting.splice(k, 1);
+        moved = true;
+        const placed = { ...(o.parent !== ROOT_COMPONENT ? { parent: o.parent } : {}), transform: o.transform, grounded: o.grounded, ...(o.bomType ? { bom_type: o.bomType } : {}) };
+        if (o.id === o.component) op("component.create", { name: this.componentNameOf(o.component), ...placed }, this.componentNameOf(o.component), o.parent, undefined, o.id);
+        else op("occurrence.copy", { component: o.component, ...placed }, `${this.componentNameOf(o.component)} placed again`, o.parent, undefined, o.id);
+        made.add(o.component);
+      }
+    }
+    const left: string[] = [];
+    for (const [name, b] of this.state.bodies) {
+      if (!made.has(b.component)) {
+        left.push(`body ${name}: its component stands nowhere`);
+        continue;
+      }
+      const looks = this.state.looks.get(name);
+      if (meshes.has(name) || isMeshBody(b.body)) {
+        if (!this.replayer.measure(b.body).closed) return fail(badParams("file.package", "/as_mesh", `closed bodies: ${name} is a surface body`, name));
+        const t = this.replayer.printMesh(b.body, chord);
+        const asset = files.addMesh(stlBinary([{ positions: t.positions, indices: t.indices }], name).bytes, "stl");
+        if (!asset.ok) return asset;
+        ids.set(b.maker, op("file.import_mesh", { path: asset.value.asset, mesh: 1, name, units: "mm", gap: 0 }, `${name}, as a mesh`, b.component));
+        meshed++;
+      } else {
+        const text = this.replayer.stepText(name, [{ name, body: b.body }]);
+        const asset = files.add(new TextEncoder().encode(withStepHeader(text, { fileName: `${name}.step` })));
+        if (!asset.ok) return asset;
+        ids.set(b.maker, op("file.import_body", { path: asset.value.asset, solid: 1, name }, name, b.component));
+        exact++;
+      }
+      // Its looks as the design shows them: over its material, as an import's own colours would not stand.
+      const maker = ids.get(b.maker)!, give = (look: Look, on: { bodies?: object[]; faces?: object[] }, params: Record<string, unknown>) => op("appearance.assign", { ...params, color: look.color, opacity: look.opacity, name: look.name }, `${name}: ${look.name}`, ROOT_COMPONENT, { look, bodies: [], faces: [], components: [], ...on });
+      if (looks?.body && looks.source !== "material") give(looks.body, { bodies: [{ maker, body: name }] }, { bodies: [name] });
+      if (isMeshBody(b.body) || meshes.has(name)) continue;
+      for (const [k, look] of looks?.faces ?? []) {
+        const point = this.replayer.pointInFace(b.body, k);
+        if (point) give(look, { faces: [{ maker, body: name, ref: null, point }] }, { faces: [{ body: name, point }] });
+      }
+    }
+    // What is said of them: the design's materials, which body has which, masses and part properties.
+    const t = this.state.materials, own = new Map<string, string>();
+    for (const m of t.own.values()) own.set(m.id, op("material.create", { name: m.name, density_g_cm3: m.density }, `Material ${m.name}`, ROOT_COMPONENT, { name: m.name, density: m.density, look: m.look, card: m.card }));
+    for (const [name, b] of this.state.bodies) {
+      const maker = ids.get(b.maker), ref = assignedMaterial(t, b.maker), material = ref && materialOf(t, ref);
+      if (maker === undefined) continue;
+      const bodies = [{ maker, body: name }];
+      if (ref && material) op("material.assign", { bodies: [name], material: material.name }, `${name}: ${material.name}`, ROOT_COMPONENT, { material: "step" in ref ? { step: own.get(ref.step)! } : ref, bodies });
+      if (t.leftOut.has(b.maker)) op("body.mass", { bodies: [name], include: false }, `${name} left out of the mass`, ROOT_COMPONENT, { include: false, bodies });
+      const mass = t.given.get(b.maker);
+      if (mass !== undefined) op("body.mass", { body: name, mass }, `The mass of ${name}`, ROOT_COMPONENT, { mass, bodies });
+    }
+    for (const [component, override] of t.overrides) op("component.physical_override", { component, ...override }, "Physical properties", ROOT_COMPONENT, { component, override });
+    for (const c of this.state.components.values()) {
+      if (!made.has(c.id) || !(Object.keys(c.metadata).length || Object.keys(c.properties).length)) continue;
+      op(COMPONENT_METADATA_SET, { component: c.id, ...(Object.keys(c.metadata).length ? { values: c.metadata } : {}), ...(Object.keys(c.properties).length ? { properties: c.properties } : {}) }, `Part properties of ${c.name}`);
+    }
+    if (this.folded.units) op(UNITS_COMMAND, { units: this.folded.units }, "The design's unit");
+    const s = this.state, count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+    left.push(
+      ...count(s.sketches.size, "sketch", "sketches"),
+      ...count(s.planes.size + s.axes.size + s.points.size, "construction", "constructions"),
+      ...count(s.parameters.params.length, "parameter", "parameters"),
+      ...count(s.canvases.size, "canvas", "canvases"),
+      ...count(s.requirements.length, "requirement", "requirements"),
+      ...count(s.savedSections.length, "saved section", "saved sections"),
+      ...count(s.threads.length, "thread record", "thread records"),
+    );
+    return ok({ entries, files, breps: exact, meshes: meshed, left_out: left });
+  }
+
+  /** Lands `entries` in the unit at hand as they are, read once: what moves steps from one place of the log to another,
+   *  which no call does. Refused where a file could not hold one of them. */
+  private landEntries(entries: readonly Entry[]): Result<void> {
+    for (const e of entries) {
+      const wrong = e.kind === "amend" ? this.unreadable(e) : e.kind === "op" && !isFoldOp(e.command) ? this.unreadable(e) : null;
+      if (wrong) return fail(wrong);
+    }
+    for (const e of entries) this.log.append(this.unit !== null ? { ...e, unit: this.unit } : e);
+    const folded = this.log.fold();
+    this.state = this.replayer.replay(folded);
+    this.section.appended();
+    if (this.rawFolded !== null) {
+      this.rawFolded = folded;
+      this.folded = this.evaluatedView(folded);
+    } else this.folded = folded;
+    if (!this.activatable(this._activeComponent)) this._activeComponent = ROOT_COMPONENT;
+    return ok(undefined);
+  }
+
+  /** Whether the step is in the design: not taken out, by a retract, a delete or an answer to a conflict. */
+  private isLive(stepId: string): boolean {
+    return !this.folded.retracted.has(stepId) && !this.state.deletedSteps.has(stepId) && this.state.steps.find((s) => s.stepId === stepId)?.status !== "retracted";
+  }
+
+  /**
+   * The steps and requirements that go on with bodies another step makes now (`makers`: of each body, its maker before and
+   * now; `gone`: the steps that made and changed them, which are out of the design, `came`: those that do now). Each
+   * reference to a face, edge or corner is given the one at the same place, in the body as it is now; each body and list
+   * of features, the maker; a placement path, by `placements`. Each step is read as `prior` built it, and with the steps
+   * before it moved. `until`: the place in the log up to which the steps that went moved the bodies. Refused, naming the
+   * step, where it uses something that is no more.
+   */
+  private moveReferences(o: { readonly prior: ReplayState; readonly names: ReadonlyMap<string, string>; readonly makers: ReadonlyMap<string, string>; readonly gone: ReadonlySet<string>; readonly came: ReadonlySet<string>; readonly until?: number; readonly placements?: ReadonlyMap<string, string> }, next: (intent?: string) => Meta): Result<void> {
+    const makerNow = (maker: string): string | undefined => o.makers.get(maker) ?? (o.makers.has(makerStep(maker)) ? o.makers.get(makerStep(maker))! + maker.slice(makerStep(maker).length) : undefined);
+    const labelOf = (id: string) => o.names.get(id) ?? o.prior.components.get(id)?.name ?? `step ${id}`;
+    const lastOf = (maker: string): string => {
+      let last = makerStep(maker);
+      for (const s of this.folded.steps) if (o.came.has(s.stepId) && this.state.parts.get(s.stepId)?.some((x) => x.maker === maker)) last = s.stepId;
+      return last;
+    };
+    const rebinding: Rebinding = {
+      original: o.prior.parts,
+      current: () => this.state.parts,
+      target: (producer, role, part) => {
+        if (!part) return undefined;
+        const now = makerNow(part.maker);
+        if (o.gone.has(producer)) return now === undefined ? undefined : { step: lastOf(now), maker: now, ...(o.until !== undefined ? { before: o.until } : {}) };
+        return role !== undefined && firstNamed(role, o.gone) !== undefined ? { step: producer, maker: now ?? part.maker } : undefined;
+      },
+      placed: (part, before) => this.replayer.partAt(part, o.prior.motions, before),
+      reads: this.replayer,
+      labelOf,
+      rebound: new Set(),
+    };
+    // A feature that went, in a list of features: the one that makes its body now.
+    const ids = new Map<string, string>(o.placements ?? []);
+    for (const id of o.gone) {
+      const now = makerNow(o.prior.makerOf.get(id) ?? id);
+      if (now !== undefined) ids.set(id, makerStep(now));
+    }
+    for (const [was, now] of o.makers) ids.set(was, now);
+    const whole = (v: unknown, roles: ReadonlyMap<string, string>): unknown => {
+      if (typeof v === "string") return ids.get(v) ?? roles.get(v) ?? (v.includes(PLACE_MARK) ? (makerNow(v) ?? v) : v);
+      if (Array.isArray(v)) return v.map((x) => whole(x, roles));
+      return v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, whole(x, roles)])) : v;
+    };
+    const named = new Set([...o.gone, ...(o.placements?.keys() ?? [])]);
+    const raw = this.rawFolded ?? this.folded;
+    const answers = this.answeredSteps(raw);
+    const users = [...raw.steps.filter((s) => this.isLive(s.stepId) && !o.came.has(s.stepId)).map((s) => answers.get(s.stepId)!), ...(raw.requirements ?? []).filter((r) => !raw.retracted.has(r.stepId))];
+    for (const s of users) {
+      const { [SOURCES]: _sources, [PICKED]: _picked, ...kept } = (s.decided ?? {}) as Record<string, unknown>;
+      void _sources, void _picked;
+      if (firstNamed([s.params, kept], named) === undefined) continue;
+      const p = rebindRefs(s.params, rebinding), d = rebindRefs(kept, rebinding);
+      const wrong = "error" in p ? p.error : "error" in d ? d.error : null;
+      if (wrong !== null) return fail(disabled("component.replace_with_link", `${labelOf(s.stepId)} cannot go on: ${wrong}`, "a change of that step"));
+      // A record may name a face or an edge by its role alone, beside the reference.
+      const now = [(p as { value: unknown }).value, (d as { value: unknown }).value], roles = new Map<string, string>();
+      rolesChanged([s.params, kept], now, roles);
+      const params = whole(now[0], roles) as Record<string, unknown>, decided = whole(now[1], roles) as Record<string, unknown>;
+      const left = firstNamed([params, decided], named, o.came);
+      if (left !== undefined) return fail(disabled("component.replace_with_link", `${labelOf(s.stepId)} uses ${labelOf(left)}, which goes`, "a change of that step"));
+      const was = raw.steps.find((x) => x.stepId === s.stepId) ?? s;
+      const change: Record<string, unknown> = Object.fromEntries(Object.entries(params).filter(([k, v]) => canonical(v) !== canonical(was.params[k])));
+      const entry: Entry = { kind: "amend", stepId: s.stepId, params: json(change), ...(s.decided ? { decided: json(decided) as Decided } : {}), ...this.entryMeta(next(s.intent)) };
+      const r = this.landEntries([this.withPicked(this.withSources(entry))]);
+      if (!r.ok) return r;
+    }
+    return ok(undefined);
+  }
+
+  /** What is otherwise than before (`prior`) in the steps and bodies that were to stay as they are, or null: a step that
+   *  built and no longer does, a body that is gone or has another shape. `out`: the steps that went; `makers`: the makers
+   *  that changed; `elsewhere`: of those, the ones whose body stands in another component now, so in another frame. */
+  private changedSince(prior: ReplayState, names: ReadonlyMap<string, string>, out: ReadonlySet<string>, makers: ReadonlyMap<string, string>, elsewhere: ReadonlySet<string> = new Set()): string | null {
+    const now = new Map(this.state.steps.map((s) => [s.stepId, s]));
+    for (const s of prior.steps) {
+      if (s.status !== "ok" || out.has(s.stepId)) continue;
+      const n = now.get(s.stepId);
+      if (n?.status !== "ok") return `${names.get(s.stepId) ?? `step ${s.stepId}`} would no longer build${n?.error ? `: ${n.error}` : ""}`;
+    }
+    const bodies = new Map([...this.state.bodies.values()].map((b) => [b.maker, b]));
+    for (const [name, b] of prior.bodies) {
+      const n = bodies.get(makers.get(b.maker) ?? b.maker);
+      if (!n) return `body ${name} would be gone`;
+      if (elsewhere.has(b.maker)) {
+        if (out.has(b.step)) continue;
+        return `${names.get(b.step) ?? `step ${b.step}`} changes ${name} in this component, and its own component would hold it`;
+      }
+      const differs = bodyDiffers(b.body, n.body, this.replayer);
+      if (differs !== null) return `body ${name} would ${typeof differs === "object" ? `not be checked: ${differs.error}` : differs === "work" ? "take too long to check" : "have another shape"}`;
+    }
+    return null;
+  }
+
+  /**
+   * The history of a linked design landed in its component (decision 64; upstream component_extract.rs break_link): its
+   * steps under new ids, its parameters with the link's values (a name this design has gets a number behind it), its
+   * bodies under the names they have here. The component and its placements stay; with `structure` the components inside
+   * it too. What was built on the linked bodies goes on with the same faces. Refused, with the reason, where the steps do
+   * not build the bodies again or something built on them would change: the log is as it was before then only if the
+   * caller takes the unit back.
+   */
+  private landLinkedHistory(link: FoldedStep, next: (intent?: string) => Meta): Result<BroughtHistory> {
+    const refuse = (why: string): Result<never> => fail(disabled("component.break_link", why, "nothing"));
+    const component = String(link.decided?.["component"]), path = String(link.params["path"]);
+    const bytes = this.assets.designBytes(path);
+    if (!bytes) return refuse("the design holds no copy of the linked file");
+    const values = linkValuesOf(this.folded, link.stepId);
+    let src: DesignOps;
+    try {
+      const opened = DesignOps.openLinked(this.kernel, this.solver, bytes, values, this.replayer.within());
+      if ("error" in opened) return refuse(opened.error);
+      src = opened.ops;
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return refuse(e.detail);
+    }
+    const prior = this.state, names = featureNamesOf(this.folded, this.state.deletedSteps);
+    const folded = src.rawFolded ?? src.folded, answers = src.answeredSteps(folded);
+    const asleep = folded.suppressed ?? new Set<string>();
+    const generated = this.generatedByLocal(link.stepId);
+    const made = new Map<string, string>(); // what the link has of it already: its components and placements
+    const ids = new Map<string, string>();
+    const steps = folded.steps.filter((s) => {
+      if (folded.retracted.has(s.stepId) && !asleep.has(s.stepId)) return false;
+      if (!asleep.has(s.stepId) && src.state.steps.find((r) => r.stepId === s.stepId)?.status === "retracted") return false;
+      if (isParameterCommand(s.command) || isMetadataCommand(s.command) || isSectionStep(s.command) || (s.command === "component.rename" && s.params["component"] === ROOT_COMPONENT)) return false;
+      const has = s.command === "component.create" ? generated.get(localOfComponent(s.stepId)) : s.command === "occurrence.copy" ? generated.get(localOfPlacement(s.stepId)) : undefined;
+      if (has) made.set(s.stepId, has.stepId), ids.set(s.stepId, has.stepId);
+      return !has;
+    });
+    // The new ids sort as the ones they stand for: a tie between faces is settled by their names, which hold them.
+    const minted = steps.map(() => this.mintStep()).sort();
+    [...steps].sort((a, b) => (a.stepId < b.stepId ? -1 : 1)).forEach((s, k) => ids.set(s.stepId, minted[k]!));
+    const came = new Set(minted);
+    const makerThere = (maker: string): string => (ids.get(makerStep(maker)) ?? makerStep(maker)) + maker.slice(makerStep(maker).length);
+
+    // The names the bodies have here, and for every other body of it one nobody has.
+    const own = [...generated.values()].filter((s) => s.command === DESIGN_BODY);
+    const makers = new Map<string, string>(), called = new Map<string, string>();
+    for (const s of own) {
+      const body = String(s.params["body"]);
+      makers.set(s.stepId, makerThere(body));
+      const there = [...src.state.bodies].find(([, b]) => b.maker === body)?.[0], here = [...this.state.bodies].find(([, b]) => b.maker === s.stepId)?.[0];
+      if (there !== undefined && here !== undefined && !called.has(there)) called.set(there, here);
+    }
+    const taken = this.namesTakenOutside(link.stepId);
+    const used = new Set([...taken, ...called.values()]);
+    const call = (name: string) => {
+      if (called.has(name)) return;
+      const free = uniqueBodyName(name, (x) => used.has(x));
+      used.add(free);
+      called.set(name, free);
+    };
+    for (const name of src.state.bodies.keys()) call(name);
+    for (const s of steps) {
+      if (namesBody(s.command) && typeof s.params["name"] === "string") call(s.params["name"]);
+      for (const n of givenNames(s)) call(n);
+    }
+
+    // Its parameters, each with the value the link gives it.
+    const table = src.state.parameters, given = ((this.rawFolded ?? this.folded).steps.find((s) => s.stepId === link.stepId)?.params["parameters"] ?? {}) as Record<string, unknown>;
+    const renamed = new Map<string, string>(), held = new Set([...this.state.parameters.params, ...this.state.parameters.driven].map((p) => p.name));
+    for (const p of [...table.params, ...table.driven]) {
+      const base = p.name.replace(/\./g, "_");
+      let free = base;
+      for (let k = 2; held.has(free) || nameTaken(this.state.parameters, free); k++) free = `${base}_${k}`;
+      held.add(free);
+      if (free !== p.name) renamed.set(p.name, free);
+    }
+    const rename = renamer(renamed), kinds = parameterValues(src.state);
+    const nameHere = (name: string) => renamed.get(name) ?? name;
+    const op = (command: string, params: Record<string, unknown>, intent: string, more: Partial<Entry & { kind: "op" }> = {}): Entry => ({ kind: "op", stepId: this.mintStep(), command, params: json(params), ...this.entryMeta(next(intent)), ...more } as Entry);
+    const parameters: Entry[] = table.params.map((p) => {
+      const value = Object.hasOwn(given, p.name) ? given[p.name] : undefined, kind = kinds.values.get(p.name);
+      const expression = value === undefined ? rename(p.expression) : typeof value === "number" ? withUnit(value, kind ? kindOf(kind) : null) : String(value);
+      return op("parameters.add", { name: nameHere(p.name), expression, unit: p.unit, ...(p.comment ? { comment: p.comment } : {}), ...(table.favorites.includes(p.name) ? { favorite: true } : {}) }, `Parameter ${nameHere(p.name)}`);
+    });
+
+    const prefix = (this.instancesOf().get(component) ?? [])[0]?.path ?? [component];
+    const map: CopyMap = {
+      ids,
+      root: component,
+      names: called,
+      placements: new Set(src.state.occurrences.keys()),
+      path: (p) => [...prefix, ...p.map((x) => ids.get(x) ?? x)],
+      expressions: renamed.size ? (s) => ({ ...s.params, ...renameInStep(s.command, s.params, rename, extensionSchema) }) : null,
+    };
+    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(answers.get(s.stepId)!, src.stepComponentOf(s.stepId), map), ...this.entryMeta(next(s.intent)) }) as Entry);
+    const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
+    const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
+    const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
+
+    // The files its steps read come along.
+    const files: string[] = [];
+    for (const name of new Set(JSON.stringify(copies).match(ASSET_NAMES) ?? [])) {
+      if (this.assets.has(name)) continue;
+      const file = src.assets.get(name);
+      if (!file) continue;
+      this.assets.load([[name, file]]);
+      files.push(name);
+    }
+    const { refusal: limit } = this.assets.checkLimits(files, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
+    if (limit) return refuse(`with the files of its steps ${limit}`);
+    const out = [...own.map((s) => s.stepId), link.stepId];
+    const landed = this.landEntries([
+      ...parameters,
+      ...copies,
+      ...driven,
+      ...(sleeping.length ? [op(SUPPRESS_COMMAND, { steps: sleeping, suppressed: true }, "Suppressed in the linked design")] : []),
+      ...(copies.length ? [op(REORDER_COMMAND, { steps: steps.map((s) => ids.get(s.stepId)!), before: first }, "At the place of the link")] : []),
+      ...out.map((stepId): Entry => ({ kind: "retract", stepId, ...this.entryMeta(next("The link goes")) })),
+    ]);
+    if (!landed.ok) return landed;
+    // The same bodies, made by its own steps now.
+    for (const [name, b] of src.state.bodies) {
+      const now = [...this.state.bodies.values()].find((x) => x.maker === makerThere(b.maker));
+      if (!now) return refuse(`its steps do not make ${name} again here`);
+      if (bodyDiffers(b.body, now.body, this.replayer) !== null) return refuse(`its steps make another ${name} here`);
+    }
+    const moved = this.moveReferences({ prior, names, makers, gone: new Set(out), came }, next);
+    if (!moved.ok) return moved;
+    const changed = this.changedSince(prior, names, new Set(out), makers, new Set(own.filter((s) => s.params["at"] !== undefined).map((s) => s.stepId)));
+    if (changed !== null) return refuse(changed);
+    // The part properties the link's own step gave the components.
+    for (const c of [component, ...made.values()]) {
+      const was = prior.components.get(c), now = this.state.components.get(c);
+      if (!was || !now || canonical([was.metadata, was.properties]) === canonical([now.metadata, now.properties])) continue;
+      const r = componentMetadataCall(c, now, { component: c, values: { ...Object.fromEntries(Object.keys(now.metadata).map((k) => [k, null])), ...was.metadata }, properties: { ...Object.fromEntries(Object.keys(now.properties).map((k) => [k, null])), ...was.properties } });
+      if (!("recorded" in r)) return fail(r);
+      if (!r.recorded) continue;
+      const set = this.landEntries([op(COMPONENT_METADATA_SET, r.recorded, "The linked design's part properties")]);
+      if (!set.ok) return set;
+    }
+    const notices = [
+      ...(src.folded.requirements?.some((r) => !src.folded.retracted.has(r.stepId)) ? ["the linked design's requirements stay in its file"] : []),
+      ...(src.state.savedSections.length ? ["the linked design's saved sections stay in its file"] : []),
+      ...(table.groups.length ? ["the linked design's parameter groups stay in its file; its parameters came in"] : []),
+    ];
+    return ok({
+      features: copies.map((e) => (e as { stepId: string }).stepId),
+      components: steps.filter((s) => s.command === "component.create").length,
+      parameters: table.params.map((p) => nameHere(p.name)),
+      renamed: [...renamed].map(([from, to]) => ({ from, to })),
+      links: steps.filter((s) => LINKING.has(s.command) && s.params["link"] !== undefined && typeof s.params["link"] !== "boolean" || s.command === INSERT_DESIGN).map((s) => ids.get(s.stepId)!),
+      notices,
+    });
+  }
+
+  /**
+   * Breaks the link of a design, as one unit: its history comes in (landLinkedHistory), and so does that of every design
+   * it links, at every level; a linked STEP file inside keeps its bodies. Where the history does not build the same
+   * bodies here, the component keeps them as they are, built from the copy of the file this design holds, and is no
+   * longer linked to the file.
+   */
+  private breakDesignLink(link: FoldedStep, meta: Meta): Result<OpResult> {
+    const prior = this.state, component = String(link.decided?.["component"]);
+    const record = link.params["link"], file = record !== undefined && typeof record !== "boolean" ? (record as LinkRecord).file : String(link.params["path"]);
+    return this.inUnit(meta, (next) => {
+      const out = { history: true, features: [] as string[], components: 0, parameters: [] as string[], renamed: [] as { from: string; to: string }[], nested: [] as string[], notices: [] as string[] };
+      const bring = (step: FoldedStep, top: boolean): Result<void> => {
+        const c = String(step.decided?.["component"]), name = this.state.components.get(c)?.name ?? c;
+        const back = this.wayBack(), before = new Set(this.assets.names());
+        let r = this.landLinkedHistory(step, next);
+        if (!r.ok) {
+          const why = r.error.what.replace(/^component\.[a-z_]+( is not available)?: /, "").replace(/ \(needs .*\)$/, "");
+          back();
+          for (const a of this.assets.names()) if (!before.has(a) && !this.assetNames().includes(a)) this.assets.drop(a);
+          out.notices.push(`${name} keeps its bodies without their history: ${why}`);
+          if (top) out.history = false;
+          if (step.params["link"] === undefined || typeof step.params["link"] === "boolean") return ok(undefined);
+          const cut = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, step.stepId, { link: null }, next());
+          return cut.ok ? ok(undefined) : cut;
+        }
+        const h = r.value;
+        out.features.push(...h.features), out.parameters.push(...h.parameters), out.renamed.push(...h.renamed), out.notices.push(...h.notices);
+        out.components += h.components;
+        for (const id of h.links) {
+          const inner = this.folded.steps.find((s) => s.stepId === id);
+          if (!inner || !this.isLive(id)) continue;
+          const at = inner.decided?.["component"];
+          out.nested.push(typeof at === "string" ? (this.state.components.get(at)?.name ?? at) : id);
+          const done = inner.command === INSERT_DESIGN ? bring(inner, false) : this.rebuildExtension(REGISTRY.get(inner.command)!, id, { link: null }, next());
+          if (!done.ok) return done;
+        }
+        return ok(undefined);
+      };
+      const r = bring(link, true);
+      if (!r.ok) return r;
+      const live = out.features.filter((id) => this.isLive(id));
+      const broken = { component, path: file, history: out.history, features: live, components: out.components, parameters: out.parameters, renamed_parameters: out.renamed, nested_links: out.nested, notices: out.notices, warnings: [] };
+      // A link that had no record and whose history does not come in stays as it is.
+      if (!out.history && (record === undefined || typeof record === "boolean")) return fail(disabled("component.break_link", out.notices[0]!, "nothing: the component is linked to no file, and keeps its bodies"));
+      return ok({ ...this.unitReply(meta, prior, component), component, break_link: broken });
+    });
+  }
+
+  /** The reply of a unit that landed entries of its own, for the step `feature`. */
+  private unitReply(meta: Meta, prior: ReplayState, feature: string): OpResult {
+    return { revision: this.log.revision, head: this.log.head, feature, ...this.unitBodies(prior), evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId };
+  }
+
+  /** What is wrong with the values a link gives its design's parameters that only their expressions tell: a length for a
+   *  parameter that is an angle, or the other way round. */
+  private linkValueKinds(values: Record<string, unknown>, prefix: string): ErrorBase | null {
+    const given = values["parameters"], path = values["path"];
+    if (given === null || typeof given !== "object" || typeof path !== "string" || !DESIGN_ASSET.test(path)) return null;
+    const texts = Object.entries(given).filter((x): x is [string, string] => typeof x[1] === "string");
+    if (!texts.length) return null;
+    const read = this.replayer.designFile(path, {});
+    if ("error" in read) return null;
+    for (const [name, text] of texts) {
+      const want = read.parameters.find((p) => p.name === name)?.kind;
+      const r = evaluate(text, this.paramLookup()), is = r.ok ? kindOf(r.value) : null;
+      if (want && want !== "text" && is && is !== "unitless" && is !== want) return badParams(prefix ? "amend" : INSERT_DESIGN, `${prefix}/parameters/${name.replace(/~/g, "~0").replace(/\//g, "~1")}`, `${want === "angle" ? "an angle" : `a ${want}`}, as the linked design's parameter is, not ${is === "angle" ? "an angle" : `a ${is}`}`, text);
+    }
+    return null;
+  }
+
   /** The refusal of an amend or retract of a step an extension step generated, unless its owner's rebuild makes it. */
   private ownedLock(id: string, stepId: string): ErrorBase | null {
     const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
@@ -8167,7 +9220,7 @@ export class DesignOps implements CadOps {
       const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
       const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
       // NuoCAD's own builders read STEP and mesh assets (file.insert_step, file.insert_mesh); an extension's sees no kernel.
-      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up, factors) => this.stepFileInfo(asset, up, factors, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
+      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up, factors) => this.stepFileInfo(asset, up, factors, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId), designFile: (asset, values) => this.designFileInfo(asset, values, stepId) };
       out = def.build!(structuredClone(values), ctx);
     } catch (e) {
       if (e instanceof BuildRefused) return fail(e.error);
@@ -8202,10 +9255,18 @@ export class DesignOps implements CadOps {
       const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
       if (bad) return fail(bad);
       if (this.draft) return fail(disabled(def.id, "a preview shows one step, and an extension step lands several", "the step itself"));
+      let parentComp = this._activeComponent;
+      if (def.id === INSERT_DESIGN) {
+        const said = this.insertDesignSaid(values, numbers.value as InsertDesignParams);
+        if (!said.ok) return said;
+        const { again } = said.value;
+        if (again) return this.placedAgain(again, said.value.parent, ownPlacementOf(def, numbers.value), meta);
+        parentComp = said.value.parent;
+        values = said.value.values;
+      }
       const stepId = this.mintStep();
       const built = this.buildSteps(def, numbers.value, stepId);
       if (!built.ok) return built;
-      const parentComp = this._activeComponent;
       const prior = this.state;
       return this.inUnit(meta, (next) => this.withActiveComponent(parentComp, () => {
         let ownComp: string | undefined;
@@ -8231,7 +9292,8 @@ export class DesignOps implements CadOps {
         // The unit's bodies, not only the last entry's (which builds nothing itself), and what its steps warned of.
         const ids = new Set(Object.values(generated));
         const warned = [...new Set(this.state.steps.filter((s) => ids.has(s.stepId) && s.warning).map((s) => s.warning!))];
-        return ok({ ...r.value, ...this.unitBodies(prior), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) });
+        const answered = { ...r.value, ...this.unitBodies(prior), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) };
+        return ok(def.id === INSERT_DESIGN ? this.withLinkSaid(answered, numbers.value as InsertDesignParams) : answered);
       }));
     });
   }
@@ -8279,6 +9341,11 @@ export class DesignOps implements CadOps {
     if (!numbers.ok) return numbers;
     const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
     if (bad) return fail({ ...bad, context: { ...bad.context, amend: stepId } });
+    if (def.id === INSERT_DESIGN) {
+      const once = (["parent", "reuse"] as const).find((k) => values[k] !== undefined);
+      const wrong = once ? badParams("amend", `/params/${once}`, once === "parent" ? "absent: browser.reparent moves the component" : "absent: only an insert reuses a link", values[once]) : this.linkValueKinds(values, "/params");
+      if (wrong) return fail(wrong);
+    }
     if (this.draft) return fail(disabled("amend", "a preview shows one step, and an extension step rebuilds several", "the amend itself"));
     const built = this.buildSteps(def, numbers.value, stepId);
     if (!built.ok) return built;
@@ -8291,7 +9358,9 @@ export class DesignOps implements CadOps {
     const valuesChanged = valueChanges(step.params, values);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
-    const ownComp = ownCompStep?.stepId;
+    // A component that was there before the link (component.extract) stays when the link goes, and the link's steps stand in
+    // it all the same.
+    const ownComp = ownCompStep?.stepId ?? (def.id === INSERT_DESIGN ? rawOwnComp : undefined);
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
     // An owner whose component a delete removed stays in the history only for the steps another component uses
     // (decision 63): its steps can change, but a new one would land outside every component, owned by a step the
@@ -8334,7 +9403,7 @@ export class DesignOps implements CadOps {
             const [x, y] = [readMat(a ?? IDENTITY_MAT), readMat(b ?? IDENTITY_MAT)];
             return !!x && !!y && x.every((v, i) => Math.abs(v - y[i]!) <= 1e-9);
           };
-          const stated = valuesChanged.some((c) => /^\/(matrix|translate)(\/|$)/u.test(c.path));
+          const stated = valuesChanged.some((c) => /^\/(matrix|to_matrix|translate|axis|angle|origin|tolerance)(\/|$)/u.test(c.path));
           const follows = !this.state.occurrences.get(ownCompStep.stepId)?.grounded && same(ownCompStep.params["transform"], had);
           if (!same(want, had) && (stated || follows)) {
             const r = this.amend(ownCompStep.stepId, { transform: want ?? null }, next());
@@ -8343,6 +9412,23 @@ export class DesignOps implements CadOps {
         }
         const generated: Record<string, string> = {};
         const home = this._activeComponent;
+        const takeBack = (local: string, id: unknown): Result<OpResult> | null =>
+          ownsGenerated(local, id) && this.state.steps.some((s) => s.stepId === id && s.status !== "retracted") ? this.retract(id, next()) : null;
+        if (def.id === INSERT_DESIGN) {
+          // A linked design's bodies hold names an earlier state of it gave them: what goes lets its names go first, and a
+          // name that passes from one body to another is free by then.
+          const stays = new Set(built.value.map((g) => g.local));
+          for (const [local, id] of Object.entries(before).reverse()) {
+            const r = stays.has(local) ? null : takeBack(local, id);
+            if (r && !r.ok) return r;
+          }
+          for (const g of built.value) {
+            const name = g.params["name"], holder = g.command === DESIGN_BODY && typeof name === "string" ? this.state.bodies.get(name)?.maker : undefined;
+            if (holder === undefined || holder === before[g.local] || !Object.values(before).includes(holder)) continue;
+            const r = this.amend(holder, { name: this.freshBodyName(new Set([...this.namesHeld(), ...built.value.map((x) => String(x.params["name"]))])) }, next());
+            if (!r.ok) return r;
+          }
+        }
         for (const raw of built.value) {
           const g = withLocals(def, raw, generated, ownComp);
           const into = raw.component !== undefined ? generated[raw.component]! : home;
@@ -8388,11 +9474,8 @@ export class DesignOps implements CadOps {
         }
         this._activeComponent = home;
         for (const [local, id] of Object.entries(before)) {
-          if (local in generated) continue;
-          if (!ownsGenerated(local, id)) continue;
-          if (!this.state.steps.some((s) => s.stepId === id && s.status !== "retracted")) continue;
-          const r = this.retract(id, next());
-          if (!r.ok) return r;
+          const r = local in generated ? null : takeBack(local, id);
+          if (r && !r.ok) return r;
         }
         const unrecorded = this.recordGrownFrames(next);
         if (unrecorded) return fail(unrecorded);
@@ -8435,10 +9518,12 @@ export class DesignOps implements CadOps {
     for (const [i, u] of updates.entries()) {
       const s = this.folded.steps.find((x) => x.stepId === u.step);
       const at = id === "amend" ? "/params" : `/updates/${i}`;
-      if (!s || s.command !== "file.insert_step" || this.folded.retracted.has(u.step) || this.state.deletedSteps.has(u.step)) return fail(badParams(id, `${at}/step`, "a STEP import on the path: its file.insert_step step id (component.links names it)", u.step));
+      if (!s || (s.command !== "file.insert_step" && s.command !== INSERT_DESIGN) || this.folded.retracted.has(u.step) || this.state.deletedSteps.has(u.step)) return fail(badParams(id, `${at}/step`, "a STEP import or a linked design on the path: its step id (component.links names it)", u.step));
       if (seen.has(u.step)) return fail(badParams(id, `${at}/step`, "each import once", u.step));
       seen.add(u.step);
-      if (!STEP_ASSET.test(u.path) || !this.assets.has(u.path)) return fail(badParams(id, `${at}/path`, "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (asset.add)", u.path));
+      const design = s.command === INSERT_DESIGN;
+      if (!(design ? DESIGN_ASSET : STEP_ASSET).test(u.path) || !this.assets.has(u.path)) return fail(badParams(id, `${at}/path`, `a ${design ? "design" : "STEP"} asset of this design, assets/<sha256>.${design ? "nuocad" : "step"}: put the file's bytes in first (asset.add)`, u.path));
+      if (design && u.body_index !== undefined) return fail(badParams(id, `${at}/body_index`, "absent: a linked design brings every body", u.body_index));
     }
     // Every revision stays in the project: the new copies together must still fit in a project file.
     const { refusal: limit, warning: near } = this.assets.checkLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
@@ -8447,8 +9532,16 @@ export class DesignOps implements CadOps {
     const failed: { component: string; name: string; step: string; error: string }[] = [];
     const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null; real: Record<string, unknown> | null }[] = [];
     const warnings: string[] = [];
+    const designs: DesignUpdate[] = [];
     for (const u of updates) {
       const step = this.folded.steps.find((s) => s.stepId === u.step)!;
+      if (step.command === INSERT_DESIGN) {
+        const comp = String(step.decided?.["component"] ?? ROOT_COMPONENT), name = this.componentNameOf(comp), values = linkValuesOf(this.folded, u.step);
+        const now = this.replayer.designFile(u.path, values);
+        if ("error" in now) failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${now.error}` });
+        else designs.push({ u, step, comp, name, was: this.replayer.designFile(String(step.params["path"]), values), now });
+        continue;
+      }
       const evaluated = evaluateStep(insert.id, step.params, this.paramLookup(), extensionSchema);
       const saved = (evaluated.ok ? evaluated.params : step.params) as InsertStepParams;
       const own = step.decided?.["component"];
@@ -8479,7 +9572,7 @@ export class DesignOps implements CadOps {
         warnings.length = said;
       } else work.push({ u: { ...u, ...(extra ? { extra } : {}) }, step, comp, name, values, plan, real });
     }
-    if (!work.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
+    if (!work.length && !designs.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
     const prior = this.state;
     return this.inUnit(meta, (next) => {
       // What each import left before: its generated steps by local, the placements the user moved since, and root properties.
@@ -8516,12 +9609,23 @@ export class DesignOps implements CadOps {
         if (!r.ok) return r;
         last = r.value;
       }
+      const reports = designs.map((d): (() => LinkReport) => {
+        const snap = { generated: this.generatedByLocal(d.step.stepId), userMoved: this.movedPlacements(REGISTRY.get(INSERT_DESIGN)!, d.step), faces: this.rolesOf(d.step.stepId), prior: this.state };
+        return () => this.designReport(d, snap, warnings);
+      });
+      for (const d of designs) {
+        const values = { ...(d.u.path !== d.step.params["path"] ? { path: d.u.path } : {}), ...(d.u.link !== undefined ? { link: d.u.link } : {}) };
+        if (!Object.keys(values).length) continue;
+        const r = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, d.step.stepId, values, last === null ? meta : next(`${meta.intent} (${d.name})`));
+        if (!r.ok) return fail(linkRefusal(id, r.error));
+        last = r.value;
+      }
       const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, sized, next, readBefore);
       if (!rebinds.ok) return rebinds;
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
-      const report = work.map((w) => this.linkReport(w, beforeSnap.get(w.step.stepId)!, matcher, rebinds.value.moved));
-      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near || warnings.length ? { warnings: [...warnings, ...(near ? [near] : [])] } : {}) } });
+      const report = [...work.map((w) => this.linkReport(w, beforeSnap.get(w.step.stepId)!, matcher, rebinds.value.moved)), ...reports.map((of) => of())];
+      return ok({ ...last, feature: (work[0] ?? designs[0])!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near || warnings.length ? { warnings: [...warnings, ...(near ? [near] : [])] } : {}) } });
     });
   }
 
@@ -8581,9 +9685,9 @@ export class DesignOps implements CadOps {
     const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
       // Never rewrite a reference or clearance while another import it depends on is already stale (keeps its conflict).
       for (const [imp, was] of Object.entries(sources.imports)) {
-        if (!importOf.has(imp) && importSource(look.step(imp)) !== was) return "unmatched";
+        if (!importOf.has(imp) && importNow(look, imp) !== was) return "unmatched";
       }
-      const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
+      const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importNow(look, imp) !== was);
       if (!changed.length) return "none";
       const matches = new Map<string, FaceMatch>();
       for (const [imp, was] of changed) {
@@ -8715,6 +9819,51 @@ export class DesignOps implements CadOps {
     return role !== undefined && meant![i]!.step === ref.step ? { step: ref.step, role } : ref;
   }
 
+  /** The names of the faces each step the link `stepId` made has now, by local name. */
+  private rolesOf(stepId: string): Map<string, ReadonlySet<string>> {
+    return new Map([...this.generatedByLocal(stepId)].filter(([, s]) => s.command === DESIGN_BODY).map(([local, s]) => [local, new Set((this.state.parts.get(s.stepId) ?? []).flatMap((p) => p.topology.faces.map((f) => f.role)))]));
+  }
+
+  /** A linked design's report: its components, placements, bodies and faces are those of the same steps in the file before
+   *  and after. What no longer builds on them is told in `warnings`, a reference to a face that went as a conflict. */
+  private designReport(d: DesignUpdate, snap: { readonly generated: ReadonlyMap<string, FoldedStep>; readonly userMoved: ReadonlySet<string>; readonly faces: ReadonlyMap<string, ReadonlySet<string>>; readonly prior: ReplayState }, warnings: string[]): LinkReport {
+    const before = snap.generated, after = this.generatedByLocal(d.step.stepId), faces = this.rolesOf(d.step.stepId);
+    const names = featureNamesOf(this.folded, this.state.deletedSteps);
+    const nameOf = (s: FoldedStep) => (s.command === "occurrence.copy" ? `${this.componentNameOf(String(s.params["component"]))} (${s.stepId})` : typeof s.params["name"] === "string" ? s.params["name"] : s.stepId);
+    const sides = (command: string) => {
+      const of = (map: ReadonlyMap<string, FoldedStep>) => [...map].filter(([local, s]) => s.command === command && local !== "$component");
+      return { kept: of(after).filter(([l]) => before.has(l)).map(([, s]) => nameOf(s)), new: of(after).filter(([l]) => !before.has(l)).map(([, s]) => nameOf(s)), gone: of(before).filter(([l]) => !after.has(l)).map(([, s]) => nameOf(s)) };
+    };
+    const count = { kept: 0, moved: 0, new: 0, gone: 0 };
+    for (const [local, now] of faces) {
+      const was = snap.faces.get(local);
+      if (!was) continue;
+      for (const role of now) was.has(role) ? count.kept++ : count.new++;
+      for (const role of was) if (!now.has(role)) count.gone++;
+    }
+    const mine = new Set([...before.values(), ...after.values()].map((s) => s.stepId));
+    const had = new Map(snap.prior.steps.map((s) => [s.stepId, s.status]));
+    const turned = (status: string) => this.state.steps.filter((s) => s.status === status && had.get(s.stepId) !== status && !mine.has(s.stepId));
+    for (const s of turned("failed")) warnings.push(`${names.get(s.stepId) ?? `step ${s.stepId}`} no longer builds${s.error ? `: ${s.error}` : ""}`);
+    warnings.push(...d.now.warnings.map((w) => `${d.name}: the linked design: ${w}`));
+    const text = (v: unknown): string | null => (v === undefined || v === null ? null : typeof v === "string" ? v : JSON.stringify(v));
+    const oldProps = "error" in d.was ? {} : d.was.metadata, newProps = d.now.metadata, shown = (this.state.components.get(d.comp)?.metadata ?? {}) as Record<string, unknown>;
+    const link = (this.folded.steps.find((s) => s.stepId === d.step.stepId)!.params["link"] ?? null) as LinkRecord | null;
+    return {
+      component: d.comp,
+      name: d.name,
+      step: d.step.stepId,
+      file: link && typeof link === "object" ? link.file : null,
+      parts: sides("component.create"),
+      placements: { ...sides("occurrence.copy"), user_moved: [...snap.userMoved].flatMap((l) => (after.has(l) ? [nameOf(after.get(l)!)] : [])) },
+      bodies: sides(DESIGN_BODY),
+      faces: count,
+      properties: [...new Set([...Object.keys(oldProps), ...Object.keys(newProps)])].sort().filter((k) => k !== "properties" && text(oldProps[k]) !== text(newProps[k])).map((k) => ({ property: k, from: text(oldProps[k]), to: text(newProps[k]), hidden: text(shown[k]) !== text(newProps[k]) })),
+      conflicts: [...turned("conflict").map((s) => s.stepId), ...this.state.requirements.filter((v) => v.status === "conflict" && snap.prior.requirements.find((x) => x.step === v.step)?.status !== "conflict").map((v) => v.step)],
+      moved_refs: [],
+    };
+  }
+
   /** One import's report (decision 56): what the matching kept, added and lost, by name, and what the update left to pick. */
   private linkReport(
     w: { step: FoldedStep; comp: string; name: string; plan: LinkPlan | null; u: { link?: LinkRecord | null } },
@@ -8797,6 +9946,8 @@ export class DesignOps implements CadOps {
     if (bad) return fail(bad);
     const c = resolveComponent(this.state, params["component"]);
     if ("error" in c) return fail(badParams(id, "/component", c.error, params["component"]));
+    const design = this.designLinkOf(c.id);
+    if (design) return this.breakDesignLink(design, meta);
     const isLiveLink = (s: (typeof this.folded.steps)[number]) => s.command === "file.insert_step" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && s.params["link"] !== undefined && typeof s.params["link"] !== "boolean";
     let step = this.folded.steps.find((s) => isLiveLink(s) && s.decided?.["component"] === c.id);
     if (!step && c.id === ROOT_COMPONENT) {
@@ -9044,7 +10195,7 @@ export class DesignOps implements CadOps {
   /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
   private sourceLookup(): SourceLookup {
     const steps = new Map(this.folded.steps.map((s) => [s.stepId, s]));
-    return { step: (id) => steps.get(id), maker: (id) => this.state.makerOf.get(id) };
+    return { step: (id) => steps.get(id), maker: (id) => this.state.makerOf.get(id), inner: (id) => this.replayer.linkedSources(steps.get(id)) };
   }
 
   /** The bodies a unit of several entries made, changed and removed since `prior`: an extension step's own entry builds
@@ -12507,6 +13658,45 @@ function withLocals(def: AnyCommandDef, g: GeneratedStep, generated: Readonly<Re
   return params ? { ...g, params } : g;
 }
 
+/** The assets a step names. */
+const ASSET_NAMES = /assets\/[0-9a-f]{64}\.[a-z0-9]+/g;
+/** The steps that hold a link to a file besides component.insert_design. */
+const LINKING: ReadonlySet<string> = new Set(["file.insert_step"]);
+
+/** The steps that say something of the component they name and make nothing. */
+const SAYS_OF_COMPONENT: ReadonlySet<string> = new Set(["component.rename", COMPONENT_METADATA_SET]);
+
+/** What came in with a linked design's history (DesignOps.landLinkedHistory). */
+interface BroughtHistory {
+  /** The steps of it, its parameters apart. */
+  readonly features: readonly string[];
+  readonly components: number;
+  readonly parameters: readonly string[];
+  readonly renamed: readonly { from: string; to: string }[];
+  /** The steps among them that link files themselves. */
+  readonly links: readonly string[];
+  readonly notices: readonly string[];
+}
+
+/** What a flexible link answers in a design without joints, which is every one (upstream says it of such a design). */
+const NO_JOINTS = "the linked design has no joints, so its placement stays rigid: its components move with it";
+
+/** A refusal of the amend a command of links makes, as that command's. */
+/** One linked design an update reads another copy of (DesignOps.linkUpdate): the file as it was, and as it is now. */
+interface DesignUpdate {
+  readonly u: { readonly path: string; readonly link?: LinkRecord | null };
+  readonly step: FoldedStep;
+  readonly comp: string;
+  readonly name: string;
+  readonly was: DesignFileRead;
+  readonly now: LinkedDesign;
+}
+
+function linkRefusal(id: string, e: ErrorBase): ErrorBase {
+  const pointer = e.context?.["pointer"];
+  return { ...e, context: { ...e.context, command: id, ...(typeof pointer === "string" ? { pointer: pointer.replace(/^\/params/u, "") } : {}) } };
+}
+
 /** The name a step that makes its own component (registry `component: "own"`) gives it: its `name` value, else the
  *  command's componentName, else the extension's own name. */
 /** Where a builder's values place its own component (CommandDef.ownPlacement), as the entry stores it (made orthonormal,
@@ -12524,10 +13714,10 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set([...BODY_STEPS.keys(), "solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set([...BODY_STEPS.keys(), "solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", DESIGN_BODY, "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
-const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
+export const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh", INSERT_DESIGN, DESIGN_BODY]);
 
 /**
  * A face, edge or corner of a step that names them only by position on its body is refused as a reference: the numbering
@@ -12854,6 +14044,19 @@ function eachOnce<T>(list: readonly T[]): T[] {
 /** The names a pattern gives its copies (`body_names`), those left to the pattern apart. */
 function givenNames(s: Pick<FoldedStep, "command" | "params">): string[] {
   return SOLID_PATTERNS.has(s.command) || BODY_STEPS.has(s.command) ? givenBodyNames(s.params) : [];
+}
+
+/** `name`, or with a number behind it where it is `taken`. */
+function uniqueName(name: string, taken: (name: string) => boolean): string {
+  let free = name;
+  for (let k = 2; taken(free); k++) free = `${name}_${k}`;
+  return free;
+}
+
+/** A number of a parameter's kind as the expression that gives it. */
+function withUnit(value: number, kind: string | null): string {
+  const unit = kind ? defaultUnit(kind as Kind) : "";
+  return `${rustDisplay(value)}${unit ? ` ${unit}` : ""}`;
 }
 
 /** What a pattern with `params` records, `decided`, with the grid its names are for (PatternDecision). */
@@ -13184,6 +14387,16 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["method"] === undefined || p["method"] === "standard" ? null : badParams(id, "/method", "standard: the faceted solid (reconstruct, which fits planes, cylinders, cones, spheres and tori, is not ported)", p["method"])) ??
         (p["repair"] === undefined || p["repair"] === false ? null : badParams(id, "/repair", "false: repair is not ported (import the mesh again with a larger gap to close it)", p["repair"]))
       );
+    case "file.import_design_body": {
+      const at = p["at"], values = p["parameters"];
+      return (
+        (typeof p["path"] === "string" && DESIGN_ASSET.test(p["path"]) ? null : badParams(id, "/path", "a design asset of this design, assets/<sha256>.nuocad (the runtime's asset.add names it)", brief(p["path"]))) ??
+        (typeof p["body"] === "string" && p["body"] && p["body"].length <= MAX_ID_CHARS ? null : badParams(id, "/body", "the id of the step that made the body in that design", brief(p["body"]))) ??
+        (at === undefined || (Array.isArray(at) && at.length > 0 && at.length <= 64 && at.every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS)) ? null : badParams(id, "/at", "1 to 64 placement ids, from that design down", brief(at))) ??
+        (values === undefined || (values !== null && typeof values === "object" && !Array.isArray(values) && Object.keys(values).length <= MAX_LINK_PARAMETERS && Object.values(values).every((v) => typeof v === "number" && Number.isFinite(v))) ? null : badParams(id, "/parameters", `at most ${MAX_LINK_PARAMETERS} numbers by parameter name`, brief(values))) ??
+        optionalString(id, p, "name")
+      );
+    }
     case "file.import_mesh":
       return (
         (typeof p["path"] === "string" && MESH_ASSET.test(p["path"]) ? null : badParams(id, "/path", "a mesh asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add names it)", brief(p["path"]))) ??

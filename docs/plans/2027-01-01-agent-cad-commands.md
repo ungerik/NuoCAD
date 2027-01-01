@@ -102,15 +102,15 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `solid.split_face` | built | `solid.split_face`: faces cut by a plane, a face's surface, a sketch's curves or 3D curves. The shape stays. |
 | `solid.transform_face` | built | `solid.transform_face`: one face turned, then moved. |
 | `browser.reparent` | built | `browser.reparent`: placements, features and bodies into a component in one change, each where it is in the world. Features only between components that stand in the same place. |
-| `component.copies` | todo | |
+| `component.copies` | built | `component.copies`: the components that build the same bodies as a linked one. |
 | `component.copy_bodies` | built | `component.copy_bodies`: copies of bodies in another component, where the bodies stand, each following its body. |
-| `component.extract` | todo | |
-| `component.insert_design` | todo | |
-| `component.link_mode` | todo | |
-| `component.replace_with_link` | todo | |
-| `component.set_link_parameters` | todo | |
+| `component.extract` | built | `component.extract`: a component's history into a design file of its own, and the component linked to it. The MCP server writes the file; what could not go along is refused or named in `notices`. |
+| `component.insert_design` | built | `component.insert_design`: a design file as a component linked to it, built with the link's values for its parameters; its own components kept or not (`structure`). The MCP server takes a file path. |
+| `component.link_mode` | built | `component.link_mode`: whether a linked design's own components are components here. `flexible` is answered with a warning, as designs have no joints. |
+| `component.replace_with_link` | built | `component.replace_with_link`: components with the same bodies replaced by placements of a linked one; what was built on them goes on. |
+| `component.set_link_parameters` | built | `component.set_link_parameters`: the values a linked design is built with, numbers or expressions over this design's parameters, which the component follows. |
 | `occurrence.align` | built | `occurrence.align`: placed components moved so that a face, edge, corner, plane or frame of one meets one of what stays. |
 | `occurrence.bom_type` | built | `occurrence.bom_type`: how one placement counts in bills of materials. |
 | `file.export_face_dxf` | built | `file.export_face_dxf`: a flat face's outline and holes as a DXF at 1:1, with arcs, ellipses and splines as themselves; written to a file through the MCP server's `file` tool. |
-| `file.package` | todo | |
+| `file.package` | built | `file.package`: a copy of the design as one file, with every linked design's history in it, or with the finished bodies only. Written to a file through the MCP server's `file` tool. |
 | `file.verify_export` | built | `file.verify_export`, and `stamp: true` of `file.export_step`: whether a STEP file was made from the design as it is now, or at which revision it was. It checks where the file came from, not its shapes. |

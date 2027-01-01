@@ -24,7 +24,7 @@ export interface Failure {
  *  command runs (registry.ts). */
 export type SchemaKind =
   | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle"
-  | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "array" | "tuple" | "union" | "nullable" | "literal";
+  | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "record" | "array" | "tuple" | "union" | "nullable" | "literal";
 
 export interface Schema<T> {
   /** The type a value of this schema has; never set (Infer reads it). */
@@ -189,6 +189,25 @@ export function nullable<T>(s: Schema<T>, description?: string): Schema<T | null
 /** A JSON object of any keys, only described (`object` names its keys): a design's metadata as saved, a row of a reply. */
 export function anyObject(description: string): Schema<Record<string, unknown>> {
   return make("object", (v, at) => (isRecord(v) ? null : fail(at, "an object", v)), () => ({ type: "object" }), description);
+}
+
+/** An object of any keys, at most `max`, whose values are each `value` (a link's parameters, by name). */
+export function record<T>(value: Schema<T>, max: number, description?: string): Schema<Record<string, T>> {
+  return withChildren({ item: value }, make(
+    "record",
+    (v, at) => {
+      if (!isRecord(v)) return fail(at, "an object", v);
+      const keys = Object.keys(v);
+      if (keys.length > max) return fail(at, `an object of at most ${max} names`, `${keys.length} names`);
+      for (const k of keys) {
+        const f = value.check(v[k], `${at}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`);
+        if (f) return f;
+      }
+      return null;
+    },
+    () => ({ type: "object", additionalProperties: value.json(), maxProperties: max }),
+    description,
+  ));
 }
 
 /** A list of `item`, `min` to `max` long. */

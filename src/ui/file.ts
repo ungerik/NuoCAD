@@ -68,6 +68,8 @@ export interface FileIO extends FolderIO {
 }
 
 /** The STEP files Insert STEP, Relink… and Export STEP pick and save (ISO 10303-21's media type). */
+/** A design file to link: a project directory or a solidcraft file is opened, not linked. */
+export const DESIGN_FILES: FileAccept = { description: "NuoCAD design", mime: "application/octet-stream", extensions: [".nuocad", ".jsonl"] };
 export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
 /** The tests' stand-in, or null: then the browser's, and the storage dialogs open for Save As… and Open…. */

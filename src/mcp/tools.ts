@@ -54,7 +54,7 @@ export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array
 /** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
  *  in the design and goes through as it is. */
-const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step|stl|obj|ply|3mf|gltf|glb)$/;
+const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step|stl|obj|ply|3mf|gltf|glb|nuocad)$/;
 /** The formats of a mesh asset (src/mesh/read/types.ts MeshFormat, repeated for the same reason). */
 const MESH_ASSET_FORMATS: ReadonlySet<string> = new Set(["stl", "obj", "ply", "3mf", "gltf", "glb"]);
 /** The commands whose `path` names a mesh file (file.insert_mesh): a file path given there is read (options.meshFiles),
@@ -69,6 +69,12 @@ export const STL_INPUT_COMMANDS: ReadonlySet<string> = new Set(["file.stl_to_ste
 export const DESIGN_SIDE_COMMANDS: ReadonlySet<string> = new Set(["inspect.compare_designs"]);
 /** A design file's asset name, as src/ops/assets.ts DESIGN_ASSET has it. */
 const DESIGN_ASSET_PATH = /^assets\/[0-9a-f]{64}\.nuocad$/;
+/** The commands whose `path` names a design file to link (options.linkedDesigns); the link keeps where it was read. */
+export const LINKED_DESIGN_COMMANDS: ReadonlySet<string> = new Set(["component.insert_design", "component.replace_with_link"]);
+/** The command whose `path` is a design file it writes (options.designTarget). */
+const EXTRACT = "component.extract";
+/** Where component.extract writes: the file's place, as its link records it, and what writes it there, or why not there. */
+export type DesignTarget = (path: string) => { readonly file: string; readonly relative?: string; write(bytes: Uint8Array): void } | { readonly error: ErrorBase };
 /** The commands whose `path` names a STEP file (file.insert_step): a file path given there is read (options.stepFiles),
  *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
 export const STEP_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
@@ -122,7 +128,14 @@ export interface NuocadToolsOptions {
   /** Reads the design files an inspect.compare_designs names by file paths (nodeDesignReader in files.ts), for the read
    *  only. Without it, a side names a state of the open design by its `revision`. */
   readonly designFiles?: ImageReader;
-  /** Looks for linked STEP files (nodeLinkFiles in files.ts; step A3a): component.links then answers whether each is
+  /** Reads the design file a component.insert_design or component.replace_with_link names by a file path
+   *  (nodeLinkedDesignReader in files.ts), as `stepFiles` reads a STEP file. Without it, `path` must name a design asset
+   *  already in the design. */
+  readonly linkedDesigns?: ImageReader;
+  /** Takes the path component.extract writes its design to (nodeDesignTarget in files.ts). Without it, the new design is
+   *  kept in this one alone, and the answer says so. */
+  readonly designTarget?: DesignTarget;
+  /** Looks for linked files (nodeLinkFiles in files.ts; step A3a): component.links then answers whether each is
    *  found and changed, and why not. The file tool's component.update_links and component.relink are `files` handlers
    *  (linkHandlers in links.ts). */
   readonly linkFiles?: LinkFiles;
@@ -229,7 +242,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     return !(state.ok && state.value.canvases.some((c) => c.id === value || c.name === value));
   };
   /** The image param (IMAGE_PARAMS: a canvas command's `path`, compare_picture's `reference`), the `path` of a command
-   *  that takes a STEP file (STEP_PATH_COMMANDS) or a mesh file (MESH_PATH_COMMANDS), or file.stl_to_step's `input`,
+   *  that takes a STEP file (STEP_PATH_COMMANDS), a design to link (LINKED_DESIGN_COMMANDS) or a mesh file (MESH_PATH_COMMANDS), or file.stl_to_step's `input`,
    *  when it names a file rather than an asset: the file read (options.images, options.stepFiles, options.meshFiles),
    *  its bytes put in the design's assets, and the params naming the asset. A new STEP or mesh import (`nameFromFile`;
    *  an amend keeps the name it has) is named after the file when the params give no name. Other params come back as
@@ -239,9 +252,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const stepInput = typeof id === "string" && STEP_INPUT_COMMANDS.has(id);
     const step = typeof id === "string" && (STEP_PATH_COMMANDS.has(id) || stepInput);
     const mesh = typeof id === "string" && (MESH_PATH_COMMANDS.has(id) || stl);
-    const key = typeof id !== "string" ? undefined : stl ? "input" : step || mesh ? "path" : IMAGE_PARAMS[id];
+    const design = typeof id === "string" && LINKED_DESIGN_COMMANDS.has(id);
+    const key = typeof id !== "string" ? undefined : stl ? "input" : step || mesh || design ? "path" : IMAGE_PARAMS[id];
     const file = key === undefined ? undefined : params[key];
-    const reader = step ? options.stepFiles : mesh ? options.meshFiles : options.images;
+    const reader = step ? options.stepFiles : design ? options.linkedDesigns : mesh ? options.meshFiles : options.images;
     if (typeof id !== "string" || key === undefined || !reader || typeof file !== "string" || !file || ASSET_PATH.test(file) || !(await namesFile(ctx, id, file))) return { ok: true, value: { params, added: null } };
     const read = await reader(file);
     if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
@@ -252,7 +266,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // again. Default for a new import; an amend links when asked (`link: true`) or when its import is linked already
     // (`linked`): the record follows the file the import reads now, or the next Update Links would read the old file
     // back over it. `link: false` keeps a copy only.
-    const linkIt = step && !stepInput && read.file !== undefined && (params["link"] === true || ((nameFromFile || linked) && params["link"] === undefined));
+    const linkIt = ((step && !stepInput) || design) && read.file !== undefined && (params["link"] === true || ((nameFromFile || linked) && params["link"] === undefined));
     const record = linkIt ? { link: { file: read.file!, ...(read.relative ? { relative: read.relative } : {}) } } : {};
     // A mesh file NuoCAD does not read itself, or that lies in several files, is made into a .glb first.
     let bytes = read.bytes, notes: readonly string[] = [], source: MeshSource | null = null;
@@ -276,11 +290,15 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null } };
     }
     const r = await ctx.request({ kind: "asset.add", bytes });
-    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
+    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : design ? "a design file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
     if (step && r.asset.format !== "step") {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf("execute"), pointer, "a STEP file (ISO 10303-21 text)", file) };
+    }
+    if (design && r.asset.format !== "nuocad") {
+      await dropAssets(ctx, [r.asset.asset]);
+      return { ok: false, error: badParams(nameOf("execute"), pointer, "a NuoCAD design file (.nuocad, or a .jsonl log)", file) };
     }
     if (stl ? r.asset.format !== "stl" : mesh && !MESH_ASSET_FORMATS.has(r.asset.format)) {
       await dropAssets(ctx, [r.asset.asset]);
@@ -288,7 +306,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       const f = await ctx.request({ kind: "formats" });
       return { ok: false, error: badParams(nameOf("execute"), pointer, `a mesh file: ${["STL", "OBJ", "PLY", "3MF", "glTF", ...(f.kind === "formats" ? f.formats.map((x) => x.title) : []), "GLB"].join(", ").replace(/, GLB$/, " or GLB")}`, file) };
     }
-    if (!step && !mesh && r.asset.format === "nuocad") {
+    if (!step && !mesh && !design && r.asset.format === "nuocad") {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf(id === "inspect.compare_picture" ? "read" : "execute"), pointer, "a PNG or JPEG image", file) };
     }
@@ -359,6 +377,21 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const r = await ctx.mutate(call, meta);
     if (!r.ok) await dropAssets(ctx, added);
     return r.ok ? answer({ ...r.value, ...(notes.length ? { warnings: [...notes, ...r.value.warnings] } : {}), operationId: meta.operationId }) : refusal(r.error);
+  };
+  /** component.extract where the host writes files: the component linked to the file it then writes, both or neither. */
+  const extracted = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
+    if ("error" in at) return refusal({ ...at.error, context: { ...at.error.context, pointer: "/params/path" } });
+    const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: { ...params, link: { file: at.file, ...(at.relative ? { relative: at.relative } : {}) } } }, meta);
+    if (!r.ok) return refusal(r.error);
+    const copy = await ctx.request({ kind: "asset", name: String((r.value as { file?: unknown }).file) });
+    try {
+      if (copy.kind !== "asset" || !copy.ok) throw new Error("the new design could not be read back");
+      at.write(copy.bytes);
+    } catch (e) {
+      const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EXTRACT}: the file could not be written`));
+      return refusal({ code: "Internal", what: `${EXTRACT}: ${String(params["path"])} could not be written: ${errorText(e)}`, recovery: back.ok ? "give another path; the design is as it was before" : "undo the extract (the component is linked to a file that is not there), then give another path", sideEffects: back.ok ? "none" : "unknown", context: { id: EXTRACT, pointer: "/params/path" } });
+    }
+    return answer({ ...r.value, operationId: meta.operationId });
   };
   /** A step's command, when the pick holds it: amend and retract change a step of that command. */
   const stepOutside = async (ctx: ToolContext, tool: string, stepId: unknown): Promise<ErrorBase | null> => {
@@ -461,6 +494,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (!params.ok) return refusal(params.error);
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
+        if (args["id"] === EXTRACT && options.designTarget && typeof params.value["path"] === "string") return extracted(ctx, params.value, meta, options.designTarget(params.value["path"]));
         const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/path");
         if (!withAsset.ok) return refusal(withAsset.error);
         return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : [], withAsset.value.notes);
@@ -468,7 +502,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     },
     batch: {
       description: (c) =>
-        `Run several commands that change the design as one change: all land, or none (the first refused or unbuildable step rolls back the rest, naming its index). A step names what an earlier one made: "$0" is step 0's step id, "$0.created.curves.1" a value of its result, "$0~3:top" the top of a pattern's third copy. One undo takes the batch back. Commands: ${ids(c, "mutating")}.`,
+        `Run several commands that change the design as one change: all land, or none (the first refused or unbuildable step rolls back the rest, naming its index). A step names what an earlier one made: "$0" is step 0's step id, "$0.created.curves.1" a value of its result, "$0~3:top" the top of a pattern's third copy, and "\${0.created.bodies.0}" a value inside a longer name. One undo takes the batch back. Commands: ${ids(c, "mutating")}.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -503,6 +537,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           if (extra !== undefined) return refuse(badParams(tool, `/steps/${i}/${extra}`, "absent: a step takes id, params and intent", step[extra]));
           const bad = await lookUp(ctx, step["id"], "mutating", tool);
           if (bad) return refuse({ ...bad, context: { ...bad.context, index: i } });
+          if (step["id"] === EXTRACT && options.designTarget) return refuse({ ...badParams(tool, `/steps/${i}/id`, `a command that writes no file: call ${nameOf("execute")} with ${EXTRACT} by itself`, EXTRACT), context: { index: i, pointer: `/steps/${i}/id` } });
           let stepParams = step["params"] as Record<string, unknown> | undefined;
           if (stepParams !== null && typeof stepParams === "object" && !Array.isArray(stepParams)) {
             const withAsset = await withImageAsset(ctx, step["id"], stepParams, `/steps/${i}/params/path`);
@@ -624,13 +659,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
         let command: string | undefined;
-        if (typeof params.value["path"] === "string" && (options.images || options.stepFiles || options.meshFiles)) {
+        if (typeof params.value["path"] === "string" && (options.images || options.stepFiles || options.meshFiles || options.linkedDesigns)) {
           const state = await ctx.state();
           command = state.ok ? state.value.steps.find((s) => s.stepId === args["step_id"])?.command : undefined;
         }
         // An import linked already stays linked, to the file read now (step A3a).
         let linked = false;
-        if (command === "file.insert_step" && params.value["link"] === undefined) {
+        if ((command === "file.insert_step" || command === "component.insert_design") && params.value["link"] === undefined) {
           const links = await ctx.read("component.links", {});
           linked = links.ok && ((links.value.value as { links?: { step?: unknown }[] }).links ?? []).some((l) => l.step === args["step_id"]);
         }

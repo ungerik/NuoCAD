@@ -12,7 +12,7 @@
 // - component.relink: refused. A browser gives a page no file by its path and opens its picker only on the person's
 //   click, so only the person can pick the new file (Relink… in File › Update Links…).
 
-import { bringInLinks, broughtInResult, chooseLinks, readCoreLinks, sessionLinkHost, stepAssetHash, type LinkEntry, type LinkRead } from "../../mcp/links.js";
+import { bringInLinks, broughtInResult, chooseLinks, copyHash, readCoreLinks, sessionLinkHost, type LinkEntry, type LinkRead } from "../../mcp/links.js";
 import type { CommandHandler, ToolOverride } from "../../mcp/tools.js";
 import { answer, type Wrapper } from "../../mcp/tool.js";
 import { clip, preview } from "../../ops/errors.js";
@@ -37,7 +37,7 @@ export function agentReason(r: Extract<Read, { badge: unknown }>): string {
 /** A link with the host's fields, as the MCP server's withLinkStates answers them. */
 async function withHostFields(l: LinkEntry): Promise<Record<string, unknown>> {
   const r = await readLink(l, false);
-  if (!("badge" in r)) return { ...l, found: true, changed: r.hash !== stepAssetHash(l.path) };
+  if (!("badge" in r)) return { ...l, found: true, changed: r.hash !== copyHash(l) };
   if (r.unread === "permission" || r.unread === "no_handle") return { ...l, found: null, changed: null, state: "needs_permission", reason: agentReason(r) };
   return { ...l, found: false, changed: null, state: r.unread === "missing" ? "missing" : r.unread === "not_allowed" ? "not_allowed" : "unreadable", reason: r.reason };
 }
@@ -91,5 +91,5 @@ export function appLinkHandlers(): Record<string, CommandHandler> {
  *  (./recovery.ts), not a save or an open. */
 export const APP_FILE_TOOL: ToolOverride = {
   description:
-    "Run a linked-file, design-link or recovery command in the app. doc.link makes a link that holds the open design (or plays a demo), for the user to pass on: a short one comes back as text, a long one opens in the user's Copy Link window, which has its Copy button; never type a long link out. doc.open_link opens the design of a link as doc.open would: the app asks the user first when the open design has unsaved changes. doc.recovery_list lists the designs with unsaved changes that a crash or a closed tab left, doc.recover opens one and doc.recovery_discard deletes them. component.update_links reads again the linked STEP files the browser lets this page read without asking and brings their changes in as one undo step, answering what was updated, unchanged and failed with a report per file; a file the browser wants the person's permission for keeps its bodies and is named in failed (the person gives it with a click on Update in File › Update Links…). component.relink is refused here: only the person can pick a file (Relink… in File › Update Links…). Call read with component.links first: its state and reason say which files can be read.",
+    "Run a linked-file, design-link or recovery command in the app. doc.link makes a link that holds the open design (or plays a demo), for the user to pass on: a short one comes back as text, a long one opens in the user's Copy Link window, which has its Copy button; never type a long link out. doc.open_link opens the design of a link as doc.open would: the app asks the user first when the open design has unsaved changes. doc.recovery_list lists the designs with unsaved changes that a crash or a closed tab left, doc.recover opens one and doc.recovery_discard deletes them. component.update_links reads again the linked STEP files and designs the browser lets this page read without asking and brings their changes in as one undo step, answering what was updated, unchanged and failed with a report per file; a file the browser wants the person's permission for keeps its bodies and is named in failed (the person gives it with a click on Update in File › Update Links…). component.relink is refused here: only the person can pick a file (Relink… in File › Update Links…). Call read with component.links first: its state and reason say which files can be read.",
 };

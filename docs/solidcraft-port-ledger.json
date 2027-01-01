@@ -933,11 +933,11 @@
       "id": "component.copies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:201",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.copies",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read"
     },
     {
       "id": "component.copy_bodies",
@@ -993,11 +993,11 @@
       "id": "component.extract",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:191",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.extract",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a component with components inside is linked with structure true (upstream puts every body in one component); one whose bodies were built or changed from outside is refused (upstream takes that history along); an existing file is not written over"
     },
     {
       "id": "component.finish_edit",
@@ -1033,21 +1033,21 @@
       "id": "component.insert_design",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:92",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.insert_design",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the file's copy is an asset; one file.import_design_body step per body, built by a replay of its own (cached by copy and values); what fails in the linked design is a warning, not a refusal; no configurations, no flexible placements (no joints)"
     },
     {
       "id": "component.link_mode",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:157",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.link_mode",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an amend of the link step; references to its bodies go along; flexible answers as upstream does for a design without joints"
     },
     {
       "id": "component.links",
@@ -1203,11 +1203,11 @@
       "id": "component.replace_with_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:209",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.replace_with_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: bodies compared face by face; all or nothing, one undo; a link that keeps its components is refused, as upstream"
     },
     {
       "id": "component.revert_position",
@@ -1243,11 +1243,11 @@
       "id": "component.set_link_parameters",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.set_link_parameters",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: an amend of the link step; an unknown name is refused; expressions are kept and follow the host's parameters"
     },
     {
       "id": "component.show_history",
@@ -1893,11 +1893,11 @@
       "id": "file.package",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:219",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#file.package",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; .nuocad only; each step once with its last values, no undone work and no linked paths in it"
     },
     {
       "id": "file.revert_saved",

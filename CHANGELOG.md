@@ -47,8 +47,15 @@ every command with what differs from solidcraft.
 - **A flat face as a DXF drawing** for a laser, water jet or router, without drawing a sketch first (`file.export_face_dxf`).
 - **A STEP file can say which design it came from.** With `stamp: true`, `file.export_step` writes a fingerprint of the design into the
   file, and `file.verify_export` tells later whether the design changed since. It checks where the file came from, not its shapes.
+- **Agents can link one design into another.** `component.insert_design` brings in a design file as a component that stays linked to
+  it, with values for its parameters that may follow this design's. Update Links and Relink bring in its changes, and what was built on
+  its faces stays there. Break Link brings its features here. `component.set_link_parameters` and `component.link_mode` change a link.
+- **Agents can turn a component into a file of its own** (`component.extract`), find the other components that are the same part
+  (`component.copies`) and make them placements of it (`component.replace_with_link`).
+- **One file to send.** `file.package` saves a copy of a design with everything it links inside, with the features or as finished
+  bodies only.
 - **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
-- **Three demos:** Changing a finished part, Grooves and rows along a path, and Fitting parts together.
+- **Four demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, and Linked designs.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

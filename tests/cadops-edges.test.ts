@@ -278,6 +278,7 @@ describe("execute as the generic entry", () => {
       "surface.thicken",
       "file.import_body",
       "file.import_mesh",
+      "file.import_design_body",
       "mesh.convert",
       "surface.stitch",
       "surface.unstitch",
@@ -451,6 +452,13 @@ describe("execute as the generic entry", () => {
       "occurrence.bom_type",
       "file.export_face_dxf",
       "file.verify_export",
+      "component.insert_design",
+      "component.set_link_parameters",
+      "component.link_mode",
+      "component.copies",
+      "component.replace_with_link",
+      "component.extract",
+      "file.package",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

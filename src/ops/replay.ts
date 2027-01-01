@@ -83,9 +83,10 @@ import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCo
 import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, takesTexts } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
-import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
+import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, giveLinked, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
 import { matchInSheet } from "./matchSheet.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
+import { componentOfLocal, DESIGN_BODY, INSERT_DESIGN, linkValuesOf, MAX_LINK_DEPTH, moving, placeInDesign, TOO_DEEP, type DesignFileRead, type DesignProperties, type LinkedBody, type LinkValues } from "./linkedDesign.js";
 import { canonical } from "../util/json.js";
 import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
@@ -93,7 +94,7 @@ import { middleAt, standingEdges } from "./standingEdge.js";
 import { stepNotes } from "./stepNotes.js";
 import { stepUnits } from "./stepUnits.js";
 import { edgeKey, edgeMeant, edgePlace, placeFor, recordedPlaces, type EdgeMate, type EdgePlace } from "./edgePlaces.js";
-import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
+import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSources, type RefSource, type SourceLookup, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -149,15 +150,18 @@ export const FREEDOM_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
 /** NuoCAD's own steps that build nothing themselves and own the steps their builder generated, as an extension step
- *  does (the registry's `build`): file.insert_step and file.insert_mesh. */
-export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.insert_mesh"]);
-/** The steps an import generates, one body each: a STEP file's (file.import_body) and a mesh file's (file.import_mesh). */
-export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh"]);
+ *  does (the registry's `build`): file.insert_step, file.insert_mesh and component.insert_design. */
+export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.insert_mesh", INSERT_DESIGN]);
+/** The steps an import generates, one body each: a STEP file's (file.import_body), a mesh file's (file.import_mesh) and a
+ *  linked design's (file.import_design_body). */
+export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh", DESIGN_BODY]);
 
 /** STEP files whose bodies the replayer keeps read (stepFile), and mesh files kept imported (meshFile). */
 const STEP_READS_LIMIT = 8;
 /** STEP files whose top product the replayer keeps (stepRoot): a few strings each. */
 const STEP_ROOTS_LIMIT = 1024;
+/** Linked designs the replayer keeps built (designFile). */
+const DESIGN_READS_LIMIT = 16;
 /** A step's error text is cut to this many characters (describe). */
 const ERROR_CHARS = 400;
 
@@ -331,6 +335,8 @@ export interface ReplayState {
   /** The looks the appearance steps on the path give (appearance.ts): bodies by maker, faces, components by id. They
    *  build no geometry. */
   readonly appearances: Readonly<Appearances>;
+  /** Each body's faces, edges and corners as they are named now, by its name. */
+  readonly named: ReadonlyMap<string, Topology>;
   /** What the material steps on the path give (materials.ts): the design's materials, the bodies' by maker, the bodies left
    *  out of the mass, the mass overrides by component. They build no geometry. */
   readonly materials: Readonly<MaterialTable>;
@@ -380,6 +386,8 @@ interface Outcome {
   readonly repaired?: RepairReport;
   /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
   readonly paint?: ImportedPaint;
+  /** A linked design's body: what it is made of and weighs there. */
+  readonly weighs?: Pick<LinkedBody, "material" | "leftOut" | "mass">;
   /** A split's: its pieces in their order, the body itself first (Ctx.splitPieces); `fresh` where the step recorded none. */
   readonly split?: { readonly pieces: readonly SplitMade[]; readonly fresh: boolean; readonly facing: readonly (Vec3 | null)[] };
   /** What the step did to bodies that were there before it, for a pattern to do again at other places. */
@@ -721,6 +729,13 @@ export class Replayer {
   /** The part properties each STEP asset's top product gives (step.ts stepPartProperties of StepText.root, its values
    *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
    *  read from the text alone) so an import's part properties never make the kernel read a file again. */
+  /** The designs linked in this one as built from their files with the values a link gives (designFile), by asset and
+   *  values, and what each gives the components made of it, kept apart as stepRoots is. */
+  private readonly designReads = new Map<string, DesignFileRead>();
+  private readonly designProperties = new Map<string, DesignProperties>();
+  /** Builds a linked design (DesignOps.readLinked, set by DesignOps), and how many designs this one is linked in. */
+  designReader: ((bytes: Uint8Array, values: LinkValues, inner: Replayer) => DesignFileRead) | null = null;
+  private depth = 0;
   private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
   /** What each STEP asset reads otherwise with its units' factors (unitsRead). */
   private readonly unitReads = new Map<string, UnitsRead>();
@@ -745,6 +760,9 @@ export class Replayer {
     for (const [k, m] of this.memo) f.memo.set(k, { ...m });
     for (const [k, r] of this.stepReads) f.stepReads.set(k, r);
     for (const [k, r] of this.meshReads) f.meshReads.set(k, r);
+    for (const [k, r] of this.designReads) f.designReads.set(k, r);
+    f.designReader = this.designReader;
+    f.depth = this.depth;
     f.assetBytes = this.assetBytes;
     f.valueCheck = this.valueCheck;
     f.earlierSketches = this.earlierSketches;
@@ -755,8 +773,18 @@ export class Replayer {
    *  holds is gone and what it noted of its last calls may be the crash's doing. */
   afresh(): Replayer {
     const r = new Replayer(this.kernel, this.solver, this.memoLimit);
+    r.designReader = this.designReader;
+    r.depth = this.depth;
     r.assetBytes = this.assetBytes;
     r.valueCheck = this.valueCheck;
+    return r;
+  }
+
+  /** A replayer for a design linked in this one's. */
+  within(): Replayer {
+    const r = new Replayer(this.kernel, this.solver);
+    r.designReader = this.designReader;
+    r.depth = this.depth + 1;
     return r;
   }
 
@@ -894,6 +922,64 @@ export class Replayer {
     return read;
   }
 
+  /** The design the asset `name` holds, built from its own history with `values` for its parameters, on its own; why not,
+   *  when this design holds no such asset or that one cannot be linked. Built once per file and values. */
+  designFile(name: string, values: LinkValues): DesignFileRead {
+    const key = `${name}\u0000${canonical(values)}`;
+    const known = this.designReads.get(key);
+    if (known) {
+      this.designReads.delete(key);
+      this.designReads.set(key, known);
+      return known;
+    }
+    const bytes = this.assetBytes(name);
+    if (!bytes) return { error: `the design holds no design file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    if (!this.designReader) return { error: "no reader of design files is set" };
+    if (this.depth >= MAX_LINK_DEPTH) return { error: TOO_DEEP };
+    const read = this.designReader(bytes, values, this.within());
+    this.designReads.set(key, read);
+    while (this.designReads.size > DESIGN_READS_LIMIT) this.designReads.delete(this.designReads.keys().next().value!);
+    if (!("error" in read)) {
+      this.designProperties.set(key, { root: read.metadata, parts: new Map(read.components.map((c) => [c.id, { metadata: c.metadata, properties: c.properties }])) });
+      while (this.designProperties.size > STEP_ROOTS_LIMIT) this.designProperties.delete(this.designProperties.keys().next().value!);
+    }
+    return read;
+  }
+
+  /** The steps of the design that `step` shows a body of, for the files its faces are numbered by; undefined for another
+   *  step, or where that design does not open. */
+  linkedSources(step: Pick<FoldedStep, "command" | "params"> | undefined): SourceLookup | undefined {
+    if (step?.command !== DESIGN_BODY || typeof step.params["path"] !== "string") return undefined;
+    const d = this.designFile(step.params["path"], (step.params["parameters"] ?? {}) as LinkValues);
+    return "error" in d ? undefined : d.sources;
+  }
+
+  /** The components a linked design's step made take the part properties it has there, as that step lands: the design's own
+   *  for the link's component, its components' for theirs. A component.metadata.set after it changes them. */
+  private linkedProperties(step: FoldedStep, folded: Folded, ctx: Ctx): void {
+    const path = step.params["path"];
+    if (typeof path !== "string") return;
+    const values = linkValuesOf(folded, step.stepId);
+    const key = `${path}\u0000${canonical(values)}`;
+    if (!this.designProperties.has(key)) this.designFile(path, values);
+    const given = this.designProperties.get(key);
+    if (!given) return;
+    const own = step.decided?.["component"];
+    const root = typeof own === "string" ? ctx.components.get(own) : undefined;
+    if (root) {
+      const { properties, ...rest } = given.root as { properties?: unknown };
+      Object.assign(root.metadata, structuredClone(rest));
+      if (properties !== null && typeof properties === "object") Object.assign(root.properties, structuredClone(properties));
+    }
+    for (const s of folded.steps) {
+      const c = s.owner === step.stepId && s.local !== undefined ? ctx.components.get(s.stepId) : undefined;
+      const part = c && given.parts.get(componentOfLocal(s.local!) ?? "");
+      if (!c || !part) continue;
+      Object.assign(c.metadata, structuredClone(part.metadata));
+      Object.assign(c.properties, part.properties);
+    }
+  }
+
   /** Each face of `body` as matching a linked file's revision needs it (the kernel's faceDescriptors, cached per body). */
   faceDescriptors(body: Body): readonly FaceDescriptor[] {
     return this.reads.take({ op: "faceDescriptors", body });
@@ -913,6 +999,7 @@ export class Replayer {
   forgetStepFile(name: string): void {
     for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
     for (const key of [...this.meshReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.meshReads.delete(key);
+    for (const reads of [this.designReads, this.designProperties]) for (const key of [...reads.keys()]) if (key.startsWith(`${name}\u0000`)) reads.delete(key);
     this.stepRoots.delete(name);
     this.unitReads.delete(name);
   }
@@ -1356,7 +1443,7 @@ export class Replayer {
     });
     const threads = marks.filter((t) => !t.plain), drilled = marks.filter((t) => t.plain);
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -1935,7 +2022,8 @@ export class Replayer {
    */
   private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
     if (isFrozenLink(step)) return null;
-    const look = { step: (id: string) => folded.steps[ctx.order.get(id) ?? -1], maker: (id: string) => ctx.makerOf.get(id) };
+    const stepAt = (id: string) => folded.steps[ctx.order.get(id) ?? -1];
+    const look = { step: stepAt, maker: (id: string) => ctx.makerOf.get(id), inner: (id: string) => this.linkedSources(stepAt(id)) };
     const answered = folded.resolutionSources;
     // Each reference with the files to check: its own, or, once a rebind answered it, the rebind's.
     const checks: { ref: EntityRef; sources: RefSource[] }[] = [];
@@ -3548,6 +3636,7 @@ export class Replayer {
     // file.insert_mesh) are such steps too.
     if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) {
       if (step.command === "file.insert_step") this.importPartProperties(step, ctx);
+      if (step.command === INSERT_DESIGN) this.linkedProperties(step, folded, ctx);
       return { result: { ...base, status: "ok", memoHit: false } };
     }
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
@@ -3894,6 +3983,35 @@ export class Replayer {
             }),
           };
           return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}), ...(paint ? { paint } : {}) };
+        });
+      }
+      case "file.import_design_body": {
+        // One finished body of a linked design (a design asset, fixed by its hash), built there with the link's values: the
+        // one the step `body` made in that design, where its component stands there (`at`, the placements from the design
+        // down) when it came in without that design's components. Made by component.insert_design, one step per body.
+        const path = p["path"], maker = p["body"], at = p["at"], values = p["parameters"] ?? {};
+        if (typeof path !== "string") return stepFailed(base, "path must name a design asset of the design (assets/<sha256>.nuocad)");
+        if (typeof maker !== "string") return stepFailed(base, "body must be the id of the step that made the body in its design");
+        if (at !== undefined && !(Array.isArray(at) && at.length && at.every((x) => typeof x === "string"))) return stepFailed(base, "at must be the placements of its component, from that design down");
+        if (values === null || typeof values !== "object" || Array.isArray(values) || !Object.values(values).every((v) => typeof v === "number" && Number.isFinite(v))) return stepFailed(base, "parameters must hold numbers");
+        const { name, taken } = newBodyName(step, ctx, folded);
+        if (taken) return stepFailed(base, taken);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, maker, at ?? null, values, this.assetBytes(path) !== undefined]), [name], () => {
+          const d = this.designFile(path, values as LinkValues);
+          if ("error" in d) throw new Error(d.error);
+          const b = d.bodies.find((x) => x.maker === maker);
+          if (!b) throw new Error("the linked design has this body no more: update its link");
+          const world = at ? placeInDesign(d, b.component, at as string[]) : IDENTITY_MAT;
+          if (!world) throw new Error("the linked design has this placement no more: update its link");
+          const m = moving(world);
+          // Its faces are named by this step and the step that made them there, so no name is taken for one of this design's
+          // steps: a design saved under another name holds the same step ids.
+          const roled = (role: string) => role.split("|").map((r) => `${step.stepId}:${r}`).join("|");
+          const topology = rolesThrough(m ? movedTopology(b.topology, m) : b.topology, roled);
+          const body = m ? this.kernel.take({ op: "transform", body: b.body, matrix: m }) : b.body;
+          const threads = b.threads.map((t) => ({ ...(m ? movedThread(t, m) : t), step: step.stepId, body: name, maker: step.stepId }));
+          const paint = b.paint && { ...b.paint, faces: b.paint.faces.map((f) => ({ ...f, role: roled(f.role), point: m ? applyPoint(m, f.point) : f.point })) };
+          return { changes: [{ name, maker: step.stepId, body, topology }], primary: name, ...(threads.length ? { threads } : {}), ...(paint ? { paint } : {}), ...(b.material || b.leftOut || b.mass !== null ? { weighs: { material: b.material, leftOut: b.leftOut, mass: b.mass } } : {}) };
         });
       }
       case "file.import_mesh": {
@@ -6362,6 +6480,8 @@ export class Replayer {
       ctx.applied.set(step.stepId, outcome.applied ?? []);
       if (outcome.threads?.length) ctx.threads.push(...outcome.threads);
       if (outcome.paint) ctx.importedPaint.set(step.stepId, outcome.paint);
+      const { weighs } = outcome;
+      if (weighs) materialsAt(ctx, step.stepId, (t) => giveLinked(t, step.stepId, outcome.primary!, weighs));
       if (outcome.split) this.settleSplit(step, ctx, outcome.split, outcome.changes[0]!.maker, stepComp);
       const built = outcome.changes.filter((c) => c.body && c.topology);
       const primary = built.find((c) => c.name === outcome.primary);
@@ -8230,7 +8350,7 @@ export class Replayer {
       const roles = new Map(made.topology.faces.map((f) => [f.role, f.index]));
       const now = (role: string) => built.result.topology!.faces.find((f) => f.index === roles.get(role))!.role;
       a.faces.push(...carried.faces.map((f) => ({ maker: step.stepId, body: name, ref: { step: step.stepId, role: now(f.role) }, point: f.point, look: f.look })));
-      if (carried.paint) ctx.importedPaint.set(step.stepId, { body: carried.paint.body, faces: carried.paint.faces.map((f) => ({ ...f, role: now(f.role) })) });
+      if (carried.paint) ctx.importedPaint.set(step.stepId, { ...carried.paint, faces: carried.paint.faces.map((f) => ({ ...f, role: now(f.role) })) });
       ctx.threads.push(...carried.threads.map((t) => ({ ...t, step: step.stepId, maker: step.stepId, body: name })));
     }
     return built;
@@ -9671,7 +9791,7 @@ export class Replayer {
       // The file's colours are a fallback (upstream display_look_with_look, imported_face_colors): the body's under any look
       // the design gives the body, its component or its material, its faces' unless the design gives the body a look of its own.
       const paint = ctx.importedPaint.get(b.maker);
-      const { look, source } = own.look || !paint?.body ? own : { look: paint.body, source: "imported" as const };
+      const { look, source } = !paint?.body || (own.look && !(paint.own && own.source === "material")) ? own : { look: paint.body, source: "imported" as const };
       const faces = new Map<number, Look>();
       const importedFaces = new Set<number>();
       if (paint?.faces.length && !a.bodies.has(b.maker)) {
@@ -11356,6 +11476,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
   "file.import_body": "Import",
+  "file.import_design_body": "Linked Body",
   "file.import_mesh": "Mesh",
   "mesh.convert": "MeshConvert",
   "surface.stitch": "Stitch",
@@ -11553,7 +11674,7 @@ function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
 
 /** The commands that make a new body and name it with their `name` param (a move or a mirror only when it copies:
  *  bodyMotion.ts copiesBody; one that changes its bodies in place has no `name`). */
-export const BODY_MAKERS: ReadonlySet<string> = new Set([...[...BODY_STEPS].flatMap(([id, x]) => (x.makes ? [id] : [])), "solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror", "solid.split_piece"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set([...[...BODY_STEPS].flatMap(([id, x]) => (x.makes ? [id] : [])), "solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", DESIGN_BODY, "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror", "solid.split_piece"]);
 
 /** Whether a step of `command` gives a body its `name`: BODY_MAKERS and a mirrored component's bodies. Those wait for the
  *  steps of the component they mirror, wherever those stand, so they are not among the steps a boolean waits for. */

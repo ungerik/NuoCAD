@@ -120,6 +120,13 @@ describe("the command definitions", () => {
       "occurrence.bom_type",
       "file.export_face_dxf",
       "file.verify_export",
+      "component.insert_design",
+      "component.set_link_parameters",
+      "component.link_mode",
+      "component.copies",
+      "component.replace_with_link",
+      "component.extract",
+      "file.package",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
@@ -127,7 +134,7 @@ describe("the command definitions", () => {
       // file.insert_mesh, steps that make their own (src/ops/commands/file.insert_step.ts, file.insert_mesh.ts), and the
       // steps that amend a linked import (component.links.ts).
       const io = ["file.save", "doc.open", "doc.link", "doc.open_link", "component.update_links", "component.relink", "doc.recovery_list", "doc.recover", "doc.recovery_discard"];
-      const steps = ["file.insert_step", "file.insert_mesh", "component.apply_link_update", "component.break_link"];
+      const steps = ["file.insert_step", "file.insert_mesh", "component.insert_design", "component.apply_link_update", "component.break_link"];
       expect(d.effects).toBe(io.includes(d.id) ? "file-io" : steps.includes(d.id) || d.runs ? "mutating" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);
       expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });

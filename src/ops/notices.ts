@@ -13,8 +13,9 @@ export interface Notice {
    *  src/ops/pastenew.ts retainedOf; upstream PasteNewResult.notices, in its words); `entities` names the copy's step
    *  and the step outside. `folded`: component.paste_new's copy holds a body as a snapshot from where a step outside
    *  changed it, its earlier steps folded into it (upstream's fold notices, component_clone_external.rs 738-755);
-   *  `entities` names the snapshot's import and the step outside. */
-  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict" | "retains_external" | "folded";
+   *  `entities` names the snapshot's import and the step outside. `kept_value`: component.extract's new design holds a
+   *  value of this one as the number it is now. */
+  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict" | "retains_external" | "folded" | "kept_value";
   readonly what: string;
   /** What it points at; at most CHANGED_LIMIT, the rest counted in `entities_omitted`. */
   readonly entities?: string[];

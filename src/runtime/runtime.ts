@@ -9,14 +9,14 @@ import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.
 import { KernelStopped, limitsOf, unlessStopped } from "../kernel/limits.js";
 import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
-import { bodySteps, loadableCommands, loadedParamsError, DesignOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { ASSET_COMMANDS, bodySteps, loadableCommands, loadedParamsError, DesignOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, designNotBuilt, disabled, internal, kernelCrashed, stoppedAtLimit, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered, registeredImporters } from "../ops/commands/index.js";
-import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
+import { AssetStore, DESIGN_ASSET, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
@@ -27,6 +27,7 @@ import { SOLID_PATTERNS } from "../ops/bodyPattern.js";
 import { PRIMITIVES } from "../ops/primitives.js";
 import { WALL_COMMANDS } from "../ops/rib.js";
 import { makerStep, POSITIONAL_ROLE } from "../ops/roles.js";
+import { DESIGN_BODY } from "../ops/linkedDesign.js";
 import { importSource } from "../ops/sources.js";
 import { BODY_STEPS } from "../ops/bodySteps.js";
 import type { Look } from "../ops/appearance.js";
@@ -708,7 +709,7 @@ export class CadRuntime {
   /** Snapshot.built of `shown`. */
   private builtOf(shown: DesignOps, folded: Snapshot["steps"]): Built {
     const steps = bodySteps(shown);
-    const sources = new Map(folded.map((s) => [s.stepId, importSource(s)]));
+    const sources = new Map(folded.map((s) => [s.stepId, s.command === DESIGN_BODY ? String(s.params["path"]) : importSource(s)]));
     // A replay may show another file's steps: those are not this document's.
     const known = shown === this._ops ? this.built : new Map(this.built);
     const isStep = (id: string) => steps.has(makerStep(id)) || known.has(makerStep(id));
@@ -1041,8 +1042,8 @@ function loadAssets(given: unknown, entries: readonly Entry[], logWarnings: read
   const files = given !== null && typeof given === "object" ? Object.entries(given as Record<string, Uint8Array>) : [];
   const warnings = [...logWarnings, ...assets.load(files).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
   for (const name of missingAssets(entries, assets)) {
-    warnings.push(STEP_ASSET.test(name) || MESH_ASSET.test(name)
-      ? `E_ASSET_MISSING: asset ${name} is not in the file, so the ${STEP_ASSET.test(name) ? "STEP" : "mesh"} import that names it builds no bodies`
+    warnings.push(STEP_ASSET.test(name) || MESH_ASSET.test(name) || DESIGN_ASSET.test(name)
+      ? `E_ASSET_MISSING: asset ${name} is not in the file, so the ${STEP_ASSET.test(name) ? "STEP import" : DESIGN_ASSET.test(name) ? "linked design" : "mesh import"} that names it builds no bodies`
       : `E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
   }
   return { assets, warnings };
@@ -1052,7 +1053,7 @@ function loadAssets(given: unknown, entries: readonly Entry[], logWarnings: read
 function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] {
   const out = new Set<string>();
   for (const e of entries) {
-    if (!((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.insert_step" || e.command === "file.import_body" || e.command === "file.insert_mesh" || e.command === "file.import_mesh")) || e.kind === "amend")) continue;
+    if (!((e.kind === "op" && (e.command === "canvas.insert" || ASSET_COMMANDS.has(e.command))) || e.kind === "amend")) continue;
     const path = e.params["path"];
     if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
   }

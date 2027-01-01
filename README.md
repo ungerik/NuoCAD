@@ -143,7 +143,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   the file kept as a design asset, its faces and edges usable by later steps; imports may stay linked to their STEP
   files with `component.links`, `component.update_links`, `component.relink`, `component.break_link`, and File › Update
   Links…, matching parts, placements, bodies and faces by geometry when a file changes while keeping the design
-  buildable from its saved copy when the file is gone), mesh bodies
+  buildable from its saved copy when the file is gone), other designs as linked components, for agents
+  (`component.insert_design` with values for the design's parameters, updated as linked STEP files are, `component.extract` of a
+  component into a file of its own, `file.package` of a design with all it links), mesh bodies
   (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset; Blender
   files, glTF in several files or compressed and zipped models converted as they are inserted; a glTF's and a Blender
   file's materials and images shown on the bodies;
@@ -265,7 +267,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
-- **Assemblies, part libraries & mesh primitives**: part libraries, linked designs with parameter values, and
+- **Assemblies, part libraries & mesh primitives**: part libraries, and
   `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment

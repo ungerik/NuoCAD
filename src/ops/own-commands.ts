@@ -142,6 +142,29 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       additionalProperties: false,
     },
   },
+  // Linked designs (step A3b of docs/plans/2026-11-18-extensions-mesh-assemblies.md): one body of a linked design, the step
+  // component.insert_design makes per body of it (and locks); upstream keeps the bodies in its link step.
+  {
+    id: "file.import_design_body",
+    label: "Linked Body",
+    tab: "",
+    panel: "",
+    icon: "import",
+    after: "component.insert_design",
+    summary: "One finished body of a design asset (body: the step that made it there), built there with the values given for its parameters; component.insert_design makes one per body of the linked design.",
+    paramsSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", pattern: "^assets/[0-9a-f]{64}\\.nuocad$", description: "The design file: an asset of this design, assets/<sha256>.nuocad" },
+        body: { type: "string", minLength: 1, maxLength: 200, description: "The id of the step that made the body in its design" },
+        at: { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 200 }, description: "The placements its component stands at there, from that design down, where the body came in without its component; absent: the body in its component's own frame" },
+        parameters: { type: "object", maxProperties: 64, additionalProperties: { type: "number" }, description: "Values that design is built with, by parameter name: mm, degrees, or without a unit" },
+        name: { type: "string", minLength: 1, maxLength: 200, description: "The new body's name; default the next free Body <n>" },
+      },
+      required: ["path", "body"],
+      additionalProperties: false,
+    },
+  },
   // Occurrences (step A1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the step component.mirror writes per
   // body when it mirrors as opposite_hand. Upstream holds the mirror image inside its mirror command; NuoCAD logs one step
   // per body so later features can name the mirrored body's faces. No toolbar place: Mirror (component.mirror) makes it.
