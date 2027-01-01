@@ -56,6 +56,7 @@ describe("the basic solids' dialogs", () => {
     ["solid.box", "Box", { length: 20, width: 20, height: 20 }, 8000],
     ["solid.cylinder", "Cylinder", { diameter: 20, height: 20 }, Math.PI * 100 * 20],
     ["solid.cone", "Cone", { diameter: 20, top_diameter: 0, height: 20 }, (Math.PI * 100 * 20) / 3],
+    ["solid.wedge", "Wedge", { length: 20, width: 20, height: 20, top_x_min: 0, top_x_max: 20, top_z_min: 0, top_z_max: 0 }, 4000],
     ["solid.sphere", "Sphere", { diameter: 20 }, (4 / 3) * Math.PI * 1000],
     ["solid.torus", "Torus", { major: 20, minor: 5 }, 2 * Math.PI ** 2 * 20 * 25],
   ])("%s opens from CREATE on upstream's sizes, and Edit Feature opens the step it makes", async (id, title, sizes, volume) => {
@@ -79,7 +80,7 @@ describe("the basic solids' dialogs", () => {
     patch({ at: ["1 cm", "", "-5"] });
     await apply();
     const b = body("Body1").bbox!;
-    const half = id === "solid.box" ? 0 : id === "solid.torus" ? 25 : 10;
+    const half = id === "solid.box" || id === "solid.wedge" ? 0 : id === "solid.torus" ? 25 : 10;
     near(b.min, [10 - half, -half, -5 - (id === "solid.sphere" ? 10 : id === "solid.torus" ? 5 : 0)]);
   });
 
@@ -577,7 +578,7 @@ describe("the basic solids' dialogs", () => {
     // As long as an expression may be: a session with one plays back.
     const long = "1 + ".repeat(1023) + "1";
     expect(ok({ sizes: { diameter: long }, at: [long, "0", "0"] })).toBe(true);
-    for (const wrong of [{ command: "solid.wedge" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }, { axis: ["1".repeat(4097), "0", "0"] }, { on: { ...whole.on, body: "B".repeat(301) } }, { on: { ...whole.on, label: "B".repeat(301) } }]) expect(ok(wrong)).toBe(false);
+    for (const wrong of [{ command: "solid.pyramid" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }, { axis: ["1".repeat(4097), "0", "0"] }, { on: { ...whole.on, body: "B".repeat(301) } }, { on: { ...whole.on, label: "B".repeat(301) } }]) expect(ok(wrong)).toBe(false);
   });
 
   it("sends a cone that ends in a point, one upside down, and none without a circle", () => {

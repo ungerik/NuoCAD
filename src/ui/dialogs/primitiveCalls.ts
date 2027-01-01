@@ -1,4 +1,4 @@
-// What the Box, Cylinder, Cone, Sphere and Torus dialogs hold and send, and the points picked to place them (upstream
+// What the Box, Cylinder, Cone, Sphere, Torus and Wedge dialogs hold and send, and the points picked to place them (upstream
 // crates/ui-egui/src/dialogs.rs Kind::Primitive and box_corner, primitive_placement.rs, at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e), and an edit's dialog from the step's params.
 
@@ -25,6 +25,7 @@ export const PRIMITIVE_FIELDS: Readonly<Record<PrimitiveCommand, { readonly titl
   "solid.cone": { title: "Cone", fields: [["diameter", "Diameter", "20 mm"], ["top_diameter", "Top Diameter", "0 mm"], ["height", "Height", "20 mm"]] },
   "solid.sphere": { title: "Sphere", fields: [["diameter", "Diameter", "20 mm"]] },
   "solid.torus": { title: "Torus", fields: [["major", "Major Radius", "20 mm"], ["minor", "Minor Radius", "5 mm"]] },
+  "solid.wedge": { title: "Wedge", fields: [["length", "Length", "20 mm"], ["width", "Width", "20 mm"], ["height", "Height", "20 mm"], ["top_x_min", "Top X Min", "0 mm"], ["top_x_max", "Top X Max", "20 mm"], ["top_z_min", "Top Z Min", "0 mm"], ["top_z_max", "Top Z Max", "0 mm"]] },
 };
 
 /** The size fields a dialog shows: a step sized by its radius keeps it in place of the diameter. */
@@ -64,7 +65,7 @@ export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "
 }
 
 /** What the dialog calls the point that places the solid. */
-export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (standsOnBase(d.command) ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center");
+export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (standsOnBase(d.command) ? "Base" : d.command === "solid.wedge" || (d.command === "solid.box" && !d.centred) ? "Corner" : "Center");
 
 const ZERO: Texts = ["0 mm", "0 mm", "0 mm"];
 
@@ -96,7 +97,7 @@ export function placeTexts(d: PrimitiveDialogState): Texts {
   const carry = changesPicked(d) ? (d.on.carry as unknown as Mat34) : null;
   const p = carry ? applyPoint(carry, d.on.point) : d.on.point;
   const n = d.on.normal && carry ? applyDir(carry, d.on.normal) : d.on.normal;
-  if (d.command !== "solid.box" || !n) return [text(p[0]), text(p[1]), text(p[2])];
+  if ((d.command !== "solid.box" && d.command !== "solid.wedge") || !n) return [text(p[0]), text(p[1]), text(p[2])];
   return (["length", "width", "height"] as const).map((k, i) => {
     // How much of the size lies behind the point: none or all along the face's normal, half across it; a centre lies half
     // a size further on.
@@ -122,12 +123,23 @@ export function primitiveCall(d: PrimitiveDialogState): OpCall | string {
   const params: Record<string, unknown> = {};
   for (const [k, label] of sizeFields(d)) {
     const v = valueOrExpr(d.sizes[k] ?? "", parseLength);
+    // A wedge's far face may start anywhere along the box.
+    if (k.startsWith("top_") && d.command === "solid.wedge") {
+      if (v === null) return `${label} must be a length such as 10 or 10 mm${OR_EXPR}`;
+      params[k] = v;
+      continue;
+    }
     // A cone's end may be a point, and its height may go the other way.
     if (d.command === "solid.cone" && (k === "height" ? v === 0 : v === null || (typeof v === "number" && v < 0))) return k === "height" ? `${label} must not be 0` : `${label} must be 0 or a positive length such as 10 or 10 mm${OR_EXPR}`;
     if (v === null || (typeof v === "number" && v <= 0 && d.command !== "solid.cone")) return `${label} must be a positive length such as 10 or 10 mm${OR_EXPR}`;
     params[k] = v;
   }
   if (d.command === "solid.torus" && typeof params["major"] === "number" && typeof params["minor"] === "number" && params["minor"] >= params["major"]) return "Minor Radius must be less than Major Radius: a tube that reaches the axis crosses itself";
+  if (d.command === "solid.wedge") {
+    const at = (k: string) => (typeof params[k] === "number" ? params[k] : null);
+    for (const a of ["x", "z"]) if (at(`top_${a}_min`) !== null && at(`top_${a}_max`) !== null && at(`top_${a}_max`)! < at(`top_${a}_min`)!) return `Top ${a.toUpperCase()} Max must be at least Top ${a.toUpperCase()} Min`;
+    if (["x", "z"].every((a) => at(`top_${a}_min`) !== null && at(`top_${a}_min`) === at(`top_${a}_max`))) return "The far face must keep a length along X or Z: a wedge does not end in a point";
+  }
   const key = d.command === "solid.box" ? (d.centred ? "center" : "corner") : placeKey(d.command, {});
   // An empty field is 0 (upstream).
   const at = placeTexts(d).map((t) => valueOrExpr(t, parseLength) ?? 0);

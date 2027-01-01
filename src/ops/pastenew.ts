@@ -696,6 +696,7 @@ function bringModeOf(s: FoldedStep): BringMode | null {
     case "solid.cone":
     case "solid.sphere":
     case "solid.torus":
+    case "solid.wedge":
     case "solid.coil": {
       const op = p["operation"];
       if (op !== "join" && op !== "cut" && op !== "intersect") return null;

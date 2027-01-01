@@ -11,6 +11,7 @@ import { componentApplyPosition, componentCapturePosition, componentDeletePositi
 import { viewDelete, viewFrame, viewList, viewNormalTo, viewSave, viewStatusDetails } from "./view.js";
 import { inspectColoredComponents, inspectControlNet, inspectCurvatureComb, inspectOverhang, inspectSurfaceTypes } from "./inspect.surfaces.js";
 import { bodyRename, timelineEdit, timelineExportScript, timelineInspect, timelinePaste, timelineRename } from "./recipe.js";
+import { solidConvertBlend } from "./solid.convert_blend.js";
 import { viewNavigate } from "./view.navigate.js";
 import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
@@ -264,6 +265,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   timelineExportScript,
   timelinePaste,
   bodyRename,
+  solidConvertBlend,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

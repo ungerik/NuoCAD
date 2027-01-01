@@ -44,6 +44,7 @@ import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import type { SketchClip } from "../sketch/replace.js";
+import { convertBlends } from "./agent/convertBlend.js";
 import { editFeatures, paste, renameBody, renameFeatures, type EditParams, type PasteParams } from "./agent/recipe.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
@@ -59,7 +60,7 @@ import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
 import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND, CONVERT_BLEND_COMMAND, firstMade } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -81,7 +82,7 @@ import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, sessionRetracted, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
-import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams, type WedgeParams } from "./primitives.js";
 import { KernelFailure, MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
@@ -2388,7 +2389,7 @@ export class DesignOps implements CadOps {
      */
     web: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.web", params, meta),
     /**
-     * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
+     * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus and solid.wedge: a basic solid in one step, by its sizes and its
      * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
      * intersect apply it to `targets` as an extrude's tool. Tried first: one that would not build is refused, and nothing
      * lands.
@@ -2398,6 +2399,7 @@ export class DesignOps implements CadOps {
     cone: (params: ConeParams, meta: Meta): Result<OpResult> => this.primitive("solid.cone", params, meta),
     sphere: (params: SphereParams, meta: Meta): Result<OpResult> => this.primitive("solid.sphere", params, meta),
     torus: (params: TorusParams, meta: Meta): Result<OpResult> => this.primitive("solid.torus", params, meta),
+    wedge: (params: WedgeParams, meta: Meta): Result<OpResult> => this.primitive("solid.wedge", params, meta),
     /**
      * Upstream solid.thread: a screw thread on the round wall of a hole or a shaft (`face`), of the size named or the one
      * that fits the wall. Cosmetic, it is recorded on the body and changes no geometry (`State.threads`); `modeled: true`
@@ -5207,7 +5209,7 @@ export class DesignOps implements CadOps {
       }
       if (isPrimitive(s.command)) {
         const { params, turn } = movedPrimitive(s.command, p, turnOf(d), (v) => applyPoint(m, v), (v) => applyDir(m, v));
-        for (const [k, v] of Object.entries(params)) p[k] = [...tidyMat(v as Vec3)];
+        for (const [k, v] of Object.entries(params)) p[k] = typeof v === "number" ? v : [...tidyMat(v as Vec3)];
         const { turn: _was, ...rest } = d ?? {};
         void _was;
         d = turn ? { ...rest, turn } : rest;
@@ -6690,6 +6692,7 @@ export class DesignOps implements CadOps {
       case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
       case "solid.cone": return this.solid.cone(params as unknown as ConeParams, meta);
       case "solid.torus": return this.solid.torus(params as unknown as TorusParams, meta);
+      case "solid.wedge": return this.solid.wedge(params as unknown as WedgeParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
       case "solid.shell": return this.solid.shell(params as unknown as SolidShellParams, meta);
       case "solid.split_body": return this.solid.splitBody(params as unknown as SolidSplitBodyParams, meta);
@@ -6816,6 +6819,7 @@ export class DesignOps implements CadOps {
         case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: this.answeredSteps(this.rawFolded ?? this.folded) }), params as unknown as PasteParams, meta);
         case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
         case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
+        case CONVERT_BLEND_COMMAND: return convertBlends(this.agentHost(), params as unknown as Parameters<typeof convertBlends>[1], meta);
         case "body.rename": return renameBody(this.agentHost(), params as { body: string; name: string }, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
@@ -9211,11 +9215,16 @@ export class DesignOps implements CadOps {
     const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
     for (const s of raw.steps) {
       if (!there.has(s.stepId)) continue;
-      const now = answers.get(s.stepId)!, { link, ...rest } = now.params as Record<string, unknown>;
+      // A converted fillet or chamfer is written as what it was made as, and converted again below.
+      const now = firstMade(answers.get(s.stepId)!), { link, ...rest } = now.params as Record<string, unknown>;
       const decided = now.decided ?? (this.state.decided.get(s.stepId) as Decided | undefined) ?? now.prior;
-      entries.push({ kind: "op", stepId: s.stepId, command: s.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
+      entries.push({ kind: "op", stepId: s.stepId, command: now.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
     }
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
+    for (const to of ["chamfer", "fillet"]) {
+      const steps = raw.steps.filter((s) => there.has(s.stepId) && s.namedAs !== undefined && s.command === `solid.${to}`).map((s) => s.stepId);
+      if (steps.length) entries.push({ kind: "op", stepId: this.mintStep(), command: CONVERT_BLEND_COMMAND, params: { steps, to }, ...at("Converted edges") });
+    }
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
     const called = [...(raw.labels ?? [])].filter(([s]) => there.has(s));
@@ -11212,8 +11221,8 @@ export class DesignOps implements CadOps {
     return null;
   }
 
-  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.cone`, `solid.sphere`, `solid.torus`). */
-  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | ConeParams | SphereParams | TorusParams, meta: Meta): Result<OpResult> {
+  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.cone`, `solid.sphere`, `solid.torus`, `solid.wedge`). */
+  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | ConeParams | SphereParams | TorusParams | WedgeParams, meta: Meta): Result<OpResult> {
     return this.mutate(id, params, meta, () => this.expressed(id, params, meta, (params, meta) => {
       const bad = paramsError(id, params);
       if (bad) return fail(bad);
@@ -11515,7 +11524,8 @@ export class DesignOps implements CadOps {
       case "solid.cylinder":
       case "solid.cone":
       case "solid.sphere":
-      case "solid.torus": {
+      case "solid.torus":
+      case "solid.wedge": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         const turn = step.decided?.["turn"];
         return turn === undefined ? decided : { ...decided, turn };
@@ -15167,7 +15177,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.cylinder":
     case "solid.cone":
     case "solid.sphere":
-    case "solid.torus": {
+    case "solid.torus":
+    case "solid.wedge": {
       const wrong = primitiveParamsError(id, p);
       return (
         boundedValues(id, p, false) ??

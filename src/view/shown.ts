@@ -84,9 +84,10 @@ function picked(key: string, asked: boolean | readonly string[], rows: Rows, len
 
 function drawnReference(s: ViewScene, shown: PictureShown, lenient: boolean): { readonly sketches?: ReadonlySet<string> } {
   const asked = shown.reference?.sketches ?? (shown.all ? true : undefined);
+  if (asked === undefined) return {};
   const label = s.snapshot ? sketchNames(s.snapshot) : new Map<string, string>();
   const rows = (s.snapshot?.sketches ?? []).map((k) => ({ id: k.stepId, name: label.get(k.stepId) ?? k.stepId }));
-  return asked === undefined ? {} : { sketches: picked("sketches", asked, rows, lenient) };
+  return { sketches: picked("sketches", asked, rows, lenient) };
 }
 
 /** The construction geometry a picture leaves out, in place of what the user hid. */

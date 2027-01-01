@@ -275,6 +275,21 @@ const sphere: Converter = (c, x) => void c.make("solid.sphere", { center: c.poin
 
 const torus: Converter = (c, x) => void c.make("solid.torus", { center: c.point(x["center"] ?? [0, 0, 0]), major: c.expr(x["major"]), minor: c.expr(x["minor"]), ...c.operation() });
 
+/** Upstream builds a wedge from its corner as a box; its far face keeps its ends as they are. */
+const wedge: Converter = (c, x) => {
+  const turn = present(x["turn"]) ? matrixOf(x["turn"]) : null, operation = c.operation();
+  const size = Object.fromEntries(["length", "width", "height", "top_x_min", "top_x_max", "top_z_min", "top_z_max"].map((k) => [k, c.expr(x[k])]));
+  const params = { ...size, corner: c.point(x["corner"] ?? [0, 0, 0]), ...operation };
+  if (present(x["turn"]) && !(turn && isIdentityMat(turn, 1e-12))) {
+    if (!turn || operation["operation"] !== "new") throw new LeftOut("NuoCAD cannot place a turned wedge in another body yet");
+    const at = c.numbers(x["corner"]), about = mulMat(mulMat(translationMat(at), turn), translationMat([-at[0], -at[1], -at[2]]));
+    const r = c.make("solid.wedge", params);
+    c.run("solid.move", { bodies: r.created_bodies, matrix: c.motionToWorld(about) });
+    return;
+  }
+  c.make("solid.wedge", params);
+};
+
 const coil: Converter = (c, x) => {
   without(x, { axis_ref: "coil about a picked axis" });
   if (present(x["sketch"])) idle(x, "section", "section_size", "diameter", "position");
@@ -916,7 +931,7 @@ const surfaceMatch: Converter = (c, x) => {
 };
 
 /** The kinds that can leave a body in separate pieces. */
-const SEPARATING = new Set(["extrude", "revolve", "box", "cylinder", "cone", "sphere", "torus", "coil", "loft", "sweep", "pipe", "shell", "combine", "hole", "emboss", "pattern"]);
+const SEPARATING = new Set(["extrude", "revolve", "box", "cylinder", "cone", "sphere", "torus", "wedge", "coil", "loft", "sweep", "pipe", "shell", "combine", "hole", "emboss", "pattern"]);
 
 /** Splits a body the feature cut into pieces, which NuoCAD keeps as one, by planes between them. What a
  *  Combine joins stays one body upstream too. */
@@ -976,7 +991,7 @@ function gapBetween(boxes: readonly { readonly min: Vec3; readonly max: Vec3 }[]
 
 /** Every kind of feature the converter knows; a sketch is ./convert.ts's. */
 export const CONVERTERS: Readonly<Record<string, Converter>> = {
-  extrude, revolve, box, cylinder, cone, sphere, torus, coil, fillet, chamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
+  extrude, revolve, box, cylinder, cone, sphere, torus, wedge, coil, fillet, chamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
   body_transfer: bodyTransfer, import: importStep, mesh_import: importMesh, mesh_convert: meshConvert,
   construction_plane: constructionPlane, construction_axis: constructionAxis, construction_point: constructionPoint,
   surface_extrude: surfaceExtrude, surface_revolve: surfaceRevolve, surface_sweep: surfaceSweep, surface_loft: surfaceLoft, surface_offset: surfaceOffset, surface_trim: surfaceTrim, surface_extend: surfaceExtend,

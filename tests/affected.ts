@@ -135,6 +135,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/mcp-agent-geometry.test.ts": [],
   "tests/mcp-agent-joints.test.ts": [],
   "tests/mcp-agent-sketches.test.ts": [],
+  "tests/mcp-agent-recipes.test.ts": [],
   "tests/mcp-other-designs.test.ts": [],
   "tests/mcp-linked-designs.test.ts": [],
   "tests/mesh-import.test.ts": [],

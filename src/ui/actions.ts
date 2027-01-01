@@ -562,7 +562,8 @@ export async function start(id: string): Promise<void> {
     case "solid.cylinder":
     case "solid.cone":
     case "solid.sphere":
-    case "solid.torus": {
+    case "solid.torus":
+    case "solid.wedge": {
       // A new body at the origin, or on the flat face selected (upstream: a preselected face places it).
       if (sketching && (noteCommandView(), !(await finishSketch()))) return;
       const face = s.selection.find((x) => x.kind === "face");

@@ -250,7 +250,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           delete params["flip"], delete params["project_edges"];
           decided = undefined;
         } else if (shift && isPrimitive(s.command)) {
-          const key = ["corner", "center", "base"].find((k) => params[k] !== undefined) ?? (s.command === "solid.box" ? "corner" : s.command === "solid.cylinder" || s.command === "solid.cone" ? "base" : "center");
+          const key = ["corner", "center", "base"].find((k) => params[k] !== undefined) ?? (s.command === "solid.box" || s.command === "solid.wedge" ? "corner" : s.command === "solid.cylinder" || s.command === "solid.cone" ? "base" : "center");
           params[key] = moved(params[key] ?? [0, 0, 0]);
         } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, position: moved(params["position"]) });
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d") fallback.push(s.step);

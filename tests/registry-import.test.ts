@@ -136,6 +136,7 @@ describe("the command definitions", () => {
       "solid.bounding_solid",
       "solid.boundary_fill",
       "solid.solid_sweep",
+      "solid.vertex_chamfer",
       "browser.reparent",
       "component.copy_bodies",
       "occurrence.align",
@@ -212,6 +213,7 @@ describe("the command definitions", () => {
       "timeline.export_script",
       "timeline.paste",
       "body.rename",
+      "solid.convert_blend",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

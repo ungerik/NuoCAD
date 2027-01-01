@@ -1,0 +1,96 @@
+{
+ "title": "Wedges and cut corners",
+ "group": "Solid modeling",
+ "order": 4.6,
+ "description": "A door stop from a wedge: its end pulled straight out, its corners cut by flat faces, and a round edge made a bevel without picking it again.",
+ "calls": [
+  {
+   "intent": "the stop",
+   "say": "Wedge makes a block whose far end is another size than its near end: a ramp, 30 mm high in front and 8 mm behind.",
+   "call": {
+    "op": "execute",
+    "id": "solid.wedge",
+    "params": {
+     "length": 30,
+     "width": 80,
+     "height": 30,
+     "top_x_min": 0,
+     "top_x_max": 30,
+     "top_z_min": 0,
+     "top_z_max": 8,
+     "name": "Door stop"
+    }
+   }
+  },
+  {
+   "intent": "a longer toe",
+   "say": "Its low end is pulled 15 mm straight out, flat on top where the ramp would have gone on falling.",
+   "call": {
+    "op": "execute",
+    "id": "solid.offset_face",
+    "params": {
+     "faces": [
+      {
+       "step": "$0",
+       "role": "+y"
+      }
+     ],
+     "distance": 15,
+     "sides": "straight"
+    }
+   }
+  },
+  {
+   "intent": "the corners off",
+   "say": "Corner Chamfer cuts the two upper corners in front, each by one flat triangle.",
+   "call": {
+    "op": "execute",
+    "id": "solid.vertex_chamfer",
+    "params": {
+     "vertices": [
+      {
+       "step": "$0",
+       "role": "+x|+z|-y"
+      },
+      {
+       "step": "$0",
+       "role": "+z|-x|-y"
+      }
+     ],
+     "distance": 6
+    }
+   }
+  },
+  {
+   "intent": "a soft edge",
+   "say": "The edge between them is rounded.",
+   "call": {
+    "op": "execute",
+    "id": "solid.fillet",
+    "params": {
+     "edges": [
+      {
+       "step": "$0",
+       "role": "+z|-y"
+      }
+     ],
+     "radius": 3
+    }
+   }
+  },
+  {
+   "intent": "a bevel instead",
+   "say": "Converted, the round becomes a bevel of the same size on the same edge.",
+   "call": {
+    "op": "execute",
+    "id": "solid.convert_blend",
+    "params": {
+     "features": [
+      "$3"
+     ],
+     "to": "chamfer"
+    }
+   }
+  }
+ ]
+}

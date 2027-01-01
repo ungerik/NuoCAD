@@ -294,6 +294,7 @@ describe("execute as the generic entry", () => {
       "solid.cone",
       "solid.sphere",
       "solid.torus",
+      "solid.wedge",
       "solid.thread",
       "solid.shell",
       "solid.split_body",
@@ -498,6 +499,7 @@ describe("execute as the generic entry", () => {
       "solid.bounding_solid",
       "solid.boundary_fill",
       "solid.solid_sweep",
+      "solid.vertex_chamfer",
       "browser.reparent",
       "component.copy_bodies",
       "occurrence.align",
@@ -544,6 +546,7 @@ describe("execute as the generic entry", () => {
       "timeline.export_script",
       "timeline.paste",
       "body.rename",
+      "solid.convert_blend",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

@@ -1,6 +1,6 @@
 // The commands that work finished bodies over, and make one from others: solid.offset_face, solid.transform_face,
 // solid.replace_face, face.delete, solid.split_face, body.repair, solid.scale, solid.align, solid.bounding_solid,
-// solid.boundary_fill and solid.solid_sweep (src/ops/commands/bodySteps.ts defines them; upstream
+// solid.boundary_fill, solid.solid_sweep and solid.vertex_chamfer (src/ops/commands/bodySteps.ts defines them; upstream
 // crates/engine/src/cmd/features.rs, features_more.rs, solid_sweep.rs and browser.rs at
 // ca999a7d371d45aae4e5380d6d927442a1d949fd, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
@@ -27,6 +27,8 @@ interface BodyStepKind {
   readonly faces?: readonly string[];
   readonly planes?: readonly string[];
   readonly picks?: readonly string[];
+  /** The keys that hold a list of corners. */
+  readonly corners?: readonly string[];
   /** Whether it makes a body of its own, which `name` names, or with an `operation` joins it to others, cuts it from them or
    *  keeps what they share with it (`targets`); else it changes the bodies it names, or whose faces it does. */
   readonly makes?: true;
@@ -43,6 +45,7 @@ export const BODY_STEPS: ReadonlyMap<string, BodyStepKind> = new Map<string, Bod
   ["solid.align", { label: "Align", bodies: ["bodies"], picks: ["from", "to"] }],
   ["solid.bounding_solid", { label: "BoundingSolid", bodies: ["bodies"], makes: true }],
   ["solid.boundary_fill", { label: "BoundaryFill", bodies: ["tools"], planes: ["planes"], makes: true }],
+  ["solid.vertex_chamfer", { label: "VertexChamfer", corners: ["vertices"] }],
   ["solid.solid_sweep", { label: "SolidSweep", bodies: ["tool"], makes: true }],
 ]);
 
@@ -73,6 +76,7 @@ export function bodyStepRefs(command: string, p: Params): BodyStepRef[] {
     if (Array.isArray(p[k])) p[k].forEach((v, i) => plane(`/${k}/${i}`, v));
     else if (p[k] !== undefined) plane(`/${k}`, p[k]);
   }
+  for (const k of kind.corners ?? []) if (Array.isArray(p[k])) p[k].forEach((v, i) => isEdgeRef(v) && out.push({ path: `/${k}/${i}`, kind: "vertex", ref: { ...v } }));
   for (const k of kind.picks ?? []) {
     const v = p[k] as Params | null | undefined;
     if (v === null || typeof v !== "object" || Array.isArray(v)) continue;
@@ -213,6 +217,10 @@ export function bodyStepError(command: string, p: Params): [string, string, unkn
         if (wrong !== null) return [`/${k}${wrong}`, wrong ? "a direction that is not zero" : SIDE_WORDS, v];
       }
       return alignHowError(p);
+    case "solid.vertex_chamfer": {
+      const short = given("distance", "distance2", "distance3").find((k) => !((p[k] as number) > 0));
+      return short ? [`/${short}`, "a length above 0", p[short]] : null;
+    }
     case "solid.bounding_solid":
       if (given("margin", "margins").length > 1) return ["/margins", "absent beside margin: one margin for every side, or one for each", p["margins"]];
       return null;

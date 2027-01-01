@@ -112,11 +112,11 @@ is named), `blocked` (with the reason).
 | `sketch.spline.insert_point` | todo |  |  |  |
 | `sketch.spline.remove_point` | todo |  |  |  |
 | `sketch.spline.reset_handles` | todo |  |  |  |
-| `solid.convert_blend` | todo |  |  |  |
-| `solid.press_pull` | todo |  |  |  |
-| `solid.vertex_chamfer` | todo |  |  |  |
-| `solid.wedge` | todo |  |  |  |
-| `surface.loft.handles` | todo |  |  |  |
+| `solid.convert_blend` | built | `solid.convert_blend {features, to}`, several as one change | `tests/mcp-agent-solids.test.ts` | A chamfer of two distances is refused: NuoCAD's fillet has one radius |
+| `solid.press_pull` | built | by what is pulled: a flat face `solid.offset_face {sides: "straight"}`, a round one `solid.offset_face`, an edge `solid.fillet`, a round's own face `timeline.edit` of the fillet its role names | `tests/mcp-agent-solids.test.ts` | The choice is the agent's: no command guesses it from what was picked |
+| `solid.vertex_chamfer` | built | `solid.vertex_chamfer {vertices, distance, distance2, distance3}`, corners by reference | `tests/vertex-chamfer.test.ts` | A corner of three straight edges; upstream keeps the picked points, here the corners follow edits |
+| `solid.wedge` | built | `solid.wedge {length, width, height, top_x_min, top_x_max, top_z_min, top_z_max, corner, operation}` | `tests/primitives.test.ts`, `tests/mcp-agent-solids.test.ts` | `new_component`, `participants` and `keep_removed` are refused, as for the other basic solids |
+| `surface.loft.handles` | existed | `read solid.loft.handles {feature}` of a surface loft, `through` for the line through a place | `tests/mcp-agent-solids.test.ts`, `tests/loft-handles.test.ts` | No stored connectors and no end angles, which NuoCAD's loft does not take; sections are sketches in planes |
 | `timeline.add` | built | `timeline.paste {recipe}` with the steps to add | `tests/mcp-agent-recipes.test.ts` | As above |
 | `timeline.copy` | built | `read timeline.export_script {features}`: the recipe is the copy, there is no clipboard | `tests/mcp-agent-recipes.test.ts` | As above |
 | `timeline.edit` | built | `timeline.edit {edits: [{feature, set}]}` | `tests/mcp-agent-recipes.test.ts` |  |

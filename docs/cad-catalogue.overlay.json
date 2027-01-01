@@ -82833,12 +82833,868 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "several features, some to one and some to the other when `to` is left out",
+        "a size by an expression, which goes on following its parameters",
+        "{all: step} for its edges"
+      ],
+      "rejectedModes": [
+        "a full round",
+        "a chamfer by a distance and an angle or by two distances: NuoCAD's fillet has one radius (timeline.edit takes the second size away first)",
+        "a size that does not fit as the other kind, unless allow_errors"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a fillet or a chamfer, by its step id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the features to convert, as one change"
+          },
+          "to": {
+            "enum": [
+              "fillet",
+              "chamfer"
+            ],
+            "x-kind": "one-of",
+            "description": "what they become; default the other of the two each is"
+          },
+          "allow_errors": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "make the change also where a feature then fails or a reference, joint or requirement no longer holds; default false"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the first one"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and what of a chamfer a fillet has no word for"
+          },
+          "converted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "from": {
+                  "enum": [
+                    "fillet",
+                    "chamfer"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "to": {
+                  "enum": [
+                    "fillet",
+                    "chamfer"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "size": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "a fillet's radius is the chamfer's distance, as it was written"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "from",
+                "to",
+                "size"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name; after the change where that has it, else before"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made it: its identity, which a rename keeps"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in, by id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it was not there"
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it is gone"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "maker",
+                    "component",
+                    "change",
+                    "before",
+                    "after"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the bodies created, removed, or built as another shape"
+              },
+              "bodies_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more bodies there are than listed"
+              },
+              "bodies_unchanged": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many bodies stay as they are"
+              },
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that are in the design before and not after"
+                  },
+                  "breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "why it is not built"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that work before and fail after"
+                  },
+                  "mended": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that fail before and work after"
+                  },
+                  "other_steps_breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "command": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "command",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "steps that are no feature (a look, a placement, a canvas) and fail only after"
+                  }
+                },
+                "required": [
+                  "added",
+                  "removed",
+                  "breaking",
+                  "mended",
+                  "other_steps_breaking"
+                ],
+                "x-kind": "object"
+              },
+              "conflicts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "opened": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "conflict_key": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what resolve takes"
+                        },
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step whose reference is lost"
+                        },
+                        "reference": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what it named"
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array",
+                          "description": "the names that step offers now"
+                        }
+                      },
+                      "required": [
+                        "conflict_key",
+                        "step",
+                        "reference",
+                        "candidates"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "ended": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "conflict keys that no longer stand"
+                  }
+                },
+                "required": [
+                  "opened",
+                  "ended"
+                ],
+                "x-kind": "object"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is gone"
+                    }
+                  },
+                  "required": [
+                    "step"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the requirements whose verdict changes"
+              },
+              "sketches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "free_before": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "its degrees of freedom; null where it was not there or does not solve"
+                    },
+                    "free_after": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "points_moved": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many of its points stand elsewhere"
+                    },
+                    "largest_move_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the one that moves most goes, in the sketch's plane"
+                    }
+                  },
+                  "required": [
+                    "sketch",
+                    "change",
+                    "free_before",
+                    "free_after",
+                    "points_moved",
+                    "largest_move_mm"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the sketches that change"
+              },
+              "sketches_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more sketches there are than listed"
+              },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the placement's id"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "moved",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "moved_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far its origin goes, within what it is placed in"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "component",
+                    "change"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the placements that change"
+              },
+              "placements_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more placements there are than listed"
+              },
+              "joints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "joint": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "enum": [
+                        "holds",
+                        "open",
+                        "broken"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "absent: it is deleted"
+                    },
+                    "why": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "where it does not hold after"
+                    }
+                  },
+                  "required": [
+                    "joint",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"
+              }
+            },
+            "required": [
+              "bodies",
+              "bodies_unchanged",
+              "features",
+              "conflicts",
+              "requirements",
+              "sketches",
+              "placements",
+              "joints"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "converted",
+          "impact"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "solid.cylinder": {
       "canonicalId": "solid.cylinder",
@@ -86860,6 +87716,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
+        "sides: straight, upstream's Press Pull of a flat face: new walls square to it, named `<step>:side(<the edge each rises from>)`, and no neighbour moves",
         "flat, cylindrical, conical, spherical and torus faces, several at once",
         "the body keeps its name and its faces their roles, so later steps and looks stay on them",
         "a distance of 0, which a parameter may pass through"
@@ -86965,6 +87822,14 @@
               }
             ],
             "description": "how far, mm: positive out of the material, negative into it (a hole's wall moved out makes the hole smaller); 0 leaves them"
+          },
+          "sides": {
+            "enum": [
+              "follow",
+              "straight"
+            ],
+            "x-kind": "one-of",
+            "description": "follow (the default): the faces beside them run on to meet them, slanted ones slanting on; straight: each flat face's outline is pulled out of the body, or pushed into it, square to the face, as an extrude of the face"
           }
         },
         "required": [
@@ -92908,12 +93773,225 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "corners that point outward, where exactly three straight edges and flat faces meet",
+        "a distance as long as its edge, and two cuts that meet on the edge between them",
+        "the body keeps its name and its faces their roles, so later steps and looks stay on them",
+        "the triangle is `<step>:blend(<the corner>)`"
+      ],
+      "rejectedModes": [
+        "corners of more than one body in one call",
+        "an inner corner, one of other than three edges, and one with a curved edge or face",
+        "a distance longer than its edge, and cuts that overlap"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "vertices": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the step that names the corner: the newest that changed its body, or an earlier one the corner is still as it was"
+                    },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1600,
+                      "x-kind": "text",
+                      "description": "the corner's role there (get_state and model.edges list them)"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the step"
+                    },
+                    "index": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000,
+                          "x-kind": "count"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "the corner's number in that step's topology; the step records its role"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a corner of a body"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the corners to cut off, all of one body"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000,
+                "x-kind": "length"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far along each edge from the corner the cut goes, mm; with distance2 or distance3, along the edge that runs most along X"
+          },
+          "distance2": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000,
+                "x-kind": "length"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far along the one of the other two edges that runs most along Y, mm; default `distance`"
+          },
+          "distance3": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000,
+                "x-kind": "length"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far along the last edge, mm; default `distance`"
+          }
+        },
+        "required": [
+          "vertices",
+          "distance"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id: its faces and edges are named by it"
+          },
+          "changed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies that changed"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "role": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "index",
+                "role"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the faces of the body as it is now, by role"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "changed_bodies",
+          "faces",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "solid.web": {
       "canonicalId": "solid.web",
@@ -93152,14 +94230,323 @@
       "toolName": "solid_wedge",
       "method": "ops.solid.wedge",
       "namespace": "solid",
+      "summary": "Makes a wedge: a box whose face at y = width spans other x and z ranges (mm), or closes to an edge for a ramp or a triangular prism, as a new body or to join, cut or intersect others.",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "length, width, height: the box along X, Y and Z from corner (default the origin)",
+        "top_x_min, top_x_max, top_z_min, top_z_max: the ends of the face at y = width, from the corner; inside the box it tapers, beyond it it flares; a span of 0 is an edge",
+        "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
+        "every size, span end and corner coordinate: a number, or an expression over the design's parameters (`L / 4`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "both spans of 0: a wedge ends in a face or an edge, never in a point (a pyramid is a loft to a point)",
+        "an end before its start (top_x_max below top_x_min)",
+        "center: a wedge is placed by its corner; a turned one is made here and turned with solid.move",
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)",
+        "a join that would use up a body of another component that is placed more than once, or held by one that is: the body would go from every place, so the step fails with EvaluationFailed and names it (give `targets` without it, or make a new body)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "length",
+          "width",
+          "height",
+          "top_x_min",
+          "top_x_max",
+          "top_z_min",
+          "top_z_max"
+        ],
+        "properties": {
+          "length": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "along X at y = 0, in mm"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "along Y, from the full face to the far one, in mm"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.00001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "along Z at y = 0, in mm"
+          },
+          "top_x_min": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "where the far face (at y = width) starts along X, from the corner, in mm; beyond the box it flares out"
+          },
+          "top_x_max": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "where the far face ends along X, from the corner, at least top_x_min; equal to it, the face is an edge"
+          },
+          "top_z_min": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "where the far face (at y = width) starts along Z, from the corner, in mm; beyond the box it flares out"
+          },
+          "top_z_max": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "where the far face ends along Z, from the corner, at least top_z_min; equal to it, the face is an edge"
+          },
+          "corner": {
+            "description": "the corner of the wedge's box, lowest along X, Y and Z, in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "y": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  "z": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft ca999a7d (tests/primitives.test.ts). Faces -x, +x, -y, +y, -z, +z by the side of the box each is on; one closed to an edge is absent."
     },
     "surface.blend": {
       "canonicalId": "surface.blend",

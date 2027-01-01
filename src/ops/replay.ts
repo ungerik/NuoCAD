@@ -124,7 +124,8 @@ import { twistWallsError, wallsOf } from "./sweptWalls.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { ribParamsError, WALL_COMMANDS, wallSpec } from "./rib.js";
 import { buildWalls, wallPieces } from "./ribWalls.js";
-import { coneProfile, isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
+import { cornerCuts, takesCorner } from "./cornerCut.js";
+import { coneProfile, isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf, wedgeMesh, wedgeRoles } from "./primitives.js";
 import { planThread, sideOf, sizedWall, startOnFace, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ResolvedHoleSizing, type ThreadInfo } from "./hole.js";
 
@@ -1825,6 +1826,7 @@ export class Replayer {
       case "solid.cone":
       case "solid.sphere":
       case "solid.torus":
+      case "solid.wedge":
         // A new basic solid reads no more than a deleted body's name; a join, cut or intersect the bodies as they stand.
         return withComp((p["operation"] ?? "new") === "new" ? deletesForName(step, folded) : bodyStepsBefore(step, folded));
       case "solid.coil": {
@@ -1955,6 +1957,7 @@ export class Replayer {
       case "solid.replace_face":
       case "face.delete":
       case "solid.split_face":
+      case "solid.vertex_chamfer":
       case "body.repair":
       case "solid.scale":
       case "solid.align":
@@ -4111,6 +4114,7 @@ export class Replayer {
       case "solid.cone":
       case "solid.sphere":
       case "solid.torus":
+      case "solid.wedge":
         return this.primitive(step, folded, ctx);
       case "solid.coil":
         return this.coil(step, folded, ctx, noSketch);
@@ -4127,6 +4131,8 @@ export class Replayer {
       case "face.delete":
       case "solid.split_face":
         return this.faceEdit(step, folded, ctx, ownComp);
+      case "solid.vertex_chamfer":
+        return this.cutCorners(step, folded, ctx, ownComp);
       case "body.repair":
         return this.repairBody(step, ctx, ownComp);
       case "solid.scale":
@@ -7418,7 +7424,7 @@ export class Replayer {
   }
 
   /**
-   * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere and solid.torus (crates/doc/src/eval.rs at b01cd951): a basic solid of
+   * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus and solid.wedge (crates/doc/src/eval.rs at b01cd951): a basic solid of
    * the sizes and at the place its params give (src/ops/primitives.ts), its faces named as the kernel's primitive says.
    * New body, or applied to the targets as an extrude's tool is.
    */
@@ -7435,6 +7441,11 @@ export class Replayer {
     // As text: `hash` rounds numbers to nine decimals, and an axis turned by less still moves the far end of a long body.
     const shape = [step.stepId, JSON.stringify([solid, frame])];
     const tool = () => {
+      if (solid.kind === "wedge") {
+        // Nor a wedge: its flat faces, closed to a solid and named by the way they look.
+        const made = this.kernel.take({ op: "meshToSolid", mesh: wedgeMesh(solid, frame), tolerance: 1e-7 }), names = wedgeRoles(solid, frame, made.topology);
+        return { body: made.body, topology: rolesThrough(made.topology, (role) => roleParts(role).map((part) => names.get(part) ?? part).sort().join("|")) };
+      }
       if (solid.kind !== "cone") return this.kernel.take({ op: "primitive", solid, frame });
       // The kernel has no cone of its own: its half section, turned once round the axis.
       const made = this.kernel.take({ op: "revolveProfiles", profiles: [coneProfile(solid)], frame: { origin: frame.origin, xDir: frame.xDir, yDir: frame.normal, normal: cross(frame.xDir, frame.normal) }, axis: { origin: [0, 0], direction: [0, 1] }, span: { start: 0, sweep: 360 } });
@@ -7815,7 +7826,11 @@ export class Replayer {
     switch (step.command) {
       case "solid.offset_face": {
         const distance = p["distance"] as number;
-        by = [distance];
+        by = p["sides"] === "straight" ? [distance, "straight"] : [distance];
+        if (p["sides"] === "straight" && Math.abs(distance) >= 1e-9) {
+          edit = (source, faces) => this.facesPulled(step, source, faces, distance);
+          break;
+        }
         edit = moved(Math.abs(distance) < 1e-9 ? null : { kind: "offset", distance });
         break;
       }
@@ -7861,6 +7876,79 @@ export class Replayer {
     }));
     if (built.result.status === "ok" && !splits) this.dropLostThreads(ctx, on[0]!.body);
     return built;
+  }
+
+  /** Flat faces of a body pulled out of it, or pushed in, by their outlines alone (upstream solid.press_pull, an extrude from
+   *  the face): each keeps its role where it comes to lie, and a new wall is `<step>:side(<edge>)` by the edge it rises
+   *  from. Every outline is read off the body as it was, so the order of the faces does not count. */
+  private facesPulled(step: FoldedStep, source: { body: Body; topology: Topology }, faces: readonly number[], distance: number): { body: Body; topology: Topology } {
+    const roleOf = (k: number) => source.topology.faces.find((f) => f.index === k)!.role;
+    const slabs = faces.map((k) => {
+      const at = this.reads.take({ op: "faceInside", body: source.body, face: k }), role = roleOf(k);
+      if (!at || this.reads.take({ op: "faceSurfaces", body: source.body })[k]?.kind !== "plane") throw new RangeError(`face ${role} is curved: straight sides rise from a flat face; leave \`sides\` out to move a curved one`);
+      const slab = this.kernel.take({ op: "faceSlab", body: source.body, at, from: Math.min(0, distance), to: Math.max(0, distance) });
+      const end = distance > 0 ? "top" : "bottom", foot = distance > 0 ? "bottom" : "top";
+      const rises = (wall: string) => {
+        const e = slab.topology.edges.find((x) => roleParts(x.role).includes(wall) && roleParts(x.role).includes(foot));
+        return e && source.topology.edges.find((x) => Math.hypot(...sub(x.midpoint, e.midpoint)) < 1e-6)?.role;
+      };
+      const faceRoles: string[] = [];
+      for (const f of slab.topology.faces) faceRoles[f.index] = f.role === end ? role : f.role === foot ? `${step.stepId}:${role}~${foot}` : `${step.stepId}:side(${rises(f.role) ?? f.role})`;
+      return { body: slab.body, faceRoles };
+    });
+    let own = source;
+    for (const slab of slabs) {
+      const faceRoles: string[] = [];
+      for (const f of own.topology.faces) faceRoles[f.index] = f.role;
+      const made = this.kernel.take({ op: "boolean", operation: distance > 0 ? "join" : "cut", target: { body: own.body, faceRoles }, tools: [slab] });
+      if (!made.body) throw new RangeError("pushed that far in, the faces leave nothing of the body");
+      own = { body: made.body, topology: made.topology };
+    }
+    return own;
+  }
+
+  /** solid.vertex_chamfer (upstream eval.rs VertexChamfer): corners of a body cut off, each by the plane through a point on
+   *  its three edges. The body keeps its name and its faces their roles; each triangle is `<step>:blend(<corner>)`. */
+  private cutCorners(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params, fail = (error: string) => stepFailed(step, error);
+    const wrong = bodyStepError(step.command, p);
+    if (wrong) return fail(`${wrong[0].slice(1)} must be ${wrong[1]}`);
+    const corners: { at: Vec3; name: string }[] = [];
+    let maker: string | undefined;
+    for (const { ref } of bodyStepRefs(step.command, p)) {
+      const at = this.locateVertex(step, ref, folded, ctx);
+      if ("retracted" in at) return ctx.onPath.delete(step.stepId), stepRetracted(step);
+      if ("result" in at) return at;
+      if (at.component !== ownComp) return fail("a corner belongs to another component; cross-component references wait for step A2");
+      if (maker !== undefined && at.maker !== maker) return fail(`the picked corners are on more than one body (${ctx.makers.get(maker) ?? maker} and ${ctx.makers.get(at.maker) ?? at.maker}): one body at a time`);
+      maker = at.maker;
+      corners.push({ at: at.point, name: at.ref.role ?? String(at.ref.index) });
+    }
+    if (maker === undefined) return fail("name the corners, each {step, role}");
+    const body = this.namedBody(ctx, maker, ctx.makers.get(maker) ?? maker, step.stepId);
+    if ("error" in body) return fail(`the corners' body: ${body.error}`);
+    if (isMeshBody(body.body)) return fail(`${body.name} is a mesh body: use Convert Mesh to make it a solid first`);
+    if (this.isSurface(body.body)) return fail(`${body.name} is a surface body: this cuts corners off a solid`);
+    const d = p["distance"] as number, distances = [d, (p["distance2"] as number | undefined) ?? d, (p["distance3"] as number | undefined) ?? d] as const;
+    const cuts = cornerCuts(corners, this.reads.take({ op: "edgeShapes", body: body.body }), distances);
+    if (typeof cuts === "string") return fail(cuts);
+    const key = hash([step.stepId, distances, corners, maker, ctx.stepHash.get(body.step) ?? ""]);
+    return this.buildBodies(step, ctx, key, [body.name], () => {
+      let own = this.namedSource(ctx, body);
+      for (const [i, cut] of cuts.entries()) {
+        const made = this.kernel.take({ op: "meshToSolid", mesh: cut.tool, tolerance: 1e-7 }), name = `${step.stepId}:blend(${corners[i]!.name})`;
+        const source = (x: { body: Body; topology: Topology }, role: (f: FaceInfo) => string) => ({ body: x.body, faceRoles: x.topology.faces.reduce<string[]>((all, f) => ((all[f.index] = role(f)), all), []) });
+        // The tool's other faces lie outside the body: only its base, which looks away from the corner, leaves one.
+        const tool = source(made, (f) => (dot(f.normal, cut.normal) < -1 + 1e-9 ? name : `${name}~${f.index}`)), target = source(own, (f) => f.role);
+        const where = `(${cut.at.map((x) => +x.toFixed(6) + 0).join(", ")})`;
+        const taken = this.kernel.take({ op: "boolean", operation: "intersect", target, tools: [tool] });
+        if (!taken.body || !takesCorner(this.reads.take({ op: "measure", body: taken.body }).volume_mm3 ?? 0, cut)) throw new RangeError(`the corner at ${where} can't be cut off: it must point outward between three flat faces, with no other part of ${body.name} in the way`);
+        const rest = this.kernel.take({ op: "boolean", operation: "cut", target, tools: [tool] });
+        if (!rest.body) throw new RangeError(`cutting the corner at ${where} off would leave nothing of ${body.name}`);
+        own = { body: rest.body, topology: rest.topology };
+      }
+      return { changes: [{ name: body.name, maker: body.maker, ...own }], primary: body.name };
+    });
   }
 
   /** What solid.split_face cuts with: a plane, the surface of a face, or curves of a sketch. A planar curve is carried on
@@ -11707,6 +11795,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.sphere": "Sphere",
   "solid.cone": "Cone",
   "solid.torus": "Torus",
+  "solid.wedge": "Wedge",
   "solid.rib": "Rib",
   "solid.web": "Web",
   "solid.thread": "Thread",
@@ -11753,7 +11842,7 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
   for (const s of folded.steps) {
     // A suppressed feature keeps its name and its number: it is still in the timeline.
     if (((folded.retracted.has(s.stepId) || retracted?.has(s.stepId)) && !folded.suppressed?.has(s.stepId)) || deleted?.has(s.stepId)) continue;
-    const kind = FEATURE_KIND_NAMES[s.command];
+    const kind = FEATURE_KIND_NAMES[s.namedAs ?? s.command];
     if (!kind) continue;
     const n = (counts.get(kind) ?? 0) + 1;
     counts.set(kind, n);

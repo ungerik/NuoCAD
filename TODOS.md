@@ -1203,7 +1203,6 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
       of them, and which that is moves when the step's targets are reordered.
     - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
       one that would rightly remove a feature lying entirely inside the bevel is refused with it.
-    - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
     - **The corner where three chamfers meet** runs to a point since 2026-12-25 (`corner`). It stays flat, with a warning,
       where a side is neither a plane, a cylinder nor a cone (a spline outline), and without one where more than three
       edges meet, or where a fourth, smooth one ends at the corner. Upstream refuses `corner: chamfer` at a corner of inner
@@ -1543,10 +1542,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 
 ## P3 — Basic solids: what is left (2026-12-23)
 
-- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`, `solid.cone` from `ca999a7d`. Left out, each
+- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`, `solid.cone` and `solid.wedge` from `ca999a7d`. Left out, each
   refused by name where a call can ask for it:
-  - **`solid.wedge`** is not started. It joins `src/ops/primitives.ts` (its first comment says where) and
-    the one dialog (`src/ui/dialogs/primitiveCalls.ts`), and keeps a `turn` as a box does.
   - **A cylinder's and a cone's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
     circle's centre, and follows them). `solid.hole` refuses the same input, so one resolver should serve both.
   - `keep_removed`, `new_component` with `component_name`, `participants`, and `touching: separate` (upstream's default for
@@ -1603,7 +1600,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
-- **Effort:** S for the wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
+- **Effort:** M for `references`. **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Coils and threads: what is left (2026-12-22)
 

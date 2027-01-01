@@ -40,6 +40,7 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.cylinder": { radius: "length", diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
   "solid.cone": { radius: "length", diameter: "length", top_radius: "length", top_diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
   "solid.sphere": { radius: "length", diameter: "length", center: "length" },
+  "solid.wedge": { length: "length", width: "length", height: "length", top_x_min: "length", top_x_max: "length", top_z_min: "length", top_z_max: "length", corner: "length" },
   "solid.torus": { major: "length", minor: "length", center: "length" },
   "solid.shell": { thickness: "length" },
   "solid.rib": { thickness: "length", depth: "length", draft: "angle" },

@@ -74,6 +74,7 @@ export const FEATURE_VALUES: Readonly<Record<string, readonly (readonly [key: st
   "solid.cone": [["radius", "Radius", "length"], ["diameter", "Diameter", "length"], ["top_radius", "Top radius", "length"], ["top_diameter", "Top diameter", "length"], ["height", "Height", "length"]],
   "solid.sphere": [["radius", "Radius", "length"], ["diameter", "Diameter", "length"]],
   "solid.torus": [["major", "Major radius", "length"], ["minor", "Minor radius", "length"]],
+  "solid.wedge": [["length", "Length", "length"], ["width", "Width", "length"], ["height", "Height", "length"]],
   "solid.shell": [["thickness", "Thickness", "length"]],
   "solid.rib": [["thickness", "Thickness", "length"], ["depth", "Depth", "length"], ["draft", "Draft angle", "angle"]],
   "solid.web": [["thickness", "Thickness", "length"], ["depth", "Depth", "length"], ["draft", "Draft angle", "angle"]],
