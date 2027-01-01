@@ -17,6 +17,7 @@ import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
 import { PreferencesWindow } from "./dialogs/Preferences";
 import { AboutWindow } from "./dialogs/AboutWindow";
+import { FailureReportWindow } from "./dialogs/FailureReportWindow";
 import { ImportReportWindow } from "./dialogs/ImportReportWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
 import { McpTutorialWindow } from "./dialogs/McpTutorialWindow";
@@ -59,6 +60,7 @@ export function App() {
       <DemosWindow />
       <McpTutorialWindow />
       <AboutWindow />
+      <FailureReportWindow />
       <ImportReportWindow />
       <SaveDialog />
       <LoadDialog />

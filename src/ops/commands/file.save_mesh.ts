@@ -215,7 +215,7 @@ export const fileSaveMesh = defineCommand({
         if (!(e instanceof KernelFailure)) throw e;
         const open = NOT_CLOSED.exec(e.detail);
         // Upstream writes such a body with this warning (io mesh_topology_note); STL export here takes closed solids only.
-        if (open) return fail(kernelFailed(ID, `${name}: the mesh written is not a clean closed surface (${open[1]}); ${threeMf ? "3MF" : "STL"} export takes closed solids only, as a slicer would report or repair it`, `leave ${name} out of \`bodies\`, or close it into a solid`, e.message));
+        if (open) return fail(kernelFailed(ID, `${name}: the mesh written is not a clean closed surface (${open[1]}); ${threeMf ? "3MF" : "STL"} export takes closed solids only, as a slicer would report or repair it`, `leave ${name} out of \`bodies\`, or close it into a solid`, e));
         return fail(kernelFailed(ID, `${name}: ${e.detail}`, `leave ${name} out of \`bodies\`, or change it so it meshes`, e.message));
       }
     }

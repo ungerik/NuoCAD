@@ -32,6 +32,7 @@ import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMateri
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
+import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
@@ -118,7 +119,7 @@ import { counterboreTooDeep, holePointRole, holeRecessDepth, holeRevolveFrame, h
 /** Who a step result is for. */
 type StepOf = Pick<StepResult, "stepId" | "command">;
 /** A step that refused or broke: `error` says why. */
-const stepFailed = (step: StepOf, error: string): { result: StepResult } => ({ result: { stepId: step.stepId, command: step.command, status: "failed", error, memoHit: false } });
+const stepFailed = (step: StepOf, error: string, fault?: Fault | null): { result: StepResult } => ({ result: { stepId: step.stepId, command: step.command, status: "failed", error, ...(fault ? { fault } : {}), memoHit: false } });
 /** A step that did not run because something it reads did not build. */
 const stepSkipped = (step: StepOf, error: string): { result: StepResult } => ({ result: { stepId: step.stepId, command: step.command, status: "skipped", error, memoHit: false } });
 /** A step that waits for an answer: the reference it holds, `ref`, is gone, and `candidates` are what it could mean now. */
@@ -174,6 +175,9 @@ export interface StepResult {
   readonly command: string;
   readonly status: StepStatus;
   readonly error?: string;
+  /** What the kernel says of a step it did not build (failures.ts), with the bodies it was asked about: getState leaves it
+   *  out. */
+  readonly fault?: Fault;
   /** Why a sketch edit failed, for a caller that acts on it: a dimension the sketch already determines can be placed
    *  driven instead. */
   readonly cause?: "determined" | "not_ported";
@@ -985,7 +989,7 @@ export class Replayer {
           const now = given ?? evaluated;
           const one = "result" in now ? step : now.step;
           const own = () => `step ${hash([one.stepId, one.command, one.params, one.decided ?? null, before()])}`;
-          r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
+          r = "result" in now && !outOfScope(step, folded, ctx) ? now : this.crashes.knows(own) ? stepFailed(step, CRASHES, { crash: this.crashes.said(own) ?? CRASHES }) : this.crashes.during(own, () => this.runStep(one, folded, ctx));
           const noted = "step" in evaluated ? evaluated.step : step;
           const unseen = r.result.status === "ok" ? this.pieceNotes(noted, folded, ctx).join("; ") : null;
           const notes = r.result.status === "ok" && given && "step" in given ? given.warnings : [];
@@ -994,7 +998,7 @@ export class Replayer {
         }
       } catch (e) {
         // A step never throws out of replay: it lands as failed.
-        r = stepFailed(step, describe(e));
+        r = stepFailed(step, describe(e), faultOf(e));
       }
       if (EDGE_BLENDS.has(step.command) && ["failed", "skipped", "conflict"].includes(r.result.status)) {
         // Whatever kept it from being built: an edit that repairs it shows and reads its edges by the names they have now.
@@ -6234,7 +6238,7 @@ export class Replayer {
     // among them) does not run again on every later replay. Its message names the bodies, so a rename builds it again.
     if (hit?.result.status === "failed" && canonical(hit.names ?? []) === canonical(names)) return { result: { ...hit.result, memoHit: true } };
     const crashing = `build ${memoKey}`;
-    if (this.crashes.knows(() => crashing)) return stepFailed(step, CRASHES);
+    if (this.crashes.knows(() => crashing)) return stepFailed(step, CRASHES, { crash: this.crashes.said(() => crashing) ?? CRASHES });
     this.crashes.blame(crashing);
     try {
       const outcome = build();
@@ -6251,7 +6255,7 @@ export class Replayer {
       this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
     } catch (e) {
-      const result: StepResult = { stepId: step.stepId, command: step.command, status: "failed", error: describe(e), ...(e instanceof NotPorted ? { cause: "not_ported" as const } : {}), memoHit: false };
+      const result: StepResult = { ...stepFailed(step, describe(e), faultOf(e)).result, ...(e instanceof NotPorted ? { cause: "not_ported" as const } : {}) };
       this.memoSet(step.stepId, memoKey, { result, names, gen: this.gen });
       return { result };
     }

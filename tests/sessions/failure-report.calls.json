@@ -1,0 +1,15 @@
+{
+  "description": "What the geometry kernel says of what it did not build. A box with a rounded edge is made too narrow for the round: the round fails, and the report names it and holds the request that fails again. Walls too thick for the box are refused, and the report is then of them. Once the box is wide again the design is whole, and only the refused change is left to report.",
+  "calls": [
+    { "intent": "a box", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 0], "length": 20, "width": 10, "height": 8, "name": "Box" } } },
+    { "intent": "one edge rounded", "call": { "op": "execute", "id": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "radius": 3 } } },
+    { "read": "inspect.failure_report", "params": {}, "intent": "nothing failed yet", "expect": { "failures": [], "step": null, "again": false, "file": null } },
+    { "intent": "a box too narrow for the round", "call": { "op": "amend", "stepId": "$0", "params": { "width": 2 } } },
+    { "read": "inspect.failure_report", "params": {}, "intent": "what the kernel says of the round", "expect": { "failures": [{ "step": "$1", "command": "solid.fillet", "kernel": { "operation": "fillet", "kind": "notBuilt" } }], "step": "$1", "again": true } },
+    { "intent": "walls that fill the box", "refused": "BadParams", "call": { "op": "execute", "id": "solid.shell", "params": { "body": "Box", "thickness": 6 } } },
+    { "read": "inspect.failure_report", "params": {}, "intent": "the refused change comes first", "expect": { "failures": [{ "step": null, "command": "solid.shell" }, { "step": "$1", "command": "solid.fillet" }], "step": null, "again": true } },
+    { "read": "inspect.failure_report", "params": { "step": "$0" }, "refused": "BadParams", "intent": "the box itself was built" },
+    { "intent": "wide again", "call": { "op": "amend", "stepId": "$0", "params": { "width": 12 } } },
+    { "read": "inspect.failure_report", "params": {}, "intent": "only the refused change is left", "expect": { "failures": [{ "step": null, "command": "solid.shell" }], "step": null, "again": true } }
+  ]
+}

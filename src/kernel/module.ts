@@ -3,10 +3,12 @@
 // again after a crash.
 
 import type { BodyLedger, KeepsBodies } from "./keeps.js";
+import type { Reports } from "./reports.js";
 import type { Restarts } from "./restarts.js";
 import { triangleCount, type TriMesh } from "../mesh/trimesh.js";
 import { KernelInstance, type AnswerTo, type KernelResult, type KernelSession, type ModuleSource, type StartModule } from "./client/instance.js";
-import type { BodyId, Budget, Request } from "./generated/api.js";
+import { reproductionOf } from "./client/reproduction.js";
+import type { BodyId, Budget, Failure, Reproduction, Request } from "./generated/api.js";
 import { bodiesOf, type AnswerOf, type Kernel, type KernelRequest, type Outcome } from "./kernel.js";
 import { isMeshBody, meshBody, meshRefusal } from "./meshbody.js";
 import { OPERATIONS, type Check, type Operation } from "./operations.js";
@@ -36,7 +38,7 @@ export interface ModuleKernelOptions {
   readonly reload?: () => Promise<KernelInstance>;
 }
 
-export class ModuleKernel implements Kernel, KeepsBodies, Restarts {
+export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports {
   private running!: KernelInstance;
   private session!: KernelSession;
   /** The bodies of the instance that runs, and their ids in the ledgers: one from before a restart has a number that another
@@ -170,6 +172,22 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts {
     const r = this.run(request);
     if (r.ok) return r.value;
     throw KernelFailure.of(r.failure, request);
+  }
+
+  get build(): string {
+    return this.running.build.id;
+  }
+
+  reproduction(request: KernelRequest, failure: Failure): Reproduction | null {
+    if (this.crashed !== null || failure.kind.type === "crashed") return null;
+    const op = OPERATIONS[request.op] as unknown as Operation<KernelRequest>, sent = op.sent?.(request) ?? request;
+    if (bodiesOf(sent).some((body) => isMeshBody(body) || !this.own.has(body))) return null;
+    try {
+      const file = reproductionOf(this.session, sent as unknown as Request, failure);
+      return file.complete ? file : null;
+    } catch {
+      return null; // it holds what no request can, and was refused before it was sent
+    }
   }
 
   /** Bodies as bytes that `readBodies` takes, also in another instance of the same module. Parts they share stay shared. */

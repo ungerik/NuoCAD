@@ -208,7 +208,10 @@ from a fixed area of the dead instance's memory, where every entry has a check v
 reported as "being written" (`failed` in `src/kernel/client/instance.ts`).
 `bun scripts/kernel/symbols.ts <module folder> < stack.txt` gives a trap's stack its function names and source lines.
 
-Until step KM7, `ModuleKernel` throws a failure as today's `KernelFailure`, which carries the whole failure in `failure`.
+In the app, code that goes on only when a call worked uses `take`, which throws a `KernelFailure` with the failure and the
+request. The step that was being built keeps both (`src/ops/failures.ts`), and so does a change or read that was refused, until
+the next one. An error says the kind, the parts and what was tried in `context.kernel`, without times and memory, so that the
+same failure reads the same every time; `inspect.failure_report` gives the file ([cad-api.md](cad-api.md)).
 
 ## Reproduction files
 

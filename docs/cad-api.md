@@ -73,8 +73,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -545,6 +545,15 @@ upstream at `b01cd951`):
   (`readReproduction` in `src/kernel/client/sketch.ts` reads it). The refusal of the edit that crashed it names this command, and
   the `file` tool writes it to a `path` (`.json`; no export record, as it is no export of the design). Help › Save Sketch Solver
   Report… is the app's. NuoCAD sends it nowhere.
+- `inspect.failure_report` (2027-01-01; NuoCAD's own registry read, no upstream id): `{ failures, step, again, file }`, what the
+  geometry kernel says of the change or read it refused last and of the design's failed steps, and the report file of one of
+  them (`step`; by default the refused change). The error of each says the same in `context.kernel`: the kind (`refused`,
+  `notBuilt`, `crashed` and so on, [kernel-api.md](kernel-api.md), "Failures"), the parts of the bodies at fault, and what was
+  tried and checked; `get_state` gives the kind in a failed step's `kernel`. With `again` the file is one request to the kernel
+  with its bodies, which fails again by itself ("Reproduction files" there). After a crash the bodies are gone, and the file
+  (`nuocad-failure-report`) holds the design's log and files, the call that was tried and how the kernel crashed. The `file`
+  tool writes it to a `path` (`.json`; no export record). In the app it is Help › Kernel Failure Report… and the same entry in
+  the menu of a failed step. NuoCAD sends it nowhere.
 - `agent_cursor`: not built (a later round of the plan).
 - `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
   `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a

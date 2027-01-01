@@ -19,6 +19,8 @@ export interface FeatureItem {
   readonly icon: string;
   readonly status: StepStatus;
   readonly error?: string;
+  /** The geometry kernel has a report of why it is not built. */
+  readonly kernel?: true;
   readonly intent: string;
   readonly component?: string;
 }
@@ -77,7 +79,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
     // Construction geometry shows the name its step holds (cadops.ts gives every one a name).
     const own = isConstructCommand(s.command) && typeof s.params["name"] === "string" ? s.params["name"] : undefined;
     const name = own ?? (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
-    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
+    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), ...(st?.kernel ? { kernel: true as const } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
   }
   return out;
 }

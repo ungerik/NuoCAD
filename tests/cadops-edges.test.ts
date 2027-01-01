@@ -355,6 +355,7 @@ describe("execute as the generic entry", () => {
       "component.paste_new",
       "component.mirror",
       "component.mirror.body",
+      "inspect.failure_report",
       "sketch.solver_report",
       "sketch.sweep",
       "sketch.drawing_bounds",

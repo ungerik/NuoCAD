@@ -4,7 +4,7 @@
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
 //
-// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step, sketch.solver_report; src/ops/exportPath.ts) run here too, through the file
+// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step, inspect.failure_report, sketch.solver_report; src/ops/exportPath.ts) run here too, through the file
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it

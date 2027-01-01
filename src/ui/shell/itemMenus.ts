@@ -1,6 +1,7 @@
 // The menus of a feature, a sketch and a placement, one for each place that shows them: the timeline, the browser's rows
 // and the view (ui-egui context_menu.rs feature_items, sketch_items and occurrence_items, at solidcraft 0b976da3).
 
+import { openFailureReport } from "../failureReport";
 import { ROOT_COMPONENT } from "../../log/document";
 import type { OccurrenceView } from "../../ops/occurrences";
 import { placeLabel } from "../../view/places";
@@ -34,6 +35,7 @@ export function featureMenuItems(f: FeatureItem, one = true): MenuItem[] {
       : []),
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
+    ...(f.kernel ? [{ label: "Kernel Failure Report…", run: () => void openFailureReport(f.step) } as MenuItem] : []),
     { label: "Delete", icon: "delete", key: "Del", run: () => deleteFeature(f.step, f.name) },
   ];
 }
