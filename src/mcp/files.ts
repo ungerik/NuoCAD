@@ -46,7 +46,9 @@ import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
 import { badParams } from "../ops/errors.js";
 import type { DesignWriter } from "./definition.js";
-import type { CommandHandler, DesignTarget, ImageReader } from "./tools.js";
+import type { CommandHandler, ImageReader } from "./tools.js";
+import type { DesignTarget } from "./extract.js";
+import { nameKey } from "../ops/partFiles.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
@@ -794,10 +796,11 @@ function writeAtomic(target: string, bytes: Uint8Array): void {
 }
 
 /** The staged file put at `target`, which must not be there: another writer's file of that name stays as it is, unless it
- *  holds the same bytes, as where the same call was sent twice. */
-function putNew(tmp: string, target: string): void {
-  const taken = (e: unknown): void => {
+ *  holds the same bytes, as where the same call was sent twice. Whether the file is this call's. */
+function putNew(tmp: string, target: string): boolean {
+  const taken = (e: unknown): false => {
     if (!fs.readFileSync(tmp).equals(fs.readFileSync(target))) throw new Error("a file with that name was made meanwhile", { cause: e });
+    return false;
   };
   try {
     // A link is refused where there is a file already, as a rename is not.
@@ -811,11 +814,12 @@ function putNew(tmp: string, target: string): void {
       fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
     } catch (no) {
       if ((no as NodeJS.ErrnoException).code !== "EEXIST") throw no;
-      taken(no);
+      return taken(no);
     }
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+  return true;
 }
 
 /** The staged file renamed over `target`, or deleted when that fails. */
@@ -1007,13 +1011,15 @@ function realOf(file: string | null): string | null {
 }
 
 /** Where component.extract writes the new design's file (nuocadTools' `designTarget`), confined to `root`: a new .nuocad
- *  file, never one that is there. */
+ *  file, or with `overwrite` one that is there, but never one of `avoid` or `keep`. */
 export function nodeDesignTarget(options: { readonly root: string; readonly projectDir?: () => string | null }): DesignTarget {
   const root = fs.realpathSync(options.root);
-  return (given) => {
-    const refuse = (expected: string) => ({ error: badParams("component.extract", "/path", expected, given) });
+  return (given, how = {}) => {
+    const refuse = (expected: string, why: { taken?: true; there?: true } = {}) => ({ error: badParams("component.extract", "/path", expected, given), ...why });
     if (path.extname(given).toLowerCase() !== ".nuocad") return refuse("a NuoCAD design file (.nuocad)");
-    const at = path.resolve(root, given);
+    const home = how.beside ? (options.projectDir?.() ?? null) : root;
+    if (home === null) return refuse("a path or a folder: the design has no file yet to write beside (file.save first)");
+    const at = path.resolve(home, given);
     let target: string;
     try {
       target = path.join(fs.realpathSync(path.dirname(at)), path.basename(at));
@@ -1021,12 +1027,24 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       return refuse("a file in a folder that is there");
     }
     if (!isBelow(path.relative(root, target))) return refuse(`a file in ${root}, the directory this server writes`);
+    const there = fs.lstatSync(target, { throwIfNoEntry: false }), among = (files?: readonly string[]) => files?.some((f) => nameKey(f) === nameKey(target));
+    if (among(how.avoid) || (there !== undefined && among(how.keep))) return refuse(`another file: this one${there ? " is there already, and" : ""} is the design itself, one it links, or one another component goes to`, { taken: true });
+    if (there !== undefined && !how.overwrite) return refuse("a new file: this one is there already (overwrite: true replaces it)", { there: true });
+    if (there !== undefined && !there.isFile()) return refuse("a file: a folder or a link is there", { there: true });
     const dir = realOf(options.projectDir?.() ?? null), relative = dir === null ? "" : path.relative(dir, target);
     return {
       file: target,
       ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
-      ...(fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined ? { taken: refuse("a new file: this one is there already").error } : {}),
-      write: (bytes) => putNew(stage(target, bytes), target),
+      write: (bytes) => {
+        if (there === undefined) {
+          const made = putNew(stage(target, bytes), target);
+          return () => (made ? fs.rmSync(target, { force: true }) : undefined);
+        }
+        if (readOnlyOnDisk(target)) throw new Error("the file is read-only on disk");
+        const was = fs.readFileSync(target);
+        putInPlace(stage(target, bytes), target);
+        return () => putInPlace(stage(target, was), target);
+      },
     };
   };
 }

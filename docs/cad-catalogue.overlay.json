@@ -9242,7 +9242,8 @@
       "rejectedModes": [
         "a linked component",
         "a component whose steps use something outside it, or that something outside changed: the refusal names both",
-        "a file that is there already"
+        "a file that is there already, without overwrite",
+        "no path and no folder while the design has no file: there is no folder of its own to write beside"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -9256,12 +9257,120 @@
             "x-kind": "text",
             "description": "a component that is not linked, by id or name"
           },
+          "components": {
+            "anyOf": [
+              {
+                "const": "all",
+                "x-kind": "literal"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "component": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a component that is not linked, by id or name"
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "text",
+                          "description": "the design file to write (.nuocad), as the host takes paths. Default: the component's name, in `folder`"
+                        },
+                        "link": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "file": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "text",
+                                  "description": "the linked file as the host read it: an absolute path (the MCP server), or the file's name (the app in a browser, which knows no path)"
+                                },
+                                "relative": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "text",
+                                  "description": "the same file relative to the project file's folder, written when the design has a project file and the file lies in that folder or below it"
+                                },
+                                "handle": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100,
+                                  "x-kind": "text",
+                                  "description": "the app in a browser: the id under which it keeps the file's handle (IndexedDB), written anew by each insert and relink"
+                                }
+                              },
+                              "required": [
+                                "file"
+                              ],
+                              "x-kind": "object",
+                              "description": "a linked file's record"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable"
+                        }
+                      },
+                      "required": [
+                        "component"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "minItems": 1,
+                "maxItems": 1000,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "several, in place of `component`: each a component or {component, path}; \"all\": every one at the top of the design that is not linked, but those that can't go, which `kept` names. Two of one name get `Plate.nuocad` and `Plate (2).nuocad`"
+          },
           "path": {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
             "x-kind": "text",
-            "description": "the design file to write (.nuocad), as the host takes paths; an existing file is not written over"
+            "description": "the design file to write (.nuocad), as the host takes paths. Default: the component's name, in `folder`"
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-kind": "text",
+            "description": "where files without a `path` go. Default: the design's own folder"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "replace a design file that is there already; never this design's own or one it links. Default false"
+          },
+          "skip_refused": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "with a list of `components`: leave those that can't go and name them in `kept`, rather than refuse the call"
           },
           "link": {
             "anyOf": [
@@ -9304,10 +9413,6 @@
             "x-kind": "nullable"
           }
         },
-        "required": [
-          "component",
-          "path"
-        ],
         "x-kind": "object"
       },
       "resultSchema": {
@@ -9319,25 +9424,33 @@
             "x-kind": "integer",
             "description": "the design's revision after the change"
           },
-          "path": {
-            "type": "string",
-            "x-kind": "text",
-            "description": "the file written"
-          },
-          "file": {
-            "type": "string",
-            "x-kind": "text",
-            "description": "the copy this design keeps: assets/<sha256>.nuocad"
-          },
-          "component": {
-            "type": "string",
-            "x-kind": "text",
-            "description": "the linked component, by id"
-          },
           "feature": {
             "type": "string",
             "x-kind": "text",
             "description": "the step that holds the link"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "path": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "with `component`: the file written"
+          },
+          "file": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "with `component`: the copy this design keeps: assets/<sha256>.nuocad"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "with `component`: the linked component, by id"
           },
           "bodies": {
             "type": "array",
@@ -9346,7 +9459,7 @@
               "x-kind": "text"
             },
             "x-kind": "array",
-            "description": "its bodies here, by name"
+            "description": "with `component`: its bodies here, by name"
           },
           "notices": {
             "type": "array",
@@ -9365,15 +9478,7 @@
               "x-kind": "object"
             },
             "x-kind": "array",
-            "description": "what the new design holds otherwise than this one"
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "x-kind": "text"
-            },
-            "x-kind": "array"
+            "description": "with `component`: what the new design holds otherwise than this one"
           },
           "copies": {
             "type": "array",
@@ -9397,19 +9502,113 @@
               "x-kind": "object"
             },
             "x-kind": "array",
-            "description": "components that build the same bodies (component.replace_with_link)"
+            "description": "with `component`: components that build the same bodies (component.replace_with_link)"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "path": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the file written"
+                },
+                "file": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the copy this design keeps"
+                },
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the step that holds its link"
+                },
+                "bodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array"
+                },
+                "notices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                      "what": {
+                        "type": "string",
+                        "x-kind": "text"
+                      }
+                    },
+                    "required": [
+                      "what"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "path",
+                "file",
+                "feature",
+                "bodies",
+                "notices"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with `components`: those that are linked to their own files now"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with `components`: those left as they are (\"all\", or skip_refused)"
           }
         },
         "required": [
           "revision",
-          "path",
-          "file",
-          "component",
           "feature",
-          "bodies",
-          "notices",
-          "warnings",
-          "copies"
+          "warnings"
         ],
         "x-kind": "object"
       },
@@ -11976,26 +12175,27 @@
       "toolName": "component_move_features",
       "method": "ops.component.moveFeatures",
       "namespace": "component",
-      "summary": "Moves features, with the bodies they made, into another component.",
+      "summary": "Moves features, with the bodies they made, into another component; or sketches into the parts whose faces they are drawn on.",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
         "moves one or more features (by step id or feature name) and their produced bodies to a target component",
-        "a reference across components is no reason to refuse: step ids survive the move"
+        "a reference across components is no reason to refuse: step ids survive the move",
+        "a sketch on a flat face stays on it, wherever the two components stand, and follows that face from its new component",
+        "keep_coordinates: a sketch on no face goes along with the numbers it has, so to where the component stands, in each of its placements",
+        "to_parts: every sketch (or those in features) that is drawn on a part's face goes to that part; sketches says which went where, stayed which did not and why",
+        "a body made from a sketch before the move stays as it is: only what is built afterwards reads the sketch in its new component"
       ],
       "rejectedModes": [
         "moving a join, cut, emboss, engrave or hole that names no targets (and no picked face) away from the bodies it works on",
         "moving a recorded body transfer (component.move_bodies)",
         "moving a feature whose body was transferred via component.move_bodies",
-        "moving between differently-placed or multi-placed components"
+        "moving bodies, construction geometry or, without keep_coordinates, a sketch on no face between components that stand in different places or more than once"
       ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "features"
-        ],
         "properties": {
           "features": {
             "type": "array",
@@ -12006,7 +12206,7 @@
               "minLength": 1,
               "maxLength": 128
             },
-            "description": "1..1000 feature step ids or names to move",
+            "description": "1..1000 feature step ids or names to move; with to_parts sketches alone, by default every one",
             "uniqueItems": true
           },
           "component": {
@@ -12020,7 +12220,15 @@
                 "const": 0
               }
             ],
-            "description": "destination component id or name (`\"root\"` or `0` for the design; default active component)"
+            "description": "destination component id or name (`\"root\"` or `0` for the design; default active component); not with to_parts"
+          },
+          "keep_coordinates": {
+            "type": "boolean",
+            "description": "sketches alone: move one that is on no face with its numbers, though it then stands elsewhere (default false: refused)"
+          },
+          "to_parts": {
+            "type": "boolean",
+            "description": "put each sketch into the part whose face it is drawn on, as one undo step"
           }
         }
       },

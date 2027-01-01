@@ -361,11 +361,25 @@ export interface ReplayState {
 /** The sketch edits whose run reads the sketch's plane and its component's placement (world points and motions). */
 const THREE_D_PLACED: ReadonlySet<string> = new Set(["sketch.point3d", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.spline3d.control_point", "sketch.move"]);
 
+/** What a sketch is drawn on (SketchState.drawnOn). */
+export interface DrawnOn {
+  readonly what: "face" | "plane";
+  readonly component: string;
+  readonly frame: Frame;
+  readonly by: Mat34 | null;
+  /** Which placement of its component, where the sketch's plane names one. */
+  readonly path?: readonly string[];
+}
+
 export interface SketchState {
   readonly stepId: string;
-  readonly frame: Frame;
+  /** Its plane in its component's coordinates; `component.move_features` takes it along into another component's. */
+  frame: Frame;
   /** Owning component (`"root"` or a component's stepId); updated by `component.move_features`. */
   component: string;
+  /** Drawn on a face or a construction plane: that one's component, its plane there, and the placement that carries it
+   *  into the sketch's component (null: none, as within one component). */
+  drawnOn?: DrawnOn;
   /** The memo holds the same object, and so do the states of other replays: it is never changed once its step has run. A
    *  step that changes the sketch copies it first and puts the copy here (sketchEdit). */
   model: SketchModel;
@@ -3493,7 +3507,16 @@ export class Replayer {
         for (const fid of features) {
           ctx.stepComponent.set(fid, dest);
           const sk = ctx.sketches.get(fid);
-          if (sk) sk.component = dest;
+          if (sk) {
+            const now = sketchAfter(ctx, [step], sk);
+            if (now.frame !== sk.frame) {
+              sk.hash = hash([sk.hash, now.frame]);
+              ctx.stepHash.set(fid, sk.hash);
+              sk.frame = now.frame;
+              if (now.drawnOn) sk.drawnOn = now.drawnOn;
+            }
+            sk.component = dest;
+          }
           if (sk || asleep(fid)) {
             for (const cid of sketchChildren.get(fid) ?? []) ctx.stepComponent.set(cid, dest);
           }
@@ -3773,7 +3796,7 @@ export class Replayer {
         if ("result" in placed) return placed;
         const frame = placed.frame;
         // A sketch on a face or a construction plane is where that is now: its hash follows it.
-        const s: SketchState = { stepId: step.stepId, frame, component: ownComp, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.follows || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
+        const s: SketchState = { stepId: step.stepId, frame, ...(placed.drawnOn ? { drawnOn: placed.drawnOn } : {}), component: ownComp, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.follows || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
         ctx.sketches.set(step.stepId, s);
         ctx.stepHash.set(step.stepId, s.hash);
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: s };
@@ -5374,7 +5397,8 @@ export class Replayer {
     // What a trial traced keys its run as the floor does: the append that records the decision finds the trial's memo.
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
-    const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
+    const at = THREE_D_PLACED.has(command) ? sketchAfter(ctx, ctx.readEarly?.get(step.stepId)?.passed ?? [], target) : target;
+    const placed = THREE_D_PLACED.has(command) ? [at.frame, at.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, at.component)] : null;
     // What the design's steps name of an equation curve by its place, which stays there when its points are placed again. What
     // a step that is being tried names anew is a place of the curve as it is, so that counts once the step has landed.
     const spatial = p["z"] !== undefined, drawn = command === "sketch.equation_curve" ? (spatial ? decided?.wires?.[0] : decided?.curves[0])?.id : undefined;
@@ -5489,8 +5513,8 @@ export class Replayer {
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
-      const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
-      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
+      const owner = at.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, at.component);
+      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, at.frame);
       // A replacement was told the ids its earlier run gave (SketchClip.ids).
       const kept = prior && !e.replaced ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
@@ -5710,11 +5734,11 @@ export class Replayer {
     return { ref, part, info, now, at, geometry, component: componentOfBody(ctx, part.name, step.stepId) };
   }
 
-  private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; follows: boolean } | { result: StepResult } {
+  private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; follows: boolean; drawnOn?: DrawnOn } | { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const face = parseFacePlane(p["plane"]);
-    let frame: Frame | null;
+    let frame: Frame | null, drawnOn: DrawnOn | undefined;
     const comp = readerOf(ctx, step);
     const onPlane = planeRefOf(p["plane"]);
     if (face || onPlane) {
@@ -5736,6 +5760,7 @@ export class Replayer {
       // of the reference it lost.
       const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, face ?? onPlane!, "placement"), comp, located.component, facePlanePath(p["plane"]));
       frame = rel ? placeFrame(rel, own) : own;
+      drawnOn = { what: "info" in located ? "face" : "plane", component: located.component, frame: own, by: rel, ...(face && facePlanePath(p["plane"]) ? { path: facePlanePath(p["plane"])! } : {}) };
     } else {
       const local = resolveFrame(p["plane"]);
       frame = local ? composeFrame(componentFrame(ctx.components, comp), local) : null;
@@ -5754,7 +5779,7 @@ export class Replayer {
     } catch {
       return stepFailed(base, `flip must be true, false, "x" or "y", not ${JSON.stringify(p["flip"])}`);
     }
-    return { frame: axis ? flipFrame(frame, axis === "y") : frame, follows: face !== null || onPlane !== null };
+    return { frame: axis ? flipFrame(frame, axis === "y") : frame, follows: face !== null || onPlane !== null, ...(drawnOn ? { drawnOn } : {}) };
   }
 
   /**
@@ -6120,9 +6145,9 @@ export class Replayer {
     // the waiting moves put it too, and so is a body where one of them takes this sketch; else a body is read as it stood
     // before them (openEdited), which Finish Sketch warns about (staleOutlines).
     const passed = ctx.readEarly?.get(step.stepId)?.passed ?? [];
-    const component = componentAfter(ctx, passed, target.component, target.stepId);
+    const { component, frame: targetFrame } = sketchAfter(ctx, passed, target);
     const sketchMoves = passed.some((s) => s.command === "component.move_features" && moveTakes(ctx, s, target.stepId)) ? passed : [];
-    const sketchIn = (sk: SketchState): string => componentAfter(ctx, passed, sk.component, sk.stepId);
+    const sketchIn = (sk: SketchState): string => sketchAfter(ctx, passed, sk).component;
     const findSketch = (key: string): SketchState | undefined => {
       const direct = ctx.sketches.get(key);
       if (direct) return direct;
@@ -6138,7 +6163,7 @@ export class Replayer {
     };
     const world: LinkWorld = {
       kernel: this.reads,
-      frame: target.frame,
+      frame: targetFrame,
       sketch: target.stepId,
       onPath: (id) => ctx.onPath.has(id),
       built: (id, kind, ref) => {
@@ -6151,7 +6176,7 @@ export class Replayer {
         const sk = findSketch(key);
         if (!sk) return null;
         const create = folded.steps.find((s) => s.stepId === sk.stepId);
-        return { stepId: sk.stepId, name: typeof create?.params["name"] === "string" ? create.params["name"] : sk.stepId, frame: sk.frame, model: sk.model };
+        return { stepId: sk.stepId, name: typeof create?.params["name"] === "string" ? create.params["name"] : sk.stepId, frame: sketchAfter(ctx, passed, sk).frame, model: sk.model };
       },
       order: (id) => ctx.order.get(id) ?? Infinity,
       planeOf: (id) => ctx.planes.get(id)?.frame,
@@ -6184,7 +6209,7 @@ export class Replayer {
         path = undefined;
       }
       const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], component, source, path);
-      return rel ? { ...world, rel, frame: placeFrame(invertRigid(rel), target.frame) } : world;
+      return rel ? { ...world, rel, frame: placeFrame(invertRigid(rel), targetFrame) } : world;
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
@@ -6260,7 +6285,7 @@ export class Replayer {
       }
     }
     if (!isSpaceCurve(command) || frozen) return { read: { refs, geom, ...(pierced ? { pierced } : {}), ...(section ? { section } : {}) } };
-    const made = spaceCurves(this.reads, command, step.params, sources, target.frame, this.recallSpace);
+    const made = spaceCurves(this.reads, command, step.params, sources, targetFrame, this.recallSpace);
     // A curve that can no longer be made matters only to a link that still follows it: the step made none where a curve
     // missed its face, and a later Break Link may free one.
     const links = this.linksOfStep(step, folded, ctx);
@@ -12617,6 +12642,25 @@ function moveTakes(ctx: Ctx, move: FoldedStep, id: string, maker?: string): bool
   const takes = move.command === "component.move_features" ? lists(features, id) && (features as unknown[]).every((f) => typeof f !== "string" || ctx.onPath.has(f)) : move.command === "component.move_bodies" && lists(move.decided?.["bodies"], maker);
   if (takes) ctx.countedMoves.add(move.stepId);
   return takes;
+}
+/** A sketch's component and its plane there, once the waiting steps `moves` have run. It keeps its numbers, so it goes where
+ *  the component's own coordinates put it, but for one drawn on a face: the move says in `decided.sketch_frames` which
+ *  placement carries the plane of that face, in its own component's coordinates, into the sketch's new component: "own", none,
+ *  as it goes to the face's component; "live", the one that stands there now, as for every sketch of the design itself
+ *  (frames.ts); or the one that stood there when it moved. */
+function sketchAfter(ctx: Ctx, moves: readonly FoldedStep[], sk: Pick<SketchState, "stepId" | "component" | "frame" | "drawnOn">): Pick<SketchState, "component" | "frame" | "drawnOn"> {
+  let { component, frame, drawnOn } = sk;
+  for (const move of moves) {
+    if (!moveTakes(ctx, move, sk.stepId)) continue;
+    component = moveTarget(move);
+    const how = move.command === "component.move_features" ? (move.decided?.["sketch_frames"] as Record<string, unknown> | undefined)?.[sk.stepId] : undefined;
+    const told = how === "own" || how === "live", pinned = told ? null : recordedFrame(how);
+    if (!drawnOn || (!told && !pinned)) continue;
+    const by = how === "live" ? relativeFrame(ctx, component, drawnOn.component, drawnOn.path) : pinned;
+    drawnOn = { ...drawnOn, by };
+    frame = by ? placeFrame(by, drawnOn.frame) : drawnOn.frame;
+  }
+  return { component, frame, ...(drawnOn ? { drawnOn } : {}) };
 }
 const moveTarget = (move: FoldedStep): string => (typeof move.params["component"] === "string" ? move.params["component"] : (move.component ?? ROOT_COMPONENT));
 

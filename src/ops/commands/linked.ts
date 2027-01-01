@@ -27,7 +27,7 @@ import { badParams } from "../errors.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 import { DESIGN_BODY, INSERT_DESIGN, localOfBody, localOfComponent, localOfPlacement, placedBodies, type LinkedDesign, type LinkValues } from "../linkedDesign.js";
 import { BUILDER_RESULT, BuildRefused, defineCommand, type GeneratedStep } from "../registry.js";
-import { angle, array, flag, integer, nullable, number, object, oneOf, openObject, optional, point3, record, string, text, union, type Infer } from "../schema.js";
+import { angle, array, flag, integer, literal, nullable, number, object, oneOf, openObject, optional, point3, record, string, text, union, type Infer } from "../schema.js";
 import type { Vec3 } from "../../geom/types.js";
 import { linkRecord, moveBy, placementOf, rigidMatrix } from "./file.insert_step.js";
 
@@ -223,29 +223,46 @@ export const componentReplaceWithLink = defineCommand({
         : null,
 });
 
+const extractPath = text(4096, "the design file to write (.nuocad), as the host takes paths. Default: the component's name, in `folder`");
+const extractParams = object({
+  component: optional(component("a component that is not linked")),
+  components: optional(union([literal("all"), array(union([text(200), object({ component: component("a component that is not linked"), path: optional(extractPath), link: optional(nullable(linkRecord)) })], "a component by id or name, or {component, path}"), { min: 1, max: 1000 })], "\"all\", or a list of components, each by id or name or as {component, path}", "several, in place of `component`: each a component or {component, path}; \"all\": every one at the top of the design that is not linked, but those that can't go, which `kept` names. Two of one name get `Plate.nuocad` and `Plate (2).nuocad`")),
+  path: optional(extractPath),
+  folder: optional(text(4096, "where files without a `path` go. Default: the design's own folder")),
+  overwrite: optional(flag("replace a design file that is there already; never this design's own or one it links. Default false")),
+  skip_refused: optional(flag("with a list of `components`: leave those that can't go and name them in `kept`, rather than refuse the call")),
+  link: optional(nullable(linkRecord)),
+});
+export type ExtractParams = Infer<typeof extractParams>;
+
 export const componentExtract = defineCommand({
   id: "component.extract",
   effects: "mutating",
   runs: "others",
-  summary: "Moves a component's history, with the components inside it, into a design file of its own, and links the component to that file, as one undo step.",
-  params: object({
-    component: component("a component that is not linked"),
-    path: text(4096, "the design file to write (.nuocad), as the host takes paths; an existing file is not written over"),
-    link: optional(nullable(linkRecord)),
-  }),
+  summary: "Moves a component's history, with the components inside it, into a design file of its own, and links the component to that file; or does so with several components, or all of them. One undo step.",
+  params: extractParams,
+  check: (p) => {
+    const bad = (pointer: string, expected: string, got: unknown) => badParams("component.extract", pointer, expected, got);
+    if ((p.component === undefined) === (p.components === undefined)) return bad("/component", "`component` or `components`, one of them", p.component ?? null);
+    if (p.components !== undefined && (p.path !== undefined || p.link != null)) return bad(p.path !== undefined ? "/path" : "/link", "left out with `components`: each entry has its own", p.path ?? p.link);
+    if (p.path !== undefined && p.folder !== undefined) return bad("/folder", "left out with `path`, which says where the file goes", p.folder);
+    return p.skip_refused !== undefined && p.components === undefined ? bad("/skip_refused", "left out with one `component`", p.skip_refused) : null;
+  },
   result: openObject({
     revision: integer("the design's revision after the change"),
-    path: string("the file written"),
-    file: string("the copy this design keeps: assets/<sha256>.nuocad"),
-    component: string("the linked component, by id"),
     feature: string("the step that holds the link"),
-    bodies: array(string(), {}, "its bodies here, by name"),
-    notices: array(openObject({ what: string() }), {}, "what the new design holds otherwise than this one"),
     warnings: array(string()),
-    copies: array(object({ component: string(), name: string() }), {}, "components that build the same bodies (component.replace_with_link)"),
+    path: optional(string("with `component`: the file written")),
+    file: optional(string("with `component`: the copy this design keeps: assets/<sha256>.nuocad")),
+    component: optional(string("with `component`: the linked component, by id")),
+    bodies: optional(array(string(), {}, "with `component`: its bodies here, by name")),
+    notices: optional(array(openObject({ what: string() }), {}, "with `component`: what the new design holds otherwise than this one")),
+    copies: optional(array(object({ component: string(), name: string() }), {}, "with `component`: components that build the same bodies (component.replace_with_link)")),
+    parts: optional(array(openObject({ component: string("its id"), name: string(), path: string("the file written"), file: string("the copy this design keeps"), feature: string("the step that holds its link"), bodies: array(string()), notices: array(openObject({ what: string() })) }), {}, "with `components`: those that are linked to their own files now")),
+    kept: optional(array(object({ component: string(), name: string(), why: string() }), {}, "with `components`: those left as they are (\"all\", or skip_refused)")),
   }),
   supported: ["the steps, parameters they read, looks, materials, part properties, and the joints and poses inside it go along", "every placement stays, and what other features built on the bodies goes on with the linked ones", "where the host writes files (nuocad-mcp), the file is written and the component linked to it, or neither; elsewhere this design alone keeps the new one, and notices says so"],
-  rejected: ["a linked component", "a component whose steps use something outside it, or that something outside changed: the refusal names both", "a file that is there already"],
+  rejected: ["a linked component", "a component whose steps use something outside it, or that something outside changed: the refusal names both", "a file that is there already, without overwrite", "no path and no folder while the design has no file: there is no folder of its own to write beside"],
 });
 
 const bodyRow = object({ component: string(), name: string() });

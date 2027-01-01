@@ -73,7 +73,7 @@ export const COMPONENT_KEYS = {
   "component.rename": ["component", "name"],
   "component.delete": ["component"],
   "component.from_bodies": ["bodies"],
-  "component.move_features": ["features", "component"],
+  "component.move_features": ["features", "component", "keep_coordinates", "to_parts"],
   "component.move_bodies": ["bodies", "component", "component_path", "from_path"],
   "component.metadata.set": COMPONENT_METADATA_KEYS,
 } as const;
@@ -277,6 +277,11 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       return componentMetadataParamsError(p);
     case "component.move_features": {
       const features = p["features"];
+      for (const k of ["keep_coordinates", "to_parts"]) if (p[k] !== undefined && typeof p[k] !== "boolean") return componentRefused(id, `/${k}`, `\`${k}\` must be true or false`, p[k]);
+      if (p["to_parts"] === true) {
+        for (const k of ["component", "keep_coordinates"]) if (p[k] !== undefined) return componentRefused(id, `/${k}`, `\`to_parts\` finds each sketch's component itself: leave \`${k}\` out`, p[k]);
+        if (features === undefined) return null;
+      }
       if (!Array.isArray(features) || features.some((x) => typeof x !== "string" || !x.trim() || x.length > MAX_ID_CHARS)) {
         return componentRefused(id, "/features", `\`features\` must be an array of feature ids or names (at most ${MAX_ID_CHARS} characters each)`, features);
       }

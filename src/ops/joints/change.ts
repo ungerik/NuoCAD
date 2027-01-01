@@ -12,7 +12,7 @@ import type { Meta, OpResult } from "../cadops.js";
 import { worldOf } from "../entities.js";
 import { badParams, disabled, fail, internal, ok, type ErrorBase, type Result } from "../errors.js";
 import { componentNameOf, placementLabel, samePath } from "../occurrences.js";
-import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, withMirrors, xOf, zOf, type Assembly, type JointNow, type JointScene } from "./model.js";
+import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, withMirrors, xOf, zOf, type Assembly, type JointNow, type JointScene, resolveOccurrence } from "./model.js";
 import { inWorld, placeOf, sideOf, turnedOver, type PlaceGiven, type SideFound, type SideGiven } from "./sides.js";
 import { squared, turnBy, unitOf } from "./exact.js";
 import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind, type ValueKind } from "./solve.js";
@@ -613,15 +613,23 @@ export function positionBy(h: AgentHost, id: string, p: { readonly name: string;
   return hit ? { position: hit } : { error: withContext(badParams(id, "/name", "a pose kept of that component", p.name), { candidates: all.map((x) => ({ name: x.name, component: x.component })) }) };
 }
 
-export function applyPosition(h: AgentHost, p: { readonly name: string; readonly component?: string }, meta: Meta): Result<OpResult> {
+export function applyPosition(h: AgentHost, p: { readonly name: string; readonly component?: string; readonly occurrences?: readonly string[] }, meta: Meta): Result<OpResult> {
   const id = "component.apply_position", found = positionBy(h, id, p);
   if ("error" in found) return fail(found.error);
   const s = sceneNow(h), now = positionNow(s, found.position);
   if (now.status === "stale") return fail(withContext(disabled(id, `the pose no longer fits the design: ${list(now.why)}`, `component.capture_position with replace: true and the joint values it had, which works it out anew (${JSON.stringify(found.position.joints)})`), { why: now.why, values: found.position.joints }));
-  const opens = keepsJoints(s, id, jointsNow(s), now.moved, "it", "joint.delete first");
+  // Some of the placements alone: the others stay where they are, so the pose's own joints are asked too.
+  const { occurrences } = s.doc.state, chosen = new Set<string>();
+  for (const [i, given] of (p.occurrences ?? []).entries()) {
+    const o = resolveOccurrence(occurrences, (c) => componentNameOf(s.doc.state, c), given);
+    if ("error" in o || !(o.id in found.position.placements)) return wrong(id, `/occurrences/${i}`, "error" in o ? `a placement: ${o.error}` : "a placement the pose holds: one of its component", given, { candidates: Object.keys(found.position.placements).slice(0, 50).map((x) => ({ occurrence: x, name: occurrenceLabel(s.doc, x) })) });
+    chosen.add(o.id);
+  }
+  const some = p.occurrences !== undefined, moved = some ? new Map([...now.moved].filter(([o]) => chosen.has(o))) : now.moved;
+  const opens = keepsJoints(s, id, jointsNow(s), moved, "it", some ? "the placements those joints hold together, or the whole pose" : "joint.delete first");
   if (opens) return fail(opens);
-  const r = land(h, id, meta, now.moved);
-  return r.ok ? ok({ ...r.value, position: found.position.name, component: found.position.component, moved: movedRows(s, now.moved), unknown: now.unknown } as unknown as OpResult) : r;
+  const r = land(h, id, meta, moved);
+  return r.ok ? ok({ ...r.value, position: found.position.name, component: found.position.component, moved: movedRows(s, moved), unknown: now.unknown } as unknown as OpResult) : r;
 }
 
 export function deletePosition(h: AgentHost, p: { readonly name: string; readonly component?: string }, meta: Meta): Result<OpResult> {

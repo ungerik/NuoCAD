@@ -337,7 +337,7 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   and merge `linkHandlers(linkFiles, stepFiles, designReader)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. Pass `linkedDesigns: nodeLinkedDesignReader({root, projectDir, own})`
   (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path,
-  `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one,
+  `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write the files of one component or several,
   `designWriter: nodeDesignWriter({root})` to let `component.edit_in_place` write to a linked design's file (with `designTarget` for a new file),
   `whereUsed: nodeWhereUsed({root, own})` (`own`: a getter returning the open design's file path) to let `inspect.where_used` scan design files under a folder, and
   `ownDesign` (a getter returning the open design's file path, for `file.revert_saved`, `timeline.compare_saved` and `timeline.use_rebuilt`; `inspect.where_used` takes it from `nodeWhereUsed`'s `own`).

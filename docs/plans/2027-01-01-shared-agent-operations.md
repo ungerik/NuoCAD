@@ -56,12 +56,12 @@ is named), `blocked` (with the reason).
 | `browser.toggle_planes` | built | `screenshot {reference: {planes: true}}` | `tests/mcp-agent-looks.test.ts` | Says what is drawn instead of flipping it |
 | `browser.toggle_reference` | built | `screenshot {reference: {...}}` by kind: planes, axes, points, sketches | `tests/mcp-agent-looks.test.ts` | As above |
 | `browser.visibility` | existed | `screenshot {hide: [...]}` | `tests/mcp-agent-looks.test.ts` | As above |
-| `component.finish_edit` | todo |  |  |  |
-| `component.move_sketches` | todo |  |  |  |
-| `component.move_sketches.to_parts` | todo |  |  |  |
-| `component.revert_position` | todo |  |  |  |
-| `component.save_part` | todo |  |  |  |
-| `component.split_all` | todo |  |  |  |
+| `component.finish_edit` | existed | `component.edit_in_place {component, expected_definition, steps}` edits, updates and saves in one call; or the design opened on its own (`doc.open`), `file.save` there and `component.update_links` here | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files`, `tests/mcp-other-designs.test.ts` | No tab to go back from: each call says which design it works on |
+| `component.move_sketches` | built | `component.move_features {features: [sketches], component, keep_coordinates: true}` | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files` | A sketch on a face stays on it, as upstream. What was built from a sketch before it moved stays where it is; upstream rebuilds it at the sketch's new place |
+| `component.move_sketches.to_parts` | built | `component.move_features {to_parts: true, features?}`: `sketches` says what went where, `stayed` what did not and why | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files` | A part that is linked to a file is left alone, named in `stayed` |
+| `component.revert_position` | built | `component.capture_position {name}` before parts are moved, `component.apply_position {name, occurrences?}` to put them back | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files` | A move lands in the history at once: nothing is pending between two captures, so a pose has to be kept first, or `edit.undo` takes the moves back. Joints go back with their parts; a part alone is refused where that opens a joint |
+| `component.save_part` | built | `component.extract {component}`: the file is named after the component and lies beside the design; `folder` or `path` say otherwise | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files` | One file format, so no ending of its own for parts |
+| `component.split_all` | built | `component.extract {components: "all", folder?, overwrite?}`: `parts` and `kept`, all files written or none | `tests/mcp-agent-components.test.ts`, session `parts-sketches-and-files` | No other ending for the assembly, so no file to save it as is suggested |
 | `engine.commands` | existed | `list_commands` | `tests/mcp-agent-recipes.test.ts` |  |
 | `engine.describe` | existed | `describe_command` | `tests/mcp-agent-recipes.test.ts` |  |
 | `engine.script_types` | built | `describe_command {commands: ["solid.*"], as: "typescript"}`: declarations a compiler checks a script against | `tests/mcp-agent-recipes.test.ts` |  |

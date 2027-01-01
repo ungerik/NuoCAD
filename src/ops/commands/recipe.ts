@@ -88,14 +88,14 @@ export const timelineInspect = defineCommand({
       revision: doc.revision,
       total: asked.value.length,
       features: page.map((f) => {
-        const group = [...groupOf(doc.folded, f.id)], own = stored.get(f.id)!, r = status.get(f.id), bad = group.map((s) => status.get(s)).find((s) => s && s.status !== "ok" && s.status !== "retracted") ?? r;
+        const group = [...groupOf(doc.folded, f.id)], own = stored.get(f.id)!, home = doc.state.stepComponent.get(f.id) ?? own.component ?? ROOT_COMPONENT, r = status.get(f.id), bad = group.map((s) => status.get(s)).find((s) => s && s.status !== "ok" && s.status !== "retracted") ?? r;
         return {
           feature: f.id,
           name: f.name,
           position: place.get(f.id)!,
           command: own.command,
-          component: own.component ?? ROOT_COMPONENT,
-          component_name: componentNameOf(doc.state, own.component ?? ROOT_COMPONENT),
+          component: home,
+          component_name: componentNameOf(doc.state, home),
           status: doc.folded.suppressed?.has(f.id) ? "suppressed" : (bad?.status ?? "ok"),
           ...(bad?.error !== undefined ? { error: bad.error } : {}),
           ...(r?.warning !== undefined ? { warning: r.warning } : {}),

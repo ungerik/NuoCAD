@@ -9,7 +9,7 @@ import type { OpResult } from "../ops/cadops.js";
 import { errorText } from "../util/error.js";
 import type { ToolContext, ToolMeta } from "./context.js";
 import { findLinkFile, readCoreLinks, type LinkEntry, type LinkFiles } from "./links.js";
-import type { DesignTarget } from "./tools.js";
+import type { DesignTarget } from "./extract.js";
 
 /** As src/ops/commands/otherDesigns.ts has it, which the tools may not import: they run without the engine. */
 export const EDIT_IN_PLACE = "component.edit_in_place";
@@ -52,8 +52,7 @@ export async function withDefinitionFiles(ctx: ToolContext, params: Record<strin
     const at = files.target(rest["path"]);
     // A file that is there may be the one an earlier send of this very call wrote: the core knows that call again, and
     // refuses any other.
-    const no = "error" in at ? at.error : at.taken;
-    const host: HostFile = no || "error" in at ? { file: rest["path"], content: null, problem: `\`path\` must be ${String(no!.context?.["expected"] ?? no!.what)}` } : { file: at.file, content: null, ...(at.relative ? { relative: at.relative } : {}) };
+    const host: HostFile = "error" in at ? { file: rest["path"], content: null, problem: `\`path\` must be ${String(at.error.context?.["expected"] ?? at.error.what)}` } : { file: at.file, content: null, ...(at.relative ? { relative: at.relative } : {}) };
     return { ok: true, value: { ...rest, host: [host] } };
   }
   if (destination === "here" || !files.links || !files.writer) return { ok: true, value: rest };
@@ -97,8 +96,8 @@ export async function editDefinition(ctx: ToolContext, params: Record<string, un
     if (to.kind === "new_file") {
       const at = files.target!(String(params["path"]));
       // The same call sent again after a lost answer: its file is there, and is the link's from then on, whatever it says by now.
-      if (!("error" in at) && !at.taken) at.write(copy.bytes);
-      else if (!again && files.links?.content?.(readBack(files.links, to.file!)) !== d.content) throw new Error("error" in at ? at.error.what : at.taken!.what);
+      if (!("error" in at)) at.write(copy.bytes);
+      else if (!again && files.links?.content?.(readBack(files.links, to.file!)) !== d.content) throw new Error(at.error.what);
     } else if (!files.writer!.replace(to.file!, { before: d.content_before, after: d.content, design: copy.bytes })) throw new Changed("it was changed while the edit was made");
     return r;
   } catch (e) {
