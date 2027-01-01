@@ -355,7 +355,8 @@ describe("the entries a host loads without a DOM", () => {
     // src/util modules are leaves with no imports, as src/ops/roles.ts is, which src/view/names.ts reads roles with.
     // src/view/selectNames.ts is a leaf too: the select commands' names, without what they do.
     // src/view/orbit.ts and the vector arithmetic it uses turn a camera's eye and target into angles (#33683).
-    expect(outside.sort()).toEqual(["src/geom/vec3.ts", "src/ops/errors.ts", "src/ops/ids.ts", "src/ops/roles.ts", "src/util/base64.ts", "src/util/error.ts", "src/util/json.ts", "src/util/sha256.ts", "src/view/names.ts", "src/view/orbit.ts", "src/view/selectNames.ts"]);
+    // src/ops/failures.ts and src/kernel/types.ts are how a kernel failure reads as data: an error class and sentences.
+    expect(outside.sort()).toEqual(["src/geom/vec3.ts", "src/kernel/types.ts", "src/ops/errors.ts", "src/ops/failures.ts", "src/ops/ids.ts", "src/ops/roles.ts", "src/util/base64.ts", "src/util/clip.ts", "src/util/error.ts", "src/util/json.ts", "src/util/sha256.ts", "src/view/names.ts", "src/view/orbit.ts", "src/view/selectNames.ts"]);
   });
 
   // src/mcp/cli.ts: what nuocad-mcp loads past its dynamic import, which closure() does not follow.
