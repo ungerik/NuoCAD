@@ -951,6 +951,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   end is shown as inactive. What stays:
 - **Curvature of a control point spline of degree above 3** (imported ones only) with anything but a line is refused: upstream's
   `end_curvature` is exact up to degree 3, and NuoCAD's check would refuse the result. It needs upstream's formula for any degree.
+- **Two curves that meet at both ends are held tangent at one of them:** a Tangent names two curves and no place, so the solver
+  takes the first end (upstream's too). Picking the other end is refused, with the way round it: a short line from that end, and each
+  curve tangent to it. Curvature takes curves only and uses the first shared end as well. A place stored with the constraint would
+  hold both.
 - **About 1 in 90 random sketches does not solve** (16 of 1,400: 35 pairs of curves drawn at random, 40 times each), most of
   them two ellipses or an ellipse or closed spline with a spline. NuoCAD refuses these with a reason and leaves the sketch as
   it was; drawing the curves closer to touching helps.

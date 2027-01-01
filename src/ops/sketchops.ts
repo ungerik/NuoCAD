@@ -30,7 +30,8 @@ import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { meeting } from "../sketch/constraint-error.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
@@ -1976,14 +1977,14 @@ function endedBy(m: SketchModel, q: string, other: string | null): string | null
 }
 
 /** Whether `k` already holds through the sketch's own driving constraints (upstream already_held): the same coincidence
- *  either way round, or a point on a curve that is one of the curve's ends or tied to one. */
+ *  either way round, or a point on a curve that is one of the curve's ends, a point it is drawn through, or tied to one. */
 function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
   const joined = (p: string, q: string) => p === q || m.constraints.some((c) => !c.driven && c.kind.kind === "coincident" && ((c.kind.a === p && c.kind.b === q) || (c.kind.a === q && c.kind.b === p)));
   if (k.kind === "coincident") return joined(k.a, k.b);
   if (k.kind === "point_on_curve") {
     const c = curveById(m, k.curve);
-    const ends = curveEnds(c) ?? [];
-    return ends.some((e) => joined(k.point, e)) || m.constraints.some((x) => !x.driven && x.kind.kind === "point_on_curve" && x.kind.point === k.point && x.kind.curve === k.curve);
+    const on = [...(curveEnds(c) ?? []), ...ownPoints(c)];
+    return on.some((e) => joined(k.point, e)) || m.constraints.some((x) => !x.driven && x.kind.kind === "point_on_curve" && x.kind.point === k.point && x.kind.curve === k.curve);
   }
   return false;
 }
@@ -2019,6 +2020,11 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   const joint = touch === null || alreadyHeld(m, touch);
   if (touch && !joint) addConstraint(m, touch);
   const tangent = addConstraint(m, { kind: "tangent", a, b });
+  // A Tangent names no place: of two places where the curves meet the solver takes the first. Only splines and ellipses can
+  // be tangent to another curve in both.
+  const at = (pa ?? pb)!, met = [a, b].some((c) => ["spline", "ellipse"].includes(curveById(m, c).type)) ? meeting(m, curveById(m, a), curveById(m, b)) : null;
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  if (met && root(met.a) !== root(at) && root(met.b) !== root(at)) throw new RangeError(`${a} and ${b} meet at ${met.a} too, and a Tangent holds them there, not at ${at}: for both ends, draw a short line from ${at} and make each curve tangent to it`);
   const end = pa !== null && pb === null ? { q: pa, own: a, other: b } : pb !== null && pa === null ? { q: pb, own: b, other: a } : null;
   const own = end ? curveById(m, end.own) : null;
   if (end && !joint && own?.type === "line") {

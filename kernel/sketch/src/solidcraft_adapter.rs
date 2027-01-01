@@ -123,6 +123,7 @@ impl<'a> SolidcraftSketch<'a> {
         for i in 0..sketch.constraints.len() {
             out.constrain(i)?;
         }
+        out.hold_ends_on_own_points()?;
         out.pin_copies();
         Ok(out)
     }
@@ -412,6 +413,36 @@ impl<'a> SolidcraftSketch<'a> {
         Ok(())
     }
 
+    /// Names the end of a curve as held on the curve it is tangent to where it is one of that curve's own points: a fit point
+    /// between a spline's ends, or the end of an ellipse's major axis. Upstream holds a tangent at an end that a constraint puts
+    /// on the other curve, and looks at no such points.
+    fn hold_ends_on_own_points(&mut self) -> Result<(), Fault> {
+        for n in 0..self.sketch.constraints.len() {
+            let (ConstraintKind::Tangent { a, b }, Behind::Own(i)) = (&self.sketch.constraints[n].kind, self.behind[n]) else { continue };
+            let (a, b) = (*a, *b);
+            if self.tangent_at_a_point(a, b) {
+                continue;
+            }
+            let end = |(ending, on): (usize, usize)| {
+                let (p, q) = self.sketch.curves[ending].kind.ends()?;
+                self.joined(&[p, q], &self.own_points(on)).map(|p| ConstraintKind::PointOnCurve { p, c: on })
+            };
+            if let Some(held) = [(a, b), (b, a)].into_iter().find_map(end) {
+                self.push(Behind::Helper(i), held)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The points that define curve `c` and lie on it away from any end.
+    fn own_points(&self, c: usize) -> Vec<usize> {
+        match &self.sketch.curves[c].kind {
+            CurveKind::Spline { pts, control: false, .. } => pts.clone(),
+            CurveKind::Ellipse { m, .. } => vec![*m],
+            _ => Vec::new(),
+        }
+    }
+
     /// The points of the copies an offset holds in place are constants of a solve; those of an offset the solve reads are
     /// not.
     fn pin_copies(&mut self) {
@@ -693,7 +724,9 @@ impl<'a> SolidcraftSketch<'a> {
                     .iter()
                     .filter_map(|k| if let ConstraintKind::PointOnCurve { p, c } = k.kind { (c == on).then_some(p) } else { None })
                     .collect();
+                // One of the spline's own points stays what the spline runs through.
                 if let Some(p) = self.joined(&held, &[s, e])
+                    && self.joined(&[p], &self.own_points(on)).is_none()
                     && !out.iter().any(|&(q, _)| q == p)
                 {
                     out.push((p, on));

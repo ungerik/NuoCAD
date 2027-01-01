@@ -221,6 +221,54 @@ describe("Tangent from a spline's end", () => {
   });
 });
 
+describe("Tangent at an end that two places could hold", () => {
+  const dir = (f: (t: number) => Vec2, t: number): Vec2 => {
+    const e = 1e-7, p = f(Math.max(0, t - e)), q = f(Math.min(1, t + e)), l = gap(p, q);
+    return [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+  };
+  const turn = (u: Vec2, v: Vec2) => Math.abs(u[0] * v[1] - u[1] * v[0]);
+  const twice = () => {
+    const ops = open();
+    must(ops.sketch.splineControlPoint({ points: [[0, 0], [5, 12], [25, 14], [30, 0]] }, meta(ops, "the upper one")));
+    const [s1] = view(ops).curves, c = s1 as Extract<SketchCurve, { type: "spline" }>;
+    must(ops.sketch.splineControlPoint({ points: [c.points[0]!, [4, -9], [22, -12], c.points.at(-1)!] }, meta(ops, "the lower one")));
+    return { ops, a: s1!.id, b: view(ops).curves[1]!.id, last: c.points.at(-1)! };
+  };
+
+  // Value: protects=the picked end is the one that is held; fails_when=two splines that share both ends are made tangent at the
+  // other end and the command reports success; why_new=a review of this branch showed it; no_claim=Curvature, which takes curves.
+  it("refuses the end that the solver would not take, and its hint works", () => {
+    const { ops, a, b, last } = twice();
+    expect(JSON.stringify(ops.sketch.constraintTangent({ a: `${a}.end`, b }, meta(ops, "at the far end")))).toContain(`and a Tangent holds them there, not at ${last}`);
+    expect(kinds(ops)).not.toContain("tangent");
+    must(ops.sketch.constraintTangent({ a: `${a}.start`, b }, meta(ops, "at the first end")));
+    expect(turn(dir(course(ops, a), 0), dir(course(ops, b), 0))).toBeLessThan(1e-5);
+    must(ops.sketch.line({ points: [last, [38, -6]], infer: false }, meta(ops, "a short line")));
+    const l = view(ops).curves.at(-1)!.id;
+    for (const s of [a, b]) must(ops.sketch.constraintTangent({ a: l, b: s }, meta(ops, "along the line")));
+    expect(turn(dir(course(ops, a), 1), dir(course(ops, b), 1))).toBeLessThan(1e-5);
+    expect(turn(dir(course(ops, a), 0), dir(course(ops, b), 0))).toBeLessThan(1e-5);
+  });
+
+  // Value: protects=a line that starts at an inner fit point or at an ellipse's major end runs along the curve there, picked by
+  // its end or whole; fails_when=the end is refused as "a point of" the curve, or the two touch elsewhere; why_new=the same review.
+  it.each([["a fit spline", true], ["a fit spline", false], ["an ellipse", true], ["an ellipse", false]] as const)("a line from a point of %s, its end picked: %s", (what, byEnd) => {
+    const ops = open();
+    if (what === "an ellipse") must(ops.sketch.ellipse({ center: [0, 0], major: [12, 3], minor_radius: 5, axes: false }, meta(ops, "an ellipse")));
+    else must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 8], [22, 12], [40, 0]] }, meta(ops, "a spline")));
+    const c = curve(ops, view(ops).curves[0]!.id), on = c.type === "ellipse" ? c.major : c.type === "spline" ? c.points[1]! : "";
+    must(ops.sketch.line({ points: [on, [20, 25]], infer: false }, meta(ops, "a line from it")));
+    const l = view(ops).curves.at(-1)!, free = view(ops).report.dof;
+    must(ops.sketch.constraintTangent({ a: byEnd ? `${l.id}.start` : l.id, b: c.id }, meta(ops, "along it")));
+    expect(kinds(ops)).toEqual(["coincident", "tangent"]);
+    expect(view(ops).report.dof).toBe(free - 1);
+    expect(view(ops).report.redundant).toEqual([]);
+    const g = course(ops, c.id), s = nearest(g, SAMPLES.map(g), at(ops, on)), f = course(ops, l.id);
+    expect(gap(g(s), at(ops, on))).toBeLessThan(1e-6);
+    expect(turn(dir(g, s), dir(f, 0.5))).toBeLessThan(1e-5);
+  });
+});
+
 /** The unit direction into the curve at an end, and its curvature vector there: exact for a cubic's first piece. */
 function bend(ops: DesignOps, id: string, last: boolean): { into: Vec2; bend: Vec2 } {
   const c = curve(ops, id);

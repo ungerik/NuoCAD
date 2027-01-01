@@ -10,8 +10,8 @@ import type { Vec2 } from "../kernel/types.js";
 import { refreshOffsets } from "./offset.js";
 import { patternImage } from "./pattern.js";
 import { nearestOnEllipse } from "./ellipse.js";
-import { endLeg, fitEndDirection, isApart, sharedEnd, splinePieces } from "./spline.js";
-import { centerOf, curveById, curveEnds, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
+import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, splinePieces } from "./spline.js";
+import { centerOf, coincidentGroups, curveById, curveEnds, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
 
 /**
  * How far a solved sketch may miss one of its own constraints, in mm: upstream's solver accepts a solution at this largest
@@ -83,13 +83,19 @@ function directionAt(m: SketchModel, c: SketchCurve, q: Vec2, end: string): Vec2
   return [-(q[1] - o[1]), q[0] - o[0]];
 }
 
-/** Where `a` and `b` meet at an end of one of them: an end of each in one coincident group, or an end of one held on the
- *  other by a driving Coincident. Null where they touch along their course. */
-function meeting(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string; q: Vec2 } | null {
+/** Where `a` and `b` meet at an end of one of them, which is where a Tangent holds them: an end of each in one coincident
+ *  group, an end of one held on the other by a driving Coincident, or an end that is one of the other's own points
+ *  (spline.ts ownPoints). The first one found counts, as in the solver. Null where they touch along their course. */
+export function meeting(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string; q: Vec2 } | null {
   const shared = sharedEnd(m, a, b);
   if (shared) return { ...shared, q: at(m, shared.a) };
   for (const [own, other] of [[a, b], [b, a]] as const) {
     for (const p of curveEnds(own) ?? []) if (m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === other.id)) return { a: p, b: p, q: at(m, p) };
+  }
+  const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
+  for (const [own, other] of [[a, b], [b, a]] as const) {
+    const on = ownPoints(other).map(root), p = curveEnds(own)?.find((e) => on.includes(root(e)));
+    if (p !== undefined) return { a: p, b: p, q: at(m, p) };
   }
   return null;
 }

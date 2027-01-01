@@ -82,6 +82,11 @@ export function sharedEnd(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: 
   return null;
 }
 
+/** The points that define curve `c` and lie on it: a fit point spline's, and the end of an ellipse's major axis. */
+export function ownPoints(c: SketchCurve): readonly string[] {
+  return c.type === "ellipse" ? [c.major] : c.type === "spline" && !c.control ? c.points : [];
+}
+
 /** Whether constraint `k` holds nothing as the sketch stands: a Smooth whose curves no longer share an end (their Coincident
  *  was deleted, or an edit moved it). It waits there rather than fail every later solve, and sketch.solve and its glyph
  *  say so (inactiveConstraints). A Tangent goes on holding: its curves then touch anywhere along them. */

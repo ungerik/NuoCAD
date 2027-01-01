@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## v0.23.0 (2027-01-01): constraints between splines, ellipses and other curves
+## Unreleased: constraints between splines, ellipses and other curves (2027-01-01)
 
 This is no port iteration, so it names no solidcraft commit: it offers more of what the sketch solver at solidcraft
 `ca999a7d` can hold. The same tools and commands as before take the curves below, in the app and for agents.
@@ -16,6 +16,7 @@ This is no port iteration, so it names no solidcraft commit: it offers more of w
 - **Tangent of any two curves but two lines,** wherever along them they touch: splines with lines, circles, arcs, ellipses and
   other splines, and ellipses with all of these. Before, a spline had to share its end with the other curve, and an ellipse took a
   line only. Pick the end point of a line, an arc or a spline to have it end on the other curve and run along it there.
+  Two curves that meet at both ends are held at the first of them; picking the other is refused and says what to do instead.
 - **Curvature (Smooth) for fit point splines and between splines,** and of a control point spline with an arc.
 - **Concentric with an ellipse:** its centre meets that of a circle, an arc or another ellipse, or a point.
 - **Inactive constraints are shown.** A Curvature whose curves no longer share an end holds nothing. Its glyph now has a dashed box

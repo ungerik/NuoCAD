@@ -609,7 +609,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     if (type(id) !== "line") throw new RangeError(`${what} ${id} must be a line`);
   };
   const round = (id: string, what: string) => {
-    if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be a circle or an arc`);
+    if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be ${k.kind === "concentric" ? "a circle, an arc or an ellipse" : "a circle or an arc"}`);
   };
   const refused = splineRefusal(m, k) ?? ellipseRefusal(m, k) ?? smoothRefusal(m, k);
   if (refused) throw new RangeError(refused);

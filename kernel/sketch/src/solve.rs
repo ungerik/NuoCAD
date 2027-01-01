@@ -154,14 +154,18 @@ fn at_solved(sketch: &Sketch, solved: &SolvedState) -> Sketch {
 
 /// Brings the curves that are tangent somewhere along them from where upstream has them to where they touch
 /// ([`SolidcraftSketch::touching`]), with `hold` in place. Where that does not solve, the touching points are kept in their
-/// places ([`by_keeping`]), and where that does not either, the solution stays as it is.
+/// places ([`by_keeping`]), and where that does not either, or turns a part over, the solution stays as it is.
 fn touch(of: &mut SolidcraftSketch, hold: &Hold) -> Result<(), Fault> {
     let Some(mut there) = of.touching(false)? else { return Ok(()) };
     let report = trace::stage("touch", || trace::solve("onto one another", || up::solve_with(&mut there, hold, None, Analysis::StatusOnly, None)));
     if report.keeps_orientation() && !there.curves.iter().any(|c| c.reversed) {
         of.take(&there);
     } else {
+        let solved = of.sketch.clone();
         trace::stage("touch", || by_keeping(of, hold))?;
+        if !up::side_flips_from_stored(&of.sketch, &solved).is_empty() {
+            of.sketch = solved;
+        }
     }
     Ok(())
 }
