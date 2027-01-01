@@ -11,6 +11,7 @@ import type { ToolContext, ToolMeta } from "./context.js";
 import { findLinkFile, readCoreLinks, type LinkEntry, type LinkFiles } from "./links.js";
 import type { DesignTarget } from "./tools.js";
 
+/** As src/ops/commands/otherDesigns.ts has it, which the tools may not import: they run without the engine. */
 export const EDIT_IN_PLACE = "component.edit_in_place";
 
 /** How a host writes a design file that is there (nodeDesignWriter in files.ts). */
@@ -84,6 +85,12 @@ export async function editDefinition(ctx: ToolContext, params: Record<string, un
   const said = r.value as unknown as { definition: { content_before: string; content: string; copy: string }; destination: { kind: string; file?: string } };
   const { definition: d, destination: to } = said;
   if (to.kind === "here") return r;
+  if (again) {
+    const links = await readCoreLinks(ctx);
+    if (!Array.isArray(links)) return { ok: false, error: links };
+    // Taken back since (also by the first send, which could not write the file), or edited on: the file is not this call's any more.
+    if (!links.some((l) => l.path === d.copy)) return { ok: false, error: badParams(EDIT_IN_PLACE, "/operationId", "a fresh operationId: the edit this one made was undone or changed since, and its file is left as it is", meta.operationId) };
+  }
   try {
     const copy = await ctx.request({ kind: "asset", name: d.copy });
     if (copy.kind !== "asset" || !copy.ok) throw new Error("the changed design could not be read back");
@@ -104,9 +111,9 @@ export async function editDefinition(ctx: ToolContext, params: Record<string, un
       ...(to.kind === "new_file" ? badParams(EDIT_IN_PLACE, "/params/path", "a file this server can write", params["path"]) : {}),
       code: e instanceof Changed ? "Conflict" : "Internal",
       what: `${EDIT_IN_PLACE}: ${to.file} was not written: ${errorText(e)}`,
-      recovery: back.ok ? (e instanceof Changed ? "nothing was changed here: bring the file's changes in (component.update_links), look at them, and send the edit again with a fresh operationId" : 'nothing was changed here: send the edit again with a fresh operationId, or with destination "here" or "new_file"') : "this design has the change and its file does not: undo it here (edit.undo), then send the edit again",
+      recovery: back.ok ? (e instanceof Changed ? "the change was taken back here (edit.redo would bring it back in this design alone): bring the file's changes in (component.update_links), look at them, and send the edit again with a fresh operationId" : 'the change was taken back here (edit.redo would bring it back in this design alone): send the edit again with a fresh operationId, or with destination "here" or "new_file"') : "this design has the change and its file does not: undo it here (edit.undo), then send the edit again",
       sideEffects: back.ok ? "none" : "unknown",
-      context: { id: EDIT_IN_PLACE, pointer: to.kind === "new_file" ? "/params/path" : "/params/destination", file: to.file },
+      context: { id: EDIT_IN_PLACE, pointer: to.kind === "new_file" ? "/params/path" : "/params/destination", file: to.file, ...(back.ok ? { revision: back.value.revision } : {}) },
     };
     return { ok: false, error };
   }

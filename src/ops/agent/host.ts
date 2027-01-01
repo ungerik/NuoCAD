@@ -40,12 +40,12 @@ export interface AgentHost {
   readonly linkUpdate: (id: string, updates: readonly { readonly step: string; readonly path: string; readonly link?: LinkRecord | null }[], meta: Meta) => Result<OpResult>;
   /** Puts a design asset in as a component of `parent` with its own steps, in the unit at hand. */
   readonly bringIn: (asset: string, o: { readonly name: string; readonly parent: string; readonly transform: Mat34; readonly structure: boolean }, next: (intent?: string) => Meta) => Result<Brought>;
-  /** Puts files of another design in, by their asset names; the call that is given back lets those go that were new. */
-  readonly addFiles: (files: Readonly<Record<string, Uint8Array>>) => () => void;
+  /** Puts files of another design in, by their asset names. As with every file a call puts in, they go again when it is refused. */
+  readonly addFiles: (files: Readonly<Record<string, Uint8Array>>) => void;
   /** Lands entries as they are, in the unit at hand (DesignOps.landEntries). */
   readonly landEntries: (entries: readonly Entry[]) => Result<void>;
-  /** Moves the history's head to the entry `to` (-1: the empty design). */
-  readonly moveHead: (to: number, meta: Meta) => Result<OpResult>;
+  /** Has the design stand as at the entry `to` (-1: empty), as a change that an undo takes back. */
+  readonly goBack: (to: number, meta: Meta) => Result<OpResult>;
   /** One change of several entries: undone together, and nothing of it stays where `run` refuses. In a preview too. */
   readonly unit: (meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>) => Result<OpResult>;
   readonly execute: (id: string, params: Record<string, unknown>, meta: Meta) => Result<OpResult>;
@@ -99,14 +99,6 @@ export interface OtherDesign {
   readonly part: (id: string, component: string, pointer: string, key: unknown) => Result<{ readonly bytes: Uint8Array; readonly notices: readonly string[]; readonly structure: boolean }>;
   /** The file with its history as it is now, all else it held kept but saved results. */
   readonly bytes: () => Uint8Array;
-}
-
-/** A change tried on a copy of the design. */
-export interface Tried {
-  readonly before: Side;
-  readonly after: Side;
-  /** What the change answered on the copy, or why it was refused there. */
-  readonly result: Result<OpResult>;
 }
 
 /** What edit.try runs: as the tools `execute`, `batch`, `amend`, `retract` and `resolve` take it. */

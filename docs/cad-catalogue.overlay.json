@@ -2920,9 +2920,17 @@
             "additionalProperties": false,
             "properties": {
               "volume_mm3": {
-                "type": "number",
-                "x-kind": "number",
-                "description": "null for a surface body"
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "null for a surface body"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
               },
               "area_mm2": {
                 "type": "number",
@@ -24053,6 +24061,11 @@
                         }
                       ],
                       "description": "mm along the outward normal of `from`; negative: into the material"
+                    },
+                    "past_edges": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "true: where `from` ends, the surface it lies on goes on, as round the outer side of a wall; default false: a place of the face found past the edges of `from` disproves it"
                     }
                   },
                   "required": [
@@ -24263,7 +24276,7 @@
                     "offset"
                   ],
                   "x-kind": "one-of",
-                  "description": "blend_radius: every line across the blend is an arc of that radius, and lies on a ball of it; seam_gap: the two faces close; seam_tangency: they run smoothly on; offset: every point lies that far from the other face"
+                  "description": "blend_radius: every line across the blend is an arc of that radius, and lies on a ball of it; seam_gap: the two faces close; seam_tangency: they run smoothly on; offset: every point lies that far from the surface the other face lies on, which goes on past that face's edges; for an offset the call asks for, `facing` says whether it lies over the face itself"
                 },
                 "faces": {
                   "type": "array",
@@ -24408,6 +24421,28 @@
                   ],
                   "x-kind": "one-of",
                   "description": "closed_form: by comparing the formulas of two surfaces; bounds: interval bounds of the exact surfaces over the whole seam or face; samples: at places"
+                },
+                "facing": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "looked": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "places of the face looked at"
+                    },
+                    "past_edges": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "those not over the other face, but past its edges"
+                    }
+                  },
+                  "required": [
+                    "looked",
+                    "past_edges"
+                  ],
+                  "x-kind": "object",
+                  "description": "of an offset the call asks for: samples, so none past the edges is no proof that none is"
                 },
                 "off_at_least": {
                   "type": "number",
@@ -95352,7 +95387,7 @@
               "keep_failing"
             ],
             "x-kind": "one-of",
-            "description": "what becomes of features that fail without them. \"refuse\" (default): nothing is deleted, and the refusal holds the whole impact; \"delete\": they go too, one after the other until nothing fails; \"keep_failing\": they stay, unbuilt, for an amend or resolve"
+            "description": "what becomes of features that fail without them, and of suppressed or failing ones that name them. \"refuse\" (default): nothing is deleted, and the refusal holds the whole impact; \"delete\": they go too, one after the other until nothing fails; \"keep_failing\": they stay, unbuilt, for an amend or resolve"
           }
         },
         "required": [
@@ -95500,6 +95535,46 @@
             },
             "x-kind": "array",
             "description": "features that used something deleted and are built all the same: look at whether that is meant"
+          },
+          "unbuilt": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "used": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "what it uses that is gone"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "suppressed, or why it failed before"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "used",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with \"keep_failing\": features that were not built before either and use something deleted, so they can't be built again as they are"
           },
           "impact": {
             "type": "object",
@@ -96235,6 +96310,7 @@
           "also_deleted",
           "also_deleted_steps",
           "survivors",
+          "unbuilt",
           "impact"
         ],
         "x-kind": "object"

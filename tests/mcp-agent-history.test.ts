@@ -72,6 +72,51 @@ describe("history commands through the MCP server", () => {
     expect(missing["error"].context.pointer).toBe("/params/steps/1/params/path");
   });
 
+  it("applies a trial to the design it was tried on alone, and to files that still say what they said", async () => {
+    const dir = folder(), part = await server(dir), s = await server(dir);
+    await part.run(...box("Original", 40));
+    await part.save({ path: "bar.nuocad" });
+    await s.run(...box("Mine", 10));
+    const deletes = (await s.read("edit.try", { id: "timeline.delete", params: { features: ["Mine"] } }))["apply"];
+    const reverts = (await s.read("edit.try", { id: "file.revert_saved", params: { design: "bar.nuocad" } }))["apply"];
+    const inBatch = (await s.read("edit.try", { steps: [{ id: "file.revert_saved", params: { design: "bar.nuocad" } }] }))["apply"];
+    expect(inBatch.arguments).toMatchObject({ steps: [{ params: { design: "bar.nuocad" } }], expected_files: [expect.stringMatching(/^assets\/[0-9a-f]{64}\./)] });
+
+    // The file is another design by now, at the same revision.
+    const was = fs.readFileSync(path.join(dir, "bar.nuocad")), other = await server(dir);
+    await other.run(...box("Different", 20));
+    await other.save({ path: "other.nuocad" });
+    fs.copyFileSync(path.join(dir, "other.nuocad"), path.join(dir, "bar.nuocad"));
+    for (const { tool, arguments: args } of [reverts, inBatch]) expect((await s.change(tool, args))["error"]).toMatchObject({ code: "Conflict", sideEffects: "none", context: { pointer: "/expected_files" } });
+    expect(await s.bodies()).toEqual(["Mine"]);
+    expect(Object.keys((await s.assets()) as object)).toEqual([]);
+    fs.writeFileSync(path.join(dir, "bar.nuocad"), was);
+    expect((await s.change(inBatch.tool, inBatch.arguments))["error"]).toBeUndefined();
+    expect(await s.bodies()).toEqual(["Original"]);
+    expect(Object.keys((await s.assets()) as object)).toEqual([]);
+
+    // Another design is open, at the revision of the trial.
+    const t = await server(dir);
+    await t.run(...box("Mine", 30));
+    await t.save({ path: "third.nuocad" });
+    await s.call("file", { id: "doc.open", params: { path: "third.nuocad" } });
+    expect((await s.state())["revision"]).toBe(deletes.arguments.expected_revision);
+    expect((await s.change(deletes.tool, deletes.arguments))["error"]).toMatchObject({ code: "Conflict", context: { pointer: "/expected_document" } });
+    expect(await s.bodies()).toEqual(["Mine"]);
+  });
+
+  it("goes back to the design's own file in a batch as alone", async () => {
+    const s = await server(folder());
+    await s.run(...box("Bar", 40));
+    await s.save({ path: "bar.nuocad" });
+    await s.run("solid.box", { corner: [0, 20, 0], length: 1, width: 1, height: 1, name: "Two" });
+    const r = await s.change("batch", { steps: [{ id: "file.revert_saved" }, { id: "solid.box", params: { corner: [0, 40, 0], length: 1, width: 1, height: 1, name: "Three" } }] });
+    expect(r["error"]).toBeUndefined();
+    expect(await s.bodies()).toEqual(["Bar", "Three"]);
+    await s.run("edit.undo", {});
+    expect(await s.bodies()).toEqual(["Bar", "Two"]);
+  });
+
   it("keeps to the commands this server serves inside a trial too", async () => {
     const s = await server(folder(), { commands: ["solid.box", "edit.try", "timeline.roll_to"] });
     await s.run(...box("Bar", 40));

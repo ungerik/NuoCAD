@@ -169,6 +169,34 @@ describe("component.edit_in_place over files", () => {
     expect(await whole.height("Bar")).toBe(8);
   });
 
+  it("never writes the file of an edit that is not in the design any more", async () => {
+    let broken = true;
+    const { whole, file, edit } = await pair({ write: () => { if (broken) throw new Error("the disk is full"); } }), old = fs.readFileSync(file);
+    const call = { id: "component.edit_in_place", params: edit(8), operationId: "once", expected_revision: (await whole.call("get_state", {}))["revision"] };
+    const failed = (await whole.change("execute", call))["error"];
+    expect(failed).toMatchObject({ code: "Internal", sideEffects: "none", recovery: expect.stringContaining("edit.redo") });
+    expect(failed.context.revision).toBe((await whole.call("get_state", {}))["revision"]);
+    broken = false;
+    expect((await whole.change("execute", call))["error"]).toMatchObject({ code: "BadParams", context: { pointer: "/operationId" } });
+    expect(fs.readFileSync(file).equals(old)).toBe(true);
+    expect(await whole.height("Bar")).toBe(5);
+    expect((await whole.change("execute", { ...call, operationId: "twice", expected_revision: failed.context.revision }))["error"]).toBeUndefined();
+    expect(contentOf(file)).toBe((await whole.links())[0]!["content"]);
+  });
+
+  it("lets one writer replace a file at a time, and takes over a lock that was left behind", async () => {
+    const { dir, file, edit, whole } = await pair(), lock = path.join(dir, ".bar.nuocad.lock"), old = fs.readFileSync(file);
+    fs.writeFileSync(lock, "another");
+    const e = (await whole.change("execute", { id: "component.edit_in_place", params: edit(8) }))["error"];
+    expect(e).toMatchObject({ code: "Internal", what: expect.stringContaining("another program is writing it"), sideEffects: "none" });
+    expect(fs.readFileSync(file).equals(old)).toBe(true);
+    expect(fs.readFileSync(lock, "utf8")).toBe("another");
+    const long = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, long, long);
+    await whole.run("component.edit_in_place", edit(8));
+    expect(fs.readdirSync(dir).sort()).toEqual(["bar.nuocad", "whole.nuocad"]);
+  });
+
   it("writes a new file and links it, and is no part of a batch", async () => {
     const { whole, file, content, edit, dir } = await pair();
     const taken = await whole.change("execute", { id: "component.edit_in_place", params: edit(8, { destination: "new_file", path: "bar.nuocad" }) });
@@ -255,6 +283,25 @@ describe("inspect.where_used", () => {
     const after = await whole.read("inspect.where_used", { path: "bar.nuocad", earlier: true });
     expect(of(wholeFile, after)).toBeUndefined();
     expect(after["formerly"].map((f: P) => f["path"])).toEqual([wholeFile]);
+  });
+
+  it("finds a use whose component was put under one made after it, and dates the end of one by its component's deletion", async () => {
+    const { whole, file, dir } = await pair();
+    const late = (await whole.run("component.create", { name: "Late" }))["feature"] as string;
+    const at = ((await whole.read("inspect.where_used", { path: "bar.nuocad" }))["parents"] as P[])[0]!["uses"][0].placements[0].path as string[];
+    await whole.run("occurrence.reparent", { occurrence: at[0], parent: late });
+    await whole.file("file.save");
+    const r = await whole.read("inspect.where_used", { path: "bar.nuocad" });
+    expect(r["parents"][0].uses).toEqual([expect.objectContaining({ file, name: "Bar" })]);
+    expect(r["parents"][0].uses[0].placements.map((p: P) => p["path"].length).sort()).toEqual([1, 2]);
+    // The component goes, and the design goes on.
+    const gone = (await whole.run("component.delete", { component: "Bar" }))["revision"] as number;
+    await whole.run("solid.box", { corner: [0, 0, 0], length: 1, width: 1, height: 1, name: "Dot" });
+    await whole.run("component.rename", { component: late, name: "Later" });
+    await whole.file("file.save");
+    const after = await whole.read("inspect.where_used", { path: "bar.nuocad", earlier: true });
+    expect(after["parents"]).toEqual([]);
+    expect(after["formerly"]).toMatchObject([{ path: path.join(dir, "whole.nuocad"), earlier: [{ to_revision: gone }] }]);
   });
 
   it("finds a design that was moved by its history, and says what it could not look at", async () => {

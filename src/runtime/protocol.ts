@@ -48,6 +48,9 @@ export interface Mutation {
   /** The document that revision is of (Snapshot.document): another one opened by another client can stand at the same
    *  revision, and a write meant for the one before is a Conflict too. */
   readonly document?: number;
+  /** The same by the design's identity (document.revision's `document_id`), for a caller that gets no snapshots: a change tried
+   *  on one design (edit.try) lands in no other that came to stand at the same revision. */
+  readonly designId?: string;
   /** The caller's id for this mutation, so a retry after a lost answer is answered with the committed result; the runtime
    *  mints one when absent (the UI's). */
   readonly operationId?: string;

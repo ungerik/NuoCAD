@@ -72,7 +72,14 @@ export type Entry =
        *  import's file asks again. */ readonly sources?: readonly unknown[];
        /** `moved`: the matching of a changed linked file (component.apply_link_update) rebound the reference to a face it
         *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved" } & EntryMeta)
-  | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
+  /** The head moved to the entry `to`: an undo or a redo, or back to a checkpoint. With `from`, where the head was, the move is
+   *  a change of its own (file.revert_saved): the head stays on this entry, which stands on `to`, and an undo goes back to `from`. */
+  | ({ readonly kind: "head"; readonly to: number; readonly from?: number } & EntryMeta);
+
+/** The command whose entry is a head move that is a change of its own (`from`). */
+export const REVERT_COMMAND = "file.revert_saved";
+/** Where a head move that is a change of its own came from; undefined for every other entry. */
+export const revertedFrom = (e: Entry): number | undefined => (e.kind === "head" ? e.from : undefined);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
 export type RequirementCheck = "clearance" | "no_overlap";
@@ -337,20 +344,23 @@ export class DocumentLog {
     return this.byOperation.get(operationId);
   }
 
-  /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. A `head` entry's target
+  /** Appends any entry; a `head` entry moves the head, every other entry (also one with `from`) becomes the new head. A `head` entry's target
    *  is an earlier entry or -1 (the empty design): anything else would make `path()` loop or read past the log. */
   append(entry: Entry): LogEntry {
     const index = this.entries.length;
     if (entry.kind === "head" && !(Number.isInteger(entry.to) && entry.to >= -1 && entry.to < index)) {
       throw new RangeError(`a head entry at index ${index} moves to ${String(entry.to)}: it must be an earlier entry or -1`);
     }
-    const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
+    const from = revertedFrom(entry);
+    if (from !== undefined && from !== this._head) throw new RangeError(`a head entry at index ${index} says the head was at ${String(from)}, and it is at ${this._head}`);
+    const moves = entry.kind === "head" && from === undefined;
+    const record: LogEntry = { index, parent: entry.kind === "head" && !moves ? entry.to : this._head, revision: this._revision + 1, entry };
     this.entries.push(record);
     this.byOperation.set(entry.operationId, record);
     // A change of several entries is found by its own operationId too (each entry has one of its own): its last entry.
     if (entry.unit !== undefined) this.byOperation.set(entry.unit, record);
     this._revision = record.revision;
-    if (entry.kind !== "head") this.undone = [];
+    if (!moves) this.undone = [];
     // A move back along the head's own path is an undo, also where an earlier one came from there (after a checkpoint beside
     // it was gone back to). A move to where an undo came from is a redo, of that undo and those after it. Another move
     // forward, to an entry that builds on the head (a checkpoint's), leaves nothing behind, so as after an edit there is
@@ -362,7 +372,7 @@ export class DocumentLog {
     else if (this.undone.includes(entry.to)) this.undone.length = this.undone.lastIndexOf(entry.to);
     else if (this.buildsOn(entry.to, this._head)) this.undone = [];
     else this.undone.push(this._head);
-    this._head = entry.kind === "head" ? entry.to : index;
+    this._head = moves ? entry.to : index;
     return record;
   }
 
@@ -409,18 +419,19 @@ export class DocumentLog {
     return out.reverse();
   }
 
-  /** The op entry index before the one at the current head, for undo (`head` entry target): before the whole unit when
-   *  the head's entry is part of one. */
+  /** The change that the entry at `index` is the last of: its first entry (of the whole unit when it is part of one, whose
+   *  entries follow each other in the log), and where the head was before it. */
+  changeAt(index: number): { readonly first: number; readonly before: number } {
+    const unit = this.entries[index]!.entry.unit;
+    let first = index;
+    while (unit !== undefined && first > 0 && this.entries[first - 1]!.entry.unit === unit) first--;
+    const e = this.entries[first]!;
+    return { first, before: revertedFrom(e.entry) ?? e.parent };
+  }
+
+  /** Where the head was before the change it is on, for undo (`head` entry target). */
   previousOnPath(): number {
-    if (this._head < 0) return -1;
-    const unit = this.entries[this._head]!.entry.unit;
-    let p = this.entries[this._head]!.parent;
-    let first = this._head;
-    while (unit !== undefined && p >= 0 && this.entries[p]!.entry.unit === unit) (first = p), (p = this.entries[p]!.parent);
-    // A change that set the design aside before it built another (file.revert_saved) began by moving the head: one undo
-    // goes back to where it was.
-    const before = unit === undefined ? undefined : this.entries[first - 1];
-    return before?.entry.kind === "head" && before.entry.unit === unit ? before.parent : p;
+    return this._head < 0 ? -1 : this.changeAt(this._head).before;
   }
 
   /** Where the log stands now. */

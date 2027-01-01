@@ -276,6 +276,20 @@ describe("saved views", () => {
     expect(now()).toMatchObject({ status: "stale", targets: [{ status: "missing" }] });
   });
 
+  it("say that a target changed though its area, its volume and its edges' number stay", () => {
+    const ops = fresh(), block = run(ops, "solid.box", { center: [0, 0, 0], length: 10, width: 10, height: 10, name: "Block" }).feature, top = faceTo(ops, "Block", [0, 0, 1]);
+    const at = { eye: [0, 0, 100], target: [0, 0, 5] };
+    for (const [name, target] of [["Lid", top], ["Body", { body: "Block" }]] as const) run(ops, "view.save", { name, camera: { ...at, up: [0, 1, 0] }, targets: [target] });
+    const now = () => read(ops, "view.list", {}).views.map((v: any) => v.targets[0].status);
+    expect(now()).toEqual(["same", "same"]);
+    must(ops.amend(block, { length: 20, width: 5 }, meta(ops, "another shape of the same area")));
+    expect(now()).toEqual(["changed", "changed"]);
+    must(ops.amend(block, { length: 10, width: 10, center: [3, 4, 5] }, meta(ops, "elsewhere")));
+    expect(now()).toEqual(["moved", "moved"]);
+    run(ops, "view.delete", { name: " Lid " });
+    expect(read(ops, "view.list", {}).views.map((v: any) => v.name)).toEqual(["Body"]);
+  });
+
   it("keep to an edge that later features left standing, and say when one cut it in two or away", () => {
     const ops = fresh(), block = run(ops, "solid.box", { corner: [0, 0, 0], length: 40, width: 20, height: 10, name: "Block" }).feature;
     const edge = { step: block, role: "+y|+z" };

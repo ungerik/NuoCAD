@@ -57,12 +57,21 @@ function treeOf(folded: Folded): { readonly names: ReadonlyMap<string, string>; 
   const components = new Map<string, { name: string; parent: string }>(), occurrences = new Map<string, OccurrenceState>();
   const gone = (id: string) => folded.retracted.has(id) && !folded.suppressed?.has(id);
   const place = (id: string, component: string, parent: string) => occurrences.set(id, { id, component, parent, transform: IDENTITY_MAT, grounded: false, number: nextOccurrenceNumber(occurrences, component) });
-  for (const s of folded.steps) {
+  // A component can have been given a parent made after it (occurrence.reparent): it waits for that, as the replay has it.
+  const waiting = new Map<string, Folded["steps"][number][]>(), steps = [...folded.steps].reverse();
+  for (let s = steps.pop(); s; s = steps.pop()) {
     if (gone(s.stepId)) continue;
     const p = s.params, parent = typeof p["parent"] === "string" ? p["parent"] : (s.component ?? ROOT_COMPONENT), there = (c: string) => c === ROOT_COMPONENT || components.has(c);
+    const missing = s.command === "component.create" ? [parent].find((c) => !there(c)) : s.command === "occurrence.copy" ? [p["component"], parent].find((c): c is string => typeof c === "string" && !there(c)) : undefined;
+    if (missing !== undefined) {
+      waiting.set(missing, [...(waiting.get(missing) ?? []), s]);
+      continue;
+    }
     if (s.command === "component.create" && there(parent)) {
       components.set(s.stepId, { name: typeof p["name"] === "string" && p["name"].trim() ? p["name"].trim() : s.stepId, parent });
       place(s.stepId, s.stepId, parent);
+      steps.push(...(waiting.get(s.stepId) ?? []).reverse());
+      waiting.delete(s.stepId);
     } else if (s.command === "component.rename" && typeof p["component"] === "string" && typeof p["name"] === "string") {
       const c = components.get(p["component"]);
       if (c) c.name = p["name"].trim();
@@ -134,8 +143,18 @@ export function designUses(log: string, earlier = false): { readonly uses: Desig
         else end(e.stepId, revision), open.set(e.stepId, { params, from: revision });
       } else if (e.kind === "retract" && open.has(e.stepId)) end(e.stepId, revision), open.delete(e.stepId);
     }
-    const now = new Set(uses.map((u) => u.step));
-    for (const step of [...open.keys()]) end(step, now.has(step) ? null : path.at(-1)!.revision);
+    const now = new Set(uses.map((u) => u.step)), over = new Map([...open.keys()].filter((s) => !now.has(s)).map((s) => [s, path.at(-1)!.revision]));
+    // One that is used no more without having been taken out went with its component: where the last entry that can do that
+    // left it, looked for from the end.
+    const places = new Set(path.flatMap(({ entry: e }) => (e.kind === "op" && (e.command === INSERT_DESIGN || e.command.startsWith("component.") || e.command.startsWith("occurrence.")) ? [e.stepId] : [])));
+    const left = new Set(over.keys());
+    for (let k = path.length - 1; k >= 0 && left.size; k--) {
+      const { entry: e, revision } = path[k]!;
+      if (e.kind === "op" ? e.command !== "component.delete" : e.kind === "amend" || e.kind === "retract" ? !places.has(e.stepId) : false) continue;
+      const was = foldPath(path.slice(0, k)), held = treeOf(was).names;
+      for (const s of was.steps) if (left.has(s.stepId) && typeof s.decided?.["component"] === "string" && held.has(s.decided["component"])) over.set(s.stepId, revision), left.delete(s.stepId);
+    }
+    for (const step of [...open.keys()]) end(step, over.get(step) ?? null);
     copies.sort((a, b) => a.from - b.from);
   }
   return { uses, earlier: copies };

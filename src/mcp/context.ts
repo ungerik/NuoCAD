@@ -35,6 +35,8 @@ export interface ToolMeta {
   readonly intent: string;
   readonly expectedRevision: number;
   readonly operationId: string;
+  /** The design it was decided on (Mutation.designId). */
+  readonly designId?: string;
   /** How long it may take, in ms (Mutation.limitMs). */
   readonly limitMs?: number;
 }
@@ -114,7 +116,7 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
     for (const listen of listeners) listen(p);
   });
   const mutate = async (call: OpCall, meta: ToolMeta): Promise<Result<OpResult>> => {
-    const r = await endpoint.request({ kind: "apply", mutation: { call, intent: meta.intent, expectedRevision: meta.expectedRevision, operationId: meta.operationId, ...(meta.limitMs !== undefined ? { limitMs: meta.limitMs } : {}) } });
+    const r = await endpoint.request({ kind: "apply", mutation: { call, intent: meta.intent, expectedRevision: meta.expectedRevision, operationId: meta.operationId, ...(meta.designId !== undefined ? { designId: meta.designId } : {}), ...(meta.limitMs !== undefined ? { limitMs: meta.limitMs } : {}) } });
     if (r.kind !== "applied") return { ok: false, error: failed(r) };
     seen(r.revision);
     return r.ok ? { ok: true, value: r.result } : { ok: false, error: r.error };

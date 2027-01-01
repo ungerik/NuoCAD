@@ -100,10 +100,10 @@ export function saveView(h: AgentHost, p: SaveParams, meta: Meta): Result<OpResu
 }
 
 export function deleteView(h: AgentHost, p: { readonly name: string }, meta: Meta): Result<OpResult> {
-  const names = [...(h.now().folded.views?.keys() ?? [])];
-  if (!names.includes(p.name)) return fail(withContext(badParams(VIEW_DELETE_COMMAND, "/name", `a saved view (${names.map((n) => JSON.stringify(n)).join(", ") || "there is none"})`, p.name), { candidates: names }));
-  const r = h.appendOp(VIEW_DELETE_COMMAND, { name: p.name }, meta, h.mintStep(), ROOT_COMPONENT);
-  return r.ok ? ok({ ...r.value, deleted: p.name, left: names.filter((n) => n !== p.name) } as unknown as OpResult) : r;
+  const names = [...(h.now().folded.views?.keys() ?? [])], name = p.name.trim();
+  if (!names.includes(name)) return fail(withContext(badParams(VIEW_DELETE_COMMAND, "/name", `a saved view (${names.map((n) => JSON.stringify(n)).join(", ") || "there is none"})`, p.name), { candidates: names }));
+  const r = h.appendOp(VIEW_DELETE_COMMAND, { name }, meta, h.mintStep(), ROOT_COMPONENT);
+  return r.ok ? ok({ ...r.value, deleted: name, left: names.filter((n) => n !== name) } as unknown as OpResult) : r;
 }
 
 export type TargetStatus = "same" | "moved" | "changed" | "missing";

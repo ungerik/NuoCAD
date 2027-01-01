@@ -18,10 +18,10 @@ const key = (what: string) => text(MAX_ID_CHARS, what);
 const placement = (what: string) => union([text(200), array(text(200), { max: MAX_PLACEMENT_DEPTH })], "an occurrence's id or name (\"Bracket:2\"), or its path of ids from the design down", what);
 const matrix = array(number(), { min: 12, max: 12 }, "a row-major 3×4, a rotation and a translation in mm");
 
-const EDIT = "component.edit_in_place";
+export const EDIT_IN_PLACE = "component.edit_in_place";
 const intent = optional(text(2000, "why, for the linked design's own history; default the edit's"));
 export const componentEditInPlace = defineCommand({
-  id: EDIT,
+  id: EDIT_IN_PLACE,
   effects: "mutating",
   runs: "others",
   summary: "Changes the design a component is linked to, from here: runs steps in it, updates every placement here, and then writes its file, unless the file, this copy or something built on it says no.",
@@ -63,8 +63,8 @@ export const componentEditInPlace = defineCommand({
   supported: ["edit.try, which shows all of it before: the impact in the linked design and here, every placement, and the file that would be written", "commands, amends and retracts mixed", "a component inside the linked design, when the link keeps its components", "a link that gives the design's parameters values: the edit is made in the design as saved, and shown here with them", "one undo here; the file keeps the change"],
   rejected: ["an edit made for another copy or another file than there is (Conflict)", "a linked STEP file", "a design linked inside the linked one: open the design that links it, and edit it there", "steps that name files by path", "a batch, as it writes a file"],
   check: (p) => {
-    if (p.component === undefined && p.occurrence === undefined) return badParams(EDIT, "/component", "`component` or `occurrence`: which linked design", undefined);
-    if ((p.destination === "new_file") !== (p.path !== undefined)) return badParams(EDIT, "/path", p.path === undefined ? "the file to write, with destination \"new_file\"" : "absent unless destination is \"new_file\"", p.path);
+    if (p.component === undefined && p.occurrence === undefined) return badParams(EDIT_IN_PLACE, "/component", "`component` or `occurrence`: which linked design", undefined);
+    if ((p.destination === "new_file") !== (p.path !== undefined)) return badParams(EDIT_IN_PLACE, "/path", p.path === undefined ? "the file to write, with destination \"new_file\"" : "absent unless destination is \"new_file\"", p.path);
     return null;
   },
 });

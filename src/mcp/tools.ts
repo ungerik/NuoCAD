@@ -180,8 +180,13 @@ const LIMIT_PROPERTY = {
 const META_PROPERTIES = {
   intent: { type: "string", description: "Why: one line, kept in the design's history" },
   expected_revision: { type: "integer", minimum: 0, description: "The revision the call was decided on (from the last result or get_state); a stale one is refused as a Conflict" },
+  expected_document: { type: "string", description: "Optional: the design the call was decided on (the document_id of document.revision or edit.try). Another one that is open by now is refused as a Conflict, also at the same revision" },
   operationId: { type: "string", description: "Optional: an id for this call, so a retry after a lost answer returns the committed result instead of acting twice" },
   ...LIMIT_PROPERTY,
+} as const;
+/** For the calls that read files. */
+const FILES_PROPERTY = {
+  expected_files: { type: "array", items: { type: "string" }, description: "Optional: what the files the call names held when it was decided on, as edit.try's `apply` gives it. A file that says something else by now is refused as a Conflict" },
 } as const;
 
 /** Whether a server built with these options runs the command: inside the pick, and a file-io or external one only
@@ -192,6 +197,14 @@ export function commandServed(options: Pick<NuocadToolsOptions, "commands" | "fi
   return effects === "file-io" ? Object.hasOwn(options.files ?? {}, id) : effects === "external" ? Object.hasOwn(options.external ?? {}, id) : true;
 }
 
+/** What a call's files came to, collected command by command. */
+interface Loaded {
+  /** The assets put in for it, to let go again when it is refused. */
+  readonly added: string[];
+  readonly told: Told[];
+  readonly notes: string[];
+}
+
 /** The params of a call inside another, as it ran (its files put in as assets) and as it was given. */
 interface Told {
   readonly ran: Record<string, unknown>;
@@ -200,11 +213,14 @@ interface Told {
 
 /** A read's answer with the calls it repeats (edit.try's `apply`) as they were given: the assets their files were put in as
  *  are gone once it is told. Warnings about those files come with it. */
-function asGiven(r: Result<ReadAnswer>, loaded: { readonly told: readonly Told[]; readonly notes: readonly string[] }): Result<ReadAnswer> {
+function asGiven(r: Result<ReadAnswer>, loaded: Loaded): Result<ReadAnswer> {
   if (!r.ok || !isRecord(r.value.value) || !isRecord(r.value.value["apply"])) return r;
   const ran = new Map(loaded.told.map((t) => [JSON.stringify(t.ran), t.given]));
   const back = (v: unknown): unknown => (Array.isArray(v) ? v.map(back) : !isRecord(v) ? v : ran.get(JSON.stringify(v)) ?? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])));
-  return { ok: true, value: { ...r.value, value: { ...r.value.value, apply: back(r.value.value["apply"]), ...(loaded.notes.length ? { file_warnings: [...loaded.notes] } : {}) } } };
+  const apply = back(r.value.value["apply"]) as { tool?: unknown; arguments?: unknown };
+  // An asset is named by what it holds, so the names say whether the files still hold what was tried.
+  const held = loaded.added.length && isRecord(apply.arguments) ? { ...apply, arguments: { ...apply.arguments, expected_files: [...new Set(loaded.added)] } } : apply;
+  return { ok: true, value: { ...r.value, value: { ...r.value.value, apply: held, ...(loaded.notes.length ? { file_warnings: [...loaded.notes] } : {}) } } };
 }
 
 /** NuoCAD's default tools, picked and changed by `options`. Each runs in the context it is called with. */
@@ -258,10 +274,21 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     if (typeof intent !== "string" || !intent.trim()) return badParams(tool, "/intent", "a line saying why", intent);
     if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 0) return badParams(tool, "/expected_revision", "the revision of the last result or get_state", rev);
     if (op !== undefined && (typeof op !== "string" || !op)) return badParams(tool, "/operationId", "a non-empty string, or absent", op);
+    const design = args["expected_document"];
+    if (design !== undefined && (typeof design !== "string" || !design)) return badParams(tool, "/expected_document", "the document_id of document.revision or edit.try, or absent", design);
     const limit = limitOf(tool, args);
     if (!limit.ok) return limit.error;
-    const meta = { ...ctx.meta(intent, rev), ...limit.value };
+    const meta = { ...ctx.meta(intent, rev), ...limit.value, ...(typeof design === "string" ? { designId: design } : {}) };
     return typeof op === "string" ? { ...meta, operationId: op } : meta;
+  };
+  /** Why the files a call read (`added`) are not those it was decided on, or null. */
+  const otherFiles = (tool: string, args: Record<string, unknown>, added: readonly string[]): ErrorBase | null => {
+    const expected = args["expected_files"];
+    if (expected === undefined) return null;
+    if (!Array.isArray(expected) || !expected.every((n) => typeof n === "string")) return badParams(tool, "/expected_files", "the list edit.try's `apply` gives, or absent", expected);
+    const now = new Set(added);
+    if (now.size === new Set(expected).size && expected.every((n: string) => now.has(n))) return null;
+    return { code: "Conflict", what: `${tool}: a file the call names says something else than when the change was tried (\`expected_files\`)`, recovery: "try the change again (edit.try), look at what it does now, and send what that gives", sideEffects: "none", context: { pointer: "/expected_files", expected: [...expected], found: [...now] } };
   };
   const isError = (v: ToolMeta | ErrorBase): v is ErrorBase => "code" in v;
   // A Result, not params-or-error: the agent's params may have any keys, `code` and `recovery` among them.
@@ -425,33 +452,38 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     }
     return { ok: true, value: { params: out, added } };
   };
+  /** The params of one command with the files they name put in as assets, which `into` takes note of; `at`: where they stand in
+   *  the call. `amended`: the params of a step that is there, of that command. */
+  const withCommandFiles = async (ctx: ToolContext, into: Loaded, command: unknown, sent: unknown, at: string, amended?: { linked: boolean }): Promise<Result<Record<string, unknown> | undefined>> => {
+    // Without params a command may still look at the design's own file.
+    const given = sent ?? {};
+    if (typeof command !== "string" || !isRecord(given)) return { ok: true, value: sent as undefined };
+    if (command === EDIT_IN_PLACE) {
+      const r = await withDefinitionFiles(ctx, given, definitionFiles);
+      if (r.ok) into.told.push({ ran: r.value, given });
+      return r;
+    }
+    const key = STL_INPUT_COMMANDS.has(command) ? "input" : command === "inspect.compare_picture" ? "reference" : "path";
+    const withAsset = await withImageAsset(ctx, command, given, `${at}/${key}`, !amended, amended?.linked);
+    if (!withAsset.ok) return withAsset;
+    if (withAsset.value.added) into.added.push(withAsset.value.added);
+    into.notes.push(...(withAsset.value.notes ?? []));
+    const withDesigns = await withDesignFiles(ctx, command, withAsset.value.params, at);
+    if (!withDesigns.ok) return withDesigns;
+    into.added.push(...withDesigns.value.added);
+    if (withDesigns.value.params === given) return { ok: true, value: sent as Record<string, unknown> | undefined };
+    into.told.push({ ran: withDesigns.value.params, given });
+    return { ok: true, value: withDesigns.value.params };
+  };
   /** The params of a call with the files it names put in as assets (`added`), as the tool that runs it reads them: a
    *  command's own params, or those of the calls edit.try and timeline.roll_to hold. `told`: each of those calls' params as
    *  they run and as they were given, so that the answer repeats what was given (`asGiven`). */
-  const withFiles = async (ctx: ToolContext, id: string, params: Record<string, unknown>, pointer: string): Promise<Result<{ params: Record<string, unknown>; added: string[]; told: Told[]; notes: readonly string[] }>> => {
-    const added: string[] = [], told: Told[] = [], notes: string[] = [];
-    /** One command's params, `at` in the call. `amended`: the params of a step that is there, of that command. */
-    const one = async (command: unknown, given: unknown, at: string, amended?: { linked: boolean }): Promise<Result<Record<string, unknown> | undefined>> => {
-      if (typeof command !== "string" || !isRecord(given)) return { ok: true, value: given as undefined };
-      if (command === EDIT_IN_PLACE) {
-        const r = await withDefinitionFiles(ctx, given, definitionFiles);
-        if (r.ok) told.push({ ran: r.value, given });
-        return r;
-      }
-      const key = STL_INPUT_COMMANDS.has(command) ? "input" : command === "inspect.compare_picture" ? "reference" : "path";
-      const withAsset = await withImageAsset(ctx, command, given, `${at}/${key}`, !amended, amended?.linked);
-      if (!withAsset.ok) return withAsset;
-      if (withAsset.value.added) added.push(withAsset.value.added);
-      notes.push(...(withAsset.value.notes ?? []));
-      const withDesigns = await withDesignFiles(ctx, command, withAsset.value.params, at);
-      if (!withDesigns.ok) return withDesigns;
-      added.push(...withDesigns.value.added);
-      if (withDesigns.value.params !== given) told.push({ ran: withDesigns.value.params, given });
-      return { ok: true, value: withDesigns.value.params };
-    };
-    const done = async (r: Result<Record<string, unknown> | undefined>): Promise<Result<{ params: Record<string, unknown>; added: string[]; told: Told[]; notes: readonly string[] }>> => {
-      if (r.ok) return { ok: true, value: { params: r.value ?? params, added, told, notes } };
-      await dropAssets(ctx, added);
+  const withFiles = async (ctx: ToolContext, id: string, params: Record<string, unknown>, pointer: string): Promise<Result<{ params: Record<string, unknown> } & Loaded>> => {
+    const loaded: Loaded = { added: [], told: [], notes: [] };
+    const one = (command: unknown, given: unknown, at: string, amended?: { linked: boolean }) => withCommandFiles(ctx, loaded, command, given, at, amended);
+    const done = async (r: Result<Record<string, unknown> | undefined>): Promise<Result<{ params: Record<string, unknown> } & Loaded>> => {
+      if (r.ok) return { ok: true, value: { params: r.value ?? params, ...loaded } };
+      await dropAssets(ctx, loaded.added);
       return r;
     };
     /** A call held by another is one this server runs too. */
@@ -652,7 +684,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       description: (c) => `Run a command that changes the design: it lands in the history, undoable. Its params' schema: describe_command. Commands: ${ids(c, "mutating")}.`,
       inputSchema: {
         type: "object",
-        properties: { id: { type: "string", description: "A mutating command id" }, params: { type: "object", description: "The command's params" }, ...META_PROPERTIES },
+        properties: { id: { type: "string", description: "A mutating command id" }, params: { type: "object", description: "The command's params" }, ...META_PROPERTIES, ...FILES_PROPERTY },
         required: ["id", "intent", "expected_revision"],
         additionalProperties: false,
       },
@@ -668,6 +700,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (args["id"] === EXTRACT && options.designTarget && typeof params.value["path"] === "string") return extracted(ctx, params.value, meta, options.designTarget(params.value["path"]));
         const loaded = await withFiles(ctx, args["id"] as string, params.value, "/params");
         if (!loaded.ok) return refusal(loaded.error);
+        const moved = otherFiles(tool, args, loaded.value.added);
+        if (moved) {
+          await dropAssets(ctx, loaded.value.added);
+          return refusal(moved);
+        }
         if (args["id"] === EDIT_IN_PLACE) {
           const r = await editDefinition(ctx, loaded.value.params, meta, definitionFiles);
           return r.ok ? answer({ ...r.value, operationId: meta.operationId }) : refusal(r.error);
@@ -696,6 +733,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
             },
           },
           ...META_PROPERTIES,
+          ...FILES_PROPERTY,
         },
         required: ["steps", "intent", "expected_revision"],
         additionalProperties: false,
@@ -718,24 +756,19 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           if (step["id"] === EXTRACT && options.designTarget) return refuse({ ...badParams(tool, `/steps/${i}/id`, `a command that writes no file: call ${nameOf("execute")} with ${EXTRACT} by itself`, EXTRACT), context: { index: i, pointer: `/steps/${i}/id` } });
           if (writesDefinition(step["id"], step["params"])) return refuse({ ...badParams(tool, `/steps/${i}/id`, WRITES_ALONE, EDIT_IN_PLACE), context: { index: i, pointer: `/steps/${i}/id` } });
           let stepParams = step["params"] as Record<string, unknown> | undefined;
-          if (stepParams !== null && typeof stepParams === "object" && !Array.isArray(stepParams)) {
-            const withAsset = await withImageAsset(ctx, step["id"], stepParams, `/steps/${i}/params/path`);
-            if (!withAsset.ok) return refuse({ ...withAsset.error, context: { ...withAsset.error.context, index: i } });
-            if (withAsset.value.added) added.push(withAsset.value.added);
-            for (const n of withAsset.value.notes ?? []) notes.push(`steps/${i}: ${n}`);
-            stepParams = withAsset.value.params;
-            if (DESIGN_SOURCE_COMMANDS.has(step["id"] as string)) {
-              const withDesign = await withDesignFiles(ctx, step["id"], stepParams, `/steps/${i}/params`);
-              if (!withDesign.ok) return refuse({ ...withDesign.error, context: { ...withDesign.error.context, index: i } });
-              added.push(...withDesign.value.added);
-              lookedAt.push(...withDesign.value.added);
-              stepParams = withDesign.value.params;
-            }
-          }
+          const loaded: Loaded = { added: [], told: [], notes: [] };
+          const r = await withCommandFiles(ctx, loaded, step["id"], stepParams, `/steps/${i}/params`);
+          added.push(...loaded.added);
+          if (!r.ok) return refuse({ ...r.error, context: { ...r.error.context, index: i } });
+          for (const n of loaded.notes) notes.push(`steps/${i}: ${n}`);
+          if (looksAt(step["id"])) lookedAt.push(...loaded.added);
+          stepParams = r.value;
           out.push({ command: step["id"] as string, ...(stepParams !== undefined ? { params: stepParams } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
         }
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refuse(meta);
+        const moved = otherFiles(tool, args, added);
+        if (moved) return refuse(moved);
         const r = await mutation(ctx, { op: "batch", steps: out }, meta, added, notes);
         if (!r.isError) await dropAssets(ctx, lookedAt);
         return r;
@@ -830,7 +863,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       description: "Change the params of a step already in the design (an Edit Feature): the steps after it rebuild.",
       inputSchema: {
         type: "object",
-        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, current_names: { type: "boolean", description: "Read body names, and a fillet's or chamfer's edge names, in params as they are now. Default: a name the step recorded keeps its body or edge, even if another took the name" }, ...META_PROPERTIES },
+        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, current_names: { type: "boolean", description: "Read body names, and a fillet's or chamfer's edge names, in params as they are now. Default: a name the step recorded keeps its body or edge, even if another took the name" }, ...META_PROPERTIES, ...FILES_PROPERTY },
         required: ["step_id", "params", "intent", "expected_revision"],
         additionalProperties: false,
       },
@@ -847,9 +880,14 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
         const { command, linked } = await amendedStep(ctx, args["step_id"], params.value);
-        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false, linked);
-        if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(names === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : [], withAsset.value.notes);
+        const loaded: Loaded = { added: [], told: [], notes: [] };
+        const r = await withCommandFiles(ctx, loaded, command, params.value, "/params", { linked });
+        const no = r.ok ? otherFiles(tool, args, loaded.added) : r.error;
+        if (no) {
+          await dropAssets(ctx, loaded.added);
+          return refusal(no);
+        }
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: (r.ok && r.value) || params.value, ...(names === true ? { current_names: true } : {}) }, meta, loaded.added, loaded.notes);
       },
     },
     retract: {

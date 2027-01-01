@@ -61,22 +61,20 @@ export function revertSaved(h: AgentHost, p: RevertParams, meta: Meta): Result<O
     return r.ok ? tell(r.value, true) : r;
   }
   if (own) {
-    const r = h.moveHead(log.head, meta);
+    const r = h.goBack(log.head, meta);
     return r.ok ? tell(r.value, false) : r;
   }
-  const letGo = h.addFiles(files);
-  const r = h.unit(meta, (next) => {
+  h.addFiles(files);
+  return h.unit(meta, (next) => {
     const to = common ? path[common - 1]!.index : -1;
     if (to !== head) {
-      const moved = h.moveHead(to, next());
+      const moved = h.goBack(to, next());
       if (!moved.ok) return moved;
     }
     const landed = h.landEntries(back.map((e) => ({ ...e.entry, operationId: h.mintStep() })));
     if (!landed.ok) return landed;
     return tell(h.reply(meta, before.state, ""), false);
   });
-  if (!r.ok) letGo();
-  return r;
 }
 
 const FORMAT = "nuocad-results/1";

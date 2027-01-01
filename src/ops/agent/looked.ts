@@ -97,6 +97,30 @@ export function faceBox(doc: Pick<Scene, "replayer">, body: Body, face: number):
 
 const middle = (b: Box): Vec3 => scale(add(b.min, b.max), 0.5);
 
+/** Three directions no design is laid out along, each with waves of about 9 mm on it. */
+const SPREAD: readonly Vec3[] = [[0.0719, 0.0433, 0.0671], [-0.0587, 0.0809, 0.0311], [0.0353, -0.0617, 0.0863]];
+
+/** Numbers that say how `points` lie to one another, in the axes of what stands at `world`: the same wherever all of them
+ *  are moved to together and in whatever order they come, others once some of them lie elsewhere. Sizes alone miss that:
+ *  a face of 10 × 10 mm and one of 20 × 5 have the same area and as many edges. */
+function patternOf(points: readonly Vec3[], world: Mat34): number[] {
+  if (!points.length) return [];
+  const back = invertRigid(world), own = points.map((p) => applyPoint(back, p)), mean = scale(own.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / own.length);
+  return [Math.sqrt(own.reduce((s, p) => s + dist3(p, mean) ** 2, 0) / own.length), ...SPREAD.map((d) => own.reduce((s, p) => {
+    const at = dot(d, sub(p, mean)) + 0.3;
+    return s + Math.abs(at - Math.floor(at) - 0.5);
+  }, 0) / own.length)];
+}
+
+/** Places that tell one body from another of its size: a mesh's corners, else the middles of its faces and edges. */
+function marksOf(doc: Pick<Scene, "replayer">, body: Body): Vec3[] {
+  if (isMeshBody(body)) {
+    const at = body.mesh.positions;
+    return Array.from({ length: Math.floor(at.length / 3) }, (_, i): Vec3 => [at[3 * i]!, at[3 * i + 1]!, at[3 * i + 2]!]);
+  }
+  return [...doc.replayer.ask({ op: "topology", body }).faces.map((f) => f.center), ...doc.replayer.ask({ op: "edgeShapes", body }).map((e) => e.mid)];
+}
+
 /** Finds `t` in the world, or says what is wrong with it at `pointer` of a call of `id`. */
 export function lookAt(doc: Scene, world: World, id: string, t: Target, pointer: string): Looked | Missed {
   const { state, replayer: rp } = doc;
@@ -123,17 +147,17 @@ export function lookAt(doc: Scene, world: World, id: string, t: Target, pointer:
     if (kind === "face") {
       const row = faceRows(doc, world, at.body)[at.index]!, f = row.form, box = faceBox(doc, b.body, at.index);
       const flat = f.kind === "plane", centre = applyPoint(b.world, rp.ask({ op: "topology", body: b.own }).faces[at.index]!.center);
-      return { kind: "face", ref: name(row.ref), label: `face ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: f.kind, at: centre, way: flat ? plain(f.normal) : null, ...(f.axis ? { axis: plain(unit(f.axis.direction)) } : {}), sided: flat, up: null, box, world: b.world, sizes: [f.area, f.loops, f.edges, f.radius ?? 0, f.minor ?? 0, f.halfAngle ?? 0] };
+      return { kind: "face", ref: name(row.ref), label: `face ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: f.kind, at: centre, way: flat ? plain(f.normal) : null, ...(f.axis ? { axis: plain(unit(f.axis.direction)) } : {}), sided: flat, up: null, box, world: b.world, sizes: [f.area, f.loops, f.edges, f.radius ?? 0, f.minor ?? 0, f.halfAngle ?? 0, ...patternOf(rp.ask({ op: "edgeShapes", body: b.body }).filter((e) => e.faces.includes(at.index)).flatMap((e) => edgePoints(doc, b.body, e.mid)), b.world)] };
     }
-    const row = edgeRows(doc, world, at.body).find((e) => e.index === at.index)!, e = row.shape, box = boxOf([e.start, e.end, e.mid, ...edgePoints(doc, b.body, e.mid)])!;
+    const row = edgeRows(doc, world, at.body).find((e) => e.index === at.index)!, e = row.shape, points = edgePoints(doc, b.body, e.mid), box = boxOf([e.start, e.end, e.mid, ...points])!;
     const along = e.kind === "line" ? unit(sub(e.end, e.start)) : e.axis ? unit(e.axis.direction) : null;
-    return { kind: "edge", ref: name(row.ref), label: `edge ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: e.kind, at: e.axis ? e.axis.origin : e.mid, way: along && plain(along), sided: false, up: null, box, world: b.world, sizes: [e.length, e.radius ?? 0, e.minor ?? 0] };
+    return { kind: "edge", ref: name(row.ref), label: `edge ${at.index} of ${at.body}`, body: at.body, index: at.index, shape: e.kind, at: e.axis ? e.axis.origin : e.mid, way: along && plain(along), sided: false, up: null, box, world: b.world, sizes: [e.length, e.radius ?? 0, e.minor ?? 0, ...patternOf(points, b.world)] };
   }
   if ("body" in t) {
     const b = world.bodies.get(t.body);
     if (!b) return missed(unknownBody(world, t.body, `${pointer}/body`));
     const m = rp.measure(b.own), here = rp.measurePlaced(b.own, b.world);
-    return { kind: "body", ref: { body: t.body }, label: t.body, body: t.body, at: middle(here.bbox), way: null, sided: false, up: null, box: here.bbox, world: b.world, sizes: [m.volume_mm3 ?? 0, m.area_mm2, m.faces, m.edges] };
+    return { kind: "body", ref: { body: t.body }, label: t.body, body: t.body, at: middle(here.bbox), way: null, sided: false, up: null, box: here.bbox, world: b.world, sizes: [m.volume_mm3 ?? 0, m.area_mm2, m.faces, m.edges, ...patternOf(marksOf(doc, b.own), IDENTITY_MAT)] };
   }
   if ("sketch" in t) {
     const names = new Map(doc.folded.steps.map((s) => [s.stepId, typeof s.params["name"] === "string" ? s.params["name"] : null]));
@@ -147,7 +171,7 @@ export function lookAt(doc: Scene, world: World, id: string, t: Target, pointer:
       return typeof read === "string" ? [] : read[0]!.pieces.flatMap((p) => Array.from({ length: 17 }, (_, k) => piecePoint(p, k / 16)));
     });
     const box = boxOf(points) ?? { min: frame.origin, max: frame.origin };
-    return { kind: "sketch", ref: { sketch: hit.id, ...w.at }, label: names.get(hit.id) ?? hit.id, at: points.length ? middle(box) : frame.origin, way: plain(frame.normal), sided: true, up: plain(frame.yDir), box, world: w.world, sizes: [ids.length, dist3(box.min, box.max)] };
+    return { kind: "sketch", ref: { sketch: hit.id, ...w.at }, label: names.get(hit.id) ?? hit.id, at: points.length ? middle(box) : frame.origin, way: plain(frame.normal), sided: true, up: plain(frame.yDir), box, world: w.world, sizes: [ids.length, ...patternOf(points, w.world)] };
   }
   if ("plane" in t) {
     const origin = NAMED_FRAMES[t.plane.toUpperCase()];
@@ -181,8 +205,8 @@ export function lookAt(doc: Scene, world: World, id: string, t: Target, pointer:
   if ("error" in w) return missed(badParams(id, `${pointer}/occurrence`, `a placement: ${w.error}`, ids));
   const inside = [...world.bodies.values()].filter((b) => ids.every((x, k) => b.path[k] === x));
   const box = inside.map((b) => rp.measurePlaced(b.own, b.world).bbox).reduce<Box | null>((a, b) => grow(a, b), null) ?? { min: applyPoint(w.world, [0, 0, 0]), max: applyPoint(w.world, [0, 0, 0]) };
-  const own = inside.map((b) => rp.measure(b.own));
-  return { kind: "occurrence", ref: { occurrence: [...ids] }, label: placementLabel(state.occurrences, (c) => componentNameOf(state, c), ids), at: middle(box), way: null, sided: false, up: null, box, world: w.world, sizes: [inside.length, own.reduce((n, m) => n + (m.volume_mm3 ?? 0), 0), own.reduce((n, m) => n + m.area_mm2, 0)] };
+  const own = inside.map((b) => rp.measure(b.own)), marks = inside.flatMap((b) => marksOf(doc, b.own).map((p) => applyPoint(b.world, p)));
+  return { kind: "occurrence", ref: { occurrence: [...ids] }, label: placementLabel(state.occurrences, (c) => componentNameOf(state, c), ids), at: middle(box), way: null, sided: false, up: null, box, world: w.world, sizes: [inside.length, own.reduce((n, m) => n + (m.volume_mm3 ?? 0), 0), own.reduce((n, m) => n + m.area_mm2, 0), ...patternOf(marks, w.world)] };
 }
 
 /** The placements of the component a construction or sketch belongs to, for the matches of browser.find. */

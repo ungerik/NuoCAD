@@ -745,6 +745,9 @@ export class CadRuntime {
     if (m.document !== undefined && m.document !== this.documents) {
       return { ok: false, error: { code: "Conflict", what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none", context: { document: m.document, current: this.documents } } };
     }
+    if (m.designId !== undefined && m.designId !== this.ops.documentId) {
+      return { ok: false, error: { code: "Conflict", what: "another design is open than the one this change was decided on (`expected_document`)", recovery: "look at the design that is open now (get_state), and decide anew", sideEffects: "none", context: { pointer: "/expected_document", expected: m.designId, current: this.ops.documentId } } };
+    }
     const given = m.operationId;
     const meta: Meta = { intent: m.intent, expected_revision: m.expectedRevision, operationId: typeof given === "string" && given ? given : this.operationId() };
     return this.guard(() => this.invoke(m.call, meta));

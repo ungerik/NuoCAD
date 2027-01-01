@@ -13,6 +13,7 @@ import type { Meta, OpResult } from "../cadops.js";
 import { badParams, disabled, fail, ok, type ErrorBase, type Result } from "../errors.js";
 import { INSERT_DESIGN } from "../linkedDesign.js";
 import type { LinkRecord } from "../commands/file.insert_step.js";
+import { EDIT_IN_PLACE } from "../commands/otherDesigns.js";
 import { componentBy, sceneNow } from "../joints/change.js";
 import { unitOf } from "../joints/exact.js";
 import type { JointScene } from "../joints/model.js";
@@ -23,7 +24,6 @@ import { withContext, type AgentHost, type DesignLink, type OtherDesign } from "
 import { harmOf, impactOf } from "./impact.js";
 import { lookAt, targetSchema, type Target } from "./looked.js";
 
-export const EDIT_IN_PLACE = "component.edit_in_place";
 const ID = EDIT_IN_PLACE;
 /** Placements one answer lists. */
 const MAX_PLACES = 200;

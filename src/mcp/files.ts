@@ -508,13 +508,17 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
         // Compressing and staging a large design takes a while: looked at once more, right before the file is replaced.
         const tmp = stage(target, bytes);
-        const late = moved();
-        if (late) {
+        let late: ReturnType<typeof moved>;
+        try {
+          late = whileLocked(target, () => {
+            const no = moved();
+            if (!no) putInPlace(tmp, target);
+            return no;
+          });
+        } finally {
           fs.rmSync(tmp, { force: true });
-          unstage();
-          return late;
         }
-        putInPlace(tmp, target);
+        if (late) return unstage(), late;
         writtenBytes = bytes.length;
         written = new Map([["", digestOf(bytes)]]);
       }
@@ -823,6 +827,46 @@ function putInPlace(tmp: string, target: string): void {
   }
 }
 
+/** How long a writer waits for another that holds a file's lock, and after how long a lock is one left by a program that
+ *  ended, in ms. Nothing slow is done under it. */
+const LOCK_WAIT_MS = 2000, LOCK_STALE_MS = 30_000;
+
+/** Runs `run`, which looks at `target` once more and replaces it, while no other NuoCAD server does the same: both would find
+ *  the file as they left it, and the one that writes last would undo the other's change. */
+function whileLocked<T>(target: string, run: () => T): T {
+  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), mine = randomUUID();
+  for (const began = Date.now(); ; ) {
+    try {
+      fs.writeFileSync(lock, mine, { flag: "wx" });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const there = fs.statSync(lock, { throwIfNoEntry: false });
+      if (there && Date.now() - there.mtimeMs > LOCK_STALE_MS) {
+        fs.rmSync(lock, { force: true });
+        continue;
+      }
+      if (Date.now() - began > LOCK_WAIT_MS) throw new Error(`another program is writing it (${path.basename(lock)} beside it says so)`, { cause: e });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return run();
+  } finally {
+    // One that another writer took for left behind is that one's now.
+    if (readText(lock) === mine) fs.rmSync(lock, { force: true });
+  }
+}
+
+/** A file's text, or null where it can't be read. */
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 /** `bytes` written beside `target` under a fresh name: the staged file's path, for a rename over the target. */
 function stage(target: string, bytes: Uint8Array): string {
   // The name's start only: a name near the file system's limit must not make its staging name too long.
@@ -959,12 +1003,15 @@ export function nodeDesignWriter(options: { readonly root: string }): DesignWrit
       if (readOnlyOnDisk(r.real)) throw new Error("the file is read-only on disk");
       const tmp = stage(r.real, bytes);
       // Written by another program while this was staged: that one's is not replaced.
-      const again = readConfined(root, file, MAX_PART_BYTES);
-      if (!("bytes" in again) || digestOf(again.bytes) !== digestOf(r.bytes)) {
+      try {
+        whileLocked(r.real, () => {
+          const again = readConfined(root, file, MAX_PART_BYTES);
+          if (!("bytes" in again) || digestOf(again.bytes) !== digestOf(r.bytes)) throw new Error("it was changed while it was written");
+          putInPlace(tmp, r.real);
+        });
+      } finally {
         fs.rmSync(tmp, { force: true });
-        throw new Error("it was changed while it was written");
       }
-      putInPlace(tmp, r.real);
       return true;
     },
   };

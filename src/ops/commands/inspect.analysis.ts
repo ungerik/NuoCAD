@@ -398,8 +398,17 @@ export const inspectAccessibility = defineCommand({
       const spots: Spot[] = sampled(doc, skin, across).flatMap((list, face) => list.map((s) => ({ at: s.at, normal: s.normal, face, state: "facing_away" as State, by: null, from: ways.map(() => false) })));
       /** The first thing each line meets, over all that can be in the way. */
       const met = (rays: readonly { from: Vec3; way: Vec3 }[]) => firstHits(rp, around, rays);
+      // A line starts a little off the skin, so as not to meet the face itself. What lies closer than that is looked for from
+      // there back to the skin: it covers the place whichever way one comes.
+      const covered = new Set<Spot>(), under = met(spots.map((s) => ({ from: add(s.at, s.normal, LIFT), way: scale(s.normal, -1) })));
+      spots.forEach((s, k) => {
+        const hit = under[k];
+        if (!hit || hit.distance >= LIFT * (1 - 1e-3) || (hit.body === skin.name && hit.face === skin.faces[s.face]!.index)) return;
+        covered.add(s);
+        s.by = { body: hit.body, face: hit.face };
+      });
       ways.forEach((way, w) => {
-        const facing = spots.filter((s) => dot(s.normal, way) >= -BESIDE), sight = met(facing.map((s) => ({ from: add(s.at, s.normal, LIFT), way })));
+        const facing = spots.filter((s) => dot(s.normal, way) >= -BESIDE && !(covered.has(s) && (s.state = "blocked"))), sight = met(facing.map((s) => ({ from: add(s.at, s.normal, LIFT), way })));
         const seen = facing.filter((s, k) => {
           const hit = sight[k];
           if (hit && s.state === "facing_away") { s.state = "blocked"; s.by = { body: hit.body, face: hit.face }; }

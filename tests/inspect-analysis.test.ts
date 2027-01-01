@@ -188,6 +188,17 @@ describe("inspect.accessibility", () => {
     expect(ops.revision).toBe(before + 1);
   });
 
+  it("sees a cover closer to the face than where its lines start", () => {
+    for (const [z, thick] of [[10.0002, 0.0004], [10.0002, 5], [10.005, 1]] as const) {
+      const ops = fresh(), low = Math.max(thick, 0.01);
+      run(ops, "solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "Block" });
+      run(ops, "solid.box", { corner: [-1, -1, z], length: 12, width: 12, height: low, name: "Lid" });
+      if (thick < low) run(ops, "solid.box", { corner: [-2, -2, z + thick], length: 14, width: 14, height: 1, operation: "cut", targets: ["Lid"] });
+      const top = facing(ops, "Block", [0, 0, 1]).index, f = read(ops, "inspect.accessibility", { bodies: ["Block"] }).faces.find((x: any) => x.index === top);
+      expect(f, `${z} ${thick}`).toMatchObject({ status: "unreachable", reachable: 0, regions: [{ why: "blocked", blockers: [{ body: "Lid" }] }] });
+    }
+  });
+
   it("gives a tool its width: a ball does not get into the corners, a flat end leaves the floor's rim alone", () => {
     const { ops } = pocket(), floor = read(ops, "model.faces", { body: "Block" }).faces.find((f: any) => Math.abs(f.centroid[2] - 5) < 1e-6).index;
     const thin = read(ops, "inspect.accessibility", { tool: { diameter: 2 } }), wide = read(ops, "inspect.accessibility", { tool: { diameter: 8 } }), big = read(ops, "inspect.accessibility", { tool: { diameter: 15 } });

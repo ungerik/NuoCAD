@@ -6,7 +6,7 @@ import type { Meta, OpResult } from "../cadops.js";
 import { badParams, disabled, fail, ok, type Result } from "../errors.js";
 import { featureByKey, featuresOf, groupOf, usedBy, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
-import { harmOf, impactOf } from "./impact.js";
+import { harmOf, impactOf, type Side } from "./impact.js";
 
 const named = (f: Feature) => ({ feature: f.id, name: f.name });
 const list = (names: readonly string[], most = 8) => `${names.slice(0, most).join(", ")}${names.length > most ? ` and ${names.length - most} more` : ""}`;
@@ -33,6 +33,33 @@ export function deleteFeatures(h: AgentHost, p: DeleteParams, meta: Meta): Resul
   const features = featuresOf(before.state, before.folded), asked = featuresNamed(h, id, p.features, features);
   if (!asked.ok) return asked;
   const askedIds = new Set(asked.value.map((f) => f.id));
+  const ids = new Set(before.folded.steps.map((s) => s.stepId)), names = new Map(features.flatMap((f) => [...groupOf(before.folded, f.id)].map((s) => [s, f] as const)));
+  const wasOk = new Set(before.state.steps.filter((s) => s.status === "ok").map((s) => s.stepId));
+  const removedBy = (now: Side) => new Set(before.folded.steps.filter((s) => now.folded.retracted.has(s.stepId) && !now.folded.suppressed?.has(s.stepId) && !(before.folded.retracted.has(s.stepId) && !before.folded.suppressed?.has(s.stepId))).map((s) => s.stepId));
+  /** What of `gone` each feature uses, by name. */
+  const usesOf = (gone: ReadonlySet<string>): Map<string, string[]> => {
+    const out = new Map<string, string[]>();
+    for (const s of before.folded.steps) {
+      const f = names.get(s.stepId);
+      if (f) for (const u of usedBy(s, ids)) if (gone.has(u) && names.get(u) !== f) out.set(f.id, [...new Set([...(out.get(f.id) ?? []), names.get(u)?.name ?? u])]);
+    }
+    return out;
+  };
+  /** The features that were not built before (suppressed, or failing already) and name something deleted, or one another that
+   *  does: nothing fails newly with them, so no impact shows them. */
+  const unbuilt = (now: Side): { feature: Feature; used: string[]; why: string }[] => {
+    const gone = removedBy(now), out = new Map<string, { feature: Feature; used: string[]; why: string }>();
+    for (let size = -1; size !== out.size; ) {
+      size = out.size;
+      for (const [id, used] of usesOf(gone)) {
+        const f = names.get(id)!;
+        if (out.has(id) || wasOk.has(id) || removedBy(now).has(id)) continue;
+        out.set(id, { feature: f, used, why: before.folded.suppressed?.has(id) ? "suppressed" : (before.state.steps.find((s) => s.stepId === id)?.error ?? "failed already") });
+        for (const s of groupOf(before.folded, id)) gone.add(s);
+      }
+    }
+    return [...out.values()];
+  };
   return h.unit(meta, (next) => {
     const gone = (step: string) => h.now().state.steps.find((s) => s.stepId === step)?.status === "retracted" && !h.now().folded.suppressed?.has(step);
     /** The latest first: what builds on a feature goes before it. */
@@ -53,23 +80,22 @@ export function deleteFeatures(h: AgentHost, p: DeleteParams, meta: Meta): Resul
       if (first.command === null) followed.push({ feature: first.id, name: first.name, because: first.error });
       else steps.push({ step: first.id, command: first.command, because: first.error });
     }
-    const now = h.now(), impact = impactOf(before, now, h.replayer());
+    for (const u of mode === "delete" ? unbuilt(h.now()).reverse() : []) {
+      const r = h.retract(u.feature.id, next(`Delete ${u.feature.name}, which used what was deleted`));
+      if (!r.ok) return fail(withContext(r.error, { dependent: u.feature.id, dependent_error: u.why }));
+      followed.push({ feature: u.feature.id, name: u.feature.name, because: `it was not built (${u.why}) and uses ${list(u.used)}, which is deleted` });
+    }
+    const now = h.now(), impact = impactOf(before, now, h.replayer()), idle = unbuilt(now);
     const byCascade = new Set(followed.map((f) => f.feature));
     const went = impact.features.removed.filter((f) => !askedIds.has(f.feature) && !byCascade.has(f.feature)).map((f) => ({ ...f, because: "it goes with what was deleted" }));
     const alsoDeleted = [...followed, ...went];
-    if (mode === "refuse" && (harmOf(impact) || went.length)) {
-      const lost = [...impact.features.breaking.map((b) => `${b.name} would fail (${b.error})`), ...went.map((f) => `${f.name} would go with it`), ...impact.features.other_steps_breaking.map((s) => `${s.command} ${s.step} would fail (${s.error})`), ...impact.conflicts.opened.map((c) => `${c.reference} would be lost`), ...impact.joints.flatMap((j) => (j.after === "open" || j.after === "broken" ? [`joint ${j.name} would be ${j.after}`] : [])), ...impact.requirements.filter((r) => r.after && r.after !== "pass" && r.after !== "inert").map((r) => `requirement ${r.step} would be ${r.after}`)];
-      return fail(withContext(badParams(id, "/dependents", `"delete" (they go too) or "keep_failing" (they stay, unbuilt): with "refuse" nothing may build on what is deleted, and here ${list([...new Set(lost)], 5)}`, mode), { impact, also_deleted: went }));
+    if (mode === "refuse" && (harmOf(impact) || went.length || idle.length)) {
+      const lost = [...impact.features.breaking.map((b) => `${b.name} would fail (${b.error})`), ...went.map((f) => `${f.name} would go with it`), ...idle.map((u) => `${u.feature.name}, not built now (${u.why}), uses ${list(u.used, 3)}`), ...impact.features.other_steps_breaking.map((s) => `${s.command} ${s.step} would fail (${s.error})`), ...impact.conflicts.opened.map((c) => `${c.reference} would be lost`), ...impact.joints.flatMap((j) => (j.after === "open" || j.after === "broken" ? [`joint ${j.name} would be ${j.after}`] : [])), ...impact.requirements.filter((r) => r.after && r.after !== "pass" && r.after !== "inert").map((r) => `requirement ${r.step} would be ${r.after}`)];
+      return fail(withContext(badParams(id, "/dependents", `"delete" (they go too) or "keep_failing" (they stay, unbuilt): with "refuse" nothing may build on what is deleted, and here ${list([...new Set(lost)], 5)}`, mode), { impact, also_deleted: went, unbuilt: idle.map((u) => ({ ...named(u.feature), used: u.used, why: u.why })) }));
     }
-    const removed = new Set(before.folded.steps.filter((s) => now.folded.retracted.has(s.stepId) && !before.folded.retracted.has(s.stepId)).map((s) => s.stepId));
-    const ids = new Set(before.folded.steps.map((s) => s.stepId)), names = new Map(features.flatMap((f) => [...groupOf(before.folded, f.id)].map((s) => [s, f] as const)));
-    const failing = new Set(impact.features.breaking.map((b) => b.feature));
-    const survivors = featuresOf(now.state, now.folded).flatMap((f) => {
-      const uses = new Set<string>();
-      for (const s of before.folded.steps) if (names.get(s.stepId)?.id === f.id) for (const u of usedBy(s, ids)) if (removed.has(u)) uses.add(names.get(u)?.name ?? u);
-      return uses.size && !failing.has(f.id) ? [{ ...named(f), used: [...uses] }] : [];
-    });
-    return ok({ ...h.reply(meta, before.state, asked.value[0]!.id), deleted: asked.value.map(named), also_deleted: alsoDeleted, also_deleted_steps: steps, survivors, impact } as unknown as OpResult);
+    const failing = new Set(impact.features.breaking.map((b) => b.feature)), uses = usesOf(removedBy(now));
+    const survivors = featuresOf(now.state, now.folded).flatMap((f) => (uses.has(f.id) && wasOk.has(f.id) && !failing.has(f.id) ? [{ ...named(f), used: uses.get(f.id)! }] : []));
+    return ok({ ...h.reply(meta, before.state, asked.value[0]!.id), deleted: asked.value.map(named), also_deleted: alsoDeleted, also_deleted_steps: steps, survivors, unbuilt: idle.map((u) => ({ ...named(u.feature), used: u.used, why: u.why })), impact } as unknown as OpResult);
   });
 }
 

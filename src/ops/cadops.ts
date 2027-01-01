@@ -54,10 +54,11 @@ import type { ViewFrame } from "../geom/types.js";
 import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } from "./agent/saved.js";
 import { provenanceError } from "./agent/provenance.js";
 import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
-import { EDIT_IN_PLACE, editInPlace, type EditInPlaceParams } from "./agent/definition.js";
+import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
+import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, revertedFrom, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -828,7 +829,7 @@ export type HistoryEntry =
   | { readonly revision: number; readonly kind: "op"; readonly stepId: string; readonly command: string; readonly intent: string; readonly component?: string }
   | { readonly revision: number; readonly kind: "amend" | "retract"; readonly stepId: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
-  | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string }
+  | { readonly revision: number; readonly kind: "head"; readonly to: number; /** Of a move that is a change of its own (file.revert_saved): where the head was. */ readonly from?: number; readonly intent: string }
   | { readonly revision: number; readonly kind: "requirement"; readonly stepId: string; readonly check: string | null; readonly intent: string };
 
 /** A log entry as get_history lists it: HistoryEntry with where it sits (its index, whether it is on the effective path,
@@ -6387,7 +6388,7 @@ export class DesignOps implements CadOps {
   /** ReadContext.undoable: the log's changes an undo takes back, one after the other, and those a redo brings back. */
   private undoable(): ReturnType<ReadContext["undoable"]> {
     const all = this.log.all(), commands = new Map(this.log.all().flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : e.kind === "requirement" ? [[e.stepId, commandOf(e.check)] as const] : [])));
-    const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind);
+    const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind === "head" ? REVERT_COMMAND : e.kind);
     // The entries of a path, latest first, as the changes they came in: those of one unit are one.
     const rows = (entries: readonly LogEntry[]): UndoRow[] => {
       const out: (UndoRow & { unit: string | undefined })[] = [];
@@ -6403,11 +6404,17 @@ export class DesignOps implements CadOps {
     for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
       // A checkpoint may have been gone back to from beside it: what comes back begins where the two parted.
       const here = new Set(copy.path().map((e) => e.index)), entries: LogEntry[] = [];
-      for (let i = to; i >= 0 && !here.has(i); i = all[i]!.parent) if (all[i]!.entry.kind !== "head") entries.push(all[i]!);
+      for (let i = to; i >= 0 && !here.has(i); i = all[i]!.parent) if (all[i]!.entry.kind !== "head" || revertedFrom(all[i]!.entry) !== undefined) entries.push(all[i]!);
       redo.push(...rows(entries));
       copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
     }
-    return { undo: rows([...this.log.path()].reverse()), redo };
+    const undo: UndoRow[] = [];
+    for (let i = this.log.head; i >= 0; ) {
+      const { first, before } = this.log.changeAt(i), e = all[first]!.entry;
+      undo.push({ label: label(e), intent: e.intent, entries: i - first + 1 });
+      i = before;
+    }
+    return { undo, redo };
   }
 
   /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with
@@ -6458,10 +6465,10 @@ export class DesignOps implements CadOps {
     return {
       now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
       stored: () => this.rawFolded ?? this.folded,
-      head: () => this.log.head,
+      head: () => (this.draft?.log ?? this.log).head,
       revision: () => this.log.revision,
-      entries: () => this.log.all(),
-      path: () => this.log.path(),
+      entries: () => (this.draft?.log ?? this.log).all(),
+      path: () => (this.draft?.log ?? this.log).path(),
       logAt: (source, pointer, label) => logAt(this.designContext("file.revert_saved"), source, pointer, label),
       designBytes: (asset) => this.assets.designBytes(asset),
       read: (id, params) => this.read(id, params),
@@ -6472,24 +6479,13 @@ export class DesignOps implements CadOps {
         this.assets.release(r.value.asset);
         return ok(r.value.asset);
       },
-      addFiles: (files) => {
-        const had = new Set(this.assets.names());
-        this.assets.load(Object.entries(files));
-        return () => {
-          for (const name of this.assets.names()) if (!had.has(name)) this.assets.drop(name);
-        };
-      },
+      addFiles: (files) => void this.assets.load(Object.entries(files)),
       openDesign: (bytes, revision) => this.otherDesign(bytes, revision),
       linkOf: (component) => this.linkOf(component),
       linkUpdate: (id, updates, meta) => this.linkUpdate(id, updates, meta, true),
       bringIn: (asset, o, next) => this.bringIn(asset, o, next),
       landEntries: (entries) => this.landEntries(entries),
-      moveHead: (to, meta) => {
-        const from = this.log.head;
-        const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
-        if (r.ok && !this.draft && this.unit === null) this.section.logUndone(from, to, this.log.unitAt(from));
-        return r;
-      },
+      goBack: (to, meta) => this.appendEntry({ kind: "head", to, from: (this.draft?.log ?? this.log).head, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, ""),
       activeComponent: () => this._activeComponent,
       measure: (body) => this.replayer.measure(body),
       replayer: () => this.replayer,
@@ -7957,7 +7953,8 @@ export class DesignOps implements CadOps {
     };
     const view = (i: number | undefined): HistoryStepView | null => {
       const x = i === undefined || i < 0 ? undefined : all[i]?.entry;
-      if (!x || x.kind === "head") return null;
+      if (!x) return null;
+      if (x.kind === "head") return x.from === undefined ? null : { kind: "op", command: REVERT_COMMAND, intent: x.intent };
       if (x.kind === "op") return { kind: "op", command: x.command, intent: x.intent };
       // A requirement is a step of its own: named by the call that made it, as an op is.
       if (x.kind === "requirement") return { kind: "op", command: requirementCommand(x.check), intent: x.intent };
@@ -8100,7 +8097,7 @@ export class DesignOps implements CadOps {
    */
   preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
     const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
-    const active = this._activeComponent;
+    const active = this._activeComponent, letGo = this.assetsNow();
     this.draft = { state: this.state };
     this.previewing = true;
     try {
@@ -8119,6 +8116,7 @@ export class DesignOps implements CadOps {
       this._activeComponent = active;
       this.draft = null;
       this.previewing = false;
+      letGo();
     }
   }
 
@@ -8496,6 +8494,14 @@ export class DesignOps implements CadOps {
     if (ev.error) return ev.error;
     const why = ev.reason ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`;
     return { code: "EvaluationFailed", what: `${command} would be ${ev.status}: ${why}`, recovery: "change the params, or the steps it builds on", sideEffects: "none", context: { status: ev.status, ...(ev.conflict ? { conflict: ev.conflict } : {}) } };
+  }
+
+  /** Lets the files go that were put in with the design's since this was called. */
+  private assetsNow(): () => void {
+    const had = new Set(this.assets.names());
+    return () => {
+      for (const name of this.assets.names()) if (!had.has(name)) this.assets.drop(name);
+    };
   }
 
   /** What puts the log, the design and the committed results back as they are now. */
@@ -10890,6 +10896,8 @@ export class DesignOps implements CadOps {
     const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
     const back = kernel && kernel.crashed === null ? this.wayBack() : null;
     const limits = limitsOf(this.kernel);
+    // The files a change made and put in itself (a body's shape) go with it where it is refused, in a batch too.
+    const letGo = outermost && !this.draft ? this.assetsNow() : () => {};
     if (outermost) {
       this.fault = null;
       this.rawFolded = this.folded;
@@ -10912,16 +10920,19 @@ export class DesignOps implements CadOps {
       const error = kernelCrashed(id, crash);
       // The fault kept can be of another step, which came to nothing before the one that crashed.
       this.keepRefused(id, request, error.what, this.fault && isCrash(this.fault) ? this.fault : { crash });
+      letGo();
       return fail(error);
     }
     if (limits?.stopped) {
       // Whatever it came to, it came to it without all it asked for.
       back?.();
+      letGo();
       limits.stopWhenOver();
     }
     if (threw) {
       // Its entry can be in the log already.
       back?.();
+      letGo();
       throw threw.e;
     }
     r = r!;
@@ -10929,6 +10940,7 @@ export class DesignOps implements CadOps {
     const unbuilt = r.ok ? (this.draft ? r.value.evaluation.error : undefined) : r.error;
     const fault = unbuilt?.context["kernel"] ? (faultBehind(unbuilt) ?? this.fault) : null;
     if (outermost && fault) this.keepRefused(id, request, unbuilt!.what, fault);
+    if (!r.ok) letGo();
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
@@ -14028,7 +14040,7 @@ export class DesignOps implements CadOps {
     if (this.draft) this.draft.state = state;
     else {
       this.state = state;
-      if (entry.kind !== "head") this.section.appended();
+      if (entry.kind !== "head" || entry.from !== undefined) this.section.appended();
       if (this.rawFolded !== null) {
         this.rawFolded = folded;
         this.folded = this.evaluatedView(folded);
@@ -14232,7 +14244,7 @@ function historyEntry(e: LogEntry): HistoryEntry {
     case "amend":
     case "retract": return { revision: e.revision, kind: x.kind, stepId: x.stepId, intent: x.intent };
     case "resolution": return { revision: e.revision, kind: "resolution", conflictKey: x.conflictKey, intent: x.intent };
-    case "head": return { revision: e.revision, kind: "head", to: x.to, intent: x.intent };
+    case "head": return { revision: e.revision, kind: "head", to: x.to, ...(x.from !== undefined ? { from: x.from } : {}), intent: x.intent };
     case "requirement": return { revision: e.revision, kind: "requirement", stepId: x.stepId, check: x.check ?? null, intent: x.intent };
   }
 }

@@ -120,6 +120,28 @@ describe("timeline.delete", () => {
     expect(kept["impact"].features.breaking.map((x: any) => x.feature)).toContain(b.base);
   });
 
+  it("counts suppressed features that use what goes: refused, deleted or named, as asked", () => {
+    const sleeping = () => {
+      const p = plate();
+      const move = run(p.ops, "solid.move", { bodies: ["Box"], translate: [0, 0, 5] }).feature;
+      for (const feature of [p.fillet, move]) run(p.ops, "timeline.suppress", { feature });
+      run(p.ops, "timeline.delete", { features: [p.hole] });
+      return { ...p, move };
+    };
+    const { ops, base, move, fillet } = sleeping(), before = asIs(ops), e = no(ops, "timeline.delete", { features: [base] });
+    expect(e.what).toMatch(/Fillet1, not built now \(suppressed\), uses Extrude1/);
+    expect((e.context["unbuilt"] as any[]).map((u) => u.feature)).toEqual([fillet, move]);
+    expect(asIs(ops)).toBe(before);
+    const gone = run(ops, "timeline.delete", { features: [base], dependents: "delete" });
+    expect(gone["also_deleted"].map((d: any) => d.feature).sort()).toEqual([move, fillet].sort());
+    expect(gone["also_deleted"][0].because).toMatch(/suppressed/);
+    expect(gone).toMatchObject({ survivors: [], unbuilt: [] });
+    expect(timeline(ops)).not.toContain(move);
+    const b = sleeping(), kept = run(b.ops, "timeline.delete", { features: [b.base], dependents: "keep_failing" });
+    expect(kept).toMatchObject({ survivors: [], also_deleted: [], unbuilt: [{ feature: b.fillet, used: ["Extrude1"], why: "suppressed" }, { feature: b.move }] });
+    expect(timeline(b.ops)).toContain(b.move);
+  });
+
   it("names a feature that used what is gone and is built all the same", () => {
     const { ops, hole } = plate();
     // A pattern's fillet on the hole's rim goes with the hole; the second body does not.
@@ -305,6 +327,55 @@ describe("file.revert_saved", () => {
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box"]);
   });
 
+  it("is one change in undo and redo, alone and in a batch, whatever comes after it", () => {
+    const ops = new DesignOps(kernel, solver), names = () => ops.getState().bodies.map((b) => b.name);
+    const add = (name: string, x: number) => ({ command: "solid.box", params: { corner: [x, 0, 0], length: 1, width: 1, height: 1, name } });
+    const put = (name: string, x: number) => run(ops, "solid.box", add(name, x).params);
+    put("A", 0);
+    const a = ops.revision;
+    put("B", 2);
+    must(ops.batch([add("C", 4), { command: "file.revert_saved", params: { revision: a } }, add("D", 6)], meta(ops, "all at once")));
+    expect(names()).toEqual(["A", "D"]);
+    const through = (from: DesignOps) => {
+      const now = () => from.getState().bodies.map((b) => b.name);
+      must(from.undo(meta(from, "u1")));
+      expect(now()).toEqual(["A", "B"]);
+      must(from.redo(meta(from, "r1")));
+      expect(now()).toEqual(["A", "D"]);
+      must(from.undo(meta(from, "u2")));
+      expect(now()).toEqual(["A", "B"]);
+    };
+    const file = reopened(ops);
+    through(ops);
+    through(file);
+    // Alone: one undo brings back what it set aside, now and after more work is undone.
+    run(ops, "file.revert_saved", { revision: a });
+    expect(names()).toEqual(["A"]);
+    expect(ops.nextUndoRedo().undo).toMatchObject({ command: "file.revert_saved" });
+    put("E", 8);
+    expect((read(ops, "document.inspect", { history: true })["undo_history"] as { label: string }[]).map((r) => r.label)).toEqual(["solid.box", "file.revert_saved", "solid.box", "solid.box"]);
+    must(ops.undo(meta(ops, "no E")));
+    expect(names()).toEqual(["A"]);
+    must(ops.undo(meta(ops, "no revert")));
+    expect(names()).toEqual(["A", "B"]);
+    expect(ops.nextUndoRedo().redo).toMatchObject({ command: "file.revert_saved" });
+    must(ops.redo(meta(ops, "revert")));
+    expect(names()).toEqual(["A"]);
+    must(ops.redo(meta(ops, "E")));
+    expect(names()).toEqual(["A", "E"]);
+    // A batch that ends with it.
+    must(ops.batch([add("F", 10), { command: "file.revert_saved", params: { revision: a } }], meta(ops, "back")));
+    expect(names()).toEqual(["A"]);
+    expect(reopened(ops).getState().bodies.map((b) => b.name)).toEqual(["A"]);
+    must(ops.undo(meta(ops, "all of it")));
+    expect(names()).toEqual(["A", "E"]);
+    // To the empty design and back.
+    run(ops, "file.revert_saved", { revision: 0 });
+    expect(names()).toEqual([]);
+    must(ops.undo(meta(ops, "not empty")));
+    expect(names()).toEqual(["A", "E"]);
+  });
+
   it("refuses a stale revision, a revision that is none, and no file at all", () => {
     const { ops, hole } = plate();
     const design = savedInto(ops, ops), at = ops.revision;
@@ -371,6 +442,16 @@ describe("timeline.compare_saved and timeline.use_rebuilt", () => {
 });
 
 describe("body.remove_history", () => {
+  it("leaves no file behind where its batch is refused, or in a preview", () => {
+    const ops = new DesignOps(kernel, solver);
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 1, width: 1, height: 1, name: "A" });
+    refused(ops.batch([{ command: "body.remove_history", params: { body: "A" } }, { command: "solid.box", params: {} }], meta(ops, "no")), "BadParams");
+    must(ops.preview((m) => ops.execute("body.remove_history", { body: "A" }, m)));
+    expect(ops.assets.names()).toEqual([]);
+    run(ops, "body.remove_history", { body: "A" });
+    expect(ops.assets.names()).toHaveLength(1);
+  });
+
   it("keeps the exact shape apart from its history, and the original as it was", () => {
     const { ops, hole, base, fillet } = plate();
     must(ops.parameters.add({ name: "bore", expression: "6 mm" } as never, meta(ops, "a bore")));

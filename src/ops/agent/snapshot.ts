@@ -12,7 +12,7 @@ import { badParams, disabled, fail, kernelFailed, ok, type Result } from "../err
 import { references } from "../expr.js";
 import { assignedMaterial, materialOf } from "../materials.js";
 import { withStepHeader } from "../step.js";
-import { number, object } from "../schema.js";
+import { nullable, number, object } from "../schema.js";
 import { featuresOf, groupOf, usedBy } from "../timeline.js";
 import type { AgentHost } from "./host.js";
 import { measuresOf } from "./impact.js";
@@ -22,7 +22,7 @@ import type { Provenance } from "./provenance.js";
 const SAME = 1e-6;
 const near = (a: number | null, b: number | null) => a === b || (a !== null && b !== null && Math.abs(a - b) <= SAME * Math.max(1, Math.abs(a), Math.abs(b)));
 export const deviation = (a: Measures, b: Measures) => ({ volume_mm3: a.volume_mm3 === null || b.volume_mm3 === null ? null : Math.abs(a.volume_mm3 - b.volume_mm3), area_mm2: Math.abs(a.area_mm2 - b.area_mm2) });
-export const deviationShape = object({ volume_mm3: { ...number("null for a surface body"), check: () => null }, area_mm2: number() }, "how far the copy's measures are from the original's");
+export const deviationShape = object({ volume_mm3: nullable(number("null for a surface body")), area_mm2: number() }, "how far the copy's measures are from the original's");
 export const sameMeasures = (a: Measures, b: Measures): boolean =>
   near(a.volume_mm3, b.volume_mm3) && near(a.area_mm2, b.area_mm2) && a.faces === b.faces && [0, 1, 2].every((i) => near(a.bbox.min[i]!, b.bbox.min[i]!) && near(a.bbox.max[i]!, b.bbox.max[i]!));
 

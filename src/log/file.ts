@@ -143,6 +143,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     }
     const index = log.all().length;
     if (entry.kind === "head" && !(entry.to >= -1 && entry.to < index)) return refuse(LOG_CODES.head, `line ${n} moves the head to entry ${entry.to}, which is not an earlier entry (0..${index - 1}) or -1`, n);
+    if (entry.kind === "head" && entry.from !== undefined && entry.from !== log.head) return refuse(LOG_CODES.head, `line ${n} says the head was at entry ${entry.from}, and the entries before it leave it at ${log.head}`, n);
     if (operations.has(entry.operationId)) return refuse(LOG_CODES.operation, `line ${n} repeats operationId ${JSON.stringify(entry.operationId)}: each mutation lands once`, n);
     operations.add(entry.operationId);
     const got = log.append(entry);
@@ -188,7 +189,7 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
     case "resolution":
       return str("conflictKey") && obj("choice") && optObj("decided") && (e["sources"] === undefined || Array.isArray(e["sources"])) && (e["match"] === undefined || e["match"] === "moved") ? null : bad("a resolution entry has a string conflictKey, a choice object, an optional decided object, an optional sources list and an optional match (moved)");
     case "head":
-      return Number.isInteger(e["to"]) ? null : bad("a head entry's `to` is an integer");
+      return Number.isInteger(e["to"]) && (e["from"] === undefined || Number.isInteger(e["from"])) ? null : bad("a head entry's `to` is an integer, and so is its `from` where it has one");
     default:
       return bad(`an entry of kind ${JSON.stringify(e["kind"])} (op, amend, retract, resolution or head)`);
   }

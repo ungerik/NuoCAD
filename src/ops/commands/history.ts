@@ -83,7 +83,7 @@ export const editTry = defineCommand({
         ...(r.ok ? { result: answer } : { error: { code: r.error.code, what: r.error.what, recovery: r.error.recovery, context: structuredClone(r.error.context) as Record<string, unknown> } }),
         harm: harmOf(impact),
         impact,
-        apply: { tool, arguments: { ...structuredClone(sent), expected_revision: doc.revision } as Record<string, unknown> },
+        apply: { tool, arguments: { ...structuredClone(sent), expected_revision: doc.revision, expected_document: doc.documentId } as Record<string, unknown> },
       });
     });
   },
@@ -103,7 +103,7 @@ export const timelineDelete = defineCommand({
   summary: "Deletes features as one undo step. What builds on them decides: refused (the default, naming each), deleted too, or kept though it fails.",
   params: object({
     features: array(key(), { min: 1, max: MAX_FEATURES }, "the features to delete"),
-    dependents: optional(oneOf(["refuse", "delete", "keep_failing"], "what becomes of features that fail without them. \"refuse\" (default): nothing is deleted, and the refusal holds the whole impact; \"delete\": they go too, one after the other until nothing fails; \"keep_failing\": they stay, unbuilt, for an amend or resolve")),
+    dependents: optional(oneOf(["refuse", "delete", "keep_failing"], "what becomes of features that fail without them, and of suppressed or failing ones that name them. \"refuse\" (default): nothing is deleted, and the refusal holds the whole impact; \"delete\": they go too, one after the other until nothing fails; \"keep_failing\": they stay, unbuilt, for an amend or resolve")),
   }),
   result: openObject({
     ...mutation,
@@ -111,6 +111,7 @@ export const timelineDelete = defineCommand({
     also_deleted: array(because, {}, "those that went with them, each with why"),
     also_deleted_steps: array(object({ step: string(), command: string(), because: string() }), {}, "steps that are no feature (a look, a canvas) and went too"),
     survivors: array(object({ feature: string(), name: string(), used: array(string(), {}, "what it used that is gone") }), {}, "features that used something deleted and are built all the same: look at whether that is meant"),
+    unbuilt: array(object({ feature: string(), name: string(), used: array(string(), {}, "what it uses that is gone"), why: string("suppressed, or why it failed before") }), {}, "with \"keep_failing\": features that were not built before either and use something deleted, so they can't be built again as they are"),
     impact: impactShape,
   }),
   supported: ["features by step id or name; a sketch with its edits, an import with its bodies", "edit.try with the same params says what it does without doing it", "one undo brings all of it back"],
