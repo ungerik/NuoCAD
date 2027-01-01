@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readReproduction, SketchKernel, writeReproduction, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
-import type { Sketch, SketchConstraintKind, SketchCurve, SketchGroup, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
+import type { Sketch, SketchConstraintKind, SketchCurve, SketchGroup, SketchPoint, SketchRequest, SketchReproduction, SolveSketch, WireConstraint, WireMove } from "../../../src/kernel/generated/sketch.js";
 import { requestSketch, solvedState } from "../../../src/sketch/kernel-solver.js";
 import { readFlags } from "../args.js";
 import { buildNamed, moduleFile } from "./built.js";
@@ -178,6 +178,23 @@ const onRim: Sketch = {
 };
 const grown = [24, 30, 40].map((r) => solve(onRim, { toward: { points: [["m", [12, 20]]], radii: [["rim", r]] } }));
 check("a radius dragged until a corner is mirrored is refused by the corner's tangents", grown.every((r) => !r.ok && JSON.stringify(r.failure.kind) === JSON.stringify({ type: "notBuilt", alerts: [{ code: "turnedOver", parts: [], constraints: ["k2", "k3"] }] })), grown);
+
+// The 3D curves of a sketch, which are solved apart from it.
+const spatial = (constraints: WireConstraint[], moves?: WireMove[]) => kernel.run({ op: "solveWires", wires: [{ id: "w1", fit: [[0, 0, 0], [10, 0, 0]] }, { id: "w2", fit: [[10, 0, 0], [11, 2, 20]] }, { id: "w3", fit: [[0, 9, 0], [5, 12, 0], [10, 9, 0]], arc: true }], constraints, ...(moves ? { moves } : {}) });
+const join: WireConstraint = { id: "k1", kind: { type: "coincident", a: { wire: "w1", index: 1 }, b: { wire: "w2", index: 0 } } };
+const upZ: WireConstraint = { id: "k2", kind: { type: "along_axis", line: "w2", axis: "z" } };
+const onTop: WireConstraint = { id: "k3", kind: { type: "on_plane", point: { wire: "w2", index: 1 }, origin: [3, 3, 30], normal: [0, 0, 2] } };
+const stood = spatial([join, upZ, onTop]);
+const [a1, a2] = stood.ok ? stood.value.fits : [];
+check("a 3D line stands along an axis, ends on a plane and stays joined", stood.ok && !stood.value.failing.length && !!a1 && !!a2 && near(a2[0]![0], a2[1]![0]) && near(a2[0]![1], a2[1]![1]) && near(a2[1]![2], 30) && a1[1]!.every((v, i) => near(v, a2[0]![i]!)), stood);
+const against = spatial([upZ, { id: "k4", kind: { type: "along_axis", line: "w2", axis: "x" } }]);
+check("a 3D line along two axes at once is a conflict, by name", against.ok && against.value.failing.length > 0 && against.value.failing.every((id) => id === "k2" || id === "k4"), against);
+const carried = spatial([join], [{ point: { wire: "w2", index: 0 }, to: [12, 3, 4] }]);
+check("a 3D point that moves takes what is joined to it along", carried.ok && carried.value.fits[0]![1]!.every((v, i) => near(v, [12, 3, 4][i]!)), carried);
+const stuck = spatial([{ id: "k5", kind: { type: "on_plane", point: { wire: "w1", index: 0 }, origin: [0, 0, 0], normal: [0, 0, 1] } }], [{ point: { wire: "w1", index: 0 }, to: [0, 0, 8] }]);
+check("a 3D point does not move off its plane", why(stuck) === "input", stuck);
+const wrongWires = [spatial([{ id: "k6", kind: { type: "along_axis", line: "w3", axis: "x" } }]), spatial([{ id: "k7", kind: { type: "coincident", a: { wire: "none", index: 0 }, b: { wire: "w1", index: 0 } } }]), spatial([{ id: "k8", kind: { type: "on_plane", point: { wire: "w1", index: 0 }, origin: [0, 0, 0], normal: [0, 0, 0] } }])].map(why);
+check("a 3D constraint of what it does not go with is refused", wrongWires.join() === "input,missing,input", wrongWires);
 
 // NuoCAD's fixes to upstream's solver (kernel/sketch/patches).
 const cubic = (id: string, ...points: string[]): SketchCurve => ({ id, type: "spline", points, control: true, degree: 3, periodic: false });

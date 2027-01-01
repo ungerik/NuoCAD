@@ -45008,12 +45008,157 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the 3D curves move as little as the sketch's 3D constraints let them, and joined ends stay joined",
+        "sketch.move takes what is held as far as it may go",
+        "sketch.inspect lists the 3D constraints and the freedom they leave, and sketch.delete takes one away"
+      ],
+      "rejectedModes": [
+        "planar lines (sketch.constraint.horizontal_vertical holds those)",
+        "3D splines, arcs and points",
+        "what the other 3D constraints leave no place for"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the 3D line, by id (`w1`)"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "instead of `line`: several, by id"
+          },
+          "axis": {
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ],
+            "x-kind": "one-of",
+            "description": "the axis of the sketch's 3D space, which is its component's, not the sketch plane's"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "axis"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "one 3D constraint for each line; the one there was for a line already held so"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "constraints"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.constraint.coincident": {
       "canonicalId": "sketch.constraint.coincident",
@@ -46200,12 +46345,166 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the points follow the face or construction plane when it moves",
+        "the 3D curves move as little as the sketch's 3D constraints let them, and joined ends stay joined",
+        "sketch.inspect lists the 3D constraints and the freedom they leave, and sketch.delete takes one away"
+      ],
+      "rejectedModes": [
+        "points of the sketch's own plane",
+        "curved faces",
+        "a face or plane made after the sketch",
+        "what the other 3D constraints leave no place for"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the 3D point: its id (`q1`), or a 3D curve's `w1.start`, `w1.end`, `w1.through` (an arc's) or `w1.<n>`"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "instead of `point`: several"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "object",
+                "x-kind": "object",
+                "description": "{face: {step, role}}"
+              }
+            ],
+            "x-kind": "union",
+            "description": "xy, yz or xz of the sketch's 3D space (its component's), a construction plane by its step id or name, or a flat face {face: {step, role}}, which the points then follow"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "plane"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "one 3D constraint for each point; the one there was for a point already held so"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "constraints"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.constraint.parallel": {
       "canonicalId": "sketch.constraint.parallel",
@@ -51110,12 +51409,441 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "it winds on the face's whole cylinder or cone, also where the face is only a part of one",
+        "it follows the face: its height, radius and place",
+        "the sketch need not have 3D on",
+        "curve pieces within 3e-8 of the radius of the true helix",
+        "sketch.break_link makes it free, sketch.freeze_link keeps it as it is"
+      ],
+      "rejectedModes": [
+        "faces that are no cylinder or cone",
+        "a helix that reaches a cone's tip",
+        "a pitch that runs past the face before it reaches the end angle",
+        "more than 1000 turns in one curve"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the step that names the face: the newest that changed its body, or an earlier one the face is still as it was"
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1600,
+                    "x-kind": "text",
+                    "description": "the face's role there (get_state and model.faces list them)"
+                  }
+                },
+                "required": [
+                  "step",
+                  "role"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the step"
+                  },
+                  "index": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000,
+                        "x-kind": "count"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "the face's number in that step's topology; the step records its role"
+                  }
+                },
+                "required": [
+                  "step",
+                  "index"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the cylindrical or conical face it winds on, which it then follows"
+          },
+          "input": {
+            "enum": [
+              "turns",
+              "pitch",
+              "turns_and_pitch"
+            ],
+            "x-kind": "one-of",
+            "description": "what is given (default turns): turns, over the face's height or to the end point; pitch, to the end point or as many turns as stay on the face; or both, whose product is the height"
+          },
+          "turns": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how many turns, above 0 and at most 1000 (with turns and turns_and_pitch); it makes the nearest number that ends at the end angle"
+          },
+          "pitch": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000,
+                "x-kind": "length"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm risen in each turn (with pitch and turns_and_pitch)"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "angle": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "angle"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "degrees about the face's axis, from the world axis X, Y or Z least along it"
+                  }
+                },
+                "required": [
+                  "angle"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "a point level with it and at its angle, in the sketch's component's coordinates"
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where it starts (default {angle: 0}); at an angle it starts on the face's end: the lower one along the axis, or the one farther from an end point"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "angle": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "angle"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
+                    "description": "degrees about the face's axis, from the world axis X, Y or Z least along it"
+                  }
+                },
+                "required": [
+                  "angle"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "a point level with it and at its angle, in the sketch's component's coordinates"
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where it ends (default {angle: 0}); turns_and_pitch takes an angle only"
+          },
+          "direction": {
+            "enum": [
+              "clockwise",
+              "counterclockwise"
+            ],
+            "x-kind": "one-of",
+            "description": "which way it turns as seen from its start along the axis (default clockwise: a right-hand helix)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "face"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "link": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the link that keeps it on the face"
+          },
+          "curve": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the 3D curve"
+          },
+          "turns": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the turns made"
+          },
+          "pitch": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "mm risen in each turn"
+          },
+          "height": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "mm along the axis"
+          },
+          "radius_start": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "mm"
+          },
+          "radius_end": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "mm"
+          },
+          "start": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "where it starts"
+          },
+          "end": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "where it ends"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "link",
+          "curve",
+          "turns",
+          "pitch",
+          "height",
+          "radius_start",
+          "radius_end",
+          "start",
+          "end"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.include_3d": {
       "canonicalId": "sketch.include_3d",
@@ -52002,7 +52730,7 @@
         "sketch (a step id or a name; default the open sketch)"
       ],
       "rejectedModes": [
-        "planar_dof, wires_solve and profiles_3d (the 3D solver and 3D profiles are steps W4 and W9 of docs/plans/2026-12-18-3d-sketches.md), linked 3D curves (W7), ink strokes, and visible (visibility is not ported)",
+        "planar_dof (`dof` is the planar sketch's alone, and `wires_solve` has the 3D curves') and profiles_3d (3D profiles are step W9 of docs/plans/2026-12-18-3d-sketches.md), ink strokes, and visible (visibility is not ported)",
         "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
         "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
         "a spline's tangent_handles and knots (not ported); a conic is a spline with weights and a rho",
@@ -53323,10 +54051,280 @@
                     "intersect"
                   ],
                   "x-kind": "one-of",
-                  "description": "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"
+                  "description": "the command that made it: sketch.project or sketch.project_to_surface; sketch.include_3d, sketch.helix or sketch.intersection_curve; or sketch.intersect"
                 },
                 "source": {
                   "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "helix": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "face": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "step": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "index": {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                }
+                              },
+                              "required": [
+                                "step"
+                              ],
+                              "x-kind": "object"
+                            }
+                          },
+                          "required": [
+                            "face"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "helix"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "intersection": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "face": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "step": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "x-kind": "text"
+                                      },
+                                      "role": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "x-kind": "text"
+                                      },
+                                      "index": {
+                                        "type": "integer",
+                                        "x-kind": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "step"
+                                    ],
+                                    "x-kind": "object"
+                                  },
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-kind": "text"
+                                    },
+                                    "x-kind": "array"
+                                  }
+                                },
+                                "required": [
+                                  "face"
+                                ],
+                                "x-kind": "object"
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "body": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "step": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "x-kind": "text"
+                                      }
+                                    },
+                                    "required": [
+                                      "step"
+                                    ],
+                                    "x-kind": "object"
+                                  },
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-kind": "text"
+                                    },
+                                    "x-kind": "array"
+                                  }
+                                },
+                                "required": [
+                                  "body"
+                                ],
+                                "x-kind": "object"
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "sketch": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-kind": "text"
+                                  },
+                                  "curve": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-kind": "text"
+                                  },
+                                  "path": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-kind": "text"
+                                    },
+                                    "x-kind": "array"
+                                  }
+                                },
+                                "required": [
+                                  "sketch",
+                                  "curve"
+                                ],
+                                "x-kind": "object"
+                              }
+                            ],
+                            "x-kind": "union"
+                          },
+                          "x-kind": "array"
+                        }
+                      },
+                      "required": [
+                        "intersection"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "on_surface": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "curve": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "sketch": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "curve": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "path": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-kind": "text"
+                                  },
+                                  "x-kind": "array"
+                                }
+                              },
+                              "required": [
+                                "sketch",
+                                "curve"
+                              ],
+                              "x-kind": "object"
+                            },
+                            "face": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "face": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "step": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-kind": "text"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-kind": "text"
+                                    },
+                                    "index": {
+                                      "type": "integer",
+                                      "x-kind": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "step"
+                                  ],
+                                  "x-kind": "object"
+                                }
+                              },
+                              "required": [
+                                "face"
+                              ],
+                              "x-kind": "object"
+                            }
+                          },
+                          "required": [
+                            "curve",
+                            "face"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "on_surface"
+                      ],
+                      "x-kind": "object"
+                    },
                     {
                       "const": "origin",
                       "x-kind": "literal"
@@ -53729,7 +54727,7 @@
                     }
                   ],
                   "x-kind": "nullable",
-                  "description": "null: linked 3D curves are not ported"
+                  "description": "for a 3D curve that follows the design (sketch.helix, sketch.intersection_curve, sketch.project_to_surface): the id of the link that owns it; null otherwise"
                 },
                 "arc": {
                   "anyOf": [
@@ -53877,73 +54875,308 @@
           "wire_constraints": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "id": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "type": {
+                      "const": "coincident",
+                      "x-kind": "literal"
+                    },
+                    "a": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wire": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        },
+                        "index": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "the fit point: 0 is the start"
+                        }
+                      },
+                      "required": [
+                        "wire",
+                        "index"
+                      ],
+                      "x-kind": "object",
+                      "description": "one point"
+                    },
+                    "b": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wire": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        },
+                        "index": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "the fit point: 0 is the start"
+                        }
+                      },
+                      "required": [
+                        "wire",
+                        "index"
+                      ],
+                      "x-kind": "object",
+                      "description": "the other"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "a",
+                    "b"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "type": {
+                      "const": "along_axis",
+                      "x-kind": "literal"
+                    },
+                    "line": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the 3D line"
+                    },
+                    "axis": {
+                      "enum": [
+                        "x",
+                        "y",
+                        "z"
+                      ],
+                      "x-kind": "one-of"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "line",
+                    "axis"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "type": {
+                      "const": "on_plane",
+                      "x-kind": "literal"
+                    },
+                    "point": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wire": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        },
+                        "index": {
+                          "type": "integer",
+                          "x-kind": "integer",
+                          "description": "the fit point: 0 is the start"
+                        }
+                      },
+                      "required": [
+                        "wire",
+                        "index"
+                      ],
+                      "x-kind": "object",
+                      "description": "the point held"
+                    },
+                    "plane": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "xy",
+                            "yz",
+                            "xz"
+                          ],
+                          "x-kind": "one-of"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "construction_plane": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            }
+                          },
+                          "required": [
+                            "construction_plane"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "face": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "step": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-kind": "text"
+                                },
+                                "index": {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                }
+                              },
+                              "required": [
+                                "step"
+                              ],
+                              "x-kind": "object"
+                            }
+                          },
+                          "required": [
+                            "face"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union"
+                    },
+                    "origin": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "a point of the plane, in the sketch's component's coordinates"
+                    },
+                    "normal": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "point",
+                    "plane",
+                    "origin",
+                    "normal"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union"
+            },
+            "x-kind": "array",
+            "description": "the 3D constraints: the joints of 3D curves' ends, and what holds a 3D line along an axis or a 3D point on a plane"
+          },
+          "wires_solve": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "the 3D constraints hold"
+              },
+              "dof": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "the degrees of freedom they leave the 3D curves; -1 without an answer"
+              },
+              "failing": {
+                "type": "array",
+                "items": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
                   "x-kind": "text"
                 },
-                "type": {
-                  "const": "coincident",
-                  "x-kind": "literal"
-                },
-                "a": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "wire": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200,
-                      "x-kind": "text"
-                    },
-                    "index": {
-                      "type": "integer",
-                      "x-kind": "integer",
-                      "description": "the fit point: 0 is the start"
-                    }
-                  },
-                  "required": [
-                    "wire",
-                    "index"
-                  ],
-                  "x-kind": "object"
-                },
-                "b": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "wire": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200,
-                      "x-kind": "text"
-                    },
-                    "index": {
-                      "type": "integer",
-                      "x-kind": "integer"
-                    }
-                  },
-                  "required": [
-                    "wire",
-                    "index"
-                  ],
-                  "x-kind": "object"
-                }
+                "x-kind": "array",
+                "description": "the 3D constraints that cannot hold together"
               },
-              "required": [
-                "id",
-                "type",
-                "a",
-                "b"
-              ],
-              "x-kind": "object"
+              "reason": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "why there is no answer"
+              }
             },
-            "x-kind": "array",
-            "description": "the 3D constraints: the joints of 3D curves' ends"
+            "required": [
+              "ok",
+              "dof",
+              "failing"
+            ],
+            "x-kind": "object",
+            "description": "the solve of the 3D curves, which `dof` and `status` leave out (absent without 3D constraints)"
           },
           "options": {
             "type": "object",
@@ -54490,12 +55723,148 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "two sketch curves: the 3D curve that looks like each of them along its sketch's normal",
+        "pieces that meet end to end are one curve",
+        "the sketch need not have 3D on",
+        "sketch.break_link makes them free, sketch.freeze_link keeps them as they are"
+      ],
+      "rejectedModes": [
+        "what does not meet in a curve",
+        "two curves of parallel sketches",
+        "3D curves of a sketch",
+        "mesh bodies",
+        "what is made after the sketch"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "the first: {body: {step}} a whole body, {face: {step, role}} one face, or {sketch, curve} a curve of another sketch, standing for the wall it makes straight along that sketch's normal"
+          },
+          "b": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "the second: {body: {step}} a whole body, {face: {step, role}} one face, or {sketch, curve} a curve of another sketch, standing for the wall it makes straight along that sketch's normal"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "link": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the link that keeps them on both"
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the 3D curves, one for each crossing"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "link",
+          "curves"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.isoparametric_curve": {
       "canonicalId": "sketch.isoparametric_curve",
@@ -57051,12 +58420,392 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "of a face met twice, the side the projection meets first",
+        "a curve that misses is left out and named; refused only when none lands",
+        "up to 1000 curves times faces",
+        "the sketch need not have 3D on",
+        "sketch.break_link makes them free, sketch.freeze_link keeps them as they are"
+      ],
+      "rejectedModes": [
+        "direction curve for a 3D curve, which is drawn in no plane",
+        "with face_normal, a curve that runs off the face's edge or over a hole in it",
+        "mesh bodies",
+        "what is made after the sketch"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "curves": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sketch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a sketch made before this one: its step id or name"
+                },
+                "curve": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a curve of it, by id"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "x-kind": "array",
+                  "description": "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)"
+                }
+              },
+              "required": [
+                "sketch",
+                "curve"
+              ],
+              "x-kind": "object",
+              "description": "a curve of another sketch"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "x-kind": "array",
+            "description": "the curves, of sketches made before this one; planar curves and 3D curves"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the step that names the face: the newest that changed its body, or an earlier one the face is still as it was"
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1600,
+                    "x-kind": "text",
+                    "description": "the face's role there (get_state and model.faces list them)"
+                  }
+                },
+                "required": [
+                  "step",
+                  "role"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "the step"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "x-kind": "count",
+                    "description": "the face's number in that step's topology; the step records its role"
+                  }
+                },
+                "required": [
+                  "step",
+                  "index"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the face they go onto"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the step that names the face: the newest that changed its body, or an earlier one the face is still as it was"
+                    },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1600,
+                      "x-kind": "text",
+                      "description": "the face's role there (get_state and model.faces list them)"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the step"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000,
+                      "x-kind": "count",
+                      "description": "the face's number in that step's topology; the step records its role"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a face of a body"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "x-kind": "array",
+            "description": "instead of `face`, or with it: several; each curve goes onto each of them"
+          },
+          "direction": {
+            "enum": [
+              "sketch",
+              "curve",
+              "face_normal"
+            ],
+            "x-kind": "one-of",
+            "description": "which way they go: along the normal of the sketch being edited (default), of the sketch each curve is drawn in, or each point to its foot on the face, square to it"
+          },
+          "flip": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: where the faces lie on both sides of a curve, onto the side against the normal instead of along it (default false)"
+          },
+          "past_edge": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: a curve that runs past the face's edge goes on along its surface to the curve's end (default false: it stops at the edge)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "curves"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "link": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "curve": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "the source curve"
+                },
+                "face": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "the face"
+                },
+                "curves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its 3D curves"
+                }
+              },
+              "required": [
+                "link",
+                "curve",
+                "face",
+                "curves"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one link for each curve and the face it lands on, with its 3D curves"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "curve": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "the source curve"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "curve",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the curves that miss every face, with the reason"
+          },
+          "warning": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "how many curves were left out"
+          },
+          "cut_at_edge": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with past_edge: the links whose curve still stops short of its end, as the surface can't be continued there or something hides the rest"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "links"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.rectangle.center": {
       "canonicalId": "sketch.rectangle.center",
@@ -57552,7 +59301,8 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "links of sketch.project, sketch.intersect, sketch.include_3d and of constraints and dimensions on model geometry"
+        "links of sketch.project, sketch.intersect, sketch.include_3d and of constraints and dimensions on model geometry",
+        "the linked 3D curves of sketch.helix, sketch.intersection_curve and sketch.project_to_surface"
       ],
       "rejectedModes": [
         "stale and pending links, hidden links and left-out edges: a design builds every sketch anew and has none"
@@ -57647,6 +59397,17 @@
                   "x-kind": "array",
                   "description": "its points"
                 },
+                "wires": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its 3D curves (sketch.helix, sketch.intersection_curve, sketch.project_to_surface)"
+                },
                 "construction": {
                   "type": "boolean",
                   "x-kind": "flag",
@@ -57668,6 +59429,7 @@
                 "status",
                 "curves",
                 "points",
+                "wires",
                 "construction"
               ],
               "x-kind": "object"

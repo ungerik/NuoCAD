@@ -17,6 +17,8 @@ export { dist3 };
 export const MAX_WIRE_POINTS = 100_000;
 /** Most fit points of a drawn 3D curve (upstream MAX_FIT_POINTS). */
 export const MAX_FIT_POINTS = 500;
+/** Most exact pieces of one 3D curve: where large curved walls cross, the kernel answers with hundreds. */
+export const MAX_PIECES = 5000;
 /** Fewest control points of a 3D control point spline: two would make a line (upstream MIN_CONTROL_POINTS). */
 export const MIN_CONTROL_POINTS = 3;
 /** Polyline samples per knot span of a 3D control point spline (upstream CONTROL_SPAN_SAMPLES). */

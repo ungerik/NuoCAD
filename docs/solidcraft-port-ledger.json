@@ -3343,11 +3343,11 @@
       "id": "sketch.constraint.along_axis",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:109",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.constraint.along_axis",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's own 3D solver holds it (the solver request solveWires); of its other 3D constraints only the joined ends are built"
     },
     {
       "id": "sketch.constraint.coincident",
@@ -3443,11 +3443,11 @@
       "id": "sketch.constraint.on_plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.constraint.on_plane",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the face by {step, role} or index, a construction plane by its step; the plane of a later step is refused; upstream's 3D solver holds it"
     },
     {
       "id": "sketch.constraint.parallel",
@@ -3963,11 +3963,11 @@
       "id": "sketch.helix",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_helix.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.helix",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: at most 1,000 turns, where upstream takes 10,000; exact pieces of degree 9 within 3e-8 of the radius; the axis counts as running the way its largest part is positive, so the lower end comes first; changed by amending the step, where upstream takes `link`; no dialog"
     },
     {
       "id": "sketch.include_3d",
@@ -4043,11 +4043,11 @@
       "id": "sketch.intersection_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:64",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.intersection_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's rules; where curved surfaces meet the kernel answers with an approximation within its tolerance; changed by amending the step, where upstream takes `link`; mesh bodies are refused; no dialog"
     },
     {
       "id": "sketch.isoparametric_curve",
@@ -4323,11 +4323,11 @@
       "id": "sketch.project_to_surface",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:59",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.project_to_surface",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: `flip` turns to the other side, as a face named by its role has no picked point that tells it; where something hides the middle of every near part, the near parts are kept, where upstream keeps the whole ring; changed by amending the step, where upstream takes `link`; mesh bodies are refused; no dialog"
     },
     {
       "id": "sketch.rectangle.center",

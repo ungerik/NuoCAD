@@ -1616,7 +1616,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `ca999a7d`, 2026-12-30) marks `not_started`, grouped by feature. The
-  table lists all 359 units once each: 329 commands and 30 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 269 units once each: 251 commands and 18 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1648,12 +1648,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Convert to NURBS | `surface.convert_to_nurbs`, `SurfaceConvertToNurbs` (feature) | 2 | — | — |
 | **Sketch** | | | | |
 | Construction lines and centerlines | `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 12 | — | — |
-| More curve tools | `sketch.blend_curve3d`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile`, `sketch.helix` | 10 | — | — |
+| More curve tools | `sketch.blend_curve3d`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 9 | — | — |
 | Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.handles`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles` | 7 | — | — |
 | Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
-| Curves from 3D geometry | `sketch.auto_project`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.project_to_surface`, `sketch.fit_curves_to_section` | 5 | — | — |
+| Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve`, `sketch.fit_curves_to_section` | 3 | — | — |
 | Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |
-| More constraints and dimensions | `sketch.constraint.along_axis`, `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.constraint.on_plane`, `sketch.constraint.pierce`, `sketch.auto_constrain_from_datum`, `sketch.finish_auto_constrain`, `sketch.constrainer`, `sketch.toggle_diameter` | 9 | — | — |
+| More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.constraint.pierce`, `sketch.auto_constrain_from_datum`, `sketch.finish_auto_constrain`, `sketch.constrainer`, `sketch.toggle_diameter` | 7 | — | — |
 | Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.drag_end`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.snap`, `sketch.loose_ends.tie`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 14 | — | — |
 | Sketch groups | `sketch.group.open`, `sketch.group.close`, `sketch.group.properties` | 3 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
@@ -1998,7 +1998,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       a chain double-click for the Project tool (from ba45ae821, reusing `curveChain`).
     - **Waiting for something NuoCAD lacks:** c58781c7c and 491687d4c's spline half (Trim and On for splines), 2014e60ae
       (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog; box selection landed 2026-12-27), 718d5a438
-      (`sketch.intersection_curve`), 162b3cd4e's Project half (a Project dialog).
+      (an Intersection Curve dialog; the command landed 2027-01-01), 162b3cd4e's Project half (a Project dialog).
   - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
   - **Engine changes found among them, for their command rows:** Move letting go of constraints to fixed geometry with `released` (32528d4dc; M, it needs a check of which constraints still hold), not ported; the drag's reported grab point (1cf7ae8e5) holds in effect, NuoCAD reporting the grabbed entity's own point; the dimension's orientation inputs ported 2026-11-22 (`orientation`, `offset`, `distance_x`, `distance_y`), while its auto orientation from where the text is pulled (278ab40a0, 2841210fb) is `autoOrientation` in `sketchops.ts`. Landed with package 5 (#23): a negative distance dimension (f35909ecb), Concentric with a point and Coincident with `{midpoint}` (24b91bd45, b99d4ddde), point-or-circle to circle dimensions (157c0d68d).
 - **Why:** The UI moves on its own clock; changes that wait for a feature are easy to lose.
@@ -2234,20 +2234,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.
 - **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 
-## P3 — Helix and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
+## P3 — 3D sketch curves and constraints: what is left (2027-01-01)
 
-- **What:** Three features of upstream at `0b976da3` that the owner saw in pictures and put off; Rib and Web went first,
-  in threads of their own.
-  - **Helix** (`sketch.helix`, #33821, `crates/engine/src/cmd/sketch_helix.rs`): a 3D curve in the active sketch, wound
-    on a cylindrical or conical face by turns, by pitch or by both, with a start and an end given as an angle or a
-    point. It follows the face when that changes. A path for `solid.pipe` and `solid.sweep`; plain springs and threads
-    have `solid.coil` and `solid.thread` already. Effort L; the 3D wire it lands as exists.
-  - **Solid Sweep** is built (2027-01-01; "Commands on finished bodies: what is left" above).
-  - **3D sketch constraints** (#30619 a midpoint in 3D, #33351 curves of another sketch as operands, #30541 a held 3D
-    line moves as far as it can): part of steps W4 (the 3D solver and its constraints) and W5 (constraints between 3D
-    curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
-- **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
-- **Priority:** P3 for Helix; the constraints follow their plan. **Depends on:** nothing for the first.
+- **What:** Agents have `sketch.helix`, `sketch.intersection_curve`, `sketch.project_to_surface`, `sketch.constraint.along_axis`
+  and `sketch.constraint.on_plane` (`docs/plans/2027-01-01-agent-cad-commands.md`). Left:
+  - **In the app:** dialogs for the three curve commands, tools and glyphs for the two constraints, and the freedom of 3D curves
+    (`wires_solve`) shown beside the sketch's own. The app draws the curves, and its Pipe and Sweep take them as paths.
+  - **The other 3D constraints and dimensions** (also #30619 a midpoint in 3D and #33351 curves of another sketch as operands):
+    steps W4 (the 3D solver and its constraints) and W5 (constraints between 3D curves and the model) of
+    `docs/plans/2026-12-18-3d-sketches.md`. The solver's request `solveWires` runs upstream's 3D solver, so each kind needs its
+    form in the request, its command's 3D operands and its tests.
+  - **Include 3D Geometry** still makes planar geometry; linked 3D curves exist now for it to make (step W7).
+  - **Mesh bodies** are refused by the three curve commands.
+- **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Section Analysis: what is left (2026-12-27)
 

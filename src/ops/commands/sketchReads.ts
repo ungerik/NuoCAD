@@ -69,12 +69,13 @@ export const sketchReferences = defineCommand({
         status: oneOf(["current", "frozen", "lost"], "current: it follows its source with every change; frozen: it stays as it was; lost: its source is gone and the step that made it does not build"),
         curves: ids("its curves"),
         points: ids("its points"),
+        wires: ids("its 3D curves (sketch.helix, sketch.intersection_curve, sketch.project_to_surface)"),
         construction: flag("whether all its curves are construction curves"),
         reason: optional(string("why it is lost, or that a frozen one's source is gone")),
       }),
     ),
   }),
-  supported: ["links of sketch.project, sketch.intersect, sketch.include_3d and of constraints and dimensions on model geometry"],
+  supported: ["links of sketch.project, sketch.intersect, sketch.include_3d and of constraints and dimensions on model geometry", "the linked 3D curves of sketch.helix, sketch.intersection_curve and sketch.project_to_surface"],
   rejected: ["stale and pending links, hidden links and left-out edges: a design builds every sketch anew and has none"],
   read: ({ sketch }, doc) => {
     const rows = linkRows("sketch.references", sketch, doc);

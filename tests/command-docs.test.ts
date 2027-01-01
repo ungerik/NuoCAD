@@ -578,6 +578,11 @@ describe("a command's description and what it takes", () => {
       "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
       "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
       "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
+      "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
+      "sketch.constraint.on_plane": [{ sketch: "Bits", point: "w1.end", plane: "xy" }],
+      "sketch.helix": [{ sketch: "Bits", face: { step: "TOP", role: "side" }, turns: 3 }],
+      "sketch.intersection_curve": [{ sketch: "Bits", a: { body: { step: "TOP" } }, b: { sketch: "Rail", curve: "l2" } }],
+      "sketch.project_to_surface": [{ sketch: "Bits", curves: [{ sketch: "Ground", curve: "l1" }], face: { step: "TOP", role: "top" } }],
       "sketch.freeze_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
@@ -599,7 +604,7 @@ describe("a command's description and what it takes", () => {
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
-      const top = /^solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
+      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });
@@ -621,6 +626,10 @@ describe("a command's description and what it takes", () => {
         for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
         run("sketch.constraint.equal", { a: "c1", b: "c2" });
         run("sketch.project", { refs: [{ plane: "YZ" }] });
+        if (/^sketch\.constraint\.(along_axis|on_plane)$/.test(id)) {
+          run("sketch.options", { sketch_3d: true });
+          run("sketch.line3d", { points: [[0, 0, 50], [10, 2, 50]] });
+        }
         // Curves of their own for the commands on groups: a group, grp1, where one is to be taken apart.
         if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});

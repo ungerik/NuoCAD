@@ -74,9 +74,17 @@ every command with what differs from solidcraft.
 - **Scale, turn and move in one step.** `sketch.transform` takes the dimensions along, and can scale the width and the height
   differently.
 - **Points evenly along a curve** (`sketch.point.divide`), which stay evenly apart when the curve changes.
+- **A helix on a round face.** `sketch.helix` winds a 3D curve on a cylinder or a cone, by turns or by pitch. A pipe along it is a
+  coil, and when the cylinder grows, the coil grows too.
+- **The curve where two shapes meet.** `sketch.intersection_curve` draws it for two bodies, two faces or two sketch curves, for
+  example as the path of a weld.
+- **A flat drawing onto a round face.** `sketch.project_to_surface` lays a sketch's curves onto faces and keeps them there when the
+  drawing or the faces change.
+- **3D lines held true.** `sketch.constraint.along_axis` holds 3D lines along x, y or z, and `sketch.constraint.on_plane` holds 3D
+  points on a plane or on a flat face, which they follow.
 - **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
-- **Six demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked designs, Refining a
-  sketch, and Curves from formulas and groups.
+- **Seven demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked designs, Refining a
+  sketch, Curves from formulas and groups, and Pipes on a tank.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

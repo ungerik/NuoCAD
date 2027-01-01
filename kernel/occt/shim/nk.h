@@ -479,7 +479,7 @@ int nk_lofted(const nk_shape* const* sections, uint32_t count, int straight, int
 /* Faces of one surface joined into one. The faces and edges given are changed: none of them may be a body's. */
 int nk_merged(const nk_shape* shape, nk_shape** out);
 /* The curves in which two faces meet, one compound; `done` is 0 where OCCT cannot tell. */
-int nk_crossing(const nk_shape* a, const nk_shape* b, int* done, nk_shape** out);
+int nk_crossing(const nk_shape* a, const nk_shape* b, int smooth, int* done, nk_shape** out);
 
 /* The points of a face's whole surface, or of the part of it over `box4`, nearest to given ones. Per point `found`, and u,
  * v, x, y, z and how far it is. */

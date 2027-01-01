@@ -183,6 +183,7 @@ export function readReproduction(text: string): SketchReproduction {
 /** What a request was given, as the file itself says it (kernel/sketch/src/lib.rs in_short). */
 function inShort(request: SketchRequest): string {
   if (request.op === "crashSketch") return "";
+  if (request.op === "solveWires") return `${request.wires.length} 3D curves, ${request.constraints.length} constraints, ${request.moves?.length ?? 0} moves`;
   const { points, curves, constraints, offsets } = request.sketch;
   return `${points.length} points, ${curves.length} curves, ${constraints.length} constraints, ${offsets?.length ?? 0} offsets`;
 }

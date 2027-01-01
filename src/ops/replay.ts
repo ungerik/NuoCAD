@@ -26,11 +26,14 @@
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
-import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchLink, type SketchModel } from "../sketch/model.js";
 import { isKeptPick, keptPicks, pickedOutlines, regionPieces, type KeptPick } from "../sketch/profileFallback.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
-import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
+import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport, type WireSolveReport } from "../sketch/solver.js";
+import { needsWireSolve, wireConstraintsOf, wireConstraintWires, type WireMoves } from "../sketch/wire.js";
+import { isSpaceCurve, linkReads } from "./spaceRefs.js";
+import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource } from "./spaceCurves.js";
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
@@ -38,7 +41,7 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapse
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
-import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./projectedGeometry.js";
+import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readHeldPlane, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkedRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./projectedGeometry.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { chamferSize } from "./chamfer.js";
 import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -692,8 +695,22 @@ export class Replayer {
   private readonly faceSets = new WeakMap<Body, Map<string, { readonly value: FaceSetTool | FaceSetRefusal } | { readonly failure: KernelFailure }>>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
+  /** The 3D curves a sketch's steps took from the design (spaceCurves.ts), by the first body they read and the rest of
+   *  what they were made of: bodies never change, and every replay asks again. */
+  private readonly spaceMade = new WeakMap<object, Map<string, unknown>>();
+  private readonly bodyNumbers = new WeakMap<Body, number>();
+  private bodiesNumbered = 0;
+  private readonly recallSpace: Recall = (bodies, key, build) => {
+    const number = (b: Body) => this.bodyNumbers.get(b) ?? (this.bodyNumbers.set(b, ++this.bodiesNumbered), this.bodiesNumbered);
+    const at: object = bodies[0] ?? this.spaceMade, k = hash([bodies.map(number), key]);
+    let own = this.spaceMade.get(at);
+    if (!own || own.size > 500) this.spaceMade.set(at, (own = new Map()));
+    if (!own.has(k)) own.set(k, build());
+    return own.get(k) as ReturnType<typeof build>;
+  };
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
+  private readonly wireSolves = new Map<string, WireSolveReport | null>();
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
   private readonly freedomCache = new Map<string, Freedoms | null>();
   private readonly profileCache = new Map<string, ProfileResult>();
@@ -1489,9 +1506,10 @@ export class Replayer {
       if (!read || !target || !finish) continue;
       // The references to a body whose geometry the sketch still has linked.
       const recorded = (step.decided?.["sketch"] ?? ctx.decided.get(id)?.["sketch"]) as SketchDecision | undefined;
-      const present = new Set([...target.model.curves, ...target.model.points].flatMap((x) => (x.link !== undefined ? [x.link] : [])));
+      const present = new Set([...target.model.curves, ...target.model.points, ...(target.model.wires ?? [])].flatMap((x) => (x.link !== undefined ? [x.link] : [])));
       const linked = new Set((Array.isArray(recorded?.links) ? recorded.links : []).flatMap((l) => (present.has(l.id) ? [l.ref] : [])));
-      const refs = read.refs.flatMap((ref, i) => ("ref" in ref && read.geom[i] !== null && linked.has(i) ? [i] : []));
+      const space = isSpaceCurve(step.command);
+      const refs = read.refs.flatMap((ref, i) => ("ref" in ref && (space ? [...linked].some((l) => linkReads(step.command, step.params, l, i)) : read.geom[i] !== null && linked.has(i)) ? [i] : []));
       if (!refs.length) continue;
       // What those read with the step standing at `place`, null for each when one is gone there; null as a whole where that
       // cannot be told (a placement that is no longer there).
@@ -1508,7 +1526,7 @@ export class Replayer {
           now.order.set(id, own);
         }
       };
-      const same = (a: readonly Geom[], b: readonly Geom[]) => refs.every((i) => sameLinkGeom(a[i] ?? null, b[i] ?? null));
+      const same = (a: readonly Geom[], b: readonly Geom[]) => (space ? [...linked] : refs).every((i) => sameLinkGeom(a[i] ?? null, b[i] ?? null));
       const last = at(own);
       if (!last || same(read.geom, last)) continue;
       const makers = new Set(refs.flatMap((i) => this.builtAt(ctx, (read.refs[i] as { ref: EntityRef }).ref.step, id)?.parts.map((p) => p.maker) ?? []));
@@ -5386,15 +5404,29 @@ export class Replayer {
     target.model = structuredClone(before);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
-    const solve: Solve = (m, opts) => {
+    const unlessAborted = <T>(run: () => T): T => {
       try {
-        return this.solver.solve(m, opts);
+        return run();
       } catch (e) {
-        aborted = true;
-        this.threw ??= e;
+        if (!(e instanceof RangeError)) {
+          aborted = true;
+          this.threw ??= e;
+        }
         throw e;
       }
     };
+    const solve: Solve = Object.assign(
+      (m: SketchModel, opts?: SolveOptions) => {
+        try {
+          return this.solver.solve(m, opts);
+        } catch (e) {
+          aborted = true;
+          this.threw ??= e;
+          throw e;
+        }
+      },
+      { wires: (m: SketchModel, moves?: WireMoves) => unlessAborted(() => this.wiresSolved(m, moves)) },
+    );
     /** What this run decided (a step replayed from its record decides nothing). */
     let made: SketchDecision | undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
@@ -5433,6 +5465,16 @@ export class Replayer {
     } catch (e) {
       unlessStopped(e);
       return failed(describe(e), e instanceof NotPorted ? "not_ported" : undefined);
+    }
+    // What holds the 3D curves is solved apart from the sketch, whose own curves it never reads.
+    if (needsWireSolve(target.model) && canonical([before.wires ?? [], before.wireConstraints ?? []]) !== canonical([target.model.wires ?? [], target.model.wireConstraints ?? []])) {
+      try {
+        const wires = solve.wires!(target.model);
+        if (!wires.ok) return failed(wires.reason ?? `the 3D constraints cannot all hold: ${wireConflict(target.model, wires.failing)}`);
+      } catch (e) {
+        unlessStopped(e);
+        return failed(describe(e));
+      }
     }
     // The cuts this step made are its own: a feature follows the pieces of a cut that ran after it (followSplits).
     if (target.model.splits?.some((x) => x.step === undefined)) target.model.splits = target.model.splits.map((x) => (x.step === undefined ? { ...x, step: step.stepId } : x));
@@ -6057,6 +6099,7 @@ export class Replayer {
         return { stepId: sk.stepId, name: typeof create?.params["name"] === "string" ? create.params["name"] : sk.stepId, frame: sk.frame, model: sk.model };
       },
       order: (id) => ctx.order.get(id) ?? Infinity,
+      planeOf: (id) => ctx.planes.get(id)?.frame,
     };
     // Geometry of another component is read where its placement puts it, seen from the sketch's component (A2, live):
     // the sketch's plane is taken into the source's own coordinates for the read, which gives the same sketch geometry as
@@ -6067,6 +6110,7 @@ export class Replayer {
         const sk = findSketch(r.sketch);
         return sk ? sketchIn(sk) : null;
       }
+      if (r.kind === "construct") return ctx.planes.get(r.ref.step)?.component ?? null;
       const b = r.kind === "body" ? world.built(r.ref.step) : world.built(r.ref.step, r.kind === "vertex" ? "vertices" : r.kind === "edge" ? "edges" : "faces", r.ref);
       return b ? componentAfter(ctx, sketchMoves, componentOfBody(ctx, b.name, step.stepId), makerStep(b.maker), b.maker) : null;
     };
@@ -6085,11 +6129,12 @@ export class Replayer {
         path = undefined;
       }
       const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], component, source, path);
-      return rel ? { ...world, frame: placeFrame(invertRigid(rel), target.frame) } : world;
+      return rel ? { ...world, rel, frame: placeFrame(invertRigid(rel), target.frame) } : world;
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
     const frozen = isFrozenLink(step);
+    const sources: (SpaceSource | Error | null)[] = [];
     const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
@@ -6120,7 +6165,8 @@ export class Replayer {
       // Where the source is read from: a placement it names that is not there fails the step (upstream's reason).
       const seenFrom = worldOf(effective, refs.length - 1);
       try {
-        geom.push(readLink(seenFrom, effective, stepLinkKind(command)));
+        if (isSpaceCurve(command)) sources.push(readSpaceSource(seenFrom, effective));
+        else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
         unlessStopped(e);
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
@@ -6136,14 +6182,29 @@ export class Replayer {
           // Kept as recorded; should a Break Link it relies on fail, the step is `without` after all.
           for (const b of freeing) ctx.relied.set(b, [...(ctx.relied.get(b) ?? []), { step: step.stepId, result: without }]);
           // A plane the step left out as it landed (linkEdit) reads as it did then, so the append finds what the trial made.
-          geom.push(effective.kind === "plane" && !freeing.length && e instanceof RangeError ? e : null);
+          (isSpaceCurve(command) ? sources : geom).push(effective.kind === "plane" && !freeing.length && e instanceof RangeError ? e : null);
           continue;
         }
         if (without.status === "conflict" || without.status === "skipped") return { result: without };
-        geom.push(e instanceof Error ? e : new RangeError(String(e)));
+        (isSpaceCurve(command) ? sources : geom).push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    return { read: { refs, geom } };
+    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom } };
+    const made = spaceCurves(this.reads, command, step.params, sources, target.frame, this.recallSpace);
+    // A curve that can no longer be made matters only to a link that still follows it: the step made none where a curve
+    // missed its face, and a later Break Link may free one.
+    const links = this.linksOfStep(step, folded, ctx);
+    const freed = made.geom.map((g, k) => {
+      const own = links?.links.filter((l) => l.ref === k);
+      // One that missed its face as it landed says so again, so that the append finds what the trial made.
+      if (!(g instanceof Error) || !links || (g instanceof MissesFace && !own!.length) || !own!.every((l) => links.broken.has(l.id))) return g;
+      for (const l of own!) {
+        const b = links.broken.get(l.id)!;
+        ctx.relied.set(b, [...(ctx.relied.get(b) ?? []), { step: step.stepId, result: stepFailed(base, `${g.message} (the Break Link that would free it did not)`).result }]);
+      }
+      return null;
+    });
+    return { read: { refs, geom: freed, notes: made.notes } };
   }
 
   /**
@@ -6153,12 +6214,24 @@ export class Replayer {
    * steps (none for a reference no link names).
    */
   private detachedRefs(step: FoldedStep, folded: Folded, ctx: Ctx): Map<number, string[]> {
+    const list = stepRefs(step.command, step.params), made = this.linksOfStep(step, folded, ctx);
+    const out = new Map<number, string[]>();
+    // A 3D point on a plane makes no link, and follows its plane.
+    if (!made || !list || step.command === "sketch.constraint.on_plane") return out;
+    list.forEach((_, i) => {
+      const own = made.links.filter((l) => linkReads(step.command, step.params, l.ref, i));
+      if (own.every((l) => made.broken.has(l.id))) out.set(i, [...new Set(own.map((l) => made.broken.get(l.id)!))]);
+    });
+    return out;
+  }
+
+  /** The links a step recorded, and of those a later Break Link on the path frees, that step; null before it landed. */
+  private linksOfStep(step: FoldedStep, folded: Folded, ctx: Ctx): { readonly links: readonly SketchLink[]; readonly broken: ReadonlyMap<string, string> } | null {
     const d = step.decided?.["sketch"];
-    const list = stepRefs(step.command, step.params);
-    if (!isSketchDecision(d) || !list) return new Map();
+    if (!isSketchDecision(d)) return null;
     const links = Array.isArray(d.links) ? d.links : [];
     const owner = new Map<string, string>();
-    for (const x of [...d.curves, ...d.points] as { id: string; link?: unknown }[]) if (typeof x.link === "string") owner.set(x.id, x.link);
+    for (const x of [...d.curves, ...d.points, ...(Array.isArray(d.wires) ? d.wires : [])] as { id: string; link?: unknown }[]) if (typeof x.link === "string") owner.set(x.id, x.link);
     // Each link's first later Break Link on the path.
     const broken = new Map<string, string>();
     const sketch = step.params["sketch"];
@@ -6166,12 +6239,7 @@ export class Replayer {
       if (!LETS_GO.has(s.command) || s.params["sketch"] !== sketch || !ctx.onPath.has(s.stepId)) continue;
       for (const l of linksMeant(s.params, (e) => owner.get(e))) if (!broken.has(l)) broken.set(l, s.stepId);
     }
-    const out = new Map<number, string[]>();
-    list.forEach((_, i) => {
-      const own = links.filter((l) => l.ref === i);
-      if (own.every((l) => broken.has(l.id))) out.set(i, [...new Set(own.map((l) => broken.get(l.id)!))]);
-    });
-    return out;
+    return { links, broken };
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
@@ -6418,6 +6486,19 @@ export class Replayer {
     const solver = this.solver;
     if (!solver.determined || model.points.length + radiusCurves(model) > DETERMINED_MAX) return null;
     return probeCached(this.determinations, hash(serialiseSketch(model)), () => solver.determined!(structuredClone(model)));
+  }
+
+  /** A solve of a sketch's 3D curves in place (SketchSolver.solveWires). */
+  private wiresSolved(m: SketchModel, moves?: WireMoves): WireSolveReport {
+    if (!this.solver.solveWires) throw new RangeError("the sketch's 3D constraints need the sketch solver, which is not loaded");
+    return this.solver.solveWires(m, moves);
+  }
+
+  /** What the 3D constraints of a sketch leave its 3D curves (sketch.inspect `wires_solve`); null without any, or where the
+   *  solver gives no answer. */
+  wiresSolve(model: SketchModel): WireSolveReport | null {
+    if (!model.wireConstraints?.length) return null;
+    return probeCached(this.wireSolves, hash([model.wires, model.wireConstraints]), () => this.wiresSolved(structuredClone(model)));
   }
 
   /** Which coordinates and radii of a sketch are free (sketch.inspect), cached by content beside `determined`, whose
@@ -10290,6 +10371,14 @@ function heldBy(m: SketchModel): string {
 
 /** How near (mm) a body must come to a mirror plane to touch its image: twice the kernel's tolerance, as upstream. */
 const MIRROR_TOUCH = 2e-7;
+/** 3D constraints by id, each with the 3D curves it is on. */
+function wireConflict(m: SketchModel, ids: readonly string[]): string {
+  return ids.map((id) => {
+    const c = wireConstraintsOf(m).find((x) => x.id === id);
+    return c ? `${id} (${c.kind.type.replace("_", " ")} on ${[...new Set(wireConstraintWires(c.kind))].join(" and ")})` : id;
+  }).join(", ");
+}
+
 /** Whether two readings of one reference give the sketch the same points and curves, in whatever order (1e-6 mm). */
 function sameLinkGeom(a: readonly LinkGeom[] | Error | null, b: readonly LinkGeom[] | Error | null): boolean {
   const none = (x: readonly LinkGeom[] | Error | null) => x === null || x instanceof Error;
@@ -10304,7 +10393,8 @@ function sameGeom(a: readonly LinkGeom[], b: readonly LinkGeom[]): boolean {
     if (x.kind === "point") return y.kind === "point" && near(x.p, y.p);
     if (x.kind === "circle") return y.kind === "circle" && near(x.c, y.c) && Math.abs(x.r - y.r) <= 1e-6;
     if (x.kind === "line") return y.kind === "line" && ((near(x.a, y.a) && near(x.b, y.b)) || (near(x.a, y.b) && near(x.b, y.a)));
-    return y.kind === "arc" && near(x.c, y.c) && near(x.a, y.a) && near(x.b, y.b);
+    if (x.kind === "arc") return y.kind === "arc" && near(x.c, y.c) && near(x.a, y.a) && near(x.b, y.b);
+    return canonical(x) === canonical(y);
   };
   const left = [...b];
   return a.every((x, i) => {

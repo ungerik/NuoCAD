@@ -82,6 +82,7 @@ export interface ReadContext {
     | "drawnMesh"
     | "outlineMesh"
     | "stepText"
+    | "wiresSolve"
     | "meshFile"
     | "readsOldUnits"
     | "meshSolid"

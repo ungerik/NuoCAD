@@ -527,7 +527,7 @@ pub fn crossings([a, b]: [&Shape; 2], [of_a, of_b]: [&[u32]; 2]) -> Result<Vec<V
         let (all_a, all_b) = (faces_of(a)?, faces_of(b)?);
         let group = |faces: Vec<&Shape>| together(&faces.into_iter().cloned().collect::<Vec<_>>());
         let (a, b) = (group(picked("crossings", &all_a, of_a)?)?, group(picked("crossings", &all_b, of_b)?)?);
-        let made = crossing(&a, &b)?.map(|s| edges_of(&s)).transpose()?;
+        let made = crossing(&a, &b, true)?.map(|s| edges_of(&s)).transpose()?;
         as_pieces(&made.unwrap_or_default())
     };
     read().explain("crossings", || format!("{} faces with {}", of_a.len(), of_b.len()))

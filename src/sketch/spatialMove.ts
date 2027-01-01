@@ -15,7 +15,7 @@ import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { splineCourse } from "./spline.js";
-import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
+import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
 /** sketch.move's `spatial` object, read. */
@@ -49,6 +49,8 @@ export interface SpatialHooks {
   readonly planar: (params: Record<string, unknown>) => void;
   readonly remove: (ids: readonly string[]) => void;
   readonly fresh: (prefix: string) => string;
+  /** Takes drawn 3D points to new places, with what is joined to them (wire.ts moveDrawnPoints, or the solver). */
+  readonly moveDrawn: (moves: WireMoves) => void;
 }
 
 const LEGACY = ["translate", "angle", "center", "z"] as const;
@@ -215,6 +217,7 @@ function readPicks(m: SketchModel, ids: readonly string[], copy: boolean, plane:
       continue;
     }
     if (wireById(m, id)) {
+      if (!copy && wireById(m, id)!.link !== undefined) throw new RangeError(`\`${id}\` follows what it was read from: break its link first (sketch.break_link), or copy it`);
       picks.whole.push(id);
       continue;
     }
@@ -313,7 +316,7 @@ function applyPicks(m: SketchModel, picks: Picks, copy: boolean, hooks: SpatialH
       w.fit.forEach((q, index) => moves.push({ wire: id, index, to: f.point(q) }));
     }
     for (const sp of picks.subpoints) if (!whole.has(sp.wire)) moves.push({ ...sp, to: f.point(wireById(m, sp.wire)!.fit[sp.index]!) });
-    if (moves.length) moveDrawnPoints(m, moves);
+    if (moves.length) hooks.moveDrawn(moves);
     m.wires = wiresOf(m).map((w) => (whole.has(w.id) && (w.fit.length === 0 || w.exact?.length) ? mapWire(w, f) : w));
     const before = m.constraints.map((c) => [c.id, c.kind] as const);
     if (picks.curves.length || picks.points.length) hooks.remove([...picks.curves, ...picks.points]);
@@ -347,6 +350,8 @@ export interface LiftHooks {
   readonly planar: (entities: readonly string[]) => { curves: string[]; points: string[] };
   readonly remove: (ids: readonly string[]) => void;
   readonly fresh: (prefix: string) => string;
+  /** Takes drawn 3D points to new places, with what is joined to them (wire.ts moveDrawnPoints, or the solver). */
+  readonly moveDrawn: (moves: WireMoves) => void;
   /** The planar motion in sketch coordinates (turn and shift). */
   readonly f: (q: Vec2) => Vec2;
   /** Whether the planar motion (translate and angle) moves nothing. */
@@ -421,7 +426,7 @@ export function liftMove(m: SketchModel, p: Record<string, unknown>, z: number, 
       for (const i of at) moves.push({ wire: w.id, index: i, to: map(w.fit[i]!) });
       if (!out.includes(w.id)) out.push(w.id);
     }
-    if (moves.length) moveDrawnPoints(m, moves);
+    if (moves.length) hooks.moveDrawn(moves);
   }
   const moved = planar.length ? hooks.planar(planar) : { curves: [], points: [] };
   if (copy) {

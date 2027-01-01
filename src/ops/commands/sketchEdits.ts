@@ -11,13 +11,15 @@
 
 import { badParams } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { angle, anyObject, array, count, flag, formula, integer, length, literal, nullable, number, object, oneOf, openObject, optional, point2, sketchRef, string, text, union, type Infer } from "../schema.js";
+import { angle, anyObject, array, count, describe, flag, formula, integer, length, literal, nullable, number, object, oneOf, openObject, optional, point2, point3, sketchRef, string, text, union, type Infer } from "../schema.js";
 import { DIMENSION_ROLES, MAX_FEATURE_COUNT } from "../../sketch/annotation.js";
 import { BLEND_ORDERS } from "../../sketch/blend.js";
 import { CURVE_MODES, LENGTH_MODES, LINE_MODES, OFFSET_MODES, SECOND_CURVE_MODES } from "../../sketch/constructionLine.js";
 import { MAX_GROUP_NAME } from "../../sketch/groups.js";
 import { MAX_DIVIDED_CURVES, MAX_DIVIDING_POINTS, MAX_SEGMENTS, SCALE_RANGE } from "../../sketch/reshape.js";
 import { COORDINATES, MAX_FORMULA } from "../equation.js";
+import { MAX_HELIX_TURNS } from "../helix.js";
+import { faceRef as face } from "./bodySteps.js";
 import { MAX_MERGED_LINES } from "../../sketch/rejoin.js";
 import { FIT_TOLERANCE, MAX_FITTED_POINTS } from "../../sketch/toleranceFit.js";
 
@@ -421,8 +423,128 @@ export const sketchTransform = defineCommand({
   },
 });
 
+export const sketchAlongAxis = defineCommand({
+  id: "sketch.constraint.along_axis",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Holds 3D lines of a 3D sketch parallel to its x, y or z axis.",
+  params: object({
+    line: optional(text(undefined, "the 3D line, by id (`w1`)")),
+    lines: optional(array(text(), { min: 1, max: 1000 }, "instead of `line`: several, by id")),
+    axis: oneOf(["x", "y", "z"], "the axis of the sketch's 3D space, which is its component's, not the sketch plane's"),
+    sketch,
+  }),
+  result: openObject({ ...made, constraints: ids("one 3D constraint for each line; the one there was for a line already held so") }),
+  supported: ["the 3D curves move as little as the sketch's 3D constraints let them, and joined ends stay joined", "sketch.move takes what is held as far as it may go", "sketch.inspect lists the 3D constraints and the freedom they leave, and sketch.delete takes one away"],
+  rejected: ["planar lines (sketch.constraint.horizontal_vertical holds those)", "3D splines, arcs and points", "what the other 3D constraints leave no place for"],
+  check: (p) => ((p.line === undefined) === (p.lines === undefined) ? badParams("sketch.constraint.along_axis", "/line", "either `line` or `lines`", p) : null),
+});
+
+export const sketchOnPlane = defineCommand({
+  id: "sketch.constraint.on_plane",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Holds 3D points of a 3D sketch on a plane through the origin, a construction plane or a flat face.",
+  params: object({
+    point: optional(text(undefined, "the 3D point: its id (`q1`), or a 3D curve's `w1.start`, `w1.end`, `w1.through` (an arc's) or `w1.<n>`")),
+    points: optional(array(text(), { min: 1, max: 1000 }, "instead of `point`: several")),
+    plane: union([text(), anyObject("{face: {step, role}}")], "xy, yz or xz, a construction plane by its step id or name, or {face: {step, role}}", "xy, yz or xz of the sketch's 3D space (its component's), a construction plane by its step id or name, or a flat face {face: {step, role}}, which the points then follow"),
+    sketch,
+  }),
+  result: openObject({ ...made, constraints: ids("one 3D constraint for each point; the one there was for a point already held so") }),
+  supported: ["the points follow the face or construction plane when it moves", "the 3D curves move as little as the sketch's 3D constraints let them, and joined ends stay joined", "sketch.inspect lists the 3D constraints and the freedom they leave, and sketch.delete takes one away"],
+  rejected: ["points of the sketch's own plane", "curved faces", "a face or plane made after the sketch", "what the other 3D constraints leave no place for"],
+  check: (p) => ((p.point === undefined) === (p.points === undefined) ? badParams("sketch.constraint.on_plane", "/point", "either `point` or `points`", p) : null),
+});
+
+const roundFace = describe(face, "the cylindrical or conical face it winds on, which it then follows");
+const helixEnd = (which: string) => union([object({ angle: angle("degrees about the face's axis, from the world axis X, Y or Z least along it") }), object({ point: point3("a point level with it and at its angle, in the sketch's component's coordinates") })], "{angle} or {point: [x, y, z]}", which);
+
+export const sketchHelix = defineCommand({
+  id: "sketch.helix",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Winds a helix on a cylindrical or conical face, as a 3D curve that follows the face: a path for a pipe, a sweep or a thread.",
+  params: object({
+    face: roundFace,
+    input: optional(oneOf(["turns", "pitch", "turns_and_pitch"], "what is given (default turns): turns, over the face's height or to the end point; pitch, to the end point or as many turns as stay on the face; or both, whose product is the height")),
+    turns: optional(number("how many turns, above 0 and at most 1000 (with turns and turns_and_pitch); it makes the nearest number that ends at the end angle")),
+    pitch: optional(length("mm risen in each turn (with pitch and turns_and_pitch)")),
+    start: optional(helixEnd("where it starts (default {angle: 0}); at an angle it starts on the face's end: the lower one along the axis, or the one farther from an end point")),
+    end: optional(helixEnd("where it ends (default {angle: 0}); turns_and_pitch takes an angle only")),
+    direction: optional(oneOf(["clockwise", "counterclockwise"], "which way it turns as seen from its start along the axis (default clockwise: a right-hand helix)")),
+    sketch,
+  }),
+  result: openObject({
+    ...made, link: string("the link that keeps it on the face"), curve: string("the 3D curve"), turns: number("the turns made"), pitch: number("mm risen in each turn"), height: number("mm along the axis"),
+    radius_start: number("mm"), radius_end: number("mm"), start: point3("where it starts"), end: point3("where it ends"),
+  }),
+  supported: ["it winds on the face's whole cylinder or cone, also where the face is only a part of one", "it follows the face: its height, radius and place", "the sketch need not have 3D on", "curve pieces within 3e-8 of the radius of the true helix", "sketch.break_link makes it free, sketch.freeze_link keeps it as it is"],
+  rejected: ["faces that are no cylinder or cone", "a helix that reaches a cone's tip", "a pitch that runs past the face before it reaches the end angle", "more than 1000 turns in one curve"],
+  check: (p) => {
+    const bad = (at: string, want: string, got: unknown) => badParams("sketch.helix", at, want, got), input = p.input ?? "turns";
+    if (input !== "pitch" && !(p.turns !== undefined && p.turns > 0 && p.turns <= MAX_HELIX_TURNS)) return bad("/turns", `a number above 0 and at most ${MAX_HELIX_TURNS}`, p.turns);
+    if (input === "pitch" && p.turns !== undefined) return bad("/turns", "nothing: with input pitch the turns follow", p.turns);
+    if (input !== "turns" && !(typeof p.pitch === "number" && p.pitch > 0)) return bad("/pitch", "mm above 0", p.pitch);
+    if (input === "turns" && p.pitch !== undefined) return bad("/pitch", "nothing: with input turns the pitch follows (turns_and_pitch takes both)", p.pitch);
+    if (input === "turns_and_pitch" && p.end && "point" in p.end) return bad("/end", "{angle}: turns and pitch fix where the helix ends; give only the turns or only the pitch with a point", p.end);
+    for (const k of ["start", "end"] as const) {
+      const e = p[k];
+      if (e && "angle" in e && !(Math.abs(e.angle as number) < 1e9)) return bad(`/${k}/angle`, "degrees, below 1e9 either way", e.angle);
+    }
+    return null;
+  },
+});
+
+const spaceCurve = object({ sketch: text(undefined, "a sketch made before this one: its step id or name"), curve: text(undefined, "a curve of it, by id"), path: optional(array(text(), { min: 1, max: 64 }, "where its component is placed more than once: the occurrence ids down to the placement meant (default: the first)")) }, "a curve of another sketch");
+const crossed = (which: string) => anyObject(`${which}: {body: {step}} a whole body, {face: {step, role}} one face, or {sketch, curve} a curve of another sketch, standing for the wall it makes straight along that sketch's normal`);
+
+export const sketchIntersectionCurve = defineCommand({
+  id: "sketch.intersection_curve",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Draws the 3D curves in which two bodies, faces or sketch curves cross, and keeps them there as those change.",
+  params: object({ a: crossed("the first"), b: crossed("the second"), sketch }),
+  result: openObject({ ...made, link: string("the link that keeps them on both"), curves: ids("the 3D curves, one for each crossing") }),
+  supported: ["two sketch curves: the 3D curve that looks like each of them along its sketch's normal", "pieces that meet end to end are one curve", "the sketch need not have 3D on", "sketch.break_link makes them free, sketch.freeze_link keeps them as they are"],
+  rejected: ["what does not meet in a curve", "two curves of parallel sketches", "3D curves of a sketch", "mesh bodies", "what is made after the sketch"],
+});
+
+export const sketchProjectToSurface = defineCommand({
+  id: "sketch.project_to_surface",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Lays curves of other sketches onto faces, flat or curved, as 3D curves that follow the curves and the faces.",
+  params: object({
+    curves: array(spaceCurve, { min: 1, max: 500 }, "the curves, of sketches made before this one; planar curves and 3D curves"),
+    face: optional(describe(face, "the face they go onto")),
+    faces: optional(array(face, { min: 1, max: 100 }, "instead of `face`, or with it: several; each curve goes onto each of them")),
+    direction: optional(oneOf(["sketch", "curve", "face_normal"], "which way they go: along the normal of the sketch being edited (default), of the sketch each curve is drawn in, or each point to its foot on the face, square to it")),
+    flip: optional(flag("true: where the faces lie on both sides of a curve, onto the side against the normal instead of along it (default false)")),
+    past_edge: optional(flag("true: a curve that runs past the face's edge goes on along its surface to the curve's end (default false: it stops at the edge)")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    links: array(object({ link: text(), curve: anyObject("the source curve"), face: anyObject("the face"), curves: ids("its 3D curves") }), {}, "one link for each curve and the face it lands on, with its 3D curves"),
+    skipped: optional(array(object({ curve: anyObject("the source curve"), reason: text() }), {}, "the curves that miss every face, with the reason")),
+    warning: optional(string("how many curves were left out")),
+    cut_at_edge: optional(ids("with past_edge: the links whose curve still stops short of its end, as the surface can't be continued there or something hides the rest")),
+  }),
+  supported: ["of a face met twice, the side the projection meets first", "a curve that misses is left out and named; refused only when none lands", "up to 1000 curves times faces", "the sketch need not have 3D on", "sketch.break_link makes them free, sketch.freeze_link keeps them as they are"],
+  rejected: ["direction curve for a 3D curve, which is drawn in no plane", "with face_normal, a curve that runs off the face's edge or over a hole in it", "mesh bodies", "what is made after the sketch"],
+  check: (p) => {
+    const faces = (p.face ? 1 : 0) + (p.faces?.length ?? 0);
+    if (!faces) return badParams("sketch.project_to_surface", "/face", "a face, or `faces`", p);
+    if (p.curves.length * faces > 1000) return badParams("sketch.project_to_surface", "/curves", "at most 1000 curves times faces", `${p.curves.length} curves onto ${faces} faces`);
+    if (p.direction === "face_normal" && (p.past_edge || p.flip)) return badParams("sketch.project_to_surface", p.flip ? "/flip" : "/past_edge", "nothing with direction face_normal: each point has one foot on the face", true);
+    return null;
+  },
+});
+
 /** The commands above that edit one sketch in a step of their own. */
-export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform";
+export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
 
 export type RepairLinkParams = Infer<(typeof sketchRepairLink)["params"]>;
 export type UpdateReferencesParams = Infer<(typeof sketchUpdateReferences)["params"]>;

@@ -347,7 +347,7 @@ pub fn split_faces(shape: &Shape, topology: &Topology, pick: &[u32], tools: &[Wi
             let before = cuts.len();
             let mut met = Shapes::new();
             for tool in tools {
-                if let Some(all) = crossing(face, &tool_shape(*tool, shape, op)?)? {
+                if let Some(all) = crossing(face, &tool_shape(*tool, shape, op)?, false)? {
                     met.extend(edges_of(&all)?);
                 }
             }

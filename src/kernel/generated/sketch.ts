@@ -38,7 +38,7 @@ groups?: ReadonlyArray<SketchGroup>, };
 /**
  * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.
  */
-export type SketchAnswers = { solveSketch: SolvedSketch, sketchDetermined: Determined, sketchFreedoms: SketchFreedoms, crashSketch: boolean, };
+export type SketchAnswers = { solveSketch: SolvedSketch, sketchDetermined: Determined, sketchFreedoms: SketchFreedoms, solveWires: SolvedWires, crashSketch: boolean, };
 
 export type SketchAxis = "horizontal" | "vertical";
 
@@ -162,7 +162,20 @@ export type SketchRequest = { "op": "solveSketch" } & SolveSketch | { "op": "ske
 /**
  * What is known to be determined, and is not looked at.
  */
-determined?: Determined, } | { "op": "crashSketch" };
+determined?: Determined, } | { "op": "solveWires" } & SolveWires | { "op": "crashSketch" };
+
+/**
+ * A 3D curve by the points it was drawn through: one is a point, two are a line, more a curve through them.
+ */
+export type SketchWire = { id: string, fit: ReadonlyArray<readonly [number, number, number]>, 
+/**
+ * The three points are an arc's start, a point on it and its end.
+ */
+arc?: boolean, 
+/**
+ * The points are the control points of a clamped uniform B-spline of this degree.
+ */
+control?: number, };
 
 /**
  * The sketch to solve, and what holds for this solve only.
@@ -185,6 +198,16 @@ toward?: SketchDrag,
  * from its values to the sketch's. Not read by a solve that holds or drags something.
  */
 solved?: SolvedState, };
+
+/**
+ * The 3D curves of a sketch and what holds them. The curves on the sketch's plane have no part in it.
+ */
+export type SolveWires = { wires: ReadonlyArray<SketchWire>, constraints: ReadonlyArray<WireConstraint>, 
+/**
+ * Points that are to go somewhere. They keep their places to each other, and a move that what holds them does not let
+ * them make is refused.
+ */
+moves?: ReadonlyArray<WireMove>, };
 
 /**
  * A sketch whose constraints hold. A sketch that cannot be solved is a [`Failure`] of the kind `notBuilt`, whose alerts
@@ -223,7 +246,41 @@ radii: { readonly [key in string]: number },
 values: { readonly [key in string]: number }, };
 
 /**
+ * 3D curves as what holds them leaves them. Where something does not hold, its points stay where they were.
+ */
+export type SolvedWires = { 
+/**
+ * The points of each curve, in the order of the request.
+ */
+fits: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>>, 
+/**
+ * The degrees of freedom left: three for a point, less what is held.
+ */
+dof: number, 
+/**
+ * The constraints that do not hold.
+ */
+failing: ReadonlyArray<string>, 
+/**
+ * Why not, where no constraint is at fault: too many curves hang together.
+ */
+reason?: string, };
+
+export type SpaceAxis = "x" | "y" | "z";
+
+/**
  * Which edges of two circles a distance lies between, when they do not lie apart: they cross, one lies in the other, or it
  * goes to the far edge of both, of `a` or of `b`.
  */
 export type TwoCircles = "crossing" | "nested" | "overall" | "far_a" | "far_b";
+
+export type WireConstraint = { id: string, kind: WireConstraintKind, };
+
+export type WireConstraintKind = { "type": "coincident", a: WirePoint, b: WirePoint, } | { "type": "along_axis", line: string, axis: SpaceAxis, } | { "type": "on_plane", point: WirePoint, origin: readonly [number, number, number], normal: readonly [number, number, number], };
+
+export type WireMove = { point: WirePoint, to: readonly [number, number, number], };
+
+/**
+ * One of the points a 3D curve was drawn through.
+ */
+export type WirePoint = { wire: string, index: number, };

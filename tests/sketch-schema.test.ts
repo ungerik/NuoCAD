@@ -57,12 +57,26 @@ beforeAll(async () => {
   addConstraint(corner, { kind: "radius_gap", a: inner.id, b: outer.id, value: 3 });
   solver.solve(corner);
   run({ op: "solveSketch", sketch: requestSketch(corner), solved: solvedState(corner) });
+  // A 3D arc and a 3D line from its end: joined, the line held along an axis and its other end on a plane, and moved there.
+  const spatial = {
+    op: "solveWires",
+    wires: [{ id: "w1", fit: [[0, 0, 0], [5, 5, 0], [10, 0, 0]], arc: true }, { id: "w2", fit: [[10, 0, 0], [10, 1, 20]] }, { id: "w3", fit: [[0, 0, 9], [1, 0, 9], [2, 1, 9], [3, 0, 9]], control: 3 }],
+    constraints: [
+      { id: "k1", kind: { type: "coincident", a: { wire: "w1", index: 2 }, b: { wire: "w2", index: 0 } } },
+      { id: "k2", kind: { type: "along_axis", line: "w2", axis: "z" } },
+      { id: "k3", kind: { type: "on_plane", point: { wire: "w2", index: 1 }, origin: [0, 0, 25], normal: [0, 0, 1] } },
+    ],
+  } satisfies SketchRequest;
+  run(spatial);
+  const from = { ...spatial, wires: [spatial.wires[0]!, { id: "w2", fit: [[10, 0, 0], [10, 0, 25]] }, spatial.wires[2]!] } satisfies SketchRequest;
+  run({ ...from, moves: [{ point: { wire: "w2", index: 0 }, to: [12, 0, 0] }, { point: { wire: "w2", index: 1 }, to: [12, 0, 25] }] });
+  run({ ...spatial, constraints: [...spatial.constraints, { id: "k4", kind: { type: "along_axis", line: "w2", axis: "x" } }] });
   run({ op: "crashSketch" });
 });
 
 describe("the schema of the sketch solver", () => {
   it("is held against every operation, curve and constraint it knows", () => {
-    const sketches = asked.flatMap(({ request }) => (request.op === "crashSketch" ? [] : [request.sketch]));
+    const sketches = asked.flatMap(({ request }) => ("sketch" in request ? [request.sketch] : []));
     const seen = (all: readonly string[]) => [...new Set(all)].sort();
     expect(seen(asked.map(({ request }) => request.op))).toEqual(kindsOf("SketchRequest", "op"));
     expect(seen(sketches.flatMap((s) => s.curves.map((c) => c.type)))).toEqual(kindsOf("SketchCurve", "type"));
@@ -73,6 +87,7 @@ describe("the schema of the sketch solver", () => {
     expect(sketches.some((s) => s.offsets)).toBe(true);
     expect(sketches.some((s) => s.groups?.some((g) => g.points.length))).toBe(true);
     expect(sketches.some((s) => s.curves.some((c) => c.type === "spline" && c.weights))).toBe(true);
+    expect(seen(asked.flatMap(({ request }) => (request.op === "solveWires" ? request.constraints.map((c) => c.kind.type) : [])))).toEqual(kindsOf("WireConstraintKind", "type"));
     expect(asked.some(({ request, result }) => request.op === "solveSketch" && !result.ok), "a sketch that does not solve").toBe(true);
   });
 
@@ -99,7 +114,7 @@ describe("the schema of the sketch solver", () => {
       for (const [k, r] of broken(request)) expect(unfit(r, "SketchRequest"), `${request.op}, ${k}`).not.toBeNull();
       expect(unfit(wrong, `answered.SketchAnswers/properties/${request.op}`), request.op).not.toBeNull();
       if (!result.ok) for (const [k, f] of broken(result.failure as object)) expect(unfit(f, "failure"), k).not.toBeNull();
-      if (request.op === "crashSketch") continue;
+      if (!("sketch" in request)) continue;
       for (const c of request.sketch.curves) {
         if (once.has(c.type)) continue;
         once.add(c.type);

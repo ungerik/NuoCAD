@@ -134,7 +134,8 @@ int nk_projected(const nk_shape* wire, const nk_shape* onto, const double* along
     } else {
       BRepOffsetAPI_NormalProjection laid(target);
       laid.Add(wire->shape);
-      laid.SetParams(1e-5, 1e-5, GeomAbs_C2, 14, 32);
+      // Of degree 9 at most, the highest a sketch's 3D curve keeps exactly.
+      laid.SetParams(1e-5, 1e-5, GeomAbs_C2, 9, 64);
       laid.Build(nk::indicator()->Start());
       nk::check_stopped();
       if (laid.IsDone()) add(laid.Projection());

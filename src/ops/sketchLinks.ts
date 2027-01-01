@@ -6,6 +6,7 @@ import { badParams, fail, ok, type Result } from "./errors.js";
 import { linkParts, linksOf, sketchAxisOf } from "../sketch/link.js";
 import type { SketchLink } from "../sketch/model.js";
 import { describeRef, parseLinkRef, refEntity } from "./projectedGeometry.js";
+import { spaceSource } from "./spaceRefs.js";
 import { sketchesOnPath, sketchOf, type ReadContext } from "./registry.js";
 import { sketchDecision } from "./sketchops.js";
 
@@ -22,6 +23,8 @@ export interface LinkRow {
   status: "current" | "frozen" | "lost";
   curves: string[];
   points: string[];
+  /** Its 3D curves. */
+  wires: string[];
   construction: boolean;
   reason?: string;
 }
@@ -30,8 +33,20 @@ export interface LinkRow {
 function said(l: SketchLink): string {
   const axis = sketchAxisOf(l);
   if (axis) return `the sketch's ${axis} axis`;
-  const ref = parseLinkRef(l.source);
-  return typeof ref === "string" ? JSON.stringify(l.source) : describeRef(ref);
+  const one = (v: unknown) => {
+    const ref = parseLinkRef(v);
+    return typeof ref === "string" ? JSON.stringify(v) : describeRef(ref);
+  };
+  const space = spaceSource(l.source);
+  return space ? space.of(space.refs.map(one)) : one(l.source);
+}
+
+/** The steps a link's source names. */
+function stepsOf(source: unknown): string[] {
+  return (spaceSource(source)?.refs ?? [source]).flatMap((v) => {
+    const ref = parseLinkRef(v), entity = typeof ref === "string" ? null : refEntity(ref);
+    return entity ? [entity.step] : [];
+  });
 }
 
 /** The sketches a link command is asked about: the one named, the one being edited, or every one that has links. */
@@ -59,8 +74,7 @@ export function linkRows(id: string, key: string | undefined, doc: Pick<ReadCont
         const l = now.get(was.id);
         if (!l && !lost) continue;
         const parts = linkParts(m, was.id), curves = m.curves.filter((c) => c.link === was.id);
-        const ref = parseLinkRef(was.source), entity = typeof ref === "string" ? null : refEntity(ref);
-        const gone = l?.frozen && entity !== null && built.get(entity.step)?.status !== "ok";
+        const gone = l?.frozen ? stepsOf(was.source).find((s) => built.get(s)?.status !== "ok") : undefined;
         rows.push({
           sketch,
           sketch_name: names.get(sketch) ?? sketch,
@@ -72,8 +86,9 @@ export function linkRows(id: string, key: string | undefined, doc: Pick<ReadCont
           status: !l ? "lost" : l.frozen ? "frozen" : "current",
           curves: [...parts.curves],
           points: [...parts.points],
+          wires: [...(parts.wires ?? [])],
           construction: curves.length > 0 && curves.every((c) => c.construction),
-          ...(!l ? { reason: result?.error ?? `the step that made it is ${result?.status ?? "gone"}` } : gone ? { reason: `its source is gone: step ${entity.step} does not build` } : {}),
+          ...(!l ? { reason: result?.error ?? `the step that made it is ${result?.status ?? "gone"}` } : gone !== undefined ? { reason: `its source is gone: step ${gone} does not build` } : {}),
         });
       }
     }

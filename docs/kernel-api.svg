@@ -120,13 +120,13 @@
   <text x="108" y="1226">Bodies as bytes; a failure for</text>
   <text x="108" y="1244">tests</text>
   <text x="392" y="1204" class="code">writeBodies, readBodies, fail</text>
-  <text x="40" y="1292" class="name">nuocad-sketch.wasm: 4 operations</text>
+  <text x="40" y="1292" class="name">nuocad-sketch.wasm: 5 operations</text>
   <rect x="40" y="1306" width="1120" height="78" rx="8" class="rust"/>
   <text x="92" y="1336" class="count right">4</text>
   <text x="108" y="1334" class="name">sketches</text>
   <text x="108" y="1354">Solve a sketch; which parts are</text>
   <text x="108" y="1372">fixed or free; a crash for tests</text>
-  <text x="392" y="1332" class="code">solveSketch, sketchDetermined, sketchFreedoms, crashSketch</text>
+  <text x="392" y="1332" class="code">solveSketch, solveWires, sketchDetermined, sketchFreedoms, crashSketch</text>
 
   <!-- Kinds of failure -->
   <text x="40" y="1420" class="name">The six kinds of failure</text>

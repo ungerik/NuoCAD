@@ -307,7 +307,7 @@ unsafe extern "C" {
     pub fn nk_near_edge(points: *const f64, count: u32, tolerance: f64, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_lofted(sections: *const *const nk_shape, count: u32, straight: c_int, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_merged(shape: *const nk_shape, out: *mut *mut nk_shape) -> c_int;
-    pub fn nk_crossing(a: *const nk_shape, b: *const nk_shape, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
+    pub fn nk_crossing(a: *const nk_shape, b: *const nk_shape, smooth: c_int, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;
     pub fn nk_feet(face: *const nk_shape, points: *const f64, count: u32, box4: *const f64, found: *mut c_int, out: *mut f64) -> c_int;
     pub fn nk_derivatives(face: *const nk_shape, u: f64, v: f64, out15: *mut f64) -> c_int;
     pub fn nk_drawn_edge(face: *const nk_shape, uv: *const f64, count: u32, done: *mut c_int, out: *mut *mut nk_shape) -> c_int;

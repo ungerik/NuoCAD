@@ -8,7 +8,9 @@
 // dimensions like any curve. Upstream's conics, ellipses, splines, 3D wires and text are not ported: a source that gives
 // one is refused before it gets here.
 
-import type { Vec2 } from "../kernel/types.js";
+import type { Vec2, Vec3 } from "../kernel/types.js";
+import { placeLinkedWires, wireById, wirePolyline, wiresOf, type SketchWire } from "./wire.js";
+import { exactValid, MAX_PIECES, type WireExact } from "./wireGeom.js";
 import { addPoint, constraintRefs, curvePoints, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
 
 /** Points of one link closer than this are merged into one point (upstream MERGE_TOL). */
@@ -28,7 +30,11 @@ export type LinkGeom =
   | { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 }
   | { readonly kind: "circle"; readonly c: Vec2; readonly r: number }
   /** Counter-clockwise about `c` from `a` to `b`. */
-  | { readonly kind: "arc"; readonly c: Vec2; readonly a: Vec2; readonly b: Vec2 };
+  | { readonly kind: "arc"; readonly c: Vec2; readonly a: Vec2; readonly b: Vec2 }
+  /** One curve in space, in the sketch's component's coordinates, by its exact pieces end to end (ops/spaceCurves.ts). */
+  | { readonly kind: "wire"; readonly exact: readonly WireExact[] }
+  /** A plane a 3D point is held on, in the same coordinates: no geometry of the sketch. */
+  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 };
 
 type LCurve =
   | { readonly kind: "line"; readonly a: number; readonly b: number }
@@ -51,6 +57,9 @@ function finite(g: LinkGeom): boolean {
     case "line": return inRange(g.a) && inRange(g.b) && dist(g.a, g.b) > MERGE_TOL;
     case "circle": return inRange(g.c) && radiusInRange(g.r);
     case "arc": return inRange(g.c) && inRange(g.a) && inRange(g.b) && dist(g.c, g.a) > 1e-9 && dist(g.a, g.b) > MERGE_TOL;
+    // Not on the sketch's plane, so nothing of this layout.
+    case "wire":
+    case "plane": return false;
   }
 }
 
@@ -127,6 +136,8 @@ export interface LinkMade {
   readonly link: string;
   readonly curves: readonly string[];
   readonly points: readonly string[];
+  /** Its 3D curves. */
+  readonly wires: readonly string[];
 }
 
 /** The links of a sketch (none when it has never held one). */
@@ -136,7 +147,7 @@ export function linksOf(m: SketchModel): readonly SketchLink[] {
 
 /** The curves and points link `id` made, in creation order. */
 export function linkParts(m: SketchModel, id: string): LinkMade {
-  return { link: id, curves: m.curves.filter((c) => c.link === id).map((c) => c.id), points: m.points.filter((p) => p.link === id).map((p) => p.id) };
+  return { link: id, curves: m.curves.filter((c) => c.link === id).map((c) => c.id), points: m.points.filter((p) => p.link === id).map((p) => p.id), wires: wiresOf(m).filter((w) => w.link === id).map((w) => w.id) };
 }
 
 /** Marks links `ids` as reference geometry to draw against (SketchLink.reference), or takes the mark off. */
@@ -226,6 +237,16 @@ export function addLink(m: SketchModel, kind: LinkKind, source: unknown, geom: r
   return linkParts(m, id);
 }
 
+/** Links 3D curves into the sketch, each by its exact pieces in the sketch's component's coordinates. */
+export function addWireLink(m: SketchModel, kind: LinkKind, source: unknown, geom: readonly LinkGeom[], ref: number): LinkMade {
+  const curves = geom.flatMap((g) => (g.kind === "wire" ? [g.exact] : []));
+  if (!curves.length) throw new RangeError("the reference gives no 3D curve");
+  const id = freshLink(m);
+  m.links = [...linksOf(m), { id, kind, source: structuredClone(source), ref }];
+  placeLinkedWires(m, id, curves, () => fresh(m, "w"));
+  return linkParts(m, id);
+}
+
 /** Half length of the line a sketch axis link produces (upstream SKETCH_AXIS_HALF). */
 export const SKETCH_AXIS_HALF = 100;
 
@@ -295,19 +316,22 @@ export function breakLink(m: SketchModel, id: string): void {
   if (!linksOf(m).some((l) => l.id === id)) throw new RangeError(`no link ${id}`);
   m.curves = m.curves.map((c) => (c.link === id ? withoutLink(c) : c));
   m.points = m.points.map((p) => (p.link === id ? { id: p.id, pos: p.pos, fixed: false } : p));
+  if (m.wires) m.wires = m.wires.map((w) => (w.link === id ? withoutLink(w) : w));
   m.links = linksOf(m).filter((l) => l.id !== id);
 }
 
-function withoutLink<C extends SketchCurve>(c: C): C {
+function withoutLink<C extends { readonly link?: string }>(c: C): C {
   const { link, ...rest } = c;
   void link;
   return rest as C;
 }
 
-/** Where Break Link left what it freed, as its step records it: the freed points' positions and circles' radii. */
+/** Where Break Link left what it freed, as its step records it: the freed points' positions and circles' radii, and the 3D
+ *  curves' pieces (absent without any). */
 export interface Freed {
   readonly points: Readonly<Record<string, Vec2>>;
   readonly radii: Readonly<Record<string, number>>;
+  readonly wires?: Readonly<Record<string, readonly WireExact[]>>;
 }
 
 /** The links a link command names (upstream named_links): `link`, `links` and the links of the curves and points in
@@ -329,7 +353,7 @@ export function namedLinks(m: SketchModel, p: Record<string, unknown>): string[]
     if (!Array.isArray(es) || !es.length) throw new RangeError("entities must list linked curves or points");
     for (const [i, v] of es.entries()) {
       const id = text(v, `entities[${i}]`);
-      const of = m.curves.find((c) => c.id === id) ?? m.points.find((q) => q.id === id);
+      const of = linkedThing(m, id);
       if (of === undefined) throw new RangeError(`unknown sketch entity ${id}`);
       if (of.link === undefined) throw new RangeError(`${id} is not linked geometry`);
       ids.add(of.link);
@@ -337,6 +361,11 @@ export function namedLinks(m: SketchModel, p: Record<string, unknown>): string[]
   }
   if (!ids.size) throw new RangeError("give link (a link id) or entities (linked curves or points)");
   return [...ids];
+}
+
+/** A curve, a point or a 3D curve of the sketch, by id. */
+function linkedThing(m: SketchModel, id: string): { readonly link?: string } | undefined {
+  return m.curves.find((c) => c.id === id) ?? m.points.find((q) => q.id === id) ?? wireById(m, id);
 }
 
 /** What a step that frees, removes or freezes links names in its params, read without checking: the link ids, and the
@@ -349,9 +378,9 @@ export function linksMeant(p: Record<string, unknown>, owner: (entity: string) =
 
 /** The points and circles a sketch.break_link step frees (its `link`, or the links of its `entities`), as the sketch is
  *  before it; none when the params name nothing linked (the step then fails on them). */
-export function freedBy(m: SketchModel, p: Record<string, unknown>): { points: string[]; circles: string[] } {
-  const links = linksMeant(p, (id) => (m.curves.find((c) => c.id === id) ?? m.points.find((q) => q.id === id))?.link);
-  return { points: m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id), circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
+export function freedBy(m: SketchModel, p: Record<string, unknown>): { points: string[]; circles: string[]; wires: string[] } {
+  const links = linksMeant(p, (id) => linkedThing(m, id)?.link);
+  return { wires: wiresOf(m).filter((w) => w.link !== undefined && links.has(w.link)).map((w) => w.id), points: m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id), circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
 }
 
 /** One link's geometry as a Freeze Link step records it: what the link's curves and points are, under their ids. */
@@ -359,11 +388,16 @@ export interface LinkShape {
   readonly link: string;
   readonly points: readonly SketchPoint[];
   readonly curves: readonly SketchCurve[];
+  /** Its 3D curves, without their polylines; absent without any. */
+  readonly wires?: readonly Omit<SketchWire, "pts">[];
 }
 
 /** The geometry of links `ids` in `m` now. */
 export function linkShapes(m: SketchModel, ids: readonly string[]): LinkShape[] {
-  return ids.map((link) => structuredClone({ link, points: m.points.filter((q) => q.link === link), curves: m.curves.filter((c) => c.link === link) }));
+  return ids.map((link) => {
+    const wires = wiresOf(m).filter((w) => w.link === link).map(({ pts: _pts, ...w }) => w);
+    return structuredClone({ link, points: m.points.filter((q) => q.link === link), curves: m.curves.filter((c) => c.link === link), ...(wires.length ? { wires } : {}) });
+  });
 }
 
 /** A recorded list of link shapes, when it has that form (a log written by hand may carry anything). */
@@ -371,7 +405,8 @@ export function areLinkShapes(v: unknown): v is LinkShape[] {
   const at = (x: unknown) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number" && Number.isFinite(n));
   const text = (x: unknown) => typeof x === "string" && x.length > 0;
   return Array.isArray(v) && v.every((s) => {
-    const { link, points, curves } = (s ?? {}) as { link?: unknown; points?: unknown; curves?: unknown };
+    const { link, points, curves, wires } = (s ?? {}) as { link?: unknown; points?: unknown; curves?: unknown; wires?: unknown };
+    if (wires !== undefined && !(Array.isArray(wires) && wires.every((w) => text((w as SketchWire | null)?.id) && w.link === link && arePieces(w.exact)))) return false;
     if (!text(link) || !Array.isArray(points) || !Array.isArray(curves)) return false;
     const known = new Set(points.map((q) => (q as SketchPoint | null)?.id));
     if (!points.every((q) => text((q as SketchPoint | null)?.id) && at(q.pos) && q.link === link)) return false;
@@ -385,6 +420,12 @@ export function areLinkShapes(v: unknown): v is LinkShape[] {
 export function placeLinkShapes(m: SketchModel, shapes: readonly LinkShape[]): void {
   for (const s of shapes) {
     if (!linksOf(m).some((l) => l.id === s.link)) continue;
+    const held = s.wires ?? [];
+    if (held.length || wiresOf(m).some((w) => w.link === s.link)) {
+      // Under the recorded ids, whatever the link gives now.
+      m.wires = wiresOf(m).filter((w) => w.link !== s.link || held.some((h) => h.id === w.id));
+      placeLinkedWires(m, s.link, held.map((w) => w.exact!), (i) => held[i]!.id);
+    }
     const points = new Map(s.points.map((q) => [q.id, q])), curves = new Map(s.curves.map((c) => [c.id, c]));
     const taken = new Set([...m.points, ...m.curves].filter((x) => x.link !== s.link).map((x) => x.id));
     const now = new Map(m.curves.map((c) => [c.id, c]));
@@ -401,7 +442,7 @@ export function placeLinkShapes(m: SketchModel, shapes: readonly LinkShape[]): v
 }
 
 /** What `ids` are in `m` now, as a Break Link step records them. */
-export function freedAt(m: SketchModel, ids: { points: readonly string[]; circles: readonly string[] }): Freed {
+export function freedAt(m: SketchModel, ids: { points: readonly string[]; circles: readonly string[]; wires?: readonly string[] }): Freed {
   const points: Record<string, Vec2> = {}, radii: Record<string, number> = {};
   for (const id of ids.points) {
     const q = m.points.find((x) => x.id === id);
@@ -411,15 +452,21 @@ export function freedAt(m: SketchModel, ids: { points: readonly string[]; circle
     const c = m.curves.find((x) => x.id === id);
     if (c?.type === "circle") radii[id] = c.r;
   }
-  return { points, radii };
+  const wires = Object.fromEntries((ids.wires ?? []).flatMap((id) => (wireById(m, id)?.exact ? [[id, structuredClone(wireById(m, id)!.exact!)]] : [])));
+  return { points, radii, ...(Object.keys(wires).length ? { wires } : {}) };
+}
+
+/** Recorded pieces of a 3D curve (a log written by hand may carry anything). */
+function arePieces(v: unknown): v is WireExact[] {
+  return Array.isArray(v) && v.length > 0 && v.length <= MAX_PIECES && v.every((e) => exactValid(e as WireExact));
 }
 
 /** A recorded Freed, when it has that shape (a log written by hand may carry anything). */
 export function isFreed(v: unknown): v is Freed {
   if (v === null || typeof v !== "object") return false;
-  const { points, radii } = v as { points?: unknown; radii?: unknown };
+  const { points, radii, wires } = v as { points?: unknown; radii?: unknown; wires?: unknown };
   const record = (r: unknown, ok: (x: unknown) => boolean) => r !== null && typeof r === "object" && !Array.isArray(r) && Object.values(r).every(ok);
-  return record(points, (x) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number" && Number.isFinite(n))) && record(radii, (x) => radiusInRange(x as number));
+  return (wires === undefined || record(wires, arePieces)) && record(points, (x) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number" && Number.isFinite(n))) && record(radii, (x) => radiusInRange(x as number));
 }
 
 /** Upstream break_link keeps the geometry where it was: what a replayed Break Link freed goes back where it recorded,
@@ -427,12 +474,20 @@ export function isFreed(v: unknown): v is Freed {
 export function placeFreed(m: SketchModel, f: Freed): void {
   m.points = m.points.map((q) => (Object.hasOwn(f.points, q.id) && q.link === undefined ? { ...q, pos: [f.points[q.id]![0], f.points[q.id]![1]] as Vec2 } : q));
   m.curves = m.curves.map((c) => (c.type === "circle" && c.link === undefined && Object.hasOwn(f.radii, c.id) ? { ...c, r: f.radii[c.id]! } : c));
+  const wires = f.wires;
+  if (wires && m.wires) {
+    m.wires = m.wires.map((w) => {
+      if (w.link !== undefined || !Object.hasOwn(wires, w.id)) return w;
+      const exact = structuredClone(wires[w.id]!) as WireExact[];
+      return { ...w, exact, pts: wirePolyline({ fit: [], exact }) };
+    });
+  }
 }
 
 /** Upstream prune_links: links that no longer own a curve or a point (a delete took them all) go. */
 export function pruneLinks(m: SketchModel): void {
   if (!m.links?.length) return;
-  m.links = m.links.filter((l) => m.curves.some((c) => c.link === l.id) || m.points.some((p) => p.link === l.id));
+  m.links = m.links.filter((l) => m.curves.some((c) => c.link === l.id) || m.points.some((p) => p.link === l.id) || wiresOf(m).some((w) => w.link === l.id));
 }
 
 /**
@@ -534,6 +589,8 @@ function savedHalves(m: SketchModel, id: string, geom: readonly LinkGeom[]): Lin
 export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]): void {
   const link = linksOf(m).find((l) => l.id === id);
   if (!link) throw new RangeError(`no link ${id}`);
+  const wires = read.flatMap((g) => (g.kind === "wire" ? [g.exact] : []));
+  if (wires.length) return void placeLinkedWires(m, id, wires, (i) => rebuiltId(m, id, "w", i));
   const geom = savedHalves(m, id, read) ?? read;
   const fresh = layout(geom, link.kind);
   const cur = currentLayout(m, id);
@@ -702,7 +759,7 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
  */
 function rebuiltId(m: SketchModel, link: string, prefix: string, index: number): string {
   const base = `${link}.${prefix}${index + 1}`;
-  const taken = (x: string) => m.points.some((p) => p.id === x) || m.curves.some((c) => c.id === x) || m.constraints.some((c) => c.id === x);
+  const taken = (x: string) => m.points.some((p) => p.id === x) || m.curves.some((c) => c.id === x) || m.constraints.some((c) => c.id === x) || wireById(m, x) !== undefined;
   if (!taken(base)) return base;
   for (let k = 2; ; k++) if (!taken(`${base}.${k}`)) return `${base}.${k}`;
 }

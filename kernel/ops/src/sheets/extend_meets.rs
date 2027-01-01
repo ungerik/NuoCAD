@@ -57,7 +57,7 @@ fn faces_cross(a: &Shape, b: &Shape, tol: f64, past: Option<[&Shape; 2]>) -> Res
     if boxes_apart(a, b, tol)? {
         return Ok(Some(false));
     }
-    let Some(lines) = crossing(a, b)? else { return Ok(None) };
+    let Some(lines) = crossing(a, b, false)? else { return Ok(None) };
     let mut edges = Vec::new();
     for f in std::iter::once(b).chain(past.map(|_| a)) {
         let clear = (100.0 * tol).max(1e-3 * middle_extent(f)?);

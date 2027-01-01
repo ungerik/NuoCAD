@@ -98,9 +98,10 @@ pub fn lofted(sections: &[&Shape], straight: bool) -> Result<Option<Shape>> {
     if_done(|is_done, out| unsafe { ffi::nk_lofted(raw.as_ptr(), raw.len() as u32, i32::from(straight), is_done, out) })
 }
 
-/// The curves in which two faces meet; none where OCCT cannot tell.
-pub fn crossing(a: &Shape, b: &Shape) -> Result<Option<Shape>> {
-    if_done(|is_done, out| unsafe { ffi::nk_crossing(a.raw(), b.raw(), is_done, out) })
+/// The curves in which two faces meet; none where OCCT cannot tell. Where the surfaces meet in no line, circle or other
+/// curve it knows, it gives the straight runs between the points it found, or with `smooth` a curve fitted to them.
+pub fn crossing(a: &Shape, b: &Shape, smooth: bool) -> Result<Option<Shape>> {
+    if_done(|is_done, out| unsafe { ffi::nk_crossing(a.raw(), b.raw(), i32::from(smooth), is_done, out) })
 }
 
 /// The point of a surface nearest to one off it.

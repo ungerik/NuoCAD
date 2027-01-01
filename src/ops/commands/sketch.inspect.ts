@@ -8,7 +8,7 @@
 
 import type { Vec2 } from "../../kernel/types.js";
 import { looseEnds } from "../../sketch/ends.js";
-import { wireConstraintsOf, wiresOf } from "../../sketch/wire.js";
+import { wireConstraintsOf, wiresOf, type WireConstraint } from "../../sketch/wire.js";
 import { arcSweep } from "../../sketch/wireGeom.js";
 import type { SketchInspected as InspectReport } from "../../sketch/inspect.js";
 import { defineCommand, type ReadContext } from "../registry.js";
@@ -57,8 +57,13 @@ const profileSchema = object({
 const end = object({ point: text(), curve: text() });
 const stepEntity = object({ step: text(), role: optional(text()), index: optional(integer()) });
 /** What a link refers to, as the step that made it names it (src/ops/projectedGeometry.ts refJson). */
+const path = optional(array(text()));
+const linkEntity = union([object({ face: stepEntity, path }), object({ body: object({ step: text() }), path }), object({ sketch: text(), curve: text(), path })], "a face, body or sketch curve");
 const linkSource = union(
   [
+    object({ helix: object({ face: stepEntity }) }),
+    object({ intersection: array(linkEntity) }),
+    object({ on_surface: object({ curve: object({ sketch: text(), curve: text(), path }), face: object({ face: stepEntity }) }) }),
     literal("origin"),
     object({ axis: oneOf(["X", "Y", "Z"]) }),
     object({ plane: oneOf(["XY", "XZ", "YZ"]) }),
@@ -69,11 +74,11 @@ const linkSource = union(
     object({ sketch: text(), curve: text() }),
     object({ sketch: text(), point: text() }),
   ],
-  "a reference as sketch.project takes it",
+  "a reference as sketch.project takes it, or what a 3D curve was made of: {helix}, {intersection} or {on_surface}",
 );
 const linkSchema = object({
   id: text(undefined, "the link's id, as a curve's and a point's link name it"),
-  kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"),
+  kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project or sketch.project_to_surface; sketch.include_3d, sketch.helix or sketch.intersection_curve; or sketch.intersect"),
   source: linkSource,
   ref: integer("the index of the reference in that step's refs"),
   frozen: optional(literal(true, "its geometry stays as it is and no longer follows its source (sketch.freeze_link, or a projection made `frozen`)")),
@@ -86,17 +91,20 @@ const wireSchema = object({
   points: integer("how many points its polyline has"),
   start: nullable(point3(), "its first point, in the sketch's component's coordinates (world at the root)"),
   end: nullable(point3(), "its last point"),
-  link: nullable(text(), "null: linked 3D curves are not ported"),
+  link: nullable(text(), "for a 3D curve that follows the design (sketch.helix, sketch.intersection_curve, sketch.project_to_surface): the id of the link that owns it; null otherwise"),
   arc: nullable(object({ center: point3(), radius: number(), start: point3(), end: point3(), sweep_deg: number("from start to end, counter-clockwise about the arc's normal") }), "an exact arc's circle; null for any other curve"),
   control: optional(object({ degree: integer(), points: array(point3()) }, "a control point spline's degree and control points")),
   exact: optional(integer("a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it")),
 });
-const wireConstraintSchema = object({
-  id: text(),
-  type: literal("coincident"),
-  a: object({ wire: text(), index: integer("the fit point: 0 is the start") }),
-  b: object({ wire: text(), index: integer() }),
-});
+const wirePoint = (what: string) => object({ wire: text(), index: integer("the fit point: 0 is the start") }, what);
+const wireConstraintSchema = union(
+  [
+    object({ id: text(), type: literal("coincident"), a: wirePoint("one point"), b: wirePoint("the other") }),
+    object({ id: text(), type: literal("along_axis"), line: text(undefined, "the 3D line"), axis: oneOf(["x", "y", "z"]) }),
+    object({ id: text(), type: literal("on_plane"), point: wirePoint("the point held"), plane: union([oneOf(["xy", "yz", "xz"]), object({ construction_plane: text() }), object({ face: stepEntity })], "xy, yz or xz, {construction_plane} or {face}"), origin: point3("a point of the plane, in the sketch's component's coordinates"), normal: point3() }),
+  ],
+  "a joint of two points, a 3D line along an axis, or a 3D point on a plane",
+);
 
 const result = object({
   id: text(undefined, "the sketch's sketch.create step id"),
@@ -118,7 +126,8 @@ const result = object({
   links: array(linkSchema, {}, "links to geometry outside the sketch (projections, intersections, includes), as saved"),
   world_plane: object({ origin: point3(), x_dir: point3(), y_dir: point3() }, "the sketch plane in world coordinates (upstream world_plane)"),
   wires: array(wireSchema, {}, "the 3D curves (3D sketches), in their stored order"),
-  wire_constraints: array(wireConstraintSchema, {}, "the 3D constraints: the joints of 3D curves' ends"),
+  wire_constraints: array(wireConstraintSchema, {}, "the 3D constraints: the joints of 3D curves' ends, and what holds a 3D line along an axis or a 3D point on a plane"),
+  wires_solve: optional(object({ ok: flag("the 3D constraints hold"), dof: integer("the degrees of freedom they leave the 3D curves; -1 without an answer"), failing: array(text(), {}, "the 3D constraints that cannot hold together"), reason: optional(string("why there is no answer")) }, "the solve of the 3D curves, which `dof` and `status` leave out (absent without 3D constraints)")),
   options: object({ sketch_3d: flag("3D Sketch: drawing may leave the plane"), grid: flag("the grid shows while the sketch is open"), slice: flag("the model in front of the sketch plane is cut away while the sketch is open") }, "the sketch's options (sketch.options)"),
   groups: optional(array(object({ id: text(), name: optional(string("its name")), curves: array(text()), axis: text(undefined, "its construction line"), origin: text(undefined, "its origin: the axis's start"), scale: oneOf(["fixed", "free"], "whether it keeps its size, or only its proportions"), held: array(text(), {}, "the constraints it holds: kept, not solved until it is ungrouped") }), {}, "the groups of curves that keep their shape (sketch.group.make; absent without any)")),
   open: flag("open for editing (not closed by sketch.finish)"),
@@ -142,7 +151,7 @@ export const sketchInspect = defineCommand({
   result,
   supported: ["sketch (a step id or a name; default the open sketch)"],
   rejected: [
-    "planar_dof, wires_solve and profiles_3d (the 3D solver and 3D profiles are steps W4 and W9 of docs/plans/2026-12-18-3d-sketches.md), linked 3D curves (W7), ink strokes, and visible (visibility is not ported)",
+    "planar_dof (`dof` is the planar sketch's alone, and `wires_solve` has the 3D curves') and profiles_3d (3D profiles are step W9 of docs/plans/2026-12-18-3d-sketches.md), ink strokes, and visible (visibility is not ported)",
     "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
     "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
     "a spline's tangent_handles and knots (not ported); a conic is a spline with weights and a rho",
@@ -150,6 +159,14 @@ export const sketchInspect = defineCommand({
   ],
   ownChecks: "inspectRead",
 });
+
+function wireConstraintRow({ id, kind }: WireConstraint): SketchInspected["wire_constraints"][number] {
+  switch (kind.type) {
+    case "coincident": return { id, type: "coincident", a: { ...kind.a }, b: { ...kind.b } };
+    case "along_axis": return { id, type: "along_axis", line: kind.line, axis: kind.axis };
+    case "on_plane": return { id, type: "on_plane", point: { ...kind.point }, plane: structuredClone(kind.plane.source) as "xy", origin: [...kind.plane.origin], normal: [...kind.plane.normal] };
+  }
+}
 
 /** #23's report of sketch `sk` with stage 1's fields added. */
 export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "replayer">, sk: Readonly<SketchState>): SketchInspected {
@@ -161,6 +178,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
   const { picks, material } = profileViewParts(found, m);
   const ends = looseEnds(m);
   const base = report as unknown as SketchInspected;
+  const wires = doc.replayer.wiresSolve(m);
   return {
     ...base,
     curves: base.curves.map((c) => (freedoms ? { ...c, free: (c.type === "circle" || c.type === "ellipse") && freedoms.radii.has(c.id) ? ["radius"] : [] } : c)),
@@ -174,12 +192,13 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
       points: w.pts.length,
       start: w.pts[0] ? [...w.pts[0]] : null,
       end: w.pts.at(-1) ? [...w.pts.at(-1)!] : null,
-      link: null,
+      link: w.link ?? null,
       arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: arcSweep(w.arc) } : null,
       ...(w.control ? { control: { degree: w.control.degree, points: w.fit.map((q) => [...q] as [number, number, number]) } } : {}),
       ...(w.exact?.length ? { exact: w.exact.length } : {}),
     })),
-    wire_constraints: wireConstraintsOf(m).map((c) => ({ id: c.id, type: c.kind.type, a: { ...c.kind.a }, b: { ...c.kind.b } })),
+    wire_constraints: wireConstraintsOf(m).map(wireConstraintRow),
+    ...(wires ? { wires_solve: { ok: wires.ok, dof: wires.dof, failing: [...wires.failing], ...(wires.reason !== undefined ? { reason: wires.reason } : {}) } } : {}),
     options: { sketch_3d: m.view?.three_d === true, grid: m.view?.hide_grid !== true, slice: m.view?.slice === true },
     ...(found.error ? { profile_error: found.error } : {}),
     loose_ends: {

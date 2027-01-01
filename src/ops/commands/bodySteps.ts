@@ -22,7 +22,9 @@ const ref = (what: string) => union([
   object({ step: text(MAX_ID_CHARS, `the step that names the ${what}: the newest that changed its body, or an earlier one the ${what} is still as it was`), role: text(MAX_ID_CHARS * 8, `the ${what}'s role there (get_state and model.${what === "corner" ? "edges" : `${what}s`} list them)`) }),
   object({ step: text(MAX_ID_CHARS, "the step"), index: count(0, 1_000_000, `the ${what}'s number in that step's topology; the step records its role`) }),
 ], "{step, role} or {step, index}", `a ${what} of a body`);
-const face = ref("face");
+/** A face of a body, by the step that names it. */
+export const faceRef = ref("face");
+const face = faceRef;
 const faces = (toDo: string) => array(face, { min: 1, max: MAX_FACES }, `the faces to ${toDo}`);
 const plane = (what: string) => union([text(MAX_ID_CHARS, "XY, XZ, YZ, or a construction plane by its step id or name"), anyObject("{origin, normal}, {origin, x_dir, y_dir} or {face: {step, role}}")], PLANE_WORDS, `${what}, in the active component's coordinates: ${PLANE_WORDS}`);
 const pick = {

@@ -7,7 +7,7 @@
 
 import { writeReproduction, type SketchKernel, type SketchAnswerTo, type SketchResult } from "../kernel/client/sketch.js";
 import type { Failure } from "../kernel/generated/api.js";
-import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
+import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch, WireConstraintKind } from "../kernel/generated/sketch.js";
 import type { Vec2 } from "../kernel/types.js";
 import { missedBy, type Miss } from "./constraint-error.js";
 import { heldByGroups, pruneGroups, requestGroups } from "./groups.js";
@@ -16,7 +16,8 @@ import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveStat
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
 import { isApart } from "./spline.js";
-import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
+import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport, type WireSolveReport } from "./solver.js";
+import { placeFits, wireConstraintsOf, wiresOf, type WireConstraint, type WireMoves } from "./wire.js";
 
 /** The name its reports carry: upstream's, whose solver it is. */
 export const SOLVER_NAME = "solidcraft";
@@ -46,6 +47,11 @@ export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING
     ...(offsets?.length ? { offsets } : {}),
     ...(groups.length ? { groups } : {}),
   };
+}
+
+/** A 3D constraint as a request has it: a plane by where it is, whatever it is the plane of. */
+function requestWireKind(k: WireConstraint["kind"]): WireConstraintKind {
+  return k.type === "on_plane" ? { type: "on_plane", point: k.point, origin: k.plane.origin, normal: k.plane.normal } : k;
 }
 
 /** An offset's distance is the offset's own, and no request has it as a constraint. */
@@ -104,6 +110,23 @@ export class KernelSolver implements SketchSolver {
       if (again?.ok) return write(model, request.sketch, again.value);
     }
     return report(first.failure);
+  }
+
+  solveWires(model: SketchModel, moves: WireMoves = []): WireSolveReport {
+    // A curve with exact pieces has no points a constraint could hold.
+    const drawn = wiresOf(model).filter((w) => w.fit.length);
+    const constraints = wireConstraintsOf(model).map(({ id, kind }) => ({ id, kind: requestWireKind(kind) }));
+    const result = this.ask({
+      op: "solveWires",
+      wires: drawn.map((w) => ({ id: w.id, fit: w.fit, ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}) })),
+      constraints,
+      ...(moves.length ? { moves: moves.map(({ wire, index, to }) => ({ point: { wire, index }, to })) } : {}),
+    });
+    if (!result.ok) return { ok: false, dof: -1, failing: [], reason: result.failure.detail };
+    const { fits, dof, failing, reason } = result.value;
+    const ok = !failing.length && reason === undefined;
+    if (ok) placeFits(model, new Map(drawn.map((w, i) => [w.id, fits[i]!])));
+    return { ok, dof, failing, ...(reason !== undefined ? { reason } : {}) };
   }
 
   determined(model: SketchModel): Determination {

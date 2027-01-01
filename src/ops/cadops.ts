@@ -78,6 +78,7 @@ import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { DesignStates, logAt, type DesignStateContext } from "./designState.js";
 import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, faultBehind, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
+import { isSpaceCommand, spaceRefsAt, withSpaceRef } from "./spaceRefs.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { BODY_STEPS, bodyStepBodies, bodyStepCount, givenBodyNames, bodyStepMakers, bodyStepMakes, bodyStepRefs, bodyStepSketches, PLANE_WORDS, withBodyStepRef, withValueAt } from "./bodySteps.js";
@@ -532,6 +533,8 @@ export interface WireView {
   readonly control?: number;
   /** A planar curve moved off its plane: its exact pieces, in world coordinates (no fit points). */
   readonly exact?: readonly WireExact[];
+  /** The link that owns a curve that follows the design (sketch.helix, sketch.intersection_curve, sketch.project_to_surface). */
+  readonly link?: string;
 }
 
 /** A closed region of a sketch as the UI draws and picks it: polylines in sketch coordinates. */
@@ -7935,6 +7938,7 @@ export class DesignOps implements CadOps {
     if (row.status === "frozen") return fail(sketchRefused(id, `link ${row.link} is frozen and reads nothing: retract the step that froze it, then repair it`));
     if (row.ref < 0) return fail(sketchRefused(id, `link ${row.link} is a line on the sketch's own axis: it reads nothing`));
     const step = this.folded.steps.find((s) => s.stepId === row.step)!, command = step.command as SketchEditCommand;
+    if (isSpaceCommand(command)) return fail(sketchRefused(id, `link ${row.link} is a 3D curve made of more than one reference or of settings: amend step ${row.step} (${command}) to name its sources anew, which keeps the curve's id`));
     const parsed = parseLinkRef(p.ref);
     if (typeof parsed === "string") return fail(badParams(id, "/ref", parsed, p.ref));
     const named = this.namedRef(id, "/ref", parsed, this.stepComponentOf(row.step));
@@ -8134,7 +8138,7 @@ export class DesignOps implements CadOps {
         // A projection's corner, edge or face its step built but a later step took off the body (projectedGeometry.ts gone) is
         // refused with why, as upstream refuses it; a role the step never had is an unresolved reference.
         const ref = e.conflict.ref;
-        const built = isLinkCommand(command) || OPERAND_KEYS[command] ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
+        const built = isLinkCommand(command) || isSpaceCommand(command) || OPERAND_KEYS[command] ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
         const names = built ? [...built.faces, ...built.edges, ...(built.vertices ?? [])].some((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index)) : false;
         const why = this.draft.state.steps.find((s) => s.stepId === stepId)?.error;
         if (names && why) return { error: sketchRefused(command, why) };
@@ -10262,7 +10266,7 @@ export class DesignOps implements CadOps {
       record("placements", repicked, () => {
         const list = refsOf.map((v) => {
           const r = parseLinkRef(v);
-          if (typeof r === "string" || r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
+          if (typeof r === "string" || r.kind === "construct" || r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
           // Another component's body geometry is read live, between the placements (upstream LinkPlacement): only a
           // reference to another component's sketch keeps the placement it was picked at (Link.sketch_placements).
           if (r.kind !== "sketch") return null;
@@ -10303,12 +10307,14 @@ export class DesignOps implements CadOps {
       const bad = check("/plane/path", facePath, this.refComponent(face, "faces"));
       if (bad) return bad;
     }
-    const refs = "refs" in entry.params ? stepRefs(command, entry.params) : null;
-    for (const [i, v] of (refs ?? []).entries()) {
+    const refs = isSpaceCommand(command)
+      ? spaceRefsAt(command, entry.params).map((x) => ({ at: x.path, v: x.ref }))
+      : "refs" in entry.params ? (stepRefs(command, entry.params) ?? []).map((v, i) => ({ at: `/refs/${i}`, v })) : [];
+    for (const { at, v } of refs) {
       const r = parseLinkRef(v);
       if (typeof r === "string" || !("path" in r) || !r.path) continue;
       const component = r.kind === "sketch" ? (this.state.sketches.get(r.sketch)?.component ?? ROOT_COMPONENT) : this.refComponent(r.ref, r.kind === "edge" ? "edges" : r.kind === "vertex" ? "vertices" : "faces");
-      const bad = check(`/refs/${i}/path`, r.path, component);
+      const bad = check(`${at}/path`, r.path, component);
       if (bad) return bad;
     }
     return null;
@@ -10575,6 +10581,10 @@ export class DesignOps implements CadOps {
       if (numbered) return fail(numbered);
       return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role }, ...(r.path ? { path: r.path } : {}) });
     }
+    if (r.kind === "construct") {
+      const at = this.planeByKey(r.ref.step, comp);
+      return at ? ok({ kind: "construct", ref: { ...r.ref, step: at.stepId } }) : fail(badParams(id, path, `xy, yz or xz, {face: {step, role}}, or a construction plane by its step id or name (${this.planeChoices(comp)})`, r.ref.step));
+    }
     if (r.kind === "sketch") {
       const sk = this.sketchByKey(r.sketch, comp);
       if (!sk) return fail(badParams(id, `${path}/sketch`, `a sketch on the path (no sketch \`${r.sketch}\`)`, r.sketch));
@@ -10586,6 +10596,17 @@ export class DesignOps implements CadOps {
   /** A constraint's or dimension's model operands (projectedGeometry.ts modelOperands) as its step records them, each named as
    *  namedRef names a projection's reference; the params unchanged when it has none. */
   private namedOperands(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): Result<Record<string, unknown>> {
+    if (isSpaceCommand(id)) {
+      let out = p;
+      for (const { path, ref } of spaceRefsAt(id, p)) {
+        const r = parseLinkRef(ref);
+        if (typeof r === "string") return fail(badParams(id, path, r, ref));
+        const named = this.namedRef(id, path, r, comp);
+        if (!named.ok) return named;
+        out = withSpaceRef(out, path, refJson(named.value));
+      }
+      return ok(out);
+    }
     const ops = modelOperands(id, p);
     if (!Array.isArray(ops)) return fail(badParams(id, ops.path, ops.expected, ops.got));
     if (!ops.length) return ok(p);

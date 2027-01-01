@@ -84,6 +84,8 @@ function richer(): { ops: DesignOps; dimension: string } {
   // A group, grp1, of a line of its own.
   const lone = must(ops.sketch.line({ points: [[200, 80], [210, 80]], connect: false }, meta(ops, "a line to group"))).created!.curves;
   must(ops.execute("sketch.group.make", { curves: lone }, meta(ops, "a group, grp1")));
+  // A 3D line, w1, for the 3D constraints.
+  expect(must(ops.sketch.line3d({ points: [[0, 0, 60], [20, 3, 60]] }, meta(ops, "a 3D line"))).created!.wires).toEqual(["w1"]);
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -169,6 +171,8 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.group.make": () => ({ curves: ["l5", "a1"], scale: "free", name: "Two" }),
   "sketch.group.ungroup": () => ({ group: "grp1" }),
   "sketch.transform": () => ({ entities: ["l5"], factor: 1.5, angle: 10, center: [0, 0], translate: [1, 1] }),
+  "sketch.constraint.along_axis": () => ({ line: "w1", axis: "x" }),
+  "sketch.constraint.on_plane": () => ({ point: "w1.end", plane: "xy" }),
   "sketch.freeze_link": () => ({ link: "j1" }),
   "sketch.remove_link": () => ({ link: "j1" }),
   "sketch.redefine": () => ({ sketch: "Hostile", plane: "XZ" }),
@@ -266,6 +270,46 @@ describe("hostile params", () => {
       };
       const problems = sendAll(id, fresh, (send) => {
         for (const v of HOSTILE) for (const k of keys) send({ ...SEEDS[id]!(dimension), [k]: v });
+      });
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
+// The 3D curves a sketch takes from the design name steps of it, so these start from a block, a bar and a drawn line.
+describe("hostile params: 3D curves from faces, bodies and sketches", () => {
+  let ids = { block: "", bar: "", drawn: "", open: "" };
+  const standing = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver), run = (id: string, p: Record<string, unknown>) => must(ops.execute(id as never, p as never, meta(ops, id)));
+    const block = box(ops, { name: "Block" }).extrude.feature!, bar = run("solid.cylinder", { diameter: 10, height: 30, base: [80, 0, 0], operation: "new" }).feature!;
+    const drawn = run("sketch.create", { plane: "XY", name: "Drawn" }).feature!;
+    run("sketch.line", { points: [[5, 5], [30, 8]], connect: false });
+    run("sketch.finish", {});
+    const open = run("sketch.create", { plane: "XY", name: "Curves" }).feature!;
+    ids = { block, bar, drawn, open };
+    return ops;
+  };
+  const line = () => ({ sketch: ids.drawn, curve: "l1" }), top = () => ({ step: ids.block, role: "top" });
+  const seeds: Record<string, () => Record<string, unknown>[]> = {
+    "sketch.helix": () => [
+      { face: { step: ids.bar, role: "side" }, input: "turns", turns: 3, start: { angle: 20 }, end: { angle: 40 }, direction: "counterclockwise", sketch: ids.open },
+      { face: { step: ids.bar, role: "side" }, input: "turns_and_pitch", turns: 3, pitch: 4, start: { point: [85, 0, 2] } },
+    ],
+    "sketch.intersection_curve": () => [{ a: { body: { step: ids.block } }, b: line(), sketch: ids.open }, { a: { face: top() }, b: line() }],
+    "sketch.project_to_surface": () => [{ curves: [line()], face: top(), direction: "sketch", flip: false, past_edge: true, sketch: ids.open }, { curves: [line()], faces: [top()], direction: "face_normal" }],
+  };
+  for (const [id, seed] of Object.entries(seeds)) {
+    it(`${id}: a landing call with one key hostile at a time: a typed result`, () => {
+      standing();
+      for (let k = 0; k < seed().length; k++) {
+        const ops = standing(), r = call(ops, id, seed()[k]!);
+        expect(r.ok ? null : r.error.what).toBeNull();
+      }
+      const keys = Object.keys(OVERLAY.entries[id]!.paramsSchema!.properties ?? {});
+      const problems = sendAll(id, standing, (send) => {
+        for (let k = 0; k < seed().length; k++) for (const v of HOSTILE) for (const key of keys) send({ ...seed()[k]!, [key]: v });
+        if (id === "sketch.project_to_surface") for (const v of HOSTILE) send({ ...seed()[0]!, curves: [line(), v] });
+        if (id === "sketch.helix") for (const v of HOSTILE) for (const key of ["angle", "point"]) send({ ...seed()[0]!, start: { [key]: v } });
       });
       expect(problems).toEqual([]);
     });
