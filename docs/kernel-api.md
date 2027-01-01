@@ -309,7 +309,7 @@ its variant (`…-asan`).
 | Script | What it does |
 |---|---|
 | `scripts/kernel/dev.sh` | builds both of the following; `dev.sh release` or `dev.sh tests` builds one. The build for tests goes into `kernel/build/module-tests` ("The build for tests" below). The module goes into `kernel/build/module`: the two files of the module, its symbols file and source map, its name, and `LICENCES.txt` |
-| `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships. Without `--checked` the lane is that of the module that ships. `--part` and `--shard` run a part of either, as most of CI's jobs do |
+| `scripts/kernel/lane-occt.sh --checked assert\|asan\|ubsan` | builds and tests a checked build; it never ships. Without `--checked` the lane is that of the module that ships. `--part` and `--shard` run a part of either, as most of CI's jobs do. After a merge CI skips the lane when it passed on the pull request for the same files ([kernel-gate-km0.md](kernel-gate-km0.md), "In CI") |
 | `scripts/kernel/fetch.sh` | gets the published module of this checkout's name, or says in one line that there is none and how to build it; if it stops halfway, it puts the old folder back |
 | `scripts/kernel/fetch.sh --check` | says whether the folder has this checkout's module; the module's tests and the comparison ask it first, so they never test a stale one |
 | `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes (needs Docker, exiting 3 without it, and refuses `NUOCAD_KERNEL_OCCT_SOURCE`); with `--rebuild` it always makes the archive anew and proves that |

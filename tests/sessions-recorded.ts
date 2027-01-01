@@ -266,7 +266,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
     // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, DesignOps,
     // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
     it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
-    for (const file of shardOf(recordings, inject("shard"), part)) {
+    for (const file of shardOf(recordings, inject("shard"), `sessions-${part}.test.ts`, nameOf)) {
       // A recording none of the part's kinds applies to (a hand-made one, in the re-record part) gets no describe.
       const checks = kinds.map((kind): Check => CHECKS[kind]).filter((c) => !c.when || c.when(file));
       if (checks.length === 0) continue;

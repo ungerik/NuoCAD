@@ -2,17 +2,21 @@
 // and scripts/kernel/vitest.config.ts, as `sequence.sequencer` and, for what tests/shard-runner.ts has to know, `globalSetup`.
 
 import { BaseSequencer, type TestProject, type TestSpecification } from "vitest/node";
-import { isDivided, isRecordedPart, turnOf } from "./shards.js";
+import { isDivided, isRecordedPart, secondsIn, turnOf, wholeFiles } from "./shards.js";
 
 const everywhere = (f: TestSpecification): boolean => isRecordedPart(f.moduleId) || isDivided(f.moduleId);
 
 export class SuiteSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
-    return [...files.filter(everywhere), ...(await super.shard(files.filter((f) => !everywhere(f))))];
+    const { index, count } = this.ctx.config.shard!;
+    const to = wholeFiles(files.filter((f) => !everywhere(f)).map((f) => f.moduleId), count);
+    return files.filter((f) => everywhere(f) || to.get(f.moduleId) === index);
   }
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
-    return (await super.sort(files)).sort((a, b) => turnOf(a.moduleId) - turnOf(b.moduleId));
+    const { shard } = this.ctx.config;
+    const seconds = new Map(files.map((f) => [f, shard ? secondsIn(shard, f.moduleId) : 0]));
+    return (await super.sort(files)).sort((a, b) => seconds.get(b)! - seconds.get(a)! || turnOf(a.moduleId) - turnOf(b.moduleId));
   }
 }
 

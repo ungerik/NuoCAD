@@ -156,7 +156,7 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
-export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "tests/shard-runner.ts", "tests/shard-sequencer.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteWasmFiles.ts",
+export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "tests/shard-times.ts", "tests/shard-runner.ts", "tests/shard-sequencer.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteWasmFiles.ts",
   // What the kernel module is built from (scripts/kernel/module-id.sh --files, and OCCT's line in licenses/sources.txt).
   "kernel/Cargo.lock", "kernel/Cargo.toml", "kernel/Dockerfile", "kernel/api/", "kernel/emscripten-version", "kernel/geom/", "kernel/geom-solidcore/", "kernel/occt/", "kernel/ops/", "kernel/rust-toolchain.toml", "kernel/wasm/", "kernel/xtask/", "licenses/sources.txt",
   // And the sketch solver's file (scripts/kernel/sketch-file.sh --files).

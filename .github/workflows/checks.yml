@@ -27,11 +27,11 @@ jobs:
       published: ${{ inputs.kernel-published }}
 
   # The vitest suite, a share of it on each runner. Every share takes its part of the recorded sessions, of the tests in the
-  # other long files and of the short files (tests/shards.ts). All shares together are the suite, so all must pass. A share
-  # reports the tests of a long file that are the others' as skipped.
+  # other long files and of the files that run whole, by the time they take (tests/shards.ts). All shares together are the
+  # suite, so all must pass. A share reports the tests of a long file that are the others' as skipped.
   vitest:
     needs: [solver, kernel]
-    name: vitest ${{ matrix.shard }}/8
+    name: vitest ${{ matrix.shard }}/10
     runs-on: ubuntu-latest
     # A share takes 2 to 4 minutes; 10 leaves room for the runners' variance and still stops a hung run.
     timeout-minutes: 10
@@ -39,7 +39,7 @@ jobs:
       # One failing share does not hide what the others find.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +64,8 @@ jobs:
         with:
           name: sketch-solver
           path: kernel/build/sketch
-      - name: Vitest, share ${{ matrix.shard }} of 8
-        run: scripts/test.sh --vitest --shard ${{ matrix.shard }}/8
+      - name: Vitest, share ${{ matrix.shard }} of 10
+        run: scripts/test.sh --vitest --shard ${{ matrix.shard }}/10
 
   # Everything else.
   rest:

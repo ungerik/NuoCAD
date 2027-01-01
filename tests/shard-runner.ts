@@ -1,7 +1,7 @@
 // Vitest's runner, which in a shard of the suite (`vitest run --shard=<i>/<n>`) leaves out the tests of a divided file that
 // are the other shards' (tests/shards.ts). They are reported as skipped there, so the passed tests of all shards together are
-// those of a run without --shard. The shares go by a test's place in the file, so every shard has to find the same tests
-// in it: none may be there or not by the time, the machine or the shard. Without --shard this is vitest's own runner.
+// those of a run without --shard. The shares go by a test's name and its place in the file, so every shard has to find the
+// same tests in it: none may be there or not by the time, the machine or the shard. Without --shard this is vitest's own runner.
 
 import { inject, TestRunner, type RunnerTask, type RunnerTestFile, type RunnerTestSuite, type VitestTestRunner } from "vitest";
 import { isDivided, shardOf, type Shard } from "./shards.js";
@@ -38,7 +38,7 @@ export default class ShardRunner extends TestRunner {
       const all = testsOf(file);
       // A file without a test fails, as it does without --shard.
       if (!all.length) continue;
-      const unsaid = leaveOut(file, new Set(shardOf(all, shard, file.filepath)));
+      const unsaid = leaveOut(file, new Set(shardOf(all, shard, file.filepath, (t) => t.fullTestName ?? t.name, inject("times"))));
       await (this as VitestTestRunner).onTaskUpdate?.(unsaid.map((t) => [t.id, t.result, t.meta]), []);
     }
   }

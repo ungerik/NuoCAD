@@ -7,12 +7,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TestSpecification, Vitest } from "vitest/node";
 import { SuiteSequencer } from "./shard-sequencer.js";
-import { isDivided, LONGEST, LONGEST_CHECKS, shardOf, type Shard } from "./shards.js";
-import { PARTS as RECORDED, recordings } from "./sessions-recorded.js";
+import { timesOf, type Report } from "../scripts/shard-times.js";
+import { TIMES } from "./shard-times.js";
+import { isDivided, isRecordedPart, LONGEST, LONGEST_CHECKS, shardOf, wholeFiles, type Shard } from "./shards.js";
+import { nameOf, PARTS as RECORDED, recordings } from "./sessions-recorded.js";
 
 const shards = (count: number): Shard[] => Array.from({ length: count }, (_, i) => ({ index: i + 1, count }));
 const PARTS = Object.keys(RECORDED).map((p) => `/repo/tests/sessions-${p}.test.ts`);
 const OTHERS = ["sketch", "mesh", "bridge", "hole", "words", "ui", "recorded-sessions", "threads"].map((f) => `/repo/tests/${f}.test.ts`);
+/** Every test file there is that runs whole, by path. */
+const WHOLE = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".test.ts")).map((f) => path.join("/repo/tests", f)).filter((f) => !isDivided(f) && !isRecordedPart(f));
 const LONG = LONGEST.map((f) => `/repo/tests/${f}`);
 const project = { name: "", config: { sequence: { groupOrder: 0 }, isolate: true } };
 const specs = [...OTHERS, ...LONG, ...PARTS].map((moduleId) => ({ moduleId, project }) as unknown as TestSpecification);
@@ -24,9 +28,10 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 /** Runs vitest on the files of tests/fixtures/shards/ that are named. */
 const vitest = (files: readonly string[], args: readonly string[]) =>
   spawnSync(process.execPath, [path.join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "tests/fixtures/shards/vitest.config.ts", ...args, ...files], { cwd: ROOT, encoding: "utf8" });
+type Ran = Record<string, { passed: number; skipped: number }>;
 /** How often each test of divided.check.ts and short.check.ts passed and was skipped, over a run of vitest for each list of arguments. */
-function ran(...runs: readonly string[][]): Record<string, { passed: number; skipped: number }> {
-  const by: Record<string, { passed: number; skipped: number }> = {}, dir = mkdtempSync(path.join(tmpdir(), "shards-")), file = path.join(dir, "result.json");
+function ran(...runs: readonly string[][]): Ran {
+  const by: Ran = {}, dir = mkdtempSync(path.join(tmpdir(), "shards-")), file = path.join(dir, "result.json");
   try {
     for (const args of runs) {
       const { stderr, status } = vitest(["divided.check.ts", "short.check.ts"], ["--reporter=json", `--outputFile=${file}`, ...args]);
@@ -45,11 +50,61 @@ describe("the suite's shards", () => {
   // them and every other one in exactly one, so CI's jobs together are the whole suite; fails_when=the split drops or repeats a
   // recording or a file, or a divided file is given to one shard only while its tests are still divided; why_new=the split is new
   // (CI took 10 to 16 minutes, 2026-12-22); seam=SuiteSequencer over a stand-in for vitest's context; no_claim=how even the shards are.
-  it.each([1, 3, 4, 6, 7, 8])("together run everything once, split in %i", async (count) => {
-    for (const part of PARTS) expect(shards(count).flatMap((s) => shardOf(recordings, s, part)).sort(), part).toEqual([...recordings].sort());
+  it.each([1, 3, 4, 6, 7, 8, 10, 13])("together run everything once, split in %i", async (count) => {
+    for (const part of PARTS) expect(shards(count).flatMap((s) => shardOf(recordings, s, part, nameOf)).sort(), part).toEqual([...recordings].sort());
     const runs = await Promise.all(shards(count).map(async (s) => (await sequencer(s).shard(specs)).map((f) => f.moduleId)));
     for (const files of runs) expect(files.filter((f) => !OTHERS.includes(f)).sort()).toEqual([...LONG, ...PARTS].sort());
     expect(runs.flat().filter((f) => OTHERS.includes(f)).sort()).toEqual([...OTHERS].sort());
+  });
+
+  // Value: protects=each whole file runs in exactly one shard and each recording in one for each part, whatever the times say:
+  // for the files and recordings that nobody measured, and beside times whose file, test or recording is gone; fails_when=the split by
+  // time leaves out what it has no time for, or what a stale time pushed aside; why_new=the whole files go by time since
+  // 2027-01-01; seam=wholeFiles and shardOf on the suite's own files; no_claim=how even the shards are with such times.
+  it.each([1, 2, 5, 8, 10, 11, 40])("run each file once whatever its time, split in %i", (count) => {
+    const files = [...WHOLE, "/repo/tests/written-today.test.ts", "/repo/tests/browser-written-today.test.ts"];
+    const gone = { "gone.test.ts": 99, "browser-gone.test.ts": 99, "sessions-golden.test.ts": { "gone.nuocad": 99, [nameOf(recordings[3]!)]: 50 }, "thread.test.ts": { "a gone test": 99 }, "ui.test.ts": { "divided once": 9 }, "shell.test.ts": 9 };
+    for (const times of [TIMES, {}, gone, { ...TIMES, ...gone }]) {
+      const to = wholeFiles(files, count, times);
+      expect([...to.keys()].sort()).toEqual([...files].sort());
+      for (const at of to.values()) expect(shards(count).map((s) => s.index)).toContain(at);
+      // Another order of the files, as another machine may list them, gives the same split.
+      expect([...wholeFiles([...files].reverse(), count, times)].sort()).toEqual([...to].sort());
+      expect(shards(count).flatMap((s) => shardOf(recordings, s, "sessions-golden.test.ts", nameOf, times)).sort()).toEqual([...recordings].sort());
+    }
+  });
+
+  // Value: protects=the shards come out even, which their number was chosen for; fails_when=a long test or file goes to a shard that
+  // has more than another, or two browsers start on one machine while another has none; why_new=the fullest of eight shards had 30 %
+  // more work than the average, 2027-01-01; seam=wholeFiles and shardOf; no_claim=that the times are still right.
+  it("give what takes long to the shard that has the least", () => {
+    const long = { "thread.test.ts": { first: 30, second: 20 }, "a.test.ts": 12, "b.test.ts": 11, "c.test.ts": 9 };
+    // 30 | 20 | 12, 11, 9 then goes to 20 to make 29, and the short files fill up the last two.
+    expect(shards(3).map((s) => shardOf(["second", "short", "first"], s, "thread.test.ts", String, long).filter((t) => t !== "short"))).toEqual([["first"], ["second"], []]);
+    expect(Object.fromEntries(wholeFiles(["c.test.ts", "a.test.ts", "b.test.ts"], 3, long))).toEqual({ "a.test.ts": 3, "b.test.ts": 3, "c.test.ts": 2 });
+    const browsers = WHOLE.filter((f) => f.includes("/browser-"));
+    expect(browsers.length).toBeGreaterThan(3);
+    for (const times of [TIMES, {}, { [path.basename(browsers[0]!)]: 1, "ui.test.ts": 500 }]) {
+      const to = wholeFiles(WHOLE, browsers.length, times);
+      expect(new Set(browsers.map((f) => to.get(f))).size).toBe(browsers.length);
+    }
+  });
+
+  // Value: protects=the times can be measured again and are found again: by file, by a test's full name and by recording;
+  // fails_when=scripts/shard-times.ts names a test other than tests/shard-runner.ts looks it up, which no run would tell but by its
+  // length; why_new=the times are new; seam=a report as vitest's JSON reporter writes it; no_claim=the reporter's format.
+  it("have their times from a report of the whole suite", () => {
+    const test = (duration: number | null, ...names: string[]) => ({ ancestorTitles: names.slice(0, -1), title: names.at(-1)!, duration });
+    const report: Report = {
+      success: true,
+      testResults: [
+        { name: "/repo/tests/thread.test.ts", assertionResults: [test(6000, "a", "b", "c"), test(4900, "a", "short")] },
+        { name: "/repo/tests/new.test.ts", assertionResults: [test(3000, "a"), test(2540, "b"), test(null, "skipped")] },
+        { name: "/repo/tests/short.test.ts", assertionResults: [test(4000, "a")] },
+        { name: "/repo/tests/sessions-golden.test.ts", assertionResults: [test(9000, "all", "has recordings"), test(3000, "all", "demos/a.nuocad", "golden"), test(3000, "all", "demos/a.nuocad", "file")] },
+      ],
+    };
+    expect(timesOf(report)).toEqual({ "new.test.ts": 5.5, "sessions-golden.test.ts": { "demos/a.nuocad": 6 }, "thread.test.ts": { "a > b > c": 6 } });
   });
 
   // Value: protects=every shard gets some of the long tests of a list that alternates between short and long ones, as the demos'
@@ -70,9 +125,12 @@ describe("the suite's shards", () => {
     expect(names).toHaveLength(9);
     const off = (n: string): boolean => n.includes("skipped everywhere");
     for (const n of names) expect(whole[n], n).toEqual({ passed: off(n) ? 0 : 1, skipped: off(n) ? 1 : 0 });
-    const divided = ran(["--shard=1/2"], ["--shard=2/2"]);
+    const first = ran(["--shard=1/2"]), second = ran(["--shard=2/2"]);
+    const divided = Object.fromEntries(Object.keys({ ...first, ...second }).map((n) => [n, { passed: first[n]!.passed + second[n]!.passed, skipped: first[n]!.skipped + second[n]!.skipped }]));
     expect(Object.keys(divided).sort()).toEqual(names.sort());
     for (const n of names) expect(divided[n], n).toEqual({ passed: off(n) ? 0 : 1, skipped: off(n) ? 2 : 1 });
+    // The two that tests/fixtures/shards/vitest.config.ts has times for, by their full names; going round they would be swapped.
+    expect([first, second].map((by) => names.filter((n) => /, c$|found as well$/.test(n) && by[n]!.passed))).toEqual([["is one of a list, c"], ["a suite with hooks and one within is found as well"]]);
   });
 
   // Value: protects=a list of cases that comes out empty fails a divided file in every shard, as it does without one;
@@ -119,6 +177,28 @@ describe("the suite's shards", () => {
     }
     expect(Object.keys(started).sort()).toEqual(lane(variant === "release" ? [] : ["--checked", variant]).sort());
     for (const [part, of] of Object.entries(started)) expect(of.sort((a, b) => parseInt(a) - parseInt(b)), part).toEqual(of.map((_, i) => `${i + 1}/${of.length}`));
+  });
+
+  // Value: protects=a merge skips checks only when every job of them passed on the pull request, and main's cache gets each of OCCT's
+  // libraries that the skipped jobs would have saved there; fails_when=a job is added to either workflow and not to what the
+  // note waits for, or a build with libraries of its own and not to those main gets; why_new=the kernel module's checks are
+  // skipped after a merge since 2027-01-01; seam=the workflows' text; no_claim=what GitHub does with it.
+  it("are noted as passed only after every job", () => {
+    const jobsOf = (file: string): Map<string, string> => {
+      const jobs = readFileSync(path.join(ROOT, ".github/workflows", file), "utf8").split(/^jobs:$/m)[1]!.split(/^ {2}(?=[\w-]+:$)/m).slice(1);
+      return new Map(jobs.map((job) => [job.slice(0, job.indexOf(":")), job]));
+    };
+    const needs = (job: string): string[] => /^ {4}needs: \[(.*)\]$/m.exec(job)![1]!.split(", ").sort();
+    const checks = jobsOf("checks.yml"), kernel = jobsOf("kernel-occt.yml");
+    expect(needs(checks.get("tested")!)).toEqual([...checks.keys()].filter((j) => j !== "tested").sort());
+    // tested and libraries run only after a merge.
+    const own = [...kernel.keys()].filter((j) => !["tested", "libraries", "note"].includes(j)).sort();
+    expect(needs(kernel.get("note")!)).toEqual(own);
+    // The job has an `if` of its own, which has to ask for each.
+    const asked = /^ {4}if: \$\{\{ (.*) \}\}$/m.exec(kernel.get("note")!)![1]!.split(" && ").sort();
+    expect(asked).toEqual(["!cancelled()", "github.event_name == 'pull_request'", ...own.map((job) => `needs.${job}.result == 'success'`)].sort());
+    const built = new Set([...kernel.get("occt")!.matchAll(/libraries: (\w+)/g)].map((m) => m[1]!));
+    expect(/variant: \[(.*)\]/.exec(kernel.get("libraries")!)![1]!.split(", ").sort()).toEqual([...built].sort());
   });
 
   it("give the whole suite without a shard", () => {
