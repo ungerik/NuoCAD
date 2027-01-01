@@ -41,7 +41,7 @@ import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
-import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -109,7 +109,8 @@ import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } f
 import { ancestors, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
-import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
+import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
+import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, moveOf, movesNothing, newlyBroken, suppressedSteps, warningChanges, type Feature } from "./timeline.js";
 import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
@@ -121,7 +122,7 @@ import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, takesTexts, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { definition, evaluate, kindOf, references, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
@@ -1191,13 +1192,15 @@ type KeyedCommand = keyof typeof KEYS;
 /** The commands of WALL_COMMANDS there is a call for. */
 type WallCommand = Extract<KeyedCommand, WallCommandId>;
 
+/** The checkpoints a session keeps of each kind (upstream's 16 user slots), and how many a tool may hold at once. */
+const MAX_CHECKPOINTS = 16, MAX_HELD_CHECKPOINTS = 64;
 /** The registry's mutating commands that build nothing: cadops runs them (execute), amending imports (step A3a). */
 const LINK_STEPS: ReadonlySet<string> = new Set(["component.apply_link_update", "component.break_link"]);
 
 /** The same commands named as the catalogue overlay names them, then the registry's reads that have no keys here (NuoCAD's
  *  own, at load: an extension's commands are listed by the runtime, src/runtime/commands.ts). */
 // The registry's file-io commands are the host's to run (the MCP file tool), so the ops do not list them.
-const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.values()].filter((d) => !(d.id in KEYS) && (d.effects === "read-only" || d.build || LINK_STEPS.has(d.id))).map((d) => d.id)].map((id) => {
+const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.values()].filter((d) => !(d.id in KEYS) && (d.effects === "read-only" || d.build || d.runs || LINK_STEPS.has(d.id))).map((d) => d.id)].map((id) => {
   const [ns, ...rest] = id.split(".");
   return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
 });
@@ -1349,7 +1352,7 @@ export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
  *  steps a file uses but which is not registered is refused by the loader, naming the command. */
 export function loadableCommands(): ReadonlySet<string> {
   const out = new Set(COMMAND_IDS);
-  for (const d of REGISTRY.values()) if (d.effects === "mutating" && d.build) out.add(d.id);
+  for (const d of REGISTRY.values()) if (d.effects === "mutating" && (d.build || d.runs === "step" || d.runs === "entry")) out.add(d.id);
   return out;
 }
 
@@ -3654,7 +3657,7 @@ export class DesignOps implements CadOps {
     let lookup: Lookup | undefined;
     let changed = false;
     const steps = f.steps.map((s) => {
-      if (!Object.hasOwn(HAND_FIELDS, s.command) || !exprFields(s.command, s.params).length) return s;
+      if (!takesTexts(s.command) || !exprFields(s.command, s.params).length) return s;
       lookup ??= this.paramLookup(this.state);
       const r = evaluateStep(s.command, s.params, lookup);
       if (!r.ok || r.params === s.params) return s;
@@ -3673,7 +3676,7 @@ export class DesignOps implements CadOps {
    */
   private expressed<P>(id: string, sent: P, meta: Meta, run: (params: P, meta: Meta) => Result<OpResult>, stepId?: string, base?: Record<string, unknown>): Result<OpResult> {
     const p = sent as unknown as Record<string, unknown>;
-    if (p === null || typeof p !== "object" || Array.isArray(p) || !Object.hasOwn(HAND_FIELDS, id)) return run(sent, meta);
+    if (p === null || typeof p !== "object" || Array.isArray(p) || !takesTexts(id)) return run(sent, meta);
     const fieldsOf = (q: Record<string, unknown>): ExprField[] => exprFields(id, base ? { ...base, ...q } : q).filter((f) => !base || Object.hasOwn(q, f.pointer.split("/")[1]!));
     const fields = fieldsOf(p);
     if (!fields.length) return run(sent, meta);
@@ -5900,7 +5903,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), documentId: this.documentId, undoable: () => this.undoable(), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -5923,6 +5926,41 @@ export class DesignOps implements CadOps {
     if (misread) return fail(badParams(id, misread.field.pointer, misreadWords(misread), misread.field.text));
     const evaluated = evaluateStep(id, params, this.paramLookup(), () => schema);
     return evaluated.ok ? ok(evaluated.params) : fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
+  }
+
+  /** The open design's identity: a document opened or started is another one, also of the same file. */
+  readonly documentId = mintStepId();
+
+  /** ReadContext.rebuilt. */
+  private rebuiltAside(): ReturnType<ReadContext["rebuilt"]> {
+    const fresh = this.replayer.afresh();
+    const started = performance.now(), state = fresh.replay(this.folded), ms = performance.now() - started;
+    return { ms, state, bodies: new Map([...state.bodies].map(([name, b]) => [name, fresh.measure(b.body)])) };
+  }
+
+  /** ReadContext.undoable: the log's changes an undo takes back, one after the other, and those a redo brings back. */
+  private undoable(): ReturnType<ReadContext["undoable"]> {
+    const all = this.log.all(), commands = new Map(this.log.all().flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : e.kind === "requirement" ? [[e.stepId, commandOf(e.check)] as const] : [])));
+    const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind);
+    // The entries of a path, latest first, as the changes they came in: those of one unit are one.
+    const rows = (entries: readonly LogEntry[]): UndoRow[] => {
+      const out: (UndoRow & { unit: string | undefined })[] = [];
+      for (const { entry: e } of entries) {
+        const last = out.at(-1);
+        if (last && e.unit !== undefined && last.unit === e.unit) out[out.length - 1] = { ...last, label: label(e), intent: e.intent, entries: last.entries + 1 };
+        else out.push({ label: label(e), intent: e.intent, entries: 1, unit: e.unit });
+      }
+      return out.map(({ unit: _unit, ...row }) => row);
+    };
+    const redo: UndoRow[] = [];
+    const copy = this.log.clone();
+    for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
+      const from = copy.head, entries: LogEntry[] = [];
+      for (let i = to; i >= 0 && i !== from; i = all[i]!.parent) entries.push(all[i]!);
+      redo.push(...rows(entries));
+      copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
+    }
+    return { undo: rows([...this.log.path()].reverse()), redo };
   }
 
   /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with
@@ -6001,7 +6039,7 @@ export class DesignOps implements CadOps {
     const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
     const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
     if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
-    const r = exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
+    const r = exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value.units === "design" ? { ...opts.value, units: this.folded.units ?? "mm" } : opts.value);
     return r.ok ? ok({ ...r.value, ...gate.value }) : r;
   }
 
@@ -6085,6 +6123,7 @@ export class DesignOps implements CadOps {
         if (id === "component.apply_link_update") return this.component.applyLinkUpdate(params, meta);
         if (id === "component.break_link") return this.component.breakLink(params, meta);
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (def?.runs) return this.runOwn(def, params, meta);
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
         if (id === "sketch.toggle_driven") return this.toggleDriven()(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
@@ -6131,6 +6170,141 @@ export class DesignOps implements CadOps {
         return fail(unknownCommand(id, nearestCommand(id)));
       }
     }
+  }
+
+  /** A registry command that lands no builder's steps (CommandDef.runs): its values checked by its definition, then run. */
+  private runOwn(def: AnyCommandDef, sent: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(def.id, sent, meta, () => this.expressed(def.id, sent ?? {}, meta, (params, meta) => {
+      const bad = validate(def.id, def.params, params) ?? def.check?.(params);
+      if (bad) return fail(bad);
+      switch (def.id) {
+        case "document.units": return this.changeUnits(params as { units: DesignUnit }, meta);
+        case "edit.checkpoint": return this.checkpoint(params as { internal?: boolean; held?: boolean }, meta);
+        case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
+        case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
+        case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
+        default: return fail(unknownCommand(def.id, null));
+      }
+    }));
+  }
+
+  /** document.units: the unit the design's lengths are shown in. Every stored value is in mm and stays as it is. */
+  private changeUnits(p: { units: DesignUnit }, meta: Meta): Result<OpResult> {
+    const was = this.folded.units ?? "mm";
+    const r = was === p.units ? this.sectionResult(meta) : this.appendOp(UNITS_COMMAND, p, meta, this.mintStep(), undefined, ROOT_COMPONENT);
+    return r.ok ? ok({ ...r.value, units: p.units, was }) : r;
+  }
+
+  /** The states edit.restore_checkpoint goes back to, in the order made, of this session alone. */
+  private checkpoints: { readonly id: number; readonly kind: "user" | "internal" | "held"; readonly head: number; readonly component: string; readonly path: readonly string[] }[] = [];
+  private checkpointsMade = 0;
+
+  private checkpoint(p: { internal?: boolean; held?: boolean }, meta: Meta): Result<OpResult> {
+    if (this.draft) return fail(disabled("edit.checkpoint", "a preview keeps nothing", "the call itself"));
+    const kind = p.held ? "held" : p.internal ? "internal" : "user";
+    if (kind === "held" && this.checkpoints.filter((c) => c.kind === "held").length >= MAX_HELD_CHECKPOINTS) return fail(disabled("edit.checkpoint", `${MAX_HELD_CHECKPOINTS} held checkpoints are kept already`, "edit.restore_checkpoint with forget, for one that is done"));
+    const id = ++this.checkpointsMade;
+    this.checkpoints.push({ id, kind, head: this.log.head, component: this._activeComponent, path: this._activePath });
+    // Each kind keeps its own latest: one of a tool's never pushes out a user's. A held one stays until it is forgotten.
+    const same = this.checkpoints.filter((c) => c.kind === kind);
+    const over = new Set(kind === "held" ? [] : same.slice(0, Math.max(0, same.length - MAX_CHECKPOINTS)));
+    if (over.size) this.checkpoints = this.checkpoints.filter((c) => !over.has(c));
+    const r = this.sectionResult(meta);
+    return r.ok ? ok({ ...r.value, checkpoint: id, ...(p.held ? { held: true } : {}), ...(over.size ? { dropped: [...over].map((c) => c.id) } : {}) }) : r;
+  }
+
+  /** Goes back to a checkpoint by moving the log's head there, so the undo steps before it are its own again, and one undo
+   *  of the log's (edit.redo) brings back what came after. */
+  private restoreCheckpoint(p: { checkpoint: number; forget?: boolean; keep?: boolean }, meta: Meta): Result<OpResult> {
+    const id = "edit.restore_checkpoint";
+    if (this.draft) return fail(disabled(id, "a preview keeps nothing", "the call itself"));
+    const at = this.checkpoints.findIndex((c) => c.id === p.checkpoint);
+    if (at < 0) return fail(badParams(id, "/checkpoint", `a checkpoint of this session (${this.checkpoints.map((c) => c.id).join(", ") || "none is kept"})`, p.checkpoint));
+    const c = this.checkpoints[at]!;
+    if (p.forget) {
+      this.checkpoints.splice(at, 1);
+      const r = this.sectionResult(meta);
+      return r.ok ? ok({ ...r.value, checkpoint: c.id, went_back: false }) : r;
+    }
+    const from = this.log.head;
+    const r = from === c.head ? this.sectionResult(meta) : this.appendEntry({ kind: "head", to: c.head, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+    if (!r.ok) return r;
+    if (from !== c.head) this.section.logUndone(from, c.head, this.log.unitAt(from));
+    this.setActiveComponent(c.component);
+    this._activePath = this._activeComponent === c.component ? c.path : [];
+    if (!p.keep) this.checkpoints.splice(at);
+    return ok({ ...r.value, checkpoint: c.id, went_back: true });
+  }
+
+  /** The features `keys` name, each once, or the refusal of the first that names none. */
+  private featuresNamed(id: string, keys: readonly (readonly [pointer: string, key: string])[], features: readonly Feature[]): Result<Feature[]> {
+    const out: Feature[] = [];
+    for (const [pointer, key] of keys) {
+      const f = featureByKey(features, this.folded, key);
+      if ("error" in f) return fail(badParams(id, pointer, `a feature of the timeline, by its step id or its name: ${f.error}`, key));
+      if (!out.includes(f)) out.push(f);
+    }
+    return ok(out);
+  }
+
+  private suppressFeatures(p: { feature?: string; features?: string[]; suppressed?: boolean }, meta: Meta): Result<OpResult> {
+    const id = SUPPRESS_COMMAND;
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const features = featuresOf(this.state, this.folded);
+    const named = this.featuresNamed(id, [...(p.feature !== undefined ? [["/feature", p.feature] as const] : []), ...(p.features ?? []).map((k, i) => [`/features/${i}`, k] as const)], features);
+    if (!named.ok) return named;
+    const ids = named.value.map((f) => f.id), off = (x: string) => this.folded.suppressed?.has(x) === true;
+    const want = p.suppressed ?? !ids.every(off);
+    const before = this.state;
+    const r = ids.every((x) => off(x) === want) ? this.sectionResult(meta) : this.appendOp(id, { steps: suppressedSteps(this.folded, ids), suppressed: want }, meta, this.mintStep(), undefined, ROOT_COMPONENT);
+    if (!r.ok) return r;
+    const after = this.draft?.state ?? this.state;
+    return ok({ ...r.value, features: ids, suppressed: want, failing: newlyBroken(features, this.folded, before, after, want ? new Set(ids) : undefined), warned: warningChanges(features, before, after) });
+  }
+
+  private reorderFeatures(p: { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta: Meta): Result<OpResult> {
+    const id = REORDER_COMMAND;
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const features = featuresOf(this.state, this.folded);
+    const named = this.featuresNamed(id, p.features.map((k, i) => [`/features/${i}`, k] as const), features);
+    if (!named.ok) return named;
+    const ids = new Set(named.value.map((f) => f.id));
+    const beside = p.after !== undefined ? "after" : p.before !== undefined ? "before" : null;
+    let place: Parameters<typeof moveOf>[3] = { position: p.position ?? 0 };
+    if (beside) {
+      const of = this.featuresNamed(id, [[`/${beside}`, p[beside]!]], features);
+      if (!of.ok) return of;
+      if (ids.has(of.value[0]!.id)) return fail(badParams(id, `/${beside}`, "a feature that is not itself moved", p[beside]));
+      place = beside === "after" ? { after: of.value[0]!.id } : { before: of.value[0]!.id };
+    }
+    const move = moveOf(features, this.folded, ids, place), moved = features.filter((f) => ids.has(f.id)).map((f) => f.id);
+    const reply = { features: moved, position: move.position };
+    if (movesNothing(this.folded, move.steps, move.before)) {
+      const r = this.sectionResult(meta);
+      return r.ok ? ok({ ...r.value, ...reply, reordered: false, ...(p.allow_errors ? { broken: [] } : {}), warned: [] }) : r;
+    }
+    const params = { steps: move.steps, before: move.before }, before = this.state, stepId = this.mintStep();
+    // Tried on a copy first: a move that breaks a feature, or puts one before what it uses (which the build alone may not
+    // show), is refused with nothing landed.
+    const outer = this.draft;
+    this.draft = { state: this.state };
+    let after: ReplayState;
+    try {
+      const r = this.appendOp(id, params, meta, stepId, undefined, ROOT_COMPONENT);
+      if (!r.ok) return r;
+      after = this.draft.state;
+    } finally {
+      this.draft = outer;
+    }
+    const broken = newlyBroken(features, this.folded, before, after);
+    const ahead = aheadOfWhatTheyUse(features, this.folded, reordered(this.folded.steps, new Set(move.steps), move.before));
+    if (!p.allow_errors && (broken.length || ahead.length)) {
+      const why = broken.length ? `moving them there breaks ${broken.map((b) => `${b.name} (${b.error})`).join("; ")}` : `moving them there would put a feature before one it uses: ${ahead.map((a) => `${a.user.name} uses ${andList(a.used)}, so it must come after ${a.used.length === 1 ? "it" : "them"}`).join("; ")}`;
+      return fail(badParams(id, beside ? `/${beside}` : "/position", `a place where every feature still works (${why}); allow_errors: true moves them even so`, beside ? p[beside] : p.position));
+    }
+    for (const a of ahead) if (!broken.some((b) => b.feature === a.user.id)) broken.push({ feature: a.user.id, name: a.user.name, error: `it uses ${andList(a.used)}, which now ${a.used.length === 1 ? "comes" : "come"} after it` });
+    const r = this.appendOp(id, params, meta, stepId, undefined, ROOT_COMPONENT);
+    return r.ok ? ok({ ...r.value, ...reply, reordered: true, ...(p.allow_errors ? { broken } : {}), warned: warningChanges(features, before, after) }) : r;
   }
 
   /** Runs an amend whose params name bodies: with `current`, against the step as its bodies are called now, so a name it
@@ -6904,7 +7078,9 @@ export class DesignOps implements CadOps {
   }
 
   listCommands(): readonly { id: string; method: string; toolName: string }[] {
-    return COMMANDS.map((c) => ({ ...c }));
+    // A registry command without a method of its own is called by its id.
+    const has = (path: string) => typeof path.split(".").slice(1).reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], this) === "function";
+    return COMMANDS.map((c) => ({ ...c, method: has(c.method) ? c.method : REGISTRY.get(c.id)?.effects === "read-only" ? "ops.read" : "ops.execute" }));
   }
 
   /** The log's entries appended after revision `since` (default 0: all), oldest first, at most `limit` (default and
@@ -6971,7 +7147,7 @@ export class DesignOps implements CadOps {
    *  brought into a component placed turned: its own axes are not the component's; `shelled`, the
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; suppressed?: true; component?: string; owner?: string; picks?: unknown[]; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
     const renamed = new Map(this.state.steps.flatMap((s) => (s.edges ? [[s.stepId, structuredClone([...s.edges]) as unknown[]] as const] : [])));
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
@@ -7027,7 +7203,7 @@ export class DesignOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(this.folded.suppressed?.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) ? { suppressed: true as const } : {}), ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
     });
   }
 
@@ -7327,6 +7503,7 @@ export class DesignOps implements CadOps {
     if (typeof st.command !== "string" || !st.command) return badParams("batch", `/steps/${i}/command`, "a mutating command id from list_commands", st.command);
     if (st.params !== undefined && (st.params === null || typeof st.params !== "object" || Array.isArray(st.params))) return badParams("batch", `/steps/${i}/params`, "an object of the command's params", st.params);
     if (st.intent !== undefined && (typeof st.intent !== "string" || !st.intent.trim() || st.intent.length > MAX_INTENT_CHARS)) return badParams("batch", `/steps/${i}/intent`, `a line saying why, at most ${MAX_INTENT_CHARS} characters`, st.intent);
+    if (REGISTRY.get(st.command)?.runs === "session") return badParams("batch", `/steps/${i}/command`, "a step that builds: a checkpoint is made and gone back to on its own", st.command);
     if (st.command === "edit.undo" || st.command === "edit.redo") return badParams("batch", `/steps/${i}/command`, "a step that builds: undo and redo are not batchable (docs/cad-api.md §5)", st.command);
     const def = REGISTRY.get(st.command);
     if (def && def.effects !== "mutating") return badParams("batch", `/steps/${i}/command`, `a mutating command; ${st.command} is ${def.effects}`, st.command);
@@ -10087,7 +10264,8 @@ export class DesignOps implements CadOps {
     const step = this.state.steps.find((s) => s.stepId === stepId);
     if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));
     if (this.state.deletedSteps.has(stepId)) return fail(badParams(id, "/stepId", "a step that has not been deleted with its component", stepId));
-    if (step.status === "retracted") {
+    if (this.folded.suppressed?.has(stepId) && id !== "retract") return fail(badParams(id, "/stepId", "a step that is not suppressed (timeline.suppress brings it back)", stepId));
+    if (step.status === "retracted" && !this.folded.suppressed?.has(stepId)) {
       // A sketch's own step leaves with its retracted sketch.create (Delete, Cancel Sketch) without a retract of its own.
       const sketch = this.folded.retracted.has(stepId) ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params["sketch"];
       const expected = sketch === undefined ? "a step that is not retracted" : `a step whose sketch is on the path (it went with sketch ${String(sketch)}, retracted; undoing back past that retract brings both back)`;
@@ -12775,6 +12953,14 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   const long = overlong(texts);
   if (long) return `${id}: ${long.pointer} must be an expression of at most ${MAX_EXPRESSION_BYTES} bytes`;
   if (ext?.build) return texts.length ? null : (validate(id, ext.params, params)?.what ?? null);
+  const own = REGISTRY.get(id);
+  if (own?.runs === "session") return `${id} changes no design: a log holds none`;
+  if (own?.runs === "entry") return sent ? `amend: ${id} is no step, so an amend does not change it` : (validate(id, own.logged ?? own.params, params)?.what ?? null);
+  if (own?.runs === "step") {
+    const unknown = sent && Object.keys(sent).find((k) => !Object.hasOwn((own.params as ObjectSchema<unknown>).properties, k));
+    if (unknown !== undefined) return `amend: ${id} takes ${Object.keys((own.params as ObjectSchema<unknown>).properties).join(", ")}, not ${unknown}`;
+    return texts.length ? null : ((validate(id, own.params, params) ?? own.check?.(params))?.what ?? null);
+  }
   if (!(id in KEYS)) return null;
   if (isAutoCommand(id)) return `${id}: a step names the command it was built with (${id}.*)`;
   if (sent && isParameterCommand(id)) return `amend: ${id} changed the design's parameters, which an amend does not change`;

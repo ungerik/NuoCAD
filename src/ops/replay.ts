@@ -75,7 +75,7 @@ import { crashesOf, type Crashes } from "../kernel/restarts.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
-import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
+import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, takesTexts } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
 import { addSeed, applyMaterialStep, assignedMaterial, bodyMaterial, copyMass, emptyMaterials, isMaterialStep, materialDecidedError, type MaterialTable } from "./materials.js";
@@ -3278,7 +3278,7 @@ export class Replayer {
   /** The step with its expressions evaluated against the parameters (exprFields.ts), or its failure naming the value
    *  that does not evaluate. A step without expressions comes back as it is. */
   private evaluated(step: FoldedStep, ctx: Ctx): { step: FoldedStep } | { result: StepResult } {
-    if (!Object.hasOwn(HAND_FIELDS, step.command)) return { step };
+    if (!takesTexts(step.command)) return { step };
     const r = evaluateStep(step.command, step.params, parameterLookup(ctx));
     if (!r.ok) return stepFailed(step, `${r.pointer.slice(1)}: \`${r.text}\`: ${r.error}`);
     // A dimension's value of the other kind than the dimension (exprFields.ts dimensionKindProblem): a length parameter
@@ -10632,7 +10632,8 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
   const counts = new Map<string, number>();
   const out = new Map<string, string>();
   for (const s of folded.steps) {
-    if (folded.retracted.has(s.stepId) || deleted?.has(s.stepId) || retracted?.has(s.stepId)) continue;
+    // A suppressed feature keeps its name and its number: it is still in the timeline.
+    if (((folded.retracted.has(s.stepId) || retracted?.has(s.stepId)) && !folded.suppressed?.has(s.stepId)) || deleted?.has(s.stepId)) continue;
     const kind = FEATURE_KIND_NAMES[s.command];
     if (!kind) continue;
     const n = (counts.get(kind) ?? 0) + 1;

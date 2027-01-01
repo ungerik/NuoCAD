@@ -1646,10 +1646,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Sketch groups | `sketch.group.make`, `sketch.group.open`, `sketch.group.close`, `sketch.group.properties`, `sketch.group.ungroup` | 5 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
-| Timeline editing | `timeline.add`, `timeline.delete`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.reorder_many`, `timeline.move_many`, `timeline.suppress`, `timeline.copy`, `timeline.paste`, `timeline.dependents`, `timeline.inspect`, `timeline.compute_all`, `timeline.export_script` | 15 | — | — |
+| Timeline editing | `timeline.add`, `timeline.delete`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.move_many`, `timeline.copy`, `timeline.paste`, `timeline.inspect`, `timeline.export_script` | 11 | — | — |
 | Roll back and play the timeline | `timeline.rollback`, `timeline.roll_to`, `timeline.roll_to_start`, `timeline.roll_to_end`, `timeline.step_back`, `timeline.step_forward`, `timeline.play`, `timeline.use_rebuilt` | 8 | — | — |
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group`, `timeline.move_to_group` | 4 | — | — |
-| Checkpoints, repeat | `edit.checkpoint`, `edit.restore_checkpoint`, `edit.repeat` | 3 | — | — |
+| Checkpoints, repeat | `edit.repeat` | 1 | — | — |
 | **Components and assemblies** | | | | |
 | Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history`, `component.unlock` | 5 | — | — |
 | Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
@@ -1679,7 +1679,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
 | Open documents | `doc.open`, `doc.info` | 2 | — (`doc.recover`, `doc.recovery_list` and `doc.recovery_discard` ported 2026-12-30) | — |
-| Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
+| Document units, revision, certification | `document.certify_geometry` | 1 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 
 ## P2 — Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left

@@ -1603,11 +1603,11 @@
       "id": "document.inspect",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:136",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.inspect",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01 (cmd/document.rs): a read with measure, sketch_counts, history, timeline (true, summary, false), bodies (true, names, false), limit and offset; left out: rolled_back (no history marker), a body's visible (view state), folders, joints, drawings"
     },
     {
       "id": "document.metadata",
@@ -1643,31 +1643,31 @@
       "id": "document.revision",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:150",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.revision",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: {document_id, revision}; upstream's counter is shared by all documents of a run, NuoCAD's is the design's own, so document_id tells them apart"
     },
     {
       "id": "document.units",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:111",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.units",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies, not a step; deviation: upstream reads bare numbers of later expressions in the document's unit and rewrites the saved ones, NuoCAD reads them in mm always (guide section 5), so nothing is rewritten; the app's readouts stay in mm"
     },
     {
       "id": "edit.checkpoint",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/edit.checkpoint.ts#edit.checkpoint",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: keeps the head of the log, the open sketch, the active component and the undo history; 16 user and 16 internal ones as upstream, held ones up to 64 (a 65th is refused); in no file"
     },
     {
       "id": "edit.redo",
@@ -1693,11 +1693,11 @@
       "id": "edit.restore_checkpoint",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/edit.checkpoint.ts#edit.restore_checkpoint",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: lands a head entry; forget and keep as upstream; what came after stays in the log and edit.redo brings it back"
     },
     {
       "id": "edit.undo",
@@ -5583,11 +5583,11 @@
       "id": "timeline.compute_all",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:130",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.compute_all",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read, as a replay from nothing beside the shown design changes nothing; adds same and differs to upstream's features, errors and ms"
     },
     {
       "id": "timeline.copy",
@@ -5613,11 +5613,11 @@
       "id": "timeline.dependents",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:238",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.dependents",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: what goes with a feature (deleted_with_it) and what would fail (would_fail), by replaying without it"
     },
     {
       "id": "timeline.edit",
@@ -5743,11 +5743,11 @@
       "id": "timeline.reorder_many",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:226",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.reorder_many",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (src/log/document.ts reordered), so undo takes it back; position, after, before and allow_errors as upstream; no active (no history marker)"
     },
     {
       "id": "timeline.roll_to",
@@ -5813,11 +5813,11 @@
       "id": "timeline.suppress",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:244",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.suppress",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (Folded.suppressed), in the app's timeline menu as Suppress Features and Unsuppress Features; no timeline groups and no joints; warned lists changed warnings"
     },
     {
       "id": "timeline.ungroup",

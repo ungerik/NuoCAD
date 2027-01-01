@@ -1,0 +1,33 @@
+{
+  "description": "Document state, trial edits and the timeline (docs/plans/2027-01-01-agent-cad-commands.md): timeline.suppress of a hole, of a hole and a fillet together and of the sketch under everything, and back; timeline.reorder_many that puts a hole before a boss, and the orders it refuses; timeline.dependents and timeline.compute_all; document.units, document.inspect and document.revision; edit.checkpoint, trial edits, edit.restore_checkpoint and the redo that brings them back; refusals.",
+  "calls": [
+    { "intent": "a sketch on the XY plane", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "the outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Plate" } } },
+    { "intent": "a hole through it", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 20, 10], "direction": [0, 0, -1], "diameter": 8 } } },
+    { "intent": "a corner rounded", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|side:l2" }], "radius": 5 } } },
+    { "intent": "a second body beside it", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [80, 0, 0], "length": 10, "width": 10, "height": 10, "operation": "new", "name": "Cube" } } },
+    { "read": "timeline.dependents", "params": { "feature": "Extrude1" }, "intent": "what stands on the plate", "expect": { "would_fail": [{ "feature": "$4" }, { "feature": "$5" }] } },
+    { "read": "timeline.compute_all", "params": {}, "intent": "the design builds the same from nothing", "expect": { "same": true } },
+    { "intent": "leave the hole out", "call": { "op": "execute", "id": "timeline.suppress", "params": { "feature": "Hole1" } } },
+    { "intent": "the hole and the corner out", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$4", "$5"] } } },
+    { "intent": "both back", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$4", "$5"], "suppressed": false } } },
+    { "intent": "nothing under the plate", "call": { "op": "execute", "id": "timeline.suppress", "params": { "feature": "Outline", "suppressed": true } } },
+    { "intent": "a suppressed sketch is not edited", "refused": "BadParams", "call": { "op": "amend", "stepId": "$0", "params": { "name": "Base" } } },
+    { "intent": "the sketch back", "call": { "op": "undo" } },
+    { "intent": "a feature there is not", "refused": "BadParams", "call": { "op": "execute", "id": "timeline.suppress", "params": { "feature": "Hole9" } } },
+    { "intent": "the cube first", "call": { "op": "execute", "id": "timeline.reorder_many", "params": { "features": ["Box1"], "position": 0 } } },
+    { "intent": "the corner before the hole", "call": { "op": "execute", "id": "timeline.reorder_many", "params": { "features": ["$5"], "before": "$4" } } },
+    { "intent": "the corner before its plate", "refused": "BadParams", "call": { "op": "execute", "id": "timeline.reorder_many", "params": { "features": ["$5"], "before": "$3" } } },
+    { "intent": "show inches", "call": { "op": "execute", "id": "document.units", "params": { "units": "in" } } },
+    { "read": "document.inspect", "params": {}, "intent": "what the document holds", "expect": { "units": "in" } },
+    { "intent": "before trying a taller plate", "call": { "op": "execute", "id": "edit.checkpoint", "params": {} } },
+    { "intent": "taller", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 25 } } },
+    { "intent": "no cube", "call": { "op": "execute", "id": "timeline.suppress", "params": { "feature": "Box1" } } },
+    { "intent": "a checkpoint there is not", "refused": "BadParams", "call": { "op": "execute", "id": "edit.restore_checkpoint", "params": { "checkpoint": 99 } } },
+    { "intent": "flat again", "call": { "op": "execute", "id": "edit.restore_checkpoint", "params": { "checkpoint": "$21.checkpoint" } } },
+    { "read": "document.revision", "params": {}, "intent": "where the design is" },
+    { "intent": "the taller plate after all", "call": { "op": "redo" } }
+  ]
+}

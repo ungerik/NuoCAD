@@ -78,6 +78,15 @@ describe("the command definitions", () => {
       "inspect.parameter_sweep",
       "inspect.parameter_variants",
       "sketch.picture",
+      "document.inspect",
+      "document.revision",
+      "document.units",
+      "edit.checkpoint",
+      "edit.restore_checkpoint",
+      "timeline.suppress",
+      "timeline.reorder_many",
+      "timeline.dependents",
+      "timeline.compute_all",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
@@ -86,7 +95,7 @@ describe("the command definitions", () => {
       // steps that amend a linked import (component.links.ts).
       const io = ["file.save", "doc.open", "doc.link", "doc.open_link", "component.update_links", "component.relink", "doc.recovery_list", "doc.recover", "doc.recovery_discard"];
       const steps = ["file.insert_step", "file.insert_mesh", "component.apply_link_update", "component.break_link"];
-      expect(d.effects).toBe(io.includes(d.id) ? "file-io" : steps.includes(d.id) ? "mutating" : "read-only");
+      expect(d.effects).toBe(io.includes(d.id) ? "file-io" : steps.includes(d.id) || d.runs ? "mutating" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);
       expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });
       expect(toJsonSchema(d.result)).toMatchObject({ type: "object" });

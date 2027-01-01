@@ -65,6 +65,17 @@ const NUMERIC: Readonly<Record<string, FieldKind>> = { length: "length", coordin
 
 const token = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
 
+const STEP_SCHEMAS = new Map<string, ObjectSchema<unknown>>();
+
+/** The values of `id`'s steps hold expressions where their schema has a number: the registry says so for each command it
+ *  lands a step of itself (registry.ts CommandDef.runs). */
+export function textsBySchema(id: string, params: ObjectSchema<unknown>): void {
+  STEP_SCHEMAS.set(id, params);
+}
+
+/** Whether a step of `command` may hold expressions the core works out (not a builder's, which its rebuild does). */
+export const takesTexts = (command: string): boolean => Object.hasOwn(HAND_FIELDS, command) || STEP_SCHEMAS.has(command);
+
 /** The expressions (string values in number fields) of a step's params. A number needs no evaluation and is left out. */
 export function exprFields(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): ExprField[] {
   const out: ExprField[] = [];
@@ -82,7 +93,7 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
     }
     return out;
   }
-  const schema = schemaOf?.(command);
+  const schema = schemaOf?.(command) ?? STEP_SCHEMAS.get(command);
   if (schema) walk(schema, params, "", out);
   return out;
 }
@@ -276,8 +287,8 @@ export function replaceAt(params: Readonly<Record<string, unknown>>, values: rea
 /** Whether a registry command's numbers take an expression (decision 49): a builder step's (an extension step's,
  *  file.insert_step's) and a read's. The parameters' own reads, expr.evaluate and the reads that try parameter values
  *  (inspect.parameter_sweep, inspect.parameter_variants) take their expressions as text. */
-export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown }): boolean {
-  if (def.build) return true;
+export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown; readonly runs?: string }): boolean {
+  if (def.build || def.runs === "step") return true;
   return def.effects === "read-only" && !def.id.startsWith("parameters.") && !def.id.startsWith("inspect.parameter_") && def.id !== "expr.evaluate";
 }
 

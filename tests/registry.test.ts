@@ -183,6 +183,7 @@ describe("read(id, params)", () => {
         "inspect.gap",
         "inspect.edges",
         "inspect.distance_to_body",
+        "timeline.dependents",
         "inspect.parameter_sweep",
         "inspect.parameter_variants",
         "sketch.sweep",

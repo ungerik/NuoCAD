@@ -16842,12 +16842,400 @@
       "namespace": "document",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "measure, sketch_counts, history",
+        "timeline as summary, bodies as names",
+        "limit and offset"
+      ],
+      "rejectedModes": [
+        "a body's visible: hiding is the view's (view.status, view.visibility), not the design's",
+        "rolled_back (NuoCAD's history has no marker)",
+        "folders, joints and drawings (not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "measure": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: each body with its measures; default false"
+          },
+          "sketch_counts": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: each sketch with its plane and its numbers of points and constraints"
+          },
+          "history": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: what edit.undo and edit.redo would take back and bring back, next first"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "const": "summary",
+                "x-kind": "literal"
+              }
+            ],
+            "x-kind": "union",
+            "description": "true (default), \"summary\" (only what is not as it should be beside id, name and type) or false (left out)"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "const": "names",
+                "x-kind": "literal"
+              }
+            ],
+            "x-kind": "union",
+            "description": "true (default), \"names\" or false (left out)"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "at most this many bodies and this many features"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "skip this many of each first"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the open design's identity, as document.revision gives it"
+          },
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "as expected_revision takes it"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the design's name"
+          },
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "the unit lengths are shown in; every number of a call and an answer is in mm"
+          },
+          "active_component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component new steps go into, by id"
+          },
+          "open_sketch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the sketch being edited, by step id"
+          },
+          "components": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many components there are beside the design"
+          },
+          "parameters": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many parameters it has"
+          },
+          "conflicts": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many references wait for resolve"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "feature": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that last built it"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in"
+                    },
+                    "solid": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "false: a surface body"
+                    },
+                    "measures": {
+                      "type": "object",
+                      "x-kind": "object",
+                      "description": "volume_mm3, area_mm2, bbox, center_of_mass, faces and edges"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "feature",
+                    "component",
+                    "solid"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a name, or a body"
+            },
+            "x-kind": "array"
+          },
+          "bodies_total": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "bodies_truncated": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "type": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it is (Sketch, Extrude, Hole, …)"
+                },
+                "command": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the command that made it"
+                },
+                "status": {
+                  "enum": [
+                    "ok",
+                    "failed",
+                    "conflict",
+                    "skipped",
+                    "suppressed"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the component it belongs to, where that is not the design itself"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                },
+                "warning": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it warns of"
+                },
+                "suppressed": {
+                  "const": true,
+                  "x-kind": "literal"
+                },
+                "plane": {
+                  "type": "object",
+                  "x-kind": "object",
+                  "description": "a sketch's plane: origin, x and y"
+                },
+                "points": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "a sketch's points"
+                },
+                "constraints": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "a sketch's constraints"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "type"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "timeline_total": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "timeline_truncated": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "offset": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "there is more of either"
+          },
+          "undo_history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the command, or `amend`, `retract` or `resolution` of one"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why, as the call said"
+                },
+                "entries": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many entries of the log one undo takes back"
+                }
+              },
+              "required": [
+                "label",
+                "intent",
+                "entries"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "redo_history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the command, or `amend`, `retract` or `resolution` of one"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why, as the call said"
+                },
+                "entries": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many entries of the log one undo takes back"
+                }
+              },
+              "required": [
+                "label",
+                "intent",
+                "entries"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "revision",
+          "name",
+          "units",
+          "active_component",
+          "open_sketch",
+          "components",
+          "parameters",
+          "conflicts"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.metadata": {
       "canonicalId": "document.metadata",
@@ -17183,12 +17571,42 @@
       "namespace": "document",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "what expected_revision checks"
+      ],
+      "rejectedModes": [
+        "a counter shared by all designs of a run: it starts anew with each, so compare document_id too"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the open design's identity: new whenever a design is opened or started, also the same file"
+          },
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "moves with every change, undo and redo, never with a selection or a view; expected_revision takes it"
+          }
+        },
+        "required": [
+          "document_id",
+          "revision"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.units": {
       "canonicalId": "document.units",
@@ -17197,12 +17615,75 @@
       "namespace": "document",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "document.inspect names it, and sketch.export_dxf with units: design follows it"
+      ],
+      "rejectedModes": [
+        "the app's own readouts, which stay in mm",
+        "a bare number read in the design's unit: NuoCAD reads it in mm whatever the unit, so nothing has to be rewritten; write `1 in` for an inch"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "mm, cm, m, in or ft"
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after it"
+          },
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of"
+          },
+          "was": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "the unit before"
+          }
+        },
+        "required": [
+          "revision",
+          "units",
+          "was"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "edit.checkpoint": {
       "canonicalId": "edit.checkpoint",
@@ -17211,12 +17692,66 @@
       "namespace": "edit",
       "effects": "mutating",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the latest 16 a user made, the latest 16 internal ones, and up to 64 held ones"
+      ],
+      "rejectedModes": [
+        "a checkpoint that outlives the session: it is gone when the design is opened again"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "internal": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: a temporary one, which pushes out none of the user's 16"
+          },
+          "held": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: one a tool goes back to itself: no other pushes it out, so forget it at the end"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which a checkpoint does not change"
+          },
+          "checkpoint": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "its id, for edit.restore_checkpoint"
+          },
+          "held": {
+            "const": true,
+            "x-kind": "literal"
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "x-kind": "integer"
+            },
+            "x-kind": "array",
+            "description": "the older checkpoints it pushed out"
+          }
+        },
+        "required": [
+          "revision",
+          "checkpoint"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "edit.redo": {
       "canonicalId": "edit.redo",
@@ -17258,12 +17793,68 @@
       "namespace": "edit",
       "effects": "mutating",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "keep, forget",
+        "the call's own expected_revision refuses it when the design moved since"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkpoint": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "its id, from edit.checkpoint"
+          },
+          "forget": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: drop it without going back"
+          },
+          "keep": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: it and the later ones stay, to go back to again; default: they are used up"
+          }
+        },
+        "required": [
+          "checkpoint"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after it"
+          },
+          "checkpoint": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "its id"
+          },
+          "went_back": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it was only forgotten"
+          }
+        },
+        "required": [
+          "revision",
+          "checkpoint",
+          "went_back"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "edit.undo": {
       "canonicalId": "edit.undo",
@@ -36882,7 +37473,7 @@
               "ft"
             ],
             "x-kind": "one-of",
-            "description": "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored"
+            "description": "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is the unit the design is shown in (document.units); ASCII case ignored"
           },
           "layer": {
             "type": "string",
@@ -57846,14 +58437,123 @@
       "toolName": "timeline_compute_all",
       "method": "ops.timeline.computeAll",
       "namespace": "timeline",
-      "effects": "mutating",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a build that reads nothing of an earlier one"
+      ],
+      "rejectedModes": [
+        "a history marker (NuoCAD's history has none)",
+        "replacing what is shown: NuoCAD's results are kept by what they are made from, so a kept one is what a new build gives; `differs` says where that did not hold"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the features of the timeline, the suppressed ones too"
+          },
+          "errors": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many of them fail"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it fails now"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "those that fail"
+          },
+          "ms": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how long it took"
+          },
+          "same": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether every step and body came out as the design shows them"
+          },
+          "differs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the step id or the body's name"
+                },
+                "was": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "as shown"
+                },
+                "now": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "as built from nothing"
+                }
+              },
+              "required": [
+                "name",
+                "was",
+                "now"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what came out otherwise"
+          }
+        },
+        "required": [
+          "features",
+          "errors",
+          "failed",
+          "ms",
+          "same",
+          "differs"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.copy": {
       "canonicalId": "timeline.copy",
@@ -57890,12 +58590,118 @@
       "namespace": "timeline",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "a feature by step id or name, a suppressed one too"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a feature of the timeline, by its step id or its name"
+          }
+        },
+        "required": [
+          "feature"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the feature's step id"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its name"
+          },
+          "deleted_with_it": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "feature",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that go with it"
+          },
+          "would_fail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it fails now"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that work now and would fail"
+          },
+          "lost_canvases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the canvases whose picture would lose its place, by step id"
+          }
+        },
+        "required": [
+          "feature",
+          "name",
+          "deleted_with_it",
+          "would_fail"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.edit": {
       "canonicalId": "timeline.edit",
@@ -58072,12 +58878,194 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "position, after or before",
+        "a sketch with its edits, an import with its bodies",
+        "allow_errors"
+      ],
+      "rejectedModes": [
+        "active (NuoCAD's history has no marker to keep features behind)",
+        "a step that is no feature"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a feature of the timeline, by its step id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "the features to move"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "x-kind": "count",
+            "description": "the place in the timeline as it is now, 0 for before the first feature"
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the feature they go after"
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the feature they go before"
+          },
+          "allow_errors": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "move them even so, and list what broke; default false"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change added to the log"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and open conflicts elsewhere"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the features moved, by step id, in their order"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the place they went to, in the timeline as it was"
+          },
+          "reordered": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: they were there already, and nothing was added to the log"
+          },
+          "broken": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it fails now"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with allow_errors: the features the move broke"
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "warning": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "what it warns of now; null: it no longer warns"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "warning"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features whose warning the move gave, changed or ended"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "features",
+          "position",
+          "reordered",
+          "warned"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.roll_to": {
       "canonicalId": "timeline.roll_to",
@@ -58170,12 +59158,172 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "feature, features, or both",
+        "a sketch with its edits, an import with its bodies, an extension's step with the steps it made"
+      ],
+      "rejectedModes": [
+        "groups (NuoCAD's timeline has no folders)",
+        "joints (not ported)",
+        "a step that is no feature: a parameter, a component, a look"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "a feature of the timeline, by its step id or its name"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a feature of the timeline, by its step id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "several features"
+          },
+          "suppressed": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true leaves them out, false brings them back; default the other way round from now: all are left out unless all already are"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the entry the change added to the log"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and open conflicts elsewhere"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the features, by step id"
+          },
+          "suppressed": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether they are left out now"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it fails now"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that worked before and fail now: they build on what was left out"
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "warning": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "what it warns of now; null: it no longer warns"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "warning"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features whose warning the change gave, changed or ended"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "features",
+          "suppressed",
+          "failing",
+          "warned"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.ungroup": {
       "canonicalId": "timeline.ungroup",

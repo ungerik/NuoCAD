@@ -14,7 +14,6 @@ export const VISITOR_WORDING: UnportedWording = {
   translucent: "Coming later: translucent view",
   rollHistory: "Coming later: rolling back the history",
   renameFeature: "Coming later: renaming a feature",
-  suppressFeatures: "Coming later: suppressing features",
   extrudeFace: "Coming later: extruding a face",
   otherUnits: "Coming later: units other than mm",
   startOffsets: "Coming later: starting at an offset",

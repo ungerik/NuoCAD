@@ -2,6 +2,9 @@
 // so a bundler sees every one. Importing this module loads no WASM and touches no DOM (scripts/gen-catalogue.ts
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
+import { documentInspect, documentRevision, documentUnits } from "./document.inspect.js";
+import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
+import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
 import { inspectCenterOfMass } from "./inspect.center_of_mass.js";
@@ -112,6 +115,15 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectParameterSweep,
   inspectParameterVariants,
   sketchPicture,
+  documentInspect,
+  documentRevision,
+  documentUnits,
+  editCheckpoint,
+  editRestoreCheckpoint,
+  timelineSuppress,
+  timelineReorderMany,
+  timelineDependents,
+  timelineComputeAll,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

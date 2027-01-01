@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: commands for agents that design mechanical parts (2027-01-01)
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The plan `docs/plans/2027-01-01-agent-cad-commands.md` lists
+every command with what differs from solidcraft.
+
+### Added
+
+- **Leave features out and bring them back.** Right-click a feature in the timeline and choose Suppress Features. It stays in the
+  timeline, dimmed, until Unsuppress Features brings it back. Agents use `timeline.suppress`, and `timeline.reorder_many` moves
+  features to another place in the timeline.
+- **Agents can try something and go back.** `edit.checkpoint` remembers the design as it is and `edit.restore_checkpoint` goes back to
+  it; redo brings the trial back. `timeline.dependents` says beforehand what would fail without a feature, and `timeline.compute_all`
+  builds the design from nothing and compares.
+- **Agents can ask what a design holds** with `document.inspect`, and with `document.revision` whether it changed. `document.units` sets
+  the unit lengths are shown in, which a sketch's DXF export can follow. It changes no size.
+
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 
 This is no port iteration, so it names no solidcraft commit. The app does not change.
@@ -63,6 +79,7 @@ This is no port iteration, so it names no solidcraft commit. NuoCAD itself does 
 - **The site and the package are built side by side, and while the checks still run.** Publishing waits for the checks as
   before.
 - `release.yml` is for tags pushed by hand and for trials. A trial now runs its checks over several machines instead of one.
+
 
 ## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
 

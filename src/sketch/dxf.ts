@@ -19,7 +19,7 @@ export type DxfUnits = "design" | "in" | "inch" | "mm" | "cm" | "m" | "ft";
 export const DXF_UNITS: readonly DxfUnits[] = ["design", "mm", "in", "inch", "cm", "m", "ft"];
 
 export interface DxfOptions {
-  /** Default mm. NuoCAD has no document units yet, so "design" is mm. */
+  /** Default mm. "design": the unit the design is shown in (document.units), which the caller puts in its place. */
   readonly units?: DxfUnits;
   /** The profile layer's name (default "0"). */
   readonly layer?: string;

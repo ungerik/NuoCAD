@@ -744,8 +744,8 @@ Rules for every variant: the op entry's params are the command's params (never t
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
 from roles); a feature that fails on replay is `failed` with its error, later features keep
 evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outcome b); suppression
-(`timeline.suppress`) is an `amend {suppressed: true}` and skips the step like upstream
-(`eval.rs:1232-1246`).
+(`timeline.suppress`) and the order of features (`timeline.reorder_many`) are ops the log's fold applies, no amend: the
+steps left out are not built, like upstream's (`eval.rs:1232-1246`).
 
 ## 10. Tests
 

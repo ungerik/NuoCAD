@@ -10,11 +10,12 @@ import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
 import type { SectionPlanes } from "./sectionCalls.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded } from "../log/document.js";
+import { textsBySchema } from "./exprFields.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { LogDates } from "./metadata.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { array, integer, openObject, optional, string, text, type ObjectSchema, type Schema } from "./schema.js";
-import type { StepUp } from "../kernel/types.js";
+import type { Measures, StepUp } from "../kernel/types.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { StepPlan } from "./stepAssembly.js";
 import type { StepText } from "./step.js";
@@ -44,6 +45,14 @@ export interface ReadContext {
   /** What the design becomes with some of its parameters set to other expressions (`changes` as parameters.change takes
    *  it), rebuilt in a copy: the design, its log and its undo stay as they are. `ms`: how long the rebuild took. */
   readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };
+  /** The design as it would be without `steps`, built in a copy. */
+  readonly without: (steps: ReadonlySet<string>) => ReplayState;
+  /** The design built again from nothing, no kept result used, with what each body measures and how long it took (ms). */
+  readonly rebuilt: () => { readonly ms: number; readonly state: ReplayState; readonly bodies: ReadonlyMap<string, Measures> };
+  /** The open design's identity: new whenever a design is opened or started. */
+  readonly documentId: string;
+  /** What Undo and Redo would take back and bring back, next first, each with how many entries of the log it is. */
+  readonly undoable: () => { readonly undo: readonly UndoRow[]; readonly redo: readonly UndoRow[] };
   /** Whether what this read built has brought the kernel near the end of its memory. The shapes of its copies are freed
    *  only after the read has answered, so it stops there: past the end, nothing builds until the app starts again. Asked
    *  before each copy, since it counts from the first time it is asked. */
@@ -98,6 +107,13 @@ export interface ReadContext {
   readonly sectionPlanes: SectionPlanes;
 }
 
+/** One change of ReadContext.undoable: the command (or amend, retract, resolution) and its intent. */
+export interface UndoRow {
+  readonly label: string;
+  readonly intent: string;
+  readonly entries: number;
+}
+
 export interface CommandDef<P = unknown, R = unknown> {
   /** Upstream's id grammar (porting guide §4, rule 1). */
   readonly id: string;
@@ -122,6 +138,13 @@ export interface CommandDef<P = unknown, R = unknown> {
   /** An extension step (effects `mutating`): turns the step's values into ordinary NuoCAD steps
    *  (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "The builder"). Pure: the same values give the same list. */
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
+  /** NuoCAD's own mutating commands without a `build`, which cadops.ts runs (runs.ts): `step` lands a step of this
+   *  command, which the replay builds and an amend changes, its values checked by `params` and `check` and free to hold
+   *  expressions; `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `session`
+   *  changes what the session remembers and lands nothing. */
+  readonly runs?: "step" | "entry" | "session";
+  /** The values an `entry` command's op holds in the log, where they are not the call's. */
+  readonly logged?: ObjectSchema<unknown>;
   /** Whether an extension step (mutating) builds in a component of its own (`"own"`) or in the active component
    *  (`"active"`, default). Reads and external commands take none (extensions plan, "Whether an extension step gets a
    *  component of its own"). */
@@ -287,6 +310,7 @@ export const BUILDER_RESULT = openObject(
 /** A definition as the registry takes it. A builder step that declares an empty result (`object({})`, the reply it
  *  never has) answers BUILDER_RESULT instead, so describe_command states what it returns. */
 export function defineCommand<P, R>(def: CommandDef<P, R>): CommandDef<P, R> {
+  if (def.runs === "step") textsBySchema(def.id, def.params as unknown as ObjectSchema<unknown>);
   const json = def.result?.kind === "object" ? def.result.json() : null;
   const empty = json !== null && json["additionalProperties"] === false && Object.keys((json["properties"] as object | undefined) ?? {}).length === 0;
   return def.build && empty ? { ...def, result: BUILDER_RESULT as unknown as Schema<R> } : def;

@@ -407,14 +407,23 @@ describe("execute as the generic entry", () => {
       "inspect.parameter_sweep",
       "inspect.parameter_variants",
       "sketch.picture",
+      "document.inspect",
+      "document.revision",
+      "document.units",
+      "edit.checkpoint",
+      "edit.restore_checkpoint",
+      "timeline.suppress",
+      "timeline.reorder_many",
+      "timeline.dependents",
+      "timeline.compute_all",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
       // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
-      // sketch.create3d, whose params are all optional), never on UnknownCommand
+      // sketch.create3d and edit.checkpoint, whose params are all optional), never on UnknownCommand
       const r = new DesignOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      if (id !== "component.create" && id !== "sketch.create3d") expect(r.ok).toBe(false);
+      if (!["component.create", "sketch.create3d", "edit.checkpoint"].includes(id)) expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 

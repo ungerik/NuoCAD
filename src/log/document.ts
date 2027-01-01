@@ -136,6 +136,11 @@ export interface Folded {
   /** The requirements on the path, in the order made (amends applied; a retracted one is in `retracted`). Absent: none. */
   readonly requirements?: readonly FoldedRequirement[];
   readonly retracted: ReadonlySet<string>;
+  /** The steps among `retracted` that are only suppressed (SUPPRESS_COMMAND): still in the design, left out of what is
+   *  built until they are unsuppressed. Absent: none. */
+  readonly suppressed?: ReadonlySet<string>;
+  /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
+  readonly units?: DesignUnit;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -144,6 +149,26 @@ export interface Folded {
   /** The entries it was folded from, so that a replay can look at the design as it was before one of them: a prefix of
    *  them is that design's own path (foldPath). */
   readonly path?: readonly LogEntry[];
+}
+
+/** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
+ *  retracts one, an undo takes it back (src/ops/timeline.ts). Params: `{steps, suppressed}`, every step named. */
+export const SUPPRESS_COMMAND = "timeline.suppress";
+/** Params: `{steps, before}`: the steps move, in their order, to just before the step `before`, or to the end for null. */
+export const REORDER_COMMAND = "timeline.reorder_many";
+/** Params: `{units}`: the unit the design's lengths are shown in from here on (DESIGN_UNITS). */
+export const UNITS_COMMAND = "document.units";
+/** The units a design may be shown in (upstream DESIGN_UNITS). What is stored, and every number of a call, stays mm. */
+export const DESIGN_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
+export type DesignUnit = (typeof DESIGN_UNITS)[number];
+/** Whether `command` is one the fold applies itself. */
+export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND;
+
+/** `steps` with those of `moved` put, in their order, just before the step `before` (null, or a step not there: last). */
+export function reordered<T extends { readonly stepId: string }>(steps: readonly T[], moved: ReadonlySet<string>, before: string | null): T[] {
+  const block = steps.filter((s) => moved.has(s.stepId)), rest = steps.filter((s) => !moved.has(s.stepId));
+  const at = before === null ? -1 : rest.findIndex((s) => s.stepId === before);
+  return at < 0 ? [...rest, ...block] : [...rest.slice(0, at), ...block, ...rest.slice(at)];
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -319,6 +344,8 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   let steps: FoldedStep[] = [];
   const byStep = new Map<string, number>();
   const retracted = new Set<string>();
+  const suppressed = new Set<string>();
+  let units: DesignUnit = "mm";
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -336,6 +363,25 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     const e = rec.entry;
     switch (e.kind) {
       case "op":
+        if (e.command === UNITS_COMMAND) {
+          units = DESIGN_UNITS.find((u) => u === e.params["units"]) ?? units;
+          break;
+        }
+        if (isFoldOp(e.command)) {
+          const named = new Set(Array.isArray(e.params["steps"]) ? (e.params["steps"] as unknown[]).filter((x): x is string => typeof x === "string" && byStep.has(x)) : []);
+          if (e.command === SUPPRESS_COMMAND) {
+            // A step taken out of the design stays out: only one that is suppressed comes back.
+            for (const id of named) {
+              if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
+              else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
+            }
+          } else {
+            place();
+            steps = reordered(steps, named, typeof e.params["before"] === "string" ? e.params["before"] : null);
+            steps.forEach((s, i) => byStep.set(s.stepId, i));
+          }
+          break;
+        }
         byStep.set(e.stepId, steps.length);
         // A JSON copy: what replay and its results hand out never aliases the log.
         steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
@@ -394,6 +440,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
       case "retract":
         if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
         retracted.add(e.stepId);
+        suppressed.delete(e.stepId);
         break;
       case "resolution": {
         // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
@@ -410,7 +457,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     }
   }
   place();
-  return { steps, retracted, resolutions, path, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  return { steps, retracted, resolutions, path, ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** Whether a record holds more than the files a step's references were picked on (`sources`), which are said of a step
