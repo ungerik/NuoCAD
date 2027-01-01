@@ -431,6 +431,15 @@ expect "test.sh: --shard without --vitest exits 2" 2 "--shard needs --vitest" --
 for share in "" 4 0/4 5/4 1/x; do
   expect "test.sh: --shard \"$share\" exits 2" 2 "--shard takes <i>/<n>" -- "$S/test.sh" --vitest --shard "$share"
 done
+# Value: protects=a part or a share of the kernel's lane is only ever run as one, and a mistyped one never passes as a run of
+# nothing; fails_when=lane-occt.sh ignores an argument it does not know, or takes a share without the part it belongs to; why_new=the
+# lane runs in parts in CI since 2027-01-01; seam=none, it exits before anything is built; no_claim=the parts themselves.
+expect "kernel/lane-occt.sh: a part the build has not exits 2" 2 "asan has no part \"inputs\"" -- "$S/kernel/lane-occt.sh" --checked asan --part inputs
+expect "kernel/lane-occt.sh: a build there is not exits 2" 2 "--checked takes a variant" -- "$S/kernel/lane-occt.sh" --checked release
+expect "kernel/lane-occt.sh: --shard without --part checks exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --checked asan --shard 1/4
+expect "kernel/lane-occt.sh: --shard with another part exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --part checks --part inputs --shard 1/4
+expect "kernel/lane-occt.sh: --shard 5/4 exits 2" 2 "--shard takes <i>/<n>" -- "$S/kernel/lane-occt.sh" --part checks --shard 5/4
+expect "kernel/lane-occt.sh: an unknown argument exits 2" 2 "unknown argument: --all" -- "$S/kernel/lane-occt.sh" --all
 # Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
 # fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own
 # flags; seam=none; no_claim=the cases themselves (scripts/test.sh --bench).

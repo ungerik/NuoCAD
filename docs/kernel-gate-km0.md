@@ -89,7 +89,7 @@ name the same source, so the one line serves both until step KM5 (following OCCT
 checked builds. Compiling OCCT takes 20 to 26 min on the runners' cores; its static libraries are cached under a hash of the pin, the patches, the
 flags, CMake's options and the Emscripten version. With the cache all four jobs were done after 41 minutes
 ([run 52188427144](https://github.com/ungerik/NuoCAD/actions/runs/52188427144), all green); the longest is the release job, which runs the
-frozen set three times.
+frozen set three times. Since 2027-01-01 the four lanes run in parts over eight jobs (`lane-occt.sh --part`, `--shard`).
 
 **The module is not published.** It is built inside each job and ends with it: the workflow uploads no artifact, and the cache
 holds OCCT's libraries, never a linked module. Locally it lies in `kernel/build/`, which git ignores. For the same reason

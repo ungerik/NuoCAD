@@ -1,6 +1,6 @@
 name: kernel-occt
 
-# Builds NuoCAD's own kernel module (kernel/) from a clean checkout and checks it:
+# Builds NuoCAD's own kernel module (kernel/) from a clean checkout and checks it, over several machines:
 # scripts/kernel/lane-occt.sh, the kernel plan's gate (docs/kernel-gate-km0.md).
 #
 # Nothing here uploads a module: one that others can download would be a distribution of OCCT (kernel-module.yml).
@@ -32,6 +32,8 @@ on:
       - "src/kernel/types.ts"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"
+      - "tests/shard-runner.ts"
+      - "tests/shard-sequencer.ts"
       - ".github/actions/occt-libraries/**"
       - ".github/workflows/kernel-module.yml"
       - ".github/workflows/kernel-occt.yml"
@@ -58,18 +60,26 @@ jobs:
 
   occt:
     needs: [solver, kernel]
-    name: module (${{ matrix.variant }})
+    name: module (${{ matrix.name }})
     runs-on: ubuntu-latest
     # Compiling OCCT takes 20 to 26 minutes on a runner's four cores, and the cache then has it.
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # The lane's parts over several machines, each of which builds the module for itself: a built one goes from job to job
+      # only in the cache (kernel-module.yml), and the build takes less time than the checks that run beside it. Together the jobs
+      # of a variant are its whole lane, which tests/shards.test.ts holds.
       matrix:
         include:
-          - { variant: release, libraries: release }
-          - { variant: assert, libraries: release }
-          - { variant: asan, libraries: asan }
-          - { variant: ubsan, libraries: ubsan }
+          - { name: "release: checks, disturbed", libraries: release, lane: "--part checks --part disturbed" }
+          - { name: "release: inputs", libraries: release, lane: "--part inputs" }
+          - { name: assert, libraries: release, lane: "--checked assert" }
+          - { name: ubsan, libraries: ubsan, lane: "--checked ubsan" }
+          # The checks take 75 minutes of computing with the address sanitizer, one file of them 29.
+          - { name: asan 1/4, libraries: asan, lane: "--checked asan --part checks --shard 1/4" }
+          - { name: asan 2/4, libraries: asan, lane: "--checked asan --part checks --shard 2/4" }
+          - { name: asan 3/4, libraries: asan, lane: "--checked asan --part checks --shard 3/4" }
+          - { name: asan 4/4, libraries: asan, lane: "--checked asan --part checks --shard 4/4" }
     env:
       # A folder in place of the Docker volume, so that the cache action can read it.
       NUOCAD_KERNEL_VOLUME: ${{ github.workspace }}/../kernel-build
@@ -102,4 +112,4 @@ jobs:
           variant: ${{ matrix.libraries }}
       - name: Build and check the module
         # Not scripts/test.sh --kernel, which runs the sketch solver's lane as well: kernel-sketch.yml has that one.
-        run: scripts/kernel/lane-occt.sh ${{ matrix.variant != 'release' && format('--checked {0}', matrix.variant) || '' }}
+        run: scripts/kernel/lane-occt.sh ${{ matrix.lane }}

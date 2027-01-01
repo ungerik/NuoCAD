@@ -73,7 +73,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
   `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
-  weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive.
+  weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive, after a
+  merge only.
   *(Owner, 2026-12-31.)* The kernel module and the sketch solver's file are parts of the product: after a merge that changes
   one of them, publish it from `main` without asking, at once: the deployment waits up to 15 minutes for the module, then its
   failed jobs have to be re-run (`docs/kernel-api.md`, "Publishing a module"; `kernel/README.md` for the solver's file).
@@ -88,8 +89,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   answer, change its copy too, then rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
-- CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest
-  (`scripts/test.sh --vitest --shard <i>/6`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch
+- CI (`.github/workflows/checks.yml`) runs `--all` as nine jobs: eight shares of vitest
+  (`scripts/test.sh --vitest --shard <i>/8`, `tests/shards.ts`) and the rest (`--no-vitest`), after two that get the sketch
   solver's file (`sketch-solver.yml`) and the kernel module (`kernel-module.yml`) for them. A failing share runs the same
   way locally.
 - Speed: `node --import tsx scripts/bench.ts` (editing, distances, opening, the pointer) and, on a build,

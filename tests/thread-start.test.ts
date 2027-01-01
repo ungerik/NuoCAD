@@ -1,5 +1,5 @@
 // Where the groove of solid.thread starts (tests/thread.test.ts holds its other tests). A file of its own, since vitest runs a
-// file's tests one after another and these are the longest of them (tests/shards.ts).
+// file's tests one after another and these are the longest of them. CI divides both files by test (tests/shards.ts).
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";

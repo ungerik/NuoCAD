@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: shorter checks of a pull request
+
+This is no port iteration, so it names no solidcraft commit. The app does not change.
+
+### For developers of NuoCAD
+
+- **CI runs vitest in eight shares instead of six, and the longest test files are divided over all of them by test**
+  (`LONGEST` in `tests/shards.ts`, `tests/shard-runner.ts`). A file's tests run one after another, so one long file set the length of
+  the slowest share. A share reports the tests of a divided file that are the others' as skipped. A test in one of these files
+  must not build on another test of it.
+- **Each share takes other recordings for each kind of check** of the recorded sessions, so a recording that is long in all of them
+  is no longer one share's alone.
+- **The kernel module's lane runs in parts.** `scripts/kernel/lane-occt.sh` takes `--part` and `--shard`, and CI runs its four
+  builds over eight machines (`.github/workflows/kernel-occt.yml`): the checks with the address sanitizer in four shares, and the
+  release's two comparisons side by side. Without these options the lane runs everything, as before.
+- **Tests hold that nothing is left out:** each test of a divided file runs in exactly one share, and CI starts every share and every
+  part of the lane (`tests/shards.test.ts`).
+- **The kernel module is built from its source archive only after a merge,** and by hand, no longer on pull requests
+  (`.github/workflows/kernel-source.yml`). A fault in the archive is seen only then.
+
 ## v0.24.1 (2027-01-01): a merge is online sooner
 
 This is no port iteration, so it names no solidcraft commit. NuoCAD itself does not change.

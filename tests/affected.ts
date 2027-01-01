@@ -42,7 +42,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/sessions-rerecord.test.ts": RECORDINGS,
   "tests/sessions-undo-runtime.test.ts": RECORDINGS,
   "tests/sessions.test.ts": RECORDINGS,
-  "tests/shards.test.ts": RECORDINGS,
+  "tests/shards.test.ts": [...RECORDINGS, ".github/workflows/checks.yml", ".github/workflows/kernel-occt.yml", "scripts/kernel/lane-occt.sh"],
   "tests/demo-track.test.ts": ["demos/"],
   "tests/demos.test.ts": ["demos/"],
   "tests/handover.test.ts": ["demos/"],
@@ -156,7 +156,7 @@ export const SCANS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What every test rests on: the dependencies, how vitest and the compiler are set up, and what the setup imports. */
-export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteWasmFiles.ts",
+export const EVERYTHING: readonly string[] = ["package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "tests/shards.ts", "tests/shard-runner.ts", "tests/shard-sequencer.ts", "scripts/lib/viteVersion.ts", "scripts/lib/mcpAppViewer.ts", "scripts/lib/viteWasmFiles.ts",
   // What the kernel module is built from (scripts/kernel/module-id.sh --files, and OCCT's line in licenses/sources.txt).
   "kernel/Cargo.lock", "kernel/Cargo.toml", "kernel/Dockerfile", "kernel/api/", "kernel/emscripten-version", "kernel/geom/", "kernel/geom-solidcore/", "kernel/occt/", "kernel/ops/", "kernel/rust-toolchain.toml", "kernel/wasm/", "kernel/xtask/", "licenses/sources.txt",
   // And the sketch solver's file (scripts/kernel/sketch-file.sh --files).
