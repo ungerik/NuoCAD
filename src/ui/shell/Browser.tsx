@@ -19,7 +19,7 @@ import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, toggleInMass, start } from "../actions";
 import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
 import { linePick, picksLine, solidPatternFromParams } from "../dialogs/solidPattern";
-import { isSolidPattern, patternFeatures } from "../../ops/bodyPattern";
+import { hasPatternDialog, patternFeatures } from "../../ops/bodyPattern";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -953,7 +953,7 @@ export async function editFeature(step: string): Promise<void> {
     const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies, s.snapshot) : mirrorBodiesFromParams(step, p, bodies, s.snapshot?.planes);
     return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
   }
-  if (isSolidPattern(params.command)) {
+  if (hasPatternDialog(params.command)) {
     const p = params.params;
     return s.openDialog(solidPatternFromParams(params.command, step, p, params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []), params, featurePicks(patternFeatures(p) ?? [], s.snapshot), s.snapshot?.axes));
   }

@@ -23,7 +23,7 @@ import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/body
 import { solidPatternFromParams } from "../ui/dialogs/solidPattern.js";
 import { NO_SECTION, sameSection, type SectionState } from "../ops/section.js";
 import { sectionDialogFromParams } from "../ui/section/dialog.js";
-import { isSolidPattern, patternFeatures } from "../ops/bodyPattern.js";
+import { hasPatternDialog, patternFeatures } from "../ops/bodyPattern.js";
 import { newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog } from "../ui/dialogs/canvas.js";
 import { chamferFields, embossFields, engraveFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../ui/dialogs/calls.js";
 import { openingInsert } from "../ui/dialogs/insertSvg.js";
@@ -175,7 +175,7 @@ export function dialogOf(call: OpCall, snap?: Snapshot | null): Dialog | null {
         void _new;
         return made;
       }
-      if (isSolidPattern(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })), snap?.axes);
+      if (hasPatternDialog(call.id)) return solidPatternFromParams(call.id, null, (call.params ?? {}) as Record<string, unknown>, Array.isArray(call.params?.["bodies"]) ? call.params["bodies"].map(String) : [], {}, (patternFeatures(call.params ?? {}) ?? []).map((step) => ({ step, label: stepName(snap, step) ?? step })), snap?.axes);
       if (isPlaneCommand(call.id)) {
         const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
         return card as Dialog;
@@ -562,7 +562,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
         for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
       }
       // A pattern's bodies or faces, then the edge or face its copies turn about.
-      if (isSolidPattern(call.id)) {
+      if (hasPatternDialog(call.id)) {
         for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
         for (const face of Array.isArray(p["faces"]) ? p["faces"] : []) out.push(at({ face }));
         out.push(at(p["axis"]));

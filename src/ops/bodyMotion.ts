@@ -139,8 +139,8 @@ export function parseMoveAbout(v: unknown): MoveAbout | null {
   return f ? { kind: "face", ref: f } : null;
 }
 
-/** The faces and edges of the model a move, a mirror or a circular pattern names, with the pointer to each. */
-export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane" | "axis"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
+/** The faces and edges of the model a move, a mirror, a circular pattern or one along edges names, with the pointer to each. */
+export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane" | "axis" | "path_edges"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
   if (command === "solid.move") {
     const a = parseMoveAbout(p["about"]);
     return a ? [{ key: "about", path: `/about/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
@@ -149,6 +149,7 @@ export function motionRefs(command: string, p: Readonly<Record<string, unknown>>
     const a = parseRevolveAxis(p["axis"]);
     return a?.kind === "edge" || a?.kind === "face" ? [{ key: "axis", path: `/axis/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
   }
+  if (command === "solid.pattern.path") return (Array.isArray(p["path_edges"]) ? p["path_edges"] : []).flatMap((ref: unknown, i) => (isEdgeRef(ref) ? [{ key: "path_edges" as const, path: `/path_edges/${i}`, kind: "edge" as const, ref }] : []));
   const plane = command === "solid.mirror" ? parseMirrorPlane(p["plane"]) : null;
   return plane && "face" in plane ? [{ key: "plane", path: "/plane/face", kind: "face", ref: plane.face }] : [];
 }

@@ -1,4 +1,4 @@
-// What the Box, Cylinder, Sphere and Torus dialogs hold and send, and the points picked to place them (upstream
+// What the Box, Cylinder, Cone, Sphere and Torus dialogs hold and send, and the points picked to place them (upstream
 // crates/ui-egui/src/dialogs.rs Kind::Primitive and box_corner, primitive_placement.rs, at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e), and an edit's dialog from the step's params.
 
@@ -6,7 +6,7 @@ import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, type Mat34 } 
 import { add, cross, dot, len3, sub, unit3 } from "../../geom/vec3";
 import type { DisplayTessellation, Vec3 } from "../../kernel/types";
 import { definition, withoutFormulaMarker } from "../../ops/expr";
-import { isAxisWord, placeKey, type PrimitiveCommand } from "../../ops/primitives";
+import { isAxisWord, placeKey, standsOnBase, type PrimitiveCommand } from "../../ops/primitives";
 import type { BodyView, OpCall, Snapshot } from "../../runtime/protocol";
 import { parseLength, valueOrExpr } from "../sketch/snap";
 import { pointOnFace } from "../appearanceDialog";
@@ -22,13 +22,14 @@ type Texts = readonly [string, string, string];
 export const PRIMITIVE_FIELDS: Readonly<Record<PrimitiveCommand, { readonly title: string; readonly fields: readonly (readonly [key: string, label: string, first: string])[] }>> = {
   "solid.box": { title: "Box", fields: [["length", "Length", "20 mm"], ["width", "Width", "20 mm"], ["height", "Height", "20 mm"]] },
   "solid.cylinder": { title: "Cylinder", fields: [["diameter", "Diameter", "20 mm"], ["height", "Height", "20 mm"]] },
+  "solid.cone": { title: "Cone", fields: [["diameter", "Diameter", "20 mm"], ["top_diameter", "Top Diameter", "0 mm"], ["height", "Height", "20 mm"]] },
   "solid.sphere": { title: "Sphere", fields: [["diameter", "Diameter", "20 mm"]] },
   "solid.torus": { title: "Torus", fields: [["major", "Major Radius", "20 mm"], ["minor", "Minor Radius", "5 mm"]] },
 };
 
 /** The size fields a dialog shows: a step sized by its radius keeps it in place of the diameter. */
 export const sizeFields = (d: Pick<PrimitiveDialogState, "command" | "sizes">): readonly (readonly [key: string, label: string, first: string])[] =>
-  PRIMITIVE_FIELDS[d.command].fields.map((f) => (f[0] === "diameter" && d.sizes["radius"] !== undefined ? ["radius", "Radius", "10 mm"] : f));
+  PRIMITIVE_FIELDS[d.command].fields.map((f) => (f[0] === "diameter" && d.sizes["radius"] !== undefined ? ["radius", "Radius", "10 mm"] : f[0] === "top_diameter" && d.sizes["top_radius"] !== undefined ? ["top_radius", "Top Radius", "0 mm"] : f));
 
 /** A length in mm as a field holds it. The kernel joins what lies within 1e-7 mm, so a place keeps more than that. */
 const text = (v: number) => `${+v.toFixed(9) + 0} mm`;
@@ -63,7 +64,7 @@ export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "
 }
 
 /** What the dialog calls the point that places the solid. */
-export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (d.command === "solid.cylinder" ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center");
+export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (standsOnBase(d.command) ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center");
 
 const ZERO: Texts = ["0 mm", "0 mm", "0 mm"];
 
@@ -110,9 +111,9 @@ export function placeTexts(d: PrimitiveDialogState): Texts {
   }) as unknown as Texts;
 }
 
-/** The axis the fields show: a cylinder picked onto a flat face stands along its normal. */
+/** The axis the fields show: a cylinder or a cone picked onto a flat face stands along its normal. */
 export function axisNow(d: PrimitiveDialogState): Axis {
-  if (!d.on?.normal || d.command !== "solid.cylinder") return d.axis;
+  if (!d.on?.normal || !standsOnBase(d.command)) return d.axis;
   return axisOf(changesPicked(d) ? applyDir(d.on.carry as unknown as Mat34, d.on.normal) : d.on.normal);
 }
 
@@ -121,7 +122,9 @@ export function primitiveCall(d: PrimitiveDialogState): OpCall | string {
   const params: Record<string, unknown> = {};
   for (const [k, label] of sizeFields(d)) {
     const v = valueOrExpr(d.sizes[k] ?? "", parseLength);
-    if (v === null || (typeof v === "number" && v <= 0)) return `${label} must be a positive length such as 10 or 10 mm${OR_EXPR}`;
+    // A cone's end may be a point, and its height may go the other way.
+    if (d.command === "solid.cone" && (k === "height" ? v === 0 : v === null || (typeof v === "number" && v < 0))) return k === "height" ? `${label} must not be 0` : `${label} must be 0 or a positive length such as 10 or 10 mm${OR_EXPR}`;
+    if (v === null || (typeof v === "number" && v <= 0 && d.command !== "solid.cone")) return `${label} must be a positive length such as 10 or 10 mm${OR_EXPR}`;
     params[k] = v;
   }
   if (d.command === "solid.torus" && typeof params["major"] === "number" && typeof params["minor"] === "number" && params["minor"] >= params["major"]) return "Minor Radius must be less than Major Radius: a tube that reaches the axis crosses itself";
@@ -130,7 +133,8 @@ export function primitiveCall(d: PrimitiveDialogState): OpCall | string {
   const at = placeTexts(d).map((t) => valueOrExpr(t, parseLength) ?? 0);
   if (d.editing || at.some((x) => x !== 0) || (d.command === "solid.box" && d.centred)) params[key] = at;
   const axis = axisNow(d);
-  if (d.command === "solid.cylinder" && (d.editing || axis !== "Z")) params["axis"] = typeof axis === "string" ? axis : [...axis];
+  if (d.command === "solid.cone" && [params["diameter"] ?? params["radius"], params["top_diameter"] ?? params["top_radius"]].every((v) => v === 0)) return "Diameter and Top Diameter must not both be 0";
+  if (standsOnBase(d.command) && (d.editing || axis !== "Z")) params["axis"] = typeof axis === "string" ? axis : [...axis];
   Object.assign(params, operationParams(d));
   if (!d.editing) return { op: "execute", id: d.command, params };
   // The fields of a pair not sent are dropped by the amend itself (primitiveAmend).
@@ -146,7 +150,11 @@ export function primitiveDialogFromParams(command: PrimitiveCommand, step: strin
   const xyz = xyzOf(p[placeKey(command, p)]) ?? [], axis = p["axis"];
   const direction = isAxisWord(axis) ? (axis.trim().toUpperCase() as "X" | "Y" | "Z") : ((xyzOf(axis) as unknown as Axis | null) ?? "Z");
   const op = p["operation"], blank = newPrimitiveDialog(command);
-  const sizes = command !== "solid.box" && command !== "solid.torus" && p["radius"] !== undefined ? { ...blank.sizes, diameter: undefined, radius: "" } : blank.sizes;
+  const sizes = {
+    ...blank.sizes,
+    ...(blank.sizes["diameter"] !== undefined && p["radius"] !== undefined ? { diameter: undefined, radius: "" } : {}),
+    ...(blank.sizes["top_diameter"] !== undefined && p["top_radius"] !== undefined ? { top_diameter: undefined, top_radius: "" } : {}),
+  };
   return {
     ...blank,
     sizes: Object.fromEntries(Object.entries(sizes).flatMap(([k, first]) => (first === undefined ? [] : [[k, fieldText(p[k], "mm", first)]]))),

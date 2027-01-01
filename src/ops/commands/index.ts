@@ -4,6 +4,7 @@
 
 import { documentInspect, documentRevision, documentUnits } from "./document.inspect.js";
 import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
+import { BODY_STEP_COMMANDS } from "./bodySteps.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
@@ -145,6 +146,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectThickness,
   inspectFreeOccurrences,
   inspectSweepClearance,
+  ...BODY_STEP_COMMANDS,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

@@ -1291,9 +1291,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Solid patterns: what the port left
 
-- **What:** `solid.pattern.rectangular` and `solid.pattern.circular` are ported (K5 of
-  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)"). `solid.pattern.path` (Pattern on
-  Path) is no command yet. Refused by name, each with what to use instead:
+- **What:** `solid.pattern.rectangular`, `solid.pattern.circular` (K5 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, "Solid patterns (K5)") and, since 2027-01-01, `solid.pattern.path` are
+  ported. **`solid.pattern.path` has no dialog yet** (upstream: Pattern on Path): agents reach it, and its Edit Feature in
+  the app is missing. Refused by name, each with what to use instead:
   - `components` and `occurrences` (placing a component again: `occurrence.copy`).
   - `reference1`, `offset1`, `reference2`, `offset2` (To Object: the last copy at an edge, a face or a plane).
   - `skip_members` (leaving out one of several objects of a copy), `body_name`, `body_name_template` and
@@ -1477,13 +1478,32 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `kernel.faceStays` across intermediate material changes; `tests/clearance.test.ts`, `tests/requirements.test.ts`,
   `CHANGELOG.md` under `v0.10.0`).
 
+## P3 — Commands on finished bodies: what is left (2027-01-01)
+
+- **What:** the commands of `src/ops/commands/bodySteps.ts` and `solid.pattern.path` are built for agents
+  (`docs/plans/2027-01-01-agent-cad-commands.md`, with what differs from upstream for each). Left out, each refused by name:
+  - **Dialogs for them.** The app shows these steps in the timeline and rebuilds them, but has no tool that makes or edits
+    one. Upstream has a dialog for each.
+  - **`solid.bounding_solid`'s `component`** (upstream's envelope: one box round all that is placed in a component, in every
+    placement). Upstream's clearance and interference checks leave envelopes out unless asked (`envelopes: true`), one
+    component has at most one, and a bill of materials doesn't count it. All of these would have to know it
+    (`crates/engine/src/cmd/envelopes.rs`, `clearance_tests.rs`, `interference_tests.rs`).
+  - **`solid.solid_sweep`:** a whole ring carried across its own axis, a screw of a solid with holed flat faces or round
+    faces (but a ball), and a path along a body's edges (upstream: `path_edges`). A bar screwed over two turns takes
+    about 15 s, as every turn is joined to the last.
+  - **`solid.offset_face`** of a flat face beside a round groove, past the widest place of the groove.
+  - Joint origins as sides of `solid.align`: NuoCAD has no joints.
+  - Reading these features from a solidcraft file (`src/solidcraftImport/features.ts` names them as left out).
+- **Effort:** M for the dialogs (one table can serve most), M for the envelope, L for the ring. **Priority:** P3.
+  **Depends on:** nothing.
+
 ## P3 — Basic solids: what is left (2026-12-23)
 
-- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`. Left out, each
+- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`, `solid.cone` from `ca999a7d`. Left out, each
   refused by name where a call can ask for it:
-  - **`solid.cone` and `solid.wedge`** are not started. They join `src/ops/primitives.ts` (its first comment says where) and
-    the one dialog (`src/ui/dialogs/primitiveCalls.ts`); a wedge keeps a `turn` as a box does.
-  - **A cylinder's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
+  - **`solid.wedge`** is not started. It joins `src/ops/primitives.ts` (its first comment says where) and
+    the one dialog (`src/ui/dialogs/primitiveCalls.ts`), and keeps a `turn` as a box does.
+  - **A cylinder's and a cone's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
     circle's centre, and follows them). `solid.hole` refuses the same input, so one resolver should serve both.
   - `keep_removed`, `new_component` with `component_name`, `participants`, and `touching: separate` (upstream's default for
     a join), as the other solid commands refuse them. A box's `turn` is refused in a call: only Paste New writes it.
@@ -1539,7 +1559,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
-- **Effort:** S for cone and wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
+- **Effort:** S for the wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Coils and threads: what is left (2026-12-22)
 
@@ -1610,24 +1630,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 |---|---|---|---|---|
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
-| Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
+| Cone and wedge | `solid.wedge` | 1 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
-| Pattern along a path | `solid.pattern.path` | 1 | — (rows, grids and rings of bodies, features and picked faces ported 2026-12-25; see "Solid patterns: what the port left") | — |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
-| Split a face | `solid.split_face`, `SplitFace` (feature) | 2 | — (`solid.split_body` landed 2026-12-25) | — |
-| Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
-| Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
+| Direct face edits | `solid.press_pull` | 1 | — | — |
 | Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
-| Boundary fill | `solid.boundary_fill`, `BoundaryFill` (feature) | 2 | — | — |
-| Bounding solid | `solid.bounding_solid`, `BoundingSolid` (feature) | 2 | — | — |
 | Joints for flat stock: finger joint, tab and slot, dogbone, living hinge | `solid.finger_joint`, `FingerJoint` (feature), `solid.tab_slot`, `TabSlot` (feature), `solid.dogbone`, `Dogbone` (feature), `solid.living_hinge`, `LivingHinge` (feature) | 8 | — | — |
 | Lattice (cell grid) | `solid.cell_grid`, `CellGrid` (feature) | 2 | — | — |
 | CAM | `solid.cam` | 1 | — | — |
 | Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
-| Repair a body | `body.repair`, `Repair` (feature) | 2 | — | — |
 | Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces`, `body.visual_style`, `view.body_styles` | 8 | — | — |
-| Solid Sweep: carry a body along a path, slide, turn or screw | `solid.solid_sweep`, `SolidSweep` (feature) | 2 | — | P3 |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
@@ -2222,7 +2234,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Ribs along open chains, the ordinary ones, are not affected.
 - **Effort:** S for the ring, the others only when asked for. **Depends on:** nothing.
 
-## P3 — Helix, Solid Sweep and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
+## P3 — Helix and 3D sketch constraints: looked at, waiting (owner, 2026-12-25)
 
 - **What:** Three features of upstream at `0b976da3` that the owner saw in pictures and put off; Rib and Web went first,
   in threads of their own.
@@ -2230,15 +2242,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     on a cylindrical or conical face by turns, by pitch or by both, with a start and an end given as an angle or a
     point. It follows the face when that changes. A path for `solid.pipe` and `solid.sweep`; plain springs and threads
     have `solid.coil` and `solid.thread` already. Effort L; the 3D wire it lands as exists.
-  - **Solid Sweep** (`solid.solid_sweep`, `SolidSweep`, #33511, `crates/engine/src/cmd/solid_sweep.rs`): carries a whole
-    body along a path, a slide, a turn or a screw motion and adds or cuts the space it passes through, such as the
-    groove a ball cutter leaves. Upstream's kernel refuses by name what it cannot build; find out first what OCCT can
-    build. Effort L.
+  - **Solid Sweep** is built (2027-01-01; "Commands on finished bodies: what is left" above).
   - **3D sketch constraints** (#30619 a midpoint in 3D, #33351 curves of another sketch as operands, #30541 a held 3D
     line moves as far as it can): part of steps W4 (the 3D solver and its constraints) and W5 (constraints between 3D
     curves and the model) of `docs/plans/2026-12-18-3d-sketches.md`, and built with them.
 - **See them:** `scripts/solidcraft-capture.py` and the `solidcraft-capture` skill show each in upstream's app.
-- **Priority:** P3 for Helix and Solid Sweep; the constraints follow their plan. **Depends on:** nothing for the first two.
+- **Priority:** P3 for Helix; the constraints follow their plan. **Depends on:** nothing for the first.
 
 ## P3 — Section Analysis: what is left (2026-12-27)
 

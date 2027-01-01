@@ -43,7 +43,7 @@ import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { limitsOf } from "../kernel/limits.js";
 import { restartsOf } from "../kernel/restarts.js";
@@ -60,7 +60,7 @@ import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
-import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
@@ -75,8 +75,9 @@ import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { BODY_STEPS, bodyStepBodies, bodyStepCount, givenBodyNames, bodyStepMakers, bodyStepMakes, bodyStepRefs, bodyStepSketches, PLANE_WORDS, withBodyStepRef, withValueAt } from "./bodySteps.js";
 import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum } from "./bodyMotion.js";
-import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
+import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, patternSketchId, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternPathParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { autoParamsError, constructMethods, constructRefKeys, constructRefList, constructSketchList, DATUM_KEYS, DATUM_LABEL, DATUM_ROLE, datumKind, datumOfRole, datumParamsError, isAutoCommand, isConstructCommand, isDatumCommand, methodCalls, methodLabels, refValue, withRefAt, type AutoCommand, type AxisState, type ConstructMethods, type DatumCommand, type DatumKind, type PointState } from "./construct.js";
@@ -173,6 +174,15 @@ export interface Meta {
   readonly intent: string;
   readonly expected_revision: number;
   readonly operationId: string;
+}
+
+interface RepairSoundness {
+  readonly valid: boolean;
+  readonly closed: boolean;
+  readonly faces: number;
+  readonly open_edges: number;
+  readonly tolerance_mm: number;
+  readonly volume_mm3: number | null;
 }
 
 export interface OpResult extends ParameterReply {
@@ -283,6 +293,14 @@ export interface OpResult extends ParameterReply {
   readonly threads?: readonly ThreadInfo[];
   /** solid.fillet's full round: the radius its two sides gave it. */
   readonly radius_applied?: number;
+  /** body.repair: what was wrong with the body before and after, and what was done. */
+  readonly repair?: {
+    readonly before: RepairSoundness;
+    readonly after: RepairSoundness;
+    readonly faulty_faces: readonly string[];
+    readonly patched: number;
+    readonly holes: readonly (readonly (readonly [number, number, number])[])[];
+  };
   /** appearance.assign and .paste (upstream AppearanceAssignResult): the targets and the look they got (null: cleared);
    *  appearance.replace (upstream AppearanceReplaceResult): how many overrides it rewrote. */
   readonly appearance?: { readonly bodies: readonly string[]; readonly faces: readonly { readonly body: string; readonly point: Vec3 }[]; readonly components: readonly string[]; readonly appearance: Look | null } | { readonly count: number };
@@ -1443,6 +1461,7 @@ function bodiesRead(folded: Folded, parts: ReplayState["parts"], steps: readonly
     let ids: readonly unknown[] = [];
     if (command === "solid.combine") ids = [decided?.["tools"], taken.get(stepId)].flat();
     else if (command === "solid.split_piece") ids = [params["split"]];
+    else if (bodyStepMakes(command, params)) ids = bodyStepMakers({ command, ...(decided ? { decided } : {}) });
     else if (command === "surface.thicken" || ((MOTION_COMMANDS.has(command) || SOLID_PATTERNS.has(command) || SURFACE_TOOLS.has(command)) && made.some((p) => makerStep(p.maker) === stepId))) ids = [...Object.values(decided ?? {}).flat(), ...(taken.get(stepId) ?? []), ...entityRefsIn(params).map((r) => r.step), ...(SOLID_PATTERNS.has(command) ? (patternFeatures(params) ?? []) : [])];
     const makers = new Set(ids.flatMap((id) => (typeof id === "string" && id !== stepId ? (parts.get(makerStep(id)) ?? []).filter((p) => id === makerStep(id) || p.maker === id).map((p) => p.maker) : [])));
     if (makers.size) out.set(stepId, [...makers]);
@@ -2049,6 +2068,13 @@ export class DesignOps implements CadOps {
     patternCircular: (params: PatternCircularParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.pattern.circular", params, meta, () => this.expressed("solid.pattern.circular", params, meta, (params, meta) => this.patternOp("solid.pattern.circular", params as unknown as Record<string, unknown>, meta))),
     /**
+     * Upstream solid.pattern.path (features.rs path_pattern_input at ca999a7d) for bodies and features: `count` instances along
+     * a sketch's curves (`path_sketch`, `path`) or a body's edges (`path_edges`), `spacing` apart, over `distance`, or
+     * spread over the path (`even_spacing`), otherwise as solid.pattern.rectangular.
+     */
+    patternPath: (params: PatternPathParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.pattern.path", params, meta, () => this.expressed("solid.pattern.path", params, meta, (params, meta) => this.patternOp("solid.pattern.path", params as unknown as Record<string, unknown>, meta))),
+    /**
      * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
      * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
      * `targets` limits the bodies. With `face` (a face of a step's body, by role or index) they are laid on that face of
@@ -2239,13 +2265,14 @@ export class DesignOps implements CadOps {
      */
     web: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.web", params, meta),
     /**
-     * Upstream solid.box, solid.cylinder, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
+     * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
      * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
      * intersect apply it to `targets` as an extrude's tool. Tried first: one that would not build is refused, and nothing
      * lands.
      */
     box: (params: BoxParams, meta: Meta): Result<OpResult> => this.primitive("solid.box", params, meta),
     cylinder: (params: CylinderParams, meta: Meta): Result<OpResult> => this.primitive("solid.cylinder", params, meta),
+    cone: (params: ConeParams, meta: Meta): Result<OpResult> => this.primitive("solid.cone", params, meta),
     sphere: (params: SphereParams, meta: Meta): Result<OpResult> => this.primitive("solid.sphere", params, meta),
     torus: (params: TorusParams, meta: Meta): Result<OpResult> => this.primitive("solid.torus", params, meta),
     /**
@@ -4827,6 +4854,8 @@ export class DesignOps implements CadOps {
             p = { ...p, [k]: named.map((x, i) => nameNow(makers[i], x)).filter((_, i) => once[i]) };
             decided = { ...decided, [k]: makers.filter((_, i) => once[i]) };
           }
+          if (typeof p["body"] === "string" && BODY_STEPS.has(s.command)) p = { ...p, body: nameNow(decided?.["body"], p["body"]) };
+          if (typeof p["tool"] === "string" && BODY_STEPS.has(s.command)) p = { ...p, tool: nameNow(decided?.["tool"], p["tool"]) };
           if (s.command === "solid.split_body") {
             const tool = p["tool"] as { body?: unknown } | undefined, makers = decided?.["tool_bodies"];
             p = { ...p, body: nameNow(decided?.["body"], p["body"]), ...(typeof tool?.body === "string" ? { tool: { body: nameNow(decided?.["tool"], tool.body) } } : {}), ...(Array.isArray(p["tool_bodies"]) ? { tool_bodies: p["tool_bodies"].map((x, i) => nameNow(Array.isArray(makers) ? makers[i] : undefined, x)) } : {}) };
@@ -6067,6 +6096,7 @@ export class DesignOps implements CadOps {
       case "solid.mirror": return this.solid.mirror(params as unknown as MirrorParams, meta);
       case "solid.pattern.rectangular": return this.solid.patternRectangular(params as unknown as PatternRectangularParams, meta);
       case "solid.pattern.circular": return this.solid.patternCircular(params as unknown as PatternCircularParams, meta);
+      case "solid.pattern.path": return this.solid.patternPath(params as unknown as PatternPathParams, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
@@ -6083,6 +6113,7 @@ export class DesignOps implements CadOps {
       case "solid.box": return this.solid.box(params as unknown as BoxParams, meta);
       case "solid.cylinder": return this.solid.cylinder(params as unknown as CylinderParams, meta);
       case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
+      case "solid.cone": return this.solid.cone(params as unknown as ConeParams, meta);
       case "solid.torus": return this.solid.torus(params as unknown as TorusParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
       case "solid.shell": return this.solid.shell(params as unknown as SolidShellParams, meta);
@@ -6183,9 +6214,173 @@ export class DesignOps implements CadOps {
         case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
         case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
         case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
-        default: return fail(unknownCommand(def.id, null));
+        default: return BODY_STEPS.has(def.id) ? this.bodyStep(def.id, params, meta) : fail(unknownCommand(def.id, null));
       }
     }));
+  }
+
+  /** A step that works bodies over or makes one from others (bodySteps.ts), its values checked: what it names recorded by
+   *  step and role, tried first, then landed. */
+  private bodyStep(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const said = this.bodyStepSaid(id, Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), this._activeComponent);
+    if (!said.ok) return said;
+    const { p, decided } = said.value;
+    const misnamed = this.nameStepBodies(id, id, p, {});
+    if (misnamed) return fail(misnamed);
+    const stepId = this.mintStep();
+    const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+    if ("error" in tried) return fail(tried.error);
+    return this.repairSaid(this.appendOp(id, p, meta, stepId, withDecided(decided, tried.decided)));
+  }
+
+  /** Gives a step of bodySteps.ts the names of the bodies it makes, in its params `p`: those said, which no other body may
+   *  have, and the next free ones. `name` is the first body's; `body_names` stands where there are several and names each.
+   *  `sent`: what an amend of step `of` sends, whose other names stay. What is wrong with a name sent, or null. */
+  private nameStepBodies(id: string, command: string, p: Record<string, unknown>, sent: Record<string, unknown>, of?: FoldedStep): ErrorBase | null {
+    const at = (k: string) => (of ? `/params/${k}` : `/${k}`);
+    if (!bodyStepMakes(command, p)) {
+      const extra = BODY_STEPS.get(command)!.makes ? undefined : ["name", "body_names"].find((k) => p[k] !== undefined);
+      return extra ? badParams(id, at(extra), "absent: this makes no body to name", p[extra]) : null;
+    }
+    const held = this.namesHeld(of?.stepId), count = bodyStepCount(command, p), list = (p["body_names"] as string[] | undefined) ?? [];
+    const names = Array.from({ length: count }, (_, k) => (k === 0 && (!of || "name" in sent || !("body_names" in sent)) ? (p["name"] ?? list[0]) : list[k]) as string | undefined);
+    for (const [k, name] of names.entries()) {
+      const key = k === 0 && name === p["name"] ? "name" : `body_names/${k}`;
+      if (name === undefined) continue;
+      if (held.has(name)) return badParams(id, at(key), `a name no other body uses (taken: ${[...held].join(", ")})`, name);
+      if (names.indexOf(name) !== k) return badParams(id, at(key), "each name once", name);
+    }
+    for (const name of names) if (name !== undefined) held.add(name);
+    for (const [k, name] of names.entries()) if (name === undefined) held.add((names[k] = this.freshBodyName(held)));
+    p["name"] = names[0];
+    if (count > 1) p["body_names"] = names;
+    else delete p["body_names"];
+    return null;
+  }
+
+  /**
+   * What a step of bodySteps.ts names, checked against the design and as its entry records it: bodies of component `comp`
+   * with their makers, faces, edges and corners by role, planes and sketches by step id. `of`: the step an amend changes,
+   * which reads only what comes before it; what the amend leaves as it was stays as recorded.
+   */
+  private bodyStepSaid(command: string, given: Record<string, unknown>, comp: string, of?: FoldedStep): Result<{ p: Record<string, unknown>; decided: Decided | undefined }> {
+    const id = of ? "amend" : command, at = (pointer: string) => (of ? `/params${pointer}` : pointer);
+    const same = (path: string) => of !== undefined && canonical(of.params[path.split("/")[1]!] ?? null) === canonical(given[path.split("/")[1]!] ?? null);
+    const order = this.folded.steps.map((s) => s.stepId);
+    const late = (step: string) => of !== undefined && (order.indexOf(step) >= order.indexOf(of.stepId) || this.dependsOn(step, of.stepId));
+    let p = given;
+    const decided: Record<string, unknown> = {}, kept = new Map<string, string>();
+    for (const b of of ? bodyStepBodies(command, of.params) : []) {
+      const maker = [of!.decided?.[b.key]].flat()[Number(b.path.split("/")[2] ?? 0)];
+      if (typeof maker === "string") kept.set(b.name, maker), kept.set(this.bodyNameNow(maker, b.name), maker);
+    }
+    const bodies = bodyStepBodies(command, p);
+    for (const b of bodies) {
+      if (!same(b.path)) {
+        // What a join, cut or intersect applies to may be another component's, as an extrude's.
+        const refused = this.targetsError(id, b.path, [b.name], kept, b.key === "targets" ? undefined : comp) ?? (of ? this.madeAfterError(of.stepId, b.path, b.name, kept) : null);
+        if (refused) return fail({ ...refused, context: { ...refused.context, pointer: at(b.path) } });
+      }
+      const maker = kept.get(b.name) ?? this.bodyMaker(b.name);
+      if (maker === undefined) continue;
+      if (bodies.some((x) => x !== b && x.key === b.key && (kept.get(x.name) ?? this.bodyMaker(x.name)) === maker)) return fail(badParams(id, at(b.path), "each body once", b.name));
+      decided[b.key] = b.path.split("/").length > 2 ? [...((decided[b.key] as string[] | undefined) ?? []), maker] : maker;
+    }
+    const seen = new Set<string>();
+    for (const { path, kind, ref } of bodyStepRefs(command, p)) {
+      let named: EntityRef;
+      if (same(path)) named = ref;
+      else if (kind === "plane") {
+        const found = this.planeByKey(ref.step, comp);
+        if (!found || found.component !== comp) return fail(badParams(id, at(path), `${PLANE_WORDS}; the construction planes here: ${this.planeChoices(comp)}`, ref.step));
+        named = { ...ref, step: found.stepId };
+      } else {
+        const read = kind === "vertex" ? this.cornerNamed(id, at(path), ref, comp) : this.surfaceRefs(id, at(path), kind, [ref], comp, true);
+        if (!read.ok) return read;
+        const before = of && kind !== "vertex" ? this.refBefore(read.value.refs[0]!, kind === "face" ? "faces" : "edges", of.stepId) : read.value.refs[0]!;
+        if (!before) return fail(badParams(id, at(path), `a ${kind} of a body built before step ${of!.stepId}`, ref));
+        named = before;
+      }
+      if (late(named.step)) return fail(badParams(id, at(path), `a ${kind === "vertex" ? "corner" : kind} made before step ${of!.stepId}`, ref));
+      if (path.startsWith("/faces/")) {
+        const key = refKey(named);
+        if (seen.has(key)) return fail(badParams(id, at(path), "each face once", ref));
+        seen.add(key);
+      }
+      p = withBodyStepRef(p, path, named, kind);
+    }
+    for (const { path, id: key } of bodyStepSketches(command, p)) {
+      if (same(path)) continue;
+      const sketch = this.sketchByKey(key, comp) ?? key;
+      const unusable = this.sketchError(sketch, command as "solid.split_body", comp);
+      if (unusable) return fail({ ...unusable, context: { ...unusable.context, pointer: at(path) } });
+      if (late(sketch)) return fail(badParams(id, at(path), `a sketch made before step ${of!.stepId}`, key));
+      p = withValueAt(p, path, sketch);
+    }
+    const sk = typeof p["sketch"] === "string" ? this.state.sketches.get(p["sketch"]) : undefined;
+    if (sk && Array.isArray(p["wires"])) {
+      const have = (sk.model.wires ?? []).filter((w) => !isPointWire(w)).map((w) => w.id), i = p["wires"].findIndex((w) => !have.includes(String(w)));
+      if (i >= 0) return fail(badParams(id, at(`/wires/${i}`), `a 3D curve of sketch ${sk.stepId} (${have.slice(0, 20).join(", ") || "it has none"})`, p["wires"][i]));
+    }
+    if (typeof p["path_sketch"] === "string" && !same("/path")) {
+      const lost = Array.isArray(p["path"]) ? this.sweepPathError(id, p["path_sketch"], p["path"] as string[]) : null;
+      if (lost) return fail({ ...lost, context: { ...lost.context, pointer: at(String(lost.context["pointer"])) } });
+    }
+    return ok({ p, decided: Object.keys(decided).length ? decided : undefined });
+  }
+
+  /** A corner a step names, recorded by its role. */
+  private cornerNamed(id: string, pointer: string, ref: EntityRef, comp: string): Result<{ refs: EntityRef[] }> {
+    const producer = this.state.steps.find((s) => s.stepId === ref.step), corners = producer?.topology?.vertices ?? [];
+    const hit = corners.find((v) => (ref.role !== undefined ? v.role === ref.role : v.index === ref.index));
+    if (!hit) return fail(producer?.topology ? unresolvedReference(ref, ref.step, corners.map((v) => v.role)) : { ...this.unknownProducer(ref), context: { pointer, ref } });
+    const named = { step: ref.step, role: hit.role };
+    return this.refComponent(named, "vertices") === comp ? ok({ refs: [named] }) : fail(badParams(id, pointer, "a corner of a body in the active component: cross-component references wait for step A2", ref));
+  }
+
+  /** An amend of a step of bodySteps.ts: what it was with what is sent (null takes a value back), checked as the call checks
+   *  it, tried where the step stands, then landed with what it names now. */
+  private amendBodyStep(step: FoldedStep, sent: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const def = REGISTRY.get(step.command)!;
+    const merged = Object.fromEntries(Object.entries({ ...step.params, ...sent }).filter(([, v]) => v !== null && v !== undefined));
+    const bad = validate("amend", def.params, merged) ?? def.check?.(merged);
+    if (bad) return fail({ ...bad, context: { ...bad.context, ...(typeof bad.context["pointer"] === "string" ? { pointer: `/params${bad.context["pointer"]}` } : {}) } });
+    const said = this.bodyStepSaid(step.command, merged, this.stepComponentOf(step.stepId), step);
+    if (!said.ok) return said;
+    const { p } = said.value;
+    const misnamed = this.nameStepBodies("amend", step.command, p, sent, step);
+    if (misnamed) return fail(misnamed);
+    const keys = [...new Set([...Object.keys(sent), "name", "body_names"])].filter((k) => canonical(step.params[k] ?? null) !== canonical(p[k] ?? null));
+    const values = Object.fromEntries(keys.map((k) => [k, p[k] ?? null]));
+    // What a size was measured from is measured anew where the size or the bodies change.
+    const measured = step.decided?.["size_from"] !== undefined && p["size"] !== undefined && !keys.includes("size") && !keys.includes("bodies") ? { size_from: step.decided["size_from"] } : {};
+    const own: Decided = { ...said.value.decided, ...measured, ...(step.decided?.["bare"] === undefined ? {} : { bare: step.decided["bare"] }) };
+    const decided = p["path"] === undefined ? own : (withSplitsSeen(own, this.pathSplitsSeen(step, p, sent, "path_sketch" in sent && sent["path_sketch"] !== step.params["path_sketch"])) ?? {});
+    const entry = (record: Decided): Entry => ({ kind: "amend", stepId: step.stepId, params: json(values), decided: json(record), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
+    const tried = this.trial(step.command, () => this.appendEntry(entry(decided), meta, step.stepId), step.stepId);
+    if ("error" in tried) return fail(tried.error);
+    return this.repairSaid(this.appendEntry(entry(withDecided(decided, tried.decided) ?? {}), meta, step.stepId));
+  }
+
+  /** A rebind of a face, an edge, a corner or a plane of such a step: checked as the call checks it, and tried. */
+  private bodyStepRebind(owner: FoldedStep, was: EntityRef, to: EntityRef): Result<EntityRef> {
+    const at = bodyStepRefs(owner.command, owner.params).find(({ ref }) => refKey(ref) === refKey(was));
+    if (!at) return fail(badParams("resolve", "/choice/rebind", `a reference of step ${owner.stepId}`, to));
+    const said = this.bodyStepSaid(owner.command, withBodyStepRef(owner.params, at.path, to, at.kind === "plane" && to.role !== PLANE_ROLE ? "plane" : at.kind), this.stepComponentOf(owner.stepId), owner);
+    if (!said.ok) return fail({ ...said.error, context: { ...said.error.context, pointer: "/choice/rebind" } });
+    const now = bodyStepRefs(owner.command, said.value.p).find(({ path }) => path === at.path || path === `${at.path}/face`);
+    return now ? ok(now.ref) : fail(badParams("resolve", "/choice/rebind", `a ${at.kind} made before step ${owner.stepId}`, to));
+  }
+
+  /** What body.repair found and did, in its reply. */
+  private repairSaid(r: Result<OpResult>): Result<OpResult> {
+    if (!r.ok) return r;
+    const state = this.draft?.state ?? this.state, step = state.steps.find((s) => s.stepId === r.value.feature), report = step?.repaired;
+    if (!report) return r;
+    const row = (x: RepairReport["before"]) => ({ valid: x.valid, closed: x.closed, faces: x.faces, open_edges: x.open, tolerance_mm: x.tolerance, volume_mm3: x.volume });
+    const before = this.folded.steps.slice(0, this.folded.steps.findIndex((s) => s.stepId === step.stepId)).reverse().map((s) => state.parts.get(s.stepId)?.find((b) => b.maker === state.makerOf.get(step.stepId))).find((b) => b);
+    return ok({ ...r.value, repair: { before: row(report.before), after: row(report.after), faulty_faces: report.faulty.map((k) => before?.topology.faces.find((f) => f.index - before.faceOffset === k)?.role ?? `face:${k}`), patched: report.patched, holes: report.holes.map((h) => h.map((q) => [...q] as [number, number, number])) } });
   }
 
   /** document.units: the unit the design's lengths are shown in. Every stored value is in mm and stays as it is. */
@@ -6606,7 +6801,8 @@ export class DesignOps implements CadOps {
         if (params !== null && typeof params === "object" && isFullRound(target.value.command, { ...base, ...params }) && Array.isArray(params["faces"])) {
           params = { ...params, faces: params["faces"].map((f: unknown) => { const ref = parseFaceRef(f); return (ref && this.refBefore(ref, "faces", stepId)) ?? f; }) };
         }
-        if (params !== null && typeof params === "object") params = withNamedAxis(target.value.command, params);
+        if (params !== null && typeof params === "object") params = this.withPathSketch(target.value.command, withNamedAxis(target.value.command, params));
+        if (BODY_STEPS.has(target.value.command)) return this.amendBodyStep(this.folded.steps.find((s) => s.stepId === stepId)!, params, meta);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         if (target.value.command === "solid.split_body") return this.amendSplit(stepId, params, meta);
@@ -6843,7 +7039,12 @@ export class DesignOps implements CadOps {
         return fail(badParams("resolve", "/choice/rebind", "an unmoved step (retract the component.move_features that moved this step before rebinding its references)", choice.rebind));
       }
       const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create" || isConstructCommand(owner.command) || splitKind === "plane" || onDatum !== undefined);
-      if ("rebind" in choice && onFace) {
+      const ownRefs = owner !== undefined && BODY_STEPS.has(owner.command);
+      if ("rebind" in choice && ownRefs) {
+        const to = this.bodyStepRebind(owner, c.ref, choice.rebind);
+        if (!to.ok) return to;
+        if (canonical(to.value) !== canonical(choice.rebind)) decided = { rebind: to.value };
+      } else if ("rebind" in choice && onFace) {
         // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
         const targets = owner.params["targets"];
         const face = this.embossFace("resolve", owner.command as "solid.emboss" | "solid.engrave", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
@@ -6916,7 +7117,7 @@ export class DesignOps implements CadOps {
       // So is a fillet's or chamfer's to a body that is a surface where the step stands (a later step may close or open it).
       const fullRound = isFullRound(owner?.command ?? "", owner?.params);
       const blend = owner !== undefined && EDGE_BLENDS.has(owner.command) && !fullRound;
-      if ("rebind" in choice && (linked || onFace || onTo || motionKind || blend || fullRound || splitKind || owner?.command === "solid.shell")) {
+      if ("rebind" in choice && (linked || ownRefs || onFace || onTo || motionKind || blend || fullRound || splitKind || owner?.command === "solid.shell")) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -7184,6 +7385,11 @@ export class DesignOps implements CadOps {
       if ((s.command === "surface.unstitch" || s.command === "surface.reverse_normal" || s.command === "surface.fair" || s.command === "surface.trim" || s.command === "solid.shell") && typeof s.params["body"] === "string") {
         bodyNames = { target: nameOf(s.decided?.["body"], s.params["body"]) };
         if (s.command === "surface.trim" && typeof s.params["with"] === "string") bodyNames = { ...bodyNames, tools: [nameOf(s.decided?.["with"], s.params["with"])] };
+      }
+      if (BODY_STEPS.has(s.command)) {
+        const named = bodyStepBodies(s.command, s.params).map((b) => ({ key: b.key, name: nameOf([s.decided?.[b.key]].flat()[Number(b.path.split("/")[2] ?? 0)], b.name) }));
+        const of = (key: string) => named.filter((b) => b.key === key).map((b) => b.name);
+        if (named.length) bodyNames = { ...(of("body").length ? { target: of("body")[0]! } : {}), ...(of("bodies").length ? { bodies: of("bodies") } : {}), ...([...of("tool"), ...of("tools")].length ? { tools: [...of("tool"), ...of("tools")] } : {}), ...(of("targets").length ? { targets: of("targets") } : {}) };
       }
       // A split's body and the whole bodies it cuts with.
       if (s.command === "solid.split_body" && typeof s.params["body"] === "string") {
@@ -8919,7 +9125,7 @@ export class DesignOps implements CadOps {
   }
 
   /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep, a coil: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). The commands main's surface tools added (#86: a revolve, a loft, a surface revolve, sweep, loft, patch, trim or boundary) pass `comp` and still keep to it until A2 reaches them. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "solid.coil" | WallCommand | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" | "solid.split_body" = "solid.extrude", comp?: string): ErrorBase | null {
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "solid.coil" | WallCommand | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" | "solid.split_body" | "solid.pattern.path" = "solid.extrude", comp?: string): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
@@ -8935,8 +9141,8 @@ export class DesignOps implements CadOps {
     return null;
   }
 
-  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`). */
-  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | SphereParams | TorusParams, meta: Meta): Result<OpResult> {
+  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.cone`, `solid.sphere`, `solid.torus`). */
+  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | ConeParams | SphereParams | TorusParams, meta: Meta): Result<OpResult> {
     return this.mutate(id, params, meta, () => this.expressed(id, params, meta, (params, meta) => {
       const bad = paramsError(id, params);
       if (bad) return fail(bad);
@@ -9194,8 +9400,10 @@ export class DesignOps implements CadOps {
         return changed("bodies") ? this.motionDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : step.decided;
       case "solid.pattern.rectangular":
       case "solid.pattern.circular":
-        if (changed("bodies") || changed("features")) return this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step);
-        return renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
+      case "solid.pattern.path": {
+        const decided = changed("bodies") || changed("features") ? this.patternDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : renamesCopies(step.command, step, merged) ? withNamedGrid(step.command, merged, step.decided) : step.decided;
+        return merged["path"] === undefined ? decided : withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
+      }
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged, step)?.["profiles"] : step.decided?.["profiles"];
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
@@ -9234,6 +9442,7 @@ export class DesignOps implements CadOps {
         return withSplitsSeen(undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       case "solid.box":
       case "solid.cylinder":
+      case "solid.cone":
       case "solid.sphere":
       case "solid.torus": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
@@ -9386,7 +9595,7 @@ export class DesignOps implements CadOps {
    *  the step's list as later cuts left it): sent back unchanged, they change nothing, and the cuts are still followed
    *  (Edit Engrave's OK after a depth edit; a Break taken back leaves the list as the step had it). */
   private withoutShownCurves(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
-    const pathed = step.command === "solid.pipe" || step.command === "solid.sweep";
+    const pathed = step.command === "solid.pipe" || step.command === "solid.sweep" || step.command === "solid.pattern.path";
     if (step.command !== "surface.extrude" && step.command !== "surface.revolve" && step.command !== "surface.sweep" && step.command !== "solid.engrave" && !WALL_COMMANDS.has(step.command) && !pathed) return params;
     // A pipe's or a sweep's `path` is the list a cut rewrites; its sketch is `path_sketch`.
     const key = pathed ? "path" : "curves", owner = pathed ? "path_sketch" : "sketch";
@@ -10657,7 +10866,7 @@ export class DesignOps implements CadOps {
       // What it copies is what the step makes to every later one: bodies of its own, or a change of the faces' body.
       for (const k of ["features", "faces", "bodies"]) if ((merged[k] === undefined) !== (current[k] === undefined)) return badParams("amend", `/${k}`, `${current[k] === undefined ? "absent" : "a list"}: a pattern of faces changes their body, one of bodies makes bodies of its own, one of features does what they do; run ${command} again and retract this one`, params[k]);
       const refused = (Array.isArray(merged["bodies"]) && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"]) ? this.removeBodiesError("amend", merged["bodies"] as unknown[], step) : null)
-        ?? ("axis" in params || "body_names" in params ? this.patternError("amend", command, merged, stepId) : null);
+        ?? (["axis", "body_names", "path_sketch", "path"].some((k) => k in params) ? this.patternError("amend", command, merged, stepId) : null);
       if (refused) return refused;
     }
     if (command === "surface.thicken") {
@@ -10729,7 +10938,8 @@ export class DesignOps implements CadOps {
       const s = byId.get(id);
       if (!s) continue;
       if (typeof s.params["sketch"] === "string") todo.push(s.params["sketch"]);
-      for (const ref of [...(parseFilletEdges(s.params["edges"])?.refs ?? []), ...(isFullRound(s.command, s.params) ? surfaceRefList(s).map((x) => x.ref) : [])]) {
+      todo.push(...bodyStepSketches(s.command, s.params).map((x) => x.id), ...(isSolidPattern(s.command) ? [patternSketchId(s.command, s.params) ?? [], patternFeatures(s.params) ?? []].flat() : []));
+      for (const ref of [...bodyStepRefs(s.command, s.params).map((x) => x.ref), ...motionRefs(s.command, s.params).map((x) => x.ref), ...(parseFilletEdges(s.params["edges"])?.refs ?? []), ...(isFullRound(s.command, s.params) ? surfaceRefList(s).map((x) => x.ref) : [])]) {
         const res = this.folded.resolutions.get(conflictKey(id, ref));
         todo.push(res && "rebind" in res ? res.rebind.step : ref.step);
       }
@@ -11303,10 +11513,10 @@ export class DesignOps implements CadOps {
     }));
   }
 
-  /** solid.pattern.rectangular and solid.pattern.circular (bodyPattern.ts): checked, tried, and landed as one step that makes
+  /** solid.pattern.rectangular, solid.pattern.circular and solid.pattern.path (bodyPattern.ts): checked, tried, and landed as one step that makes
    *  every copy. */
   private patternOp(id: SolidPatternCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    if (params !== null && typeof params === "object") params = withNamedAxis(id, params);
+    if (params !== null && typeof params === "object") params = this.withPathSketch(id, withNamedAxis(id, params));
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
@@ -11349,6 +11559,12 @@ export class DesignOps implements CadOps {
     return on.length > 1 ? badParams(id, "/faces", `faces of one body: the picked faces are on ${on[0]!} and ${on[1]!}: pick faces of one body, or make one pattern per body`, faces) : null;
   }
 
+  /** `params` with the sketch a pattern's path is in by its step id, where it is given by its name. */
+  private withPathSketch(command: string, params: Record<string, unknown>): Record<string, unknown> {
+    const name = command === "solid.pattern.path" ? params["path_sketch"] : undefined;
+    return typeof name === "string" ? { ...params, path_sketch: this.sketchByKey(name) ?? name } : params;
+  }
+
   /** What is wrong with a pattern that only the design shows: the names of its copies, and the sketch line its axis names
    *  (built before step `stepId`, the one amended). */
   private patternError(id: string, command: SolidPatternCommand, params: Record<string, unknown>, stepId?: string): ErrorBase | null {
@@ -11356,9 +11572,15 @@ export class DesignOps implements CadOps {
     const held = names.some((n) => n.trim()) ? this.namesHeld(stepId) : null;
     const taken = held ? names.findIndex((n) => n.trim() && held.has(n)) : -1;
     if (taken >= 0) return badParams(id, `/body_names/${taken}`, `a name no other body uses (taken: ${[...held!].join(", ")})`, names[taken]);
+    const order = this.folded.steps.map((s) => s.stepId);
+    if (command === "solid.pattern.path" && typeof params["path_sketch"] === "string") {
+      const path = params["path_sketch"], unusable = this.sketchError(path, command, stepId === undefined ? this._activeComponent : this.stepComponentOf(stepId));
+      if (unusable) return { ...unusable, context: { ...unusable.context, pointer: "/path_sketch" } };
+      if (stepId !== undefined && order.indexOf(path) > order.indexOf(stepId)) return badParams(id, "/path_sketch", `a sketch made before step ${stepId}`, path);
+      return Array.isArray(params["path"]) ? this.sweepPathError(id, path, params["path"] as string[]) : null;
+    }
     const axis = patternSketch(command, params);
     if (!axis) return null;
-    const order = this.folded.steps.map((s) => s.stepId);
     const sketch = this.state.sketches.get(axis.sketch);
     if (!sketch || (stepId !== undefined && order.indexOf(axis.sketch) > order.indexOf(stepId))) return badParams(id, "/axis/sketch", `the sketch.create step id of a sketch${stepId === undefined ? "" : ` before step ${stepId}`} (${[...this.state.sketches.keys()].join(", ") || "none"})`, axis.sketch);
     return sketch.model.curves.find((c) => c.id === axis.curve)?.type === "line" ? null : badParams(id, "/axis/curve", `a line of sketch ${axis.sketch}`, axis.curve);
@@ -11382,7 +11604,8 @@ export class DesignOps implements CadOps {
    *  or adds one, leaves the others the numbers their copies are known by. */
   private patternDecision(command: SolidPatternCommand, params: Record<string, unknown>, comp: string, step?: FoldedStep): Decided | undefined {
     const world = worldOf(this.state.occurrences, comp);
-    const frame = step ? step.decided?.["frame"] : isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
+    // A path is in the component already; directions and axes are the world's.
+    const frame = step ? step.decided?.["frame"] : command === "solid.pattern.path" || isIdentityMat(world, 1e-12) ? undefined : tidyMat(world);
     if (params["faces"] !== undefined) return frame === undefined ? undefined : { frame };
     // The features are step ids in the params; bodies are named there, and recorded by their makers.
     const features = patternFeatures(params), makers = features ? undefined : this.removeDecision(params, step);
@@ -11440,15 +11663,18 @@ export class DesignOps implements CadOps {
     for (const { key, path, kind, ref } of motionRefs(command, params)) {
       const held = stepId === undefined ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params[key];
       if (canonical(held ?? null) === canonical(params[key])) continue;
+      // One of a list: what the step names already stays as it is.
+      if (key === "path_edges" && Array.isArray(held) && held.some((x) => canonical(x) === canonical(ref))) continue;
+      const put = (now: EntityRef): unknown => (key === "path_edges" ? (out[key] as unknown[]).map((x) => (canonical(x) === canonical(ref) ? now : x)) : { [kind]: now });
       const named = this.surfaceRefs(id, path, kind, [ref], this.refComponent(ref, kind === "face" ? "faces" : "edges"), true);
       if (!named.ok) return named;
       if (stepId !== undefined) {
         const before = this.refBefore(named.value.refs[0]!, kind === "face" ? "faces" : "edges", stepId);
         if (!before) return fail(badParams(id, path, `a ${kind} of a body built before step ${stepId}`, ref));
-        out = { ...out, [key]: { [kind]: before } };
+        out = { ...out, [key]: put(before) };
         continue;
       }
-      out = { ...out, [key]: { [kind]: named.value.refs[0] } };
+      out = { ...out, [key]: put(named.value.refs[0]!) };
     }
     return ok(out);
   }
@@ -11661,11 +11887,12 @@ export class DesignOps implements CadOps {
   }
 
   /** `BodyN` with the smallest N no held name and no logged op has used (a retracted extrude may come back). */
-  private freshBodyName(): string {
-    const used = this.namesHeld();
+  private freshBodyName(but: ReadonlySet<string> = this.namesHeld()): string {
+    const used = new Set(but);
     for (const rec of this.log.all()) {
       const e = rec.entry;
       if ((e.kind === "op" || e.kind === "amend") && typeof e.params["name"] === "string") used.add(e.params["name"]);
+      if (e.kind === "op" && BODY_STEPS.has(e.command)) for (const n of givenBodyNames(e.params)) used.add(n);
     }
     for (let n = 1; ; n++) if (!used.has(`Body${n}`)) return `Body${n}`;
   }
@@ -12022,7 +12249,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set([...BODY_STEPS.keys(), "solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -12351,8 +12578,7 @@ function eachOnce<T>(list: readonly T[]): T[] {
 
 /** The names a pattern gives its copies (`body_names`), those left to the pattern apart. */
 function givenNames(s: Pick<FoldedStep, "command" | "params">): string[] {
-  const names = SOLID_PATTERNS.has(s.command) ? s.params["body_names"] : undefined;
-  return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && n.trim() !== "") : [];
+  return SOLID_PATTERNS.has(s.command) || BODY_STEPS.has(s.command) ? givenBodyNames(s.params) : [];
 }
 
 /** What a pattern with `params` records, `decided`, with the grid its names are for (PatternDecision). */
@@ -12544,7 +12770,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       );
     }
     case "solid.pattern.rectangular":
-    case "solid.pattern.circular": {
+    case "solid.pattern.circular":
+    case "solid.pattern.path": {
       const wrong = solidPatternError(id, p);
       // Its faces and features are read with the rest.
       return (p["faces"] === undefined && p["features"] === undefined ? bodyListError(id, p) : null) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null) ?? patternNamesProblem(id, p);
@@ -12792,6 +13019,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     }
     case "solid.box":
     case "solid.cylinder":
+    case "solid.cone":
     case "solid.sphere":
     case "solid.torus": {
       const wrong = primitiveParamsError(id, p);
@@ -13397,6 +13625,9 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
   const v = (params as Record<string, unknown>)[key];
   return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
 }
+
+/** What a step records of its own with what its replay decided as it was tried. */
+const withDecided = (own: Decided | undefined, tried: Decided | undefined): Decided | undefined => (own || tried ? { ...own, ...tried } : undefined);
 
 /** What a step recorded for its regions, while `params` keep its sketch: an amend's picks are matched against it. */
 const recordedOn = (step: FoldedStep | undefined, params: Record<string, unknown>): unknown => (step && step.params["sketch"] === params["sketch"] ? step.decided?.["profiles"] : undefined);

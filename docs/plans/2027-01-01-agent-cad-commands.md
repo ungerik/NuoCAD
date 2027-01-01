@@ -88,19 +88,19 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `sketch.transform` | todo | |
 | `sketch.unlink_curve_group` | todo | |
 | `sketch.update_references` | todo | |
-| `body.repair` | todo | |
-| `face.delete` | todo | |
-| `solid.align` | todo | |
-| `solid.boundary_fill` | todo | |
-| `solid.bounding_solid` | todo | |
-| `solid.cone` | todo | |
-| `solid.offset_face` | todo | |
-| `solid.pattern.path` | todo | |
-| `solid.replace_face` | todo | |
-| `solid.scale` | todo | |
-| `solid.solid_sweep` | todo | |
-| `solid.split_face` | todo | |
-| `solid.transform_face` | todo | |
+| `body.repair` | built | `body.repair`: a faulty or an open body checked, sewn and, when asked, its holes closed. The reply says what was found. |
+| `face.delete` | built | `face.delete`: faces off a body and the gap closed, or left open as a surface body with `heal: false`. |
+| `solid.align` | built | `solid.align`: bodies moved so that a face, edge, corner, plane, sketch point or frame of theirs meets another, found again at each rebuild. Sides by reference; joint origins are not ported. |
+| `solid.boundary_fill` | built | `solid.boundary_fill`: a solid for each cell that bodies and planes close in, picked by a point inside it. |
+| `solid.bounding_solid` | built | `solid.bounding_solid`: a box round bodies with margins, which follows them. Without upstream's `component`, the envelope of a component (`TODOS.md`). |
+| `solid.cone` | built | `solid.cone` with its dialog: a cone or a frustum, as a new body or to join, cut or intersect with. Without `references`, as the cylinder. |
+| `solid.offset_face` | built | `solid.offset_face`: faces along their normals, out or in; 0 leaves them. |
+| `solid.pattern.path` | built | `solid.pattern.path`: bodies or features along a sketch's curves, 3D curves or a body's edges; by a spacing, over a length or spread evenly; turning with the path or not. No dialog yet. |
+| `solid.replace_face` | built | `solid.replace_face`: flat faces onto a plane or onto another flat face's plane, which they follow. |
+| `solid.scale` | built | `solid.scale`: bodies by a factor, by one for each axis, or to a size, about a point or a place on the model. |
+| `solid.solid_sweep` | built | `solid.solid_sweep`: what a solid passes through along a path, slid, turned or screwed. Without a whole ring carried across its axis. |
+| `solid.split_face` | built | `solid.split_face`: faces cut by a plane, a face's surface, a sketch's curves or 3D curves. The shape stays. |
+| `solid.transform_face` | built | `solid.transform_face`: one face turned, then moved. |
 | `browser.reparent` | todo | |
 | `component.copies` | todo | |
 | `component.copy_bodies` | todo | |

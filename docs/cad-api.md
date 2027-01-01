@@ -254,7 +254,7 @@ site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `c
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
-the way each looks, a cylinder (`solid.cylinder`) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
+the way each looks, a cylinder (`solid.cylinder`) and a cone (`solid.cone`, 2027-01-01) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
 torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
 `seam:side#2`; a sphere's poles are no edges. Each size is at least 0.00001 mm, so its
 faces and edges can be told apart. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
@@ -293,7 +293,7 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
-A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`) makes all its copies in one step, so each is named by
+A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`) makes all its copies in one step, so each is named by
 the step and its place: `{step: <the pattern>, role: "<patternStep>~3:top"}` is the third copy's top face, `~3.2` the copy
 third along direction 1 and second along direction 2, `~3~2` the third copy of the pattern's second body. Another count or
 spacing never moves a name to another copy.
@@ -303,6 +303,14 @@ where `<makerStep>` made the body.
 With `features` a pattern does the named steps again at every place. On the body they changed a copy's faces carry the
 feature's step too, `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<featureStep>:<the feature's own name>"}`; a
 copy of a body that a feature made is named as in a pattern of bodies, `<patternStep>~3:top`.
+A step that changes a finished body (2027-01-01: `solid.offset_face`, `solid.transform_face`, `solid.replace_face`,
+`face.delete`, `solid.split_face`, `body.repair`, `solid.scale`, `solid.align`) keeps the names of its body and faces, as a
+move does: `{step: <the step>, role: "+z"}` is the face where it is now, and a step that works on several bodies puts each
+one's maker in front. The pieces of a split face are `+z`, `+z#2` and on, by where they lie; a hole that a repair closes
+is `<repairStep>:patch`. A cell of `solid.boundary_fill` names its faces after the tools that bound it,
+`<step>:cell<n>:<the tool's maker>:<the face's name>`, and `<step>:cell<n>:plane<k>` along a plane. These steps are listed
+in `src/ops/bodySteps.ts` (`BODY_STEPS`), which says for each what it names, so renames, moves between components, Paste New
+and the timeline treat them alike.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's

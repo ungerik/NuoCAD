@@ -27,6 +27,18 @@ every command with what differs from solidcraft.
   tolerances (`inspect.tolerance_stack`).
 - **Agents can check how parts go together**: which placed parts nothing holds (`inspect.free_occurrences`), and what a part meets on
   its way along a line (`inspect.sweep_clearance`). Measures taken at samples say so in their answer.
+- **Cones**, pointed or cut off, with a dialog beside Box and Cylinder (`solid.cone`).
+- **Agents can change a finished body by its faces**, an imported one too: `solid.offset_face`, `solid.transform_face` and
+  `solid.replace_face` move faces, `face.delete` takes a hole, a boss or a rounding away and closes the gap, `solid.split_face`
+  cuts a face in pieces, and `body.repair` mends an open or faulty body.
+- **Agents can scale, align and enclose bodies**: `solid.scale` by a factor or to a size, `solid.align` a face, edge or corner onto
+  another and keep it there as the design changes, `solid.bounding_solid` for a box round bodies with a margin.
+- **Agents can cut what a moving tool cuts.** `solid.solid_sweep` carries a solid along a path, a line, a turn or a screw motion and
+  makes, adds or cuts the space it passes through. `solid.boundary_fill` makes a solid of the space between bodies and planes, such as
+  what a cup holds.
+- **Agents can repeat bodies and features along a path** (`solid.pattern.path`): a sketch's curves, a 3D route or a body's edges, by a
+  spacing or spread evenly, turning with the path or not.
+- **Two demos:** Changing a finished part, and Grooves and rows along a path.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

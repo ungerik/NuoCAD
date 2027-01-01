@@ -3,7 +3,7 @@
 // (dialogs_dense.rs pattern_direction_group, dialogs.rs Kind::PatternCirc).
 
 import { useEffect } from "react";
-import { MAX_SOLID_INSTANCES, type PatternDistance, type SolidPatternCommand } from "../../ops/bodyPattern";
+import { MAX_SOLID_INSTANCES, type PatternDistance, type DialogPatternCommand } from "../../ops/bodyPattern";
 import { Input } from "../components/ui/index.js";
 import { designNow, useStore } from "../store";
 import { Chip, Frame, useApply } from "./Dialogs";
@@ -97,7 +97,7 @@ export function SolidPatternDialog({ d }: { d: SolidPatternState }) {
   return (
     <Frame title={`${d.editing ? "EDIT " : ""}${round ? "CIRCULAR" : "RECTANGULAR"} PATTERN`} ok={ok}>
       <span className="lbl">Type</span>
-      <select aria-label="Type" value={d.command} disabled={d.editing !== undefined} title={d.editing ? "a pattern keeps its type: make a new one instead" : "rows and grids, or copies about an axis"} onChange={(e) => patch(asType(d, e.target.value as SolidPatternCommand))}>
+      <select aria-label="Type" value={d.command} disabled={d.editing !== undefined} title={d.editing ? "a pattern keeps its type: make a new one instead" : "rows and grids, or copies about an axis"} onChange={(e) => patch(asType(d, e.target.value as DialogPatternCommand))}>
         <option value="solid.pattern.rectangular">Rectangular</option>
         <option value="solid.pattern.circular">Circular</option>
       </select>

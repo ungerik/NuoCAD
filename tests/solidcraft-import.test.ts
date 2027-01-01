@@ -61,7 +61,7 @@ describe("what differs is told", () => {
     const { report, volumes } = await converted(
       documentOf([
         box(1, "A", [0, 0, 0], [10, 10, 10]),
-        { id: 2, type: "cone", name: "Tip", body_names: ["Tip"], operation: "new_body" },
+        { id: 2, type: "wedge", name: "Tip", body_names: ["Tip"], operation: "new_body" },
         { id: 3, type: "combine", name: "Join", target: "A", tools: ["Tip"], operation: "join" },
         box(4, "Off", [50, 0, 0], [1, 1, 1], { suppressed: true }),
         box(5, "B", [30, 0, 0], [2, 3, 4]),
@@ -70,11 +70,18 @@ describe("what differs is told", () => {
     expect(volumes).toEqual({ A: expect.closeTo(1000, 6), B: expect.closeTo(24, 6) });
     expect(report.converted).toBe(2);
     expect(report.left_out.map((x) => [x.feature, x.why])).toEqual([
-      ["Tip", "NuoCAD has no cone yet"],
+      ["Tip", "NuoCAD has no wedge yet"],
       ["Join", expect.stringContaining('"Tip", which is not in the design')],
       ["Box4", expect.stringContaining("suppressed")],
     ]);
     expect(summaryOf(report)).toBe("converted from solidcraft: 2 of its 5 features");
+  });
+
+  it("builds a cone, upside down too", async () => {
+    const cone = (id: number, name: string, over: object) => ({ id, type: "cone", name, body_names: [name], operation: "new_body", base: ["0", "0", "0"], axis: [0, 0, 1], radius: "6", top_radius: "0", height: "10", ...over });
+    const { report, volumes } = await converted(documentOf([cone(1, "Tip", {}), cone(2, "Blunt", { top_radius: "3", height: "-4", base: ["40", "0", "0"] })]));
+    expect(report.left_out).toEqual([]);
+    expect(volumes).toEqual({ Tip: expect.closeTo(120 * Math.PI, 6), Blunt: expect.closeTo(84 * Math.PI, 6) });
   });
 
   it("survives a document of nonsense: every part is refused with a reason, none throws", async () => {
@@ -86,7 +93,7 @@ describe("what differs is told", () => {
   });
 
   it("tells an agent at most a hundred entries of each list, and how many more there are", () => {
-    const entry = { feature: "F".repeat(1000), type: "cone", why: "NuoCAD has no cone yet" };
+    const entry = { feature: "F".repeat(1000), type: "cone", why: "NuoCAD has no wedge yet" };
     const told = toldOf({ format: 102, name: "n", features: 250, converted: 0, left_out: Array.from({ length: 250 }, () => entry), changed: [] });
     expect(told.left_out).toHaveLength(100);
     expect(told.not_shown).toBe(150);

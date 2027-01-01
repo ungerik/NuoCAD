@@ -553,6 +553,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.box":
     case "solid.cylinder":
+    case "solid.cone":
     case "solid.sphere":
     case "solid.torus": {
       // A new body at the origin, or on the flat face selected (upstream: a preselected face places it).

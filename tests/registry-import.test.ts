@@ -103,6 +103,17 @@ describe("the command definitions", () => {
       "inspect.thickness",
       "inspect.free_occurrences",
       "inspect.sweep_clearance",
+      "solid.offset_face",
+      "solid.transform_face",
+      "solid.replace_face",
+      "face.delete",
+      "solid.split_face",
+      "body.repair",
+      "solid.scale",
+      "solid.align",
+      "solid.bounding_solid",
+      "solid.boundary_fill",
+      "solid.solid_sweep",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

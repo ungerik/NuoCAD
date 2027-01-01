@@ -269,6 +269,8 @@ const cylinder: Converter = (c, x) => {
   c.make("solid.cylinder", { base: c.point(x["base"] ?? [0, 0, 0]), axis, radius: c.expr(x["radius"]), height, ...c.operation() });
 };
 
+const cone: Converter = (c, x) => void c.make("solid.cone", { base: c.point(x["base"] ?? [0, 0, 0]), axis: c.point(x["axis"] ?? [0, 0, 1], "plain"), radius: c.expr(x["radius"]), top_radius: c.expr(x["top_radius"] ?? 0), height: c.expr(x["height"]), ...c.operation() });
+
 const sphere: Converter = (c, x) => void c.make("solid.sphere", { center: c.point(x["center"] ?? [0, 0, 0]), radius: c.expr(x["radius"]), ...c.operation() });
 
 const torus: Converter = (c, x) => void c.make("solid.torus", { center: c.point(x["center"] ?? [0, 0, 0]), major: c.expr(x["major"]), minor: c.expr(x["minor"]), ...c.operation() });
@@ -545,7 +547,7 @@ function renameAsMade(c: Context, names: readonly (string | undefined)[]): void 
 const pattern: Converter = (c, x) => {
   const p = isObject(x["pattern"]) ? x["pattern"] : {};
   if (list(x["components"]).length || list(x["occurrences"]).length) throw new LeftOut("NuoCAD has no pattern of components yet");
-  if (p["type"] === "path") throw new LeftOut("NuoCAD has no pattern along a path yet");
+  if (p["type"] === "path") throw new LeftOut("a pattern along a path is not read from solidcraft designs yet");
   const skip = list(p["skip"]).length ? { skip: p["skip"] } : {};
   const keys = (names: readonly string[]) => Object.fromEntries(names.filter((k) => present(p[k])).map((k) => [k, p[k]]));
   const how: Params =
@@ -914,7 +916,7 @@ const surfaceMatch: Converter = (c, x) => {
 };
 
 /** The kinds that can leave a body in separate pieces. */
-const SEPARATING = new Set(["extrude", "revolve", "box", "cylinder", "sphere", "torus", "coil", "loft", "sweep", "pipe", "shell", "combine", "hole", "emboss", "pattern"]);
+const SEPARATING = new Set(["extrude", "revolve", "box", "cylinder", "cone", "sphere", "torus", "coil", "loft", "sweep", "pipe", "shell", "combine", "hole", "emboss", "pattern"]);
 
 /** Splits a body the feature cut into pieces, which NuoCAD keeps as one, by planes between them. What a
  *  Combine joins stays one body upstream too. */
@@ -974,7 +976,7 @@ function gapBetween(boxes: readonly { readonly min: Vec3; readonly max: Vec3 }[]
 
 /** Every kind of feature the converter knows; a sketch is ./convert.ts's. */
 export const CONVERTERS: Readonly<Record<string, Converter>> = {
-  extrude, revolve, box, cylinder, sphere, torus, coil, fillet, chamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
+  extrude, revolve, box, cylinder, cone, sphere, torus, coil, fillet, chamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
   body_transfer: bodyTransfer, import: importStep, mesh_import: importMesh, mesh_convert: meshConvert,
   construction_plane: constructionPlane, construction_axis: constructionAxis, construction_point: constructionPoint,
   surface_extrude: surfaceExtrude, surface_revolve: surfaceRevolve, surface_sweep: surfaceSweep, surface_loft: surfaceLoft, surface_offset: surfaceOffset, surface_trim: surfaceTrim, surface_extend: surfaceExtend,

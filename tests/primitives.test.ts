@@ -1,5 +1,5 @@
 // solid.box, solid.cylinder, solid.sphere and solid.torus (upstream crates/engine/src/cmd/features.rs and
-// crates/doc/src/eval.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through DesignOps as an agent would. The
+// crates/doc/src/eval.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e) and solid.cone (the same at ca999a7d), called through DesignOps as an agent would. The
 // expected values are the solids' formulas, and for the placements by expressions upstream's own
 // (crates/engine/src/tests/primitive_points.rs).
 
@@ -23,6 +23,7 @@ const reopened = (ops: DesignOps) => DesignOps.fromEntries(kernel, solver, ops.e
 const EACH = [
   ["solid.box", { length: 10, width: 20, height: 30, corner: [1, 2, 3], name: "Box" }, 6000, [1, 2, 3], [11, 22, 33]],
   ["solid.cylinder", { diameter: 10, height: 12, base: [50, 0, 5], axis: "X", name: "Cylinder" }, PI * 25 * 12, [50, -5, 0], [62, 5, 10]],
+  ["solid.cone", { diameter: 12, top_diameter: 6, height: 4, base: [0, 100, 0], axis: "Y", name: "Cone" }, (PI * 4 * (36 + 18 + 9)) / 3, [-6, 100, -6], [6, 104, 6]],
   ["solid.sphere", { radius: 5, center: [0, 50, 0], name: "Sphere" }, (4 / 3) * PI * 125, [-5, 45, -5], [5, 55, 5]],
   ["solid.torus", { major: 20, minor: 5, center: [0, -60, 0], name: "Torus" }, 2 * PI * PI * 20 * 25, [-25, -85, -5], [25, -35, 5]],
 ] as const;
@@ -63,6 +64,42 @@ describe("the basic solids", () => {
     expect(cannot(ops, "solid.torus", { major: 5, minor: 5 - 5e-6 })).toContain("less than major");
     // The least there is, though 1 - 0.99999 comes out a little under it.
     run(ops, "solid.torus", { major: 1, minor: 0.99999, name: "Closed" });
+  });
+
+  it("a cone ends in a circle or a point at either end, goes the other way for a negative height, and cuts", () => {
+    const ops = fresh();
+    const roles = (name: string) => topologyOf(ops, name).faces.map((f) => f.role).sort();
+    const tip = run(ops, "solid.cone", { radius: 3, height: 10, name: "Tip" }).feature;
+    expectClose(measured(ops, "Tip").volume_mm3, 30 * PI, 1e-9);
+    expect(roles("Tip")).toEqual(["bottom", "side"]);
+    // Downward, and pointed at its base.
+    run(ops, "solid.cone", { radius: 0, top_radius: 3, height: -10, base: [20, 0, 0], name: "Down" });
+    expectClose(measured(ops, "Down").bbox.min, [17, -3, -10], 1e-6);
+    expectClose(measured(ops, "Down").center_of_mass!, [20, 0, -7.5], 1e-6);
+    expect(roles("Down")).toEqual(["side", "top"]);
+    // As wide at the top as at the base it is a cylinder, by the same names.
+    run(ops, "solid.cone", { radius: 3, top_diameter: 6, height: 10, base: [40, 0, 0], name: "Post" });
+    expectClose(measured(ops, "Post").volume_mm3, 90 * PI, 1e-9);
+    expect(roles("Post")).toEqual(["bottom", "side", "top"]);
+    // The top cut off by an amend, in the other way to say a size, and taken back by undo.
+    must(ops.amend(tip, { top_diameter: 2, diameter: 8 }, meta(ops, "blunt")));
+    expectClose(measured(ops, "Tip").volume_mm3, (10 * PI * (16 + 4 + 1)) / 3, 1e-9);
+    expect(ops.foldedSteps()[0]!.params).toEqual({ diameter: 8, top_diameter: 2, height: 10, name: "Tip" });
+    expect(topologyOf(reopened(ops), "Tip").edges.map((e) => e.role).sort()).toEqual(["bottom|side", "seam:side", "side|top"]);
+    // A countersink: wide at the top of a plate, its point below.
+    run(ops, "solid.box", { length: 20, width: 20, height: 5, corner: [60, 0, 0], name: "Plate" });
+    run(ops, "solid.cone", { radius: 4, height: 4, axis: [0, 0, -1], base: [70, 10, 5], operation: "cut", targets: ["Plate"] });
+    expectClose(measured(ops, "Plate").volume_mm3, 2000 - (64 * PI) / 3, 1e-9);
+  });
+
+  it("refuses a cone with no circle, no height or two sizes that differ", () => {
+    const ops = fresh();
+    expect(cannot(ops, "solid.cone", { radius: 0, height: 5 })).toContain("a cone with a circle at one end at least");
+    expect(cannot(ops, "solid.cone", { radius: 3, height: 0 })).toContain("negative to go the other way");
+    expect(cannot(ops, "solid.cone", { height: 5 })).toContain("the base circle's diameter");
+    expect(cannot(ops, "solid.cone", { radius: -1, height: 5 })).toContain("0 for a point");
+    expect(cannot(ops, "solid.cone", { radius: 3, top_radius: 1, top_diameter: 3, height: 5 })).toContain("twice the `top_radius` 1 mm");
+    expect(cannot(ops, "solid.cone", { radius: 3, height: 5, references: [] })).toContain("not ported yet");
   });
 
   it("a preview takes definitions that read one another in their order, as the call does", () => {
@@ -577,8 +614,8 @@ describe("a basic solid carried on", () => {
   it("goes out as STEP and comes back whole; its display mesh closes", () => {
     const ops = fresh();
     for (const [id, params] of EACH) run(ops, id, params);
-    const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(must(ops.file.exportStep({ name: "Four" })).data), up: "z", frame: "file" });
-    expect(read.shapes).toHaveLength(4);
+    const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(must(ops.file.exportStep({ name: "Each" })).data), up: "z", frame: "file" });
+    expect(read.shapes).toHaveLength(EACH.length);
     expect(read.leftOut).toBe(0);
     const sort = (xs: number[]) => xs.sort((a, b) => a - b);
     expectClose(sort(read.shapes.map((s) => kernel.take({ op: "measure", body: s.body }).volume_mm3!)), sort(EACH.map((e) => e[2])), 1e-9);

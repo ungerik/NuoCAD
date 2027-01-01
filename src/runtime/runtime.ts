@@ -28,6 +28,7 @@ import { PRIMITIVES } from "../ops/primitives.js";
 import { WALL_COMMANDS } from "../ops/rib.js";
 import { makerStep, POSITIONAL_ROLE } from "../ops/roles.js";
 import { importSource } from "../ops/sources.js";
+import { BODY_STEPS } from "../ops/bodySteps.js";
 import type { Look } from "../ops/appearance.js";
 import type { Frame } from "../kernel/types.js";
 import { convertFile } from "../formats/convert.js";
@@ -35,7 +36,7 @@ import { gltfImage } from "../mesh/read/gltfFile.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", "solid.split_body", "solid.split_piece", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", ...SOLID_PATTERNS, "solid.pipe", "solid.sweep", "solid.coil", ...WALL_COMMANDS, ...PRIMITIVES, "solid.thread", "solid.shell", ...BODY_STEPS.keys(), "solid.split_body", "solid.split_piece", "file.import_body", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** When the runtime looks for bodies to free (CadRuntime.tidy): with this many more than twice what the last look left, or
  *  this much more memory taken. A look at a demo takes less than half a millisecond, and grows with the design. */

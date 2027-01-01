@@ -573,11 +573,11 @@
       "id": "body.repair",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:78",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#body.repair",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: ShapeFix and sewing of OCCT, so what it mends differs from upstream's kernel; a sound solid is refused"
     },
     {
       "id": "body.triangle_edges",
@@ -1753,11 +1753,11 @@
       "id": "face.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:458",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#face.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: BRepAlgoAPI_Defeaturing; what does not close is refused by name"
     },
     {
       "id": "file.apps",
@@ -4773,31 +4773,31 @@
       "id": "solid.align",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:85",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/align.ts; match_axes is written from upstream's description and test values, since match_frames is not in the published sources"
     },
     {
       "id": "solid.boundary_fill",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.boundary_fill",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: cells of bodies by boolean operations, of planes by cutting; two points in one cell are refused (upstream fills it twice); tool_features, target_features and new_component refused"
     },
     {
       "id": "solid.bounding_solid",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:440",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.bounding_solid",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the component envelope is left out and refused by name: clearance, interference and bills of materials would have to know it"
     },
     {
       "id": "solid.box",
@@ -4863,11 +4863,11 @@
       "id": "solid.cone",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:230",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/primitives.ts#solid.cone",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: by hand beside solid.cylinder; roles side, bottom and top; references, component_name and keep_removed refused by name"
     },
     {
       "id": "solid.convert_blend",
@@ -5023,11 +5023,11 @@
       "id": "solid.offset_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:468",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.offset_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel's move of faces (BRepOffset and a cut by planes where it gives up); a face by reference instead of a point or a name"
     },
     {
       "id": "solid.parting_draft",
@@ -5053,11 +5053,11 @@
       "id": "solid.pattern.path",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:368",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/bodyPattern.ts#solid.pattern.path",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/pathPattern.ts; path_edges in place of path_body and points; free-form curves are measured along the curve (upstream: its polyline); chord_copies of straight spacing is not in the published sources; faces, components, occurrences, skip_members and the name template refused, as in the other patterns"
     },
     {
       "id": "solid.pattern.rectangular",
@@ -5103,11 +5103,11 @@
       "id": "solid.replace_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:79",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.replace_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: flat faces only, as upstream; onto a steep plane where a side of the body vanishes it works where upstream refuses"
     },
     {
       "id": "solid.revolve",
@@ -5133,11 +5133,11 @@
       "id": "solid.scale",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:452",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.scale",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: size is kept as factors, as upstream (#41676); a scaled thread loses its record with a warning"
     },
     {
       "id": "solid.shell",
@@ -5153,11 +5153,11 @@
       "id": "solid.solid_sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/solid_sweep.rs:39",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.solid_sweep",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/solidSweep.ts on the kernel's carryBody; swept_volume is not in the published sources, so the faces it builds are NuoCAD's own; volumes compared with hand values and upstream's tests; refused by name: a ring across its axis, a screw of holed or round faces, a path along a body's edges"
     },
     {
       "id": "solid.sphere",
@@ -5183,11 +5183,11 @@
       "id": "solid.split_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:568",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.split_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: pieces keep the face's role and are numbered by where they lie; loops, wires and direction as upstream"
     },
     {
       "id": "solid.sweep",
@@ -5233,11 +5233,11 @@
       "id": "solid.transform_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:474",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.transform_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as solid.offset_face; one face a call, as upstream; the axis through the middle of the face by default"
     },
     {
       "id": "solid.vertex_chamfer",
@@ -6373,11 +6373,11 @@
       "id": "Align",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.align"
     },
     {
       "id": "BodyTransfer",
@@ -6393,21 +6393,21 @@
       "id": "BoundaryFill",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.boundary_fill",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.boundary_fill"
     },
     {
       "id": "BoundingSolid",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.bounding_solid",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.bounding_solid"
     },
     {
       "id": "Box",
@@ -6473,11 +6473,11 @@
       "id": "Cone",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.cone",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.cone"
     },
     {
       "id": "ConstructionAxis",
@@ -6523,11 +6523,11 @@
       "id": "DeleteFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#face.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command face.delete"
     },
     {
       "id": "Dogbone",
@@ -6703,11 +6703,11 @@
       "id": "OffsetFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.offset_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.offset_face"
     },
     {
       "id": "PartingDraft",
@@ -6763,21 +6763,21 @@
       "id": "Repair",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#body.repair",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command body.repair"
     },
     {
       "id": "ReplaceFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.replace_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.replace_face"
     },
     {
       "id": "ReverseNormal",
@@ -6813,11 +6813,11 @@
       "id": "Scale",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.scale",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.scale"
     },
     {
       "id": "Shell",
@@ -6843,11 +6843,11 @@
       "id": "SolidSweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.solid_sweep",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.solid_sweep"
     },
     {
       "id": "Sphere",
@@ -6873,11 +6873,11 @@
       "id": "SplitFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.split_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.split_face"
     },
     {
       "id": "Stitch",
@@ -7163,11 +7163,11 @@
       "id": "TransformFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.transform_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.transform_face"
     },
     {
       "id": "Unstitch",

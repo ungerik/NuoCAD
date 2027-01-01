@@ -265,6 +265,21 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "solid.pattern.path",
+    design: () => {
+      const { ops, edge } = boxed();
+      must(ops.execute("sketch.create", { plane: "XY", name: "Way" }, meta(ops, "a path")));
+      const path = must(ops.execute("sketch.line", { points: [[0, 0], [200, 0]] }, meta(ops, "its line"))).created!.curves;
+      must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+      const bodies = ["Box"], way = { path_sketch: "Way", path }, path_edges = [edge("side:l1|top")];
+      return {
+        ops,
+        takes: [{ bodies, ...way, count: 3, spacing: "30 * 2" }, { bodies, ...way, count: 3, distance: 150, orientation: "path", skip: [2] }, { bodies, path_edges, count: 2, even_spacing: true, flip: true }, { bodies, ...way, count: 3, spacing: 60, start_fraction: 0, spacing_measured: "straight", body_names: ["", "Third"] }],
+        refuses: [{ bodies, ...way, count: 3 }, { bodies, ...way, count: 3, spacing: 10, distance: 20 }, { bodies, path_sketch: "Way", count: 3, spacing: 10 }, { bodies, ...way, path_edges, count: 3, spacing: 10 }, { bodies, ...way, count: 3, spacing: 10, orientation: "normal" }, { faces: [edge("top")], ...way, count: 3, spacing: 10 }, { bodies, ...way, count: 1001, spacing: 10 }, { bodies, ...way, spacing: 10 }],
+      };
+    },
+  },
+  {
     id: "construct.plane",
     design: () => ({
       ops: boxed().ops,
@@ -533,10 +548,14 @@ describe("a command's description and what it takes", () => {
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
       "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
+      "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
       "solid.hole": [{ sketch: "Plan", diameter: 2 }],
+      "solid.pattern.path": [{ bodies: ["Box"], path_sketch: "Ground", path: ["l1"], count: 2, spacing: 5 }],
       "solid.pipe": [{ path_sketch: "Rail", path: ["l1"], diameter: 2 }],
+      "solid.solid_sweep": [{ tool: "Box", path_sketch: "Ground", path: ["l1"] }],
+      "solid.split_face": [{ faces: [{ step: "TOP", role: "top" }], sketch: "Ground" }],
       "solid.split_body": [{ body: "Box", sketch: "Ground", line: "l1" }],
       "solid.rib": [{ sketch: "Plan", curves: ["l1"], thickness: 1, depth: 2 }],
       "solid.web": [{ sketch: "Plan", curves: ["l1", "l2"], thickness: 1, depth: 2 }],
@@ -545,7 +564,7 @@ describe("a command's description and what it takes", () => {
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
-      if (id === "solid.hole" || id === "solid.engrave" || id === "solid.split_body") box(ops, { p1: [60, 30], ...(id === "solid.split_body" ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) });
+      const top = /^solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });
@@ -559,12 +578,12 @@ describe("a command's description and what it takes", () => {
       run("sketch.line", { points: [[0, 0], [9, 0]] });
       run("sketch.finish", {});
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
-      return { ops, width, height };
+      return { ops, width, height, top };
     };
     const reads = new Set(["inspect.minimum_radius", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
-      const { ops, width, height } = drawn(id);
-      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height)) as Record<string, unknown>;
+      const { ops, width, height, top } = drawn(id);
+      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top)) as Record<string, unknown>;
       const r = reads.has(id) ? ops.read(id, params) : ops.execute(id, params, meta(ops, "by its name"));
       return r.ok ? [] : [`${id} ${JSON.stringify(params)}: ${r.error.what}`];
     }));

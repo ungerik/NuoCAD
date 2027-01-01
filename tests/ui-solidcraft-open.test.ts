@@ -21,7 +21,7 @@ import { connected, mutated } from "./ui-support";
 const ROOT = import.meta.dirname;
 const bracket = () => new Uint8Array(fs.readFileSync(path.resolve(ROOT, "fixtures/solidcraft/bracket.sc")));
 const box = (id: number, name: string) => ({ id, type: "box", name: `Box${id}`, corner: [0, 0, 0], length: "10", width: "10", height: "10", operation: "new_body", body_names: [name], suppressed: false });
-const withCone = () => strToU8(JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features: [box(1, "A"), { id: 2, type: "cone", name: "Tip", body_names: ["Tip"], operation: "new_body" }] }));
+const withDome = () => strToU8(JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features: [box(1, "A"), { id: 2, type: "dome", name: "Tip", body_names: ["Tip"], operation: "new_body" }] }));
 
 let mounted: { root: Root; el: HTMLElement } | null = null;
 afterEach(() => {
@@ -54,7 +54,7 @@ describe("File > Open… of a solidcraft design", () => {
 
   it("shows what was left out until it is closed", async () => {
     await connected();
-    picks({ name: "made.sc", bytes: withCone() });
+    picks({ name: "made.sc", bytes: withDome() });
     expect(await openDesign()).toBe(true);
     expect(bodies()).toEqual(["A"]);
     const el = document.createElement("div");
@@ -64,9 +64,9 @@ describe("File > Open… of a solidcraft design", () => {
     act(() => root.render(createElement(ImportReportWindow)));
     const window = () => el.querySelector('[role="dialog"]');
     expect(window()?.textContent).toContain("1 of the 2 features of made.sc");
-    expect(window()?.textContent).toContain("Tip cone: NuoCAD has no cone yet");
+    expect(window()?.textContent).toContain("Tip dome: NuoCAD has no dome yet");
     const { file, report } = useImportReport.getState().shown!;
-    expect(reportText(file, report)).toBe("made.sc: 1 of 2 solidcraft features converted (document format 102)\n\nLeft out:\n- Tip (cone): NuoCAD has no cone yet");
+    expect(reportText(file, report)).toBe("made.sc: 1 of 2 solidcraft features converted (document format 102)\n\nLeft out:\n- Tip (dome): NuoCAD has no dome yet");
     act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
     expect(window()).toBeNull();
   });
@@ -86,7 +86,7 @@ describe("File > Open… of a solidcraft design", () => {
     await connected();
     const asked: string[] = [];
     setFileIO({
-      pick: async () => (await mutated({ op: "execute", id: "component.create", params: { name: "Mine" } }, "work"), { name: "made.sc", bytes: withCone() }),
+      pick: async () => (await mutated({ op: "execute", id: "component.create", params: { name: "Mine" } }, "work"), { name: "made.sc", bytes: withDome() }),
       save: async () => null,
       confirm: (what: string) => (asked.push(what), false),
     });
@@ -115,7 +115,7 @@ describe("File > Open… of a solidcraft design", () => {
 
   it("closes the report of the design before when another is opened", async () => {
     await connected();
-    expect(await openFile({ name: "made.sc", bytes: withCone() })).toBe(true);
+    expect(await openFile({ name: "made.sc", bytes: withDome() })).toBe(true);
     expect(useImportReport.getState().shown).not.toBeNull();
     expect(await openFile({ name: "plate.nuocad", bytes: new Uint8Array(fs.readFileSync(path.resolve(ROOT, "sessions/plate.nuocad"))) })).toBe(true);
     expect(useImportReport.getState().shown).toBeNull();

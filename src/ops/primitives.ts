@@ -1,13 +1,14 @@
-// The params of the basic solids (solid.box, solid.cylinder, solid.sphere, solid.torus) and the solid and place they ask
-// for (no kernel calls; the kernel's primitive builds it). Another basic solid (upstream's cone and wedge) joins by its
-// keys in PRIMITIVE_KEYS, its sizes in primitiveParamsError and its case in primitiveSolid.
+// The params of the basic solids (solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus) and the solid and
+// place they ask for (no kernel calls; replay.ts builds it). Another basic solid (upstream's wedge) joins by its keys in
+// PRIMITIVE_KEYS, its sizes in primitiveParamsError and its case in primitiveSolid.
 //
 // Adapted from solidcraft crates/engine/src/cmd/features.rs (box, cylinder, sphere, torus), crates/doc/src/eval.rs (their
-// FeatureKind arms) and crates/doc/src/lineage.rs (the face names) at b01cd9515700fedc2f2bc2051b472dc93859d65e
+// FeatureKind arms) and crates/doc/src/lineage.rs (the face names) at b01cd9515700fedc2f2bc2051b472dc93859d65e; the cone
+// from the same files at ca999a7d371d45aae4e5380d6d927442a1d949fd
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 
 import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
-import type { Frame, PrimitiveSolid, Vec3 } from "../kernel/types.js";
+import type { Frame, PrimitiveSolid, Profile, Vec2, Vec3 } from "../kernel/types.js";
 import { clearsAxis, MIN_SOLID_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { coilAxis, pointOf, startOf } from "./coil.js";
@@ -39,6 +40,17 @@ export interface CylinderParams extends PrimitiveOperation {
   base?: PointParam;
   axis?: string | PointParam;
 }
+/** solid.cone: `radius` or `diameter` of the base circle, `top_radius` or `top_diameter` of the top's (default 0: it ends
+ *  in a point), and `height` from the base along `axis` (default Z; a negative height goes the other way). */
+export interface ConeParams extends PrimitiveOperation {
+  radius?: Length;
+  diameter?: Length;
+  top_radius?: Length;
+  top_diameter?: Length;
+  height: Length;
+  base?: PointParam;
+  axis?: string | PointParam;
+}
 /** solid.sphere: `radius` or `diameter`, about `center` (default the origin). */
 export interface SphereParams extends PrimitiveOperation {
   radius?: Length;
@@ -52,7 +64,15 @@ export interface TorusParams extends PrimitiveOperation {
   center?: PointParam;
 }
 
-export type PrimitiveCommand = "solid.box" | "solid.cylinder" | "solid.sphere" | "solid.torus";
+export type PrimitiveCommand = "solid.box" | "solid.cylinder" | "solid.cone" | "solid.sphere" | "solid.torus";
+
+/** A cone cut off or ending in a point, standing on its frame: what the kernel's own basic solids do not have. */
+export interface ConeSolid {
+  readonly kind: "cone";
+  readonly radius: number;
+  readonly top: number;
+  readonly height: number;
+}
 
 const OPERATION_KEYS = ["operation", "targets", "touching", "name"] as const;
 
@@ -60,6 +80,7 @@ const OPERATION_KEYS = ["operation", "targets", "touching", "name"] as const;
 export const PRIMITIVE_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = {
   "solid.box": ["length", "width", "height", "corner", "center", ...OPERATION_KEYS],
   "solid.cylinder": ["radius", "diameter", "height", "base", "axis", ...OPERATION_KEYS],
+  "solid.cone": ["radius", "diameter", "top_radius", "top_diameter", "height", "base", "axis", ...OPERATION_KEYS],
   "solid.sphere": ["radius", "diameter", "center", ...OPERATION_KEYS],
   "solid.torus": ["major", "minor", "center", ...OPERATION_KEYS],
 };
@@ -83,6 +104,7 @@ export const TOOL_REFUSED_KEYS: Readonly<Record<string, string>> = {
 export const PRIMITIVE_REFUSED_KEYS: Readonly<Record<PrimitiveCommand, Readonly<Record<string, string>>>> = {
   "solid.box": { ...TOOL_REFUSED_KEYS, turn: "absent: a box lies along X, Y and Z; turn it with solid.move" },
   "solid.cylinder": { ...TOOL_REFUSED_KEYS, references: "absent: a cylinder placed on a face, an edge or a corner it follows is not ported yet; give base and axis" },
+  "solid.cone": { ...TOOL_REFUSED_KEYS, references: "absent: a cone placed on a face, an edge or a corner it follows is not ported yet; give base and axis" },
   "solid.sphere": TOOL_REFUSED_KEYS,
   "solid.torus": { ...TOOL_REFUSED_KEYS, axis: "absent: a torus runs about Z; turn it with solid.move" },
 };
@@ -92,6 +114,7 @@ export const PRIMITIVE_REFUSED_KEYS: Readonly<Record<PrimitiveCommand, Readonly<
 const EITHER: Readonly<Record<PrimitiveCommand, readonly (readonly [string, string])[]>> = {
   "solid.box": [["corner", "center"]],
   "solid.cylinder": [["radius", "diameter"]],
+  "solid.cone": [["radius", "diameter"], ["top_radius", "top_diameter"]],
   "solid.sphere": [["radius", "diameter"]],
   "solid.torus": [],
 };
@@ -120,9 +143,12 @@ function disagreement(command: PrimitiveCommand, p: Readonly<Record<string, unkn
     if (middle.every((m, i) => Math.abs(m - center[i]!) <= AGREE * size[i]!)) return null;
     return ["/center", `[${middle.join(", ")}], the middle of the box at \`corner\` [${corner.join(", ")}], or absent (the two place different boxes: give \`corner\` or \`center\`)`, p["center"]];
   }
-  const radius = p["radius"] as number | undefined, diameter = p["diameter"] as number | undefined;
-  if (radius === undefined || diameter === undefined || Math.abs(2 * radius - diameter) <= AGREE * Math.max(2 * radius, diameter)) return null;
-  return ["/diameter", `${+(2 * radius).toFixed(9)} mm, twice the \`radius\` ${radius} mm, or absent (give \`radius\` or \`diameter\`, not two sizes that differ)`, diameter];
+  for (const [r, d] of EITHER[command]) {
+    const radius = p[r] as number | undefined, diameter = p[d] as number | undefined;
+    if (radius === undefined || diameter === undefined || Math.abs(2 * radius - diameter) <= AGREE * Math.max(2 * radius, diameter)) continue;
+    return [`/${d}`, `${+(2 * radius).toFixed(9)} mm, twice the \`${r}\` ${radius} mm, or absent (give \`${r}\` or \`${d}\`, not two sizes that differ)`, diameter];
+  }
+  return null;
 }
 
 /** The fields of params that passed primitiveParamsError which say again what another says: a step keeps one of each pair,
@@ -132,18 +158,38 @@ export function primitiveSaidTwice(command: PrimitiveCommand, p: Readonly<Record
   return EITHER[command].flatMap(([a, b]) => (given(a) && given(b) ? [b] : []));
 }
 
+/** Whether a basic solid stands on a base along an axis. */
+export const standsOnBase = (command: string): command is "solid.cylinder" | "solid.cone" => command === "solid.cylinder" || command === "solid.cone";
+
 /** The field that places a solid, for a point picked in a view or a move to another frame. */
 export function placeKey(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): "corner" | "center" | "base" {
-  return command === "solid.cylinder" ? "base" : command === "solid.box" && p["center"] === undefined ? "corner" : "center";
+  return standsOnBase(command) ? "base" : command === "solid.box" && p["center"] === undefined ? "corner" : "center";
 }
 
-const POINT_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = { "solid.box": ["corner", "center"], "solid.cylinder": ["base"], "solid.sphere": ["center"], "solid.torus": ["center"] };
+const POINT_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = { "solid.box": ["corner", "center"], "solid.cylinder": ["base"], "solid.cone": ["base"], "solid.sphere": ["center"], "solid.torus": ["center"] };
 
 /** Whether a cylinder's `axis` names a world axis (X, Y or Z in either case), which is no expression. */
 export const isAxisWord = (v: unknown): v is string => typeof v === "string" && /^\s*[xyz]\s*$/i.test(v);
 
 /** A cylinder's axis direction (a world axis by its letter, or a direction; default Z), or null. */
 export const primitiveAxis = (v: unknown): Vec3 | null => coilAxis(typeof v === "string" ? v.trim() : v);
+
+/** A cone's two radii. An end smaller than MIN_SOLID_MM is a point. */
+function coneRadii(p: Readonly<Record<string, unknown>>): { radius: number; top: number } {
+  const at = (r: string, d: string) => {
+    const v = (p[d] !== undefined ? (p[d] as number) / 2 : ((p[r] as number | undefined) ?? 0));
+    return v < MIN_SOLID_MM ? 0 : v;
+  };
+  return { radius: at("radius", "diameter"), top: at("top_radius", "top_diameter") };
+}
+
+/** A cone's half section in the plane of its axis, which a whole turn makes the solid: `bottom`, `side` and `top` beside
+ *  the line on the axis, which makes no face. */
+export function coneProfile({ radius, top, height }: ConeSolid): Profile {
+  const ends: [Vec2, Vec2, string][] = [[[0, 0], [radius, 0], "bottom"], [[radius, 0], [top, height], "side"], [[top, height], [0, height], "top"], [[0, height], [0, 0], "axis"]];
+  const segments = ends.filter(([a, b]) => a[0] !== b[0] || a[1] !== b[1]).map(([from, to, curveId]) => ({ kind: "line" as const, from, to, curveId }));
+  return { outer: { segments }, holes: [], area: (height * (radius + top)) / 2 };
+}
 
 /** What is wrong with a basic solid's params, by the checks that need no document: [pointer, expected, got]. */
 export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
@@ -152,12 +198,23 @@ export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Reco
   const round = (): [string, string, unknown] | null =>
     p["radius"] === undefined && p["diameter"] === undefined ? ["/diameter", "the diameter (or the radius): a length in mm, or an expression", undefined]
     : (p["diameter"] !== undefined ? size("diameter", "the diameter", 2 * MIN_SOLID_MM) : null) ?? (p["radius"] !== undefined ? size("radius", "the radius") : null) ?? disagreement(command, p);
+  const along = (): [string, string, unknown] | null => (primitiveAxis(p["axis"]) ? null : ["/axis", "X, Y, Z or a direction [x, y, z] that is not zero, its numbers without a unit (`n / 1 mm` for a length parameter)", p["axis"]]);
   for (const k of POINT_KEYS[command]) if (p[k] !== undefined && !pointOf(p[k])) return [`/${k}`, "a point [x, y, z] in mm, each a number or an expression", p[k]];
   switch (command) {
     case "solid.box":
       return size("length", "the length along X") ?? size("width", "the width along Y") ?? size("height", "the height along Z") ?? disagreement(command, p);
     case "solid.cylinder":
-      return round() ?? size("height", "the height along the axis") ?? (primitiveAxis(p["axis"]) ? null : ["/axis", "X, Y, Z or a direction [x, y, z] that is not zero, its numbers without a unit (`n / 1 mm` for a length parameter)", p["axis"]]);
+      return round() ?? size("height", "the height along the axis") ?? along();
+    case "solid.cone": {
+      if (p["radius"] === undefined && p["diameter"] === undefined) return ["/diameter", "the base circle's diameter (or its radius): a length in mm, or an expression", undefined];
+      const given = (k: string, what: string) => (p[k] === undefined ? null : size(k, `${what}, 0 for a point`, 0));
+      const wrong = given("diameter", "the base circle's diameter") ?? given("radius", "the base circle's radius") ?? given("top_diameter", "the top circle's diameter") ?? given("top_radius", "the top circle's radius") ?? disagreement(command, p);
+      if (wrong) return wrong;
+      if (typeof p["height"] !== "number" || Math.abs(p["height"]) < MIN_SOLID_MM || !(Math.abs(p["height"]) <= MODEL_RANGE_MM)) return ["/height", `the height from the base to the top along the axis, negative to go the other way: a length from ${MIN_SOLID_MM} to ${MODEL_RANGE_MM} mm either way, or an expression`, p["height"]];
+      const { radius, top } = coneRadii(p);
+      if (radius < MIN_SOLID_MM && top < MIN_SOLID_MM) return [p["radius"] !== undefined ? "/radius" : "/diameter", `a cone with a circle at one end at least: both ends are smaller than ${MIN_SOLID_MM} mm`, p["radius"] ?? p["diameter"]];
+      return along();
+    }
     case "solid.sphere":
       return round();
     case "solid.torus":
@@ -193,9 +250,9 @@ export function turnError(decided: Readonly<Record<string, unknown>> | undefined
 }
 
 /** The solid and the frame it stands on, for params that passed primitiveParamsError: a box runs from the frame's origin
- *  along its three axes, a cylinder along its normal, a sphere and a torus lie about its origin (a torus about its
+ *  along its three axes, a cylinder and a cone along its normal, a sphere and a torus lie about its origin (a torus about its
  *  normal). */
-export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>, turn?: PrimitiveTurn): { solid: PrimitiveSolid; frame: Frame } {
+export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>, turn?: PrimitiveTurn): { solid: PrimitiveSolid | ConeSolid; frame: Frame } {
   const n = (k: string) => p[k] as number;
   const at = pointOf(p[placeKey(command, p)]) ?? ([0, 0, 0] as Vec3);
   const x = turn?.x_dir ?? ([1, 0, 0] as Vec3), y = turn?.y_dir ?? ([0, 1, 0] as Vec3);
@@ -211,6 +268,10 @@ export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<str
       const normal = primitiveAxis(p["axis"])!, xDir = startOf(normal);
       return { solid: { kind: "cylinder", radius, height: n("height") }, frame: { origin: at, xDir, yDir: cross(normal, xDir), normal } };
     }
+    case "solid.cone": {
+      const height = n("height"), normal = scale(primitiveAxis(p["axis"])!, Math.sign(height)), xDir = startOf(normal);
+      return { solid: { kind: "cone", ...coneRadii(p), height: Math.abs(height) }, frame: { origin: at, xDir, yDir: cross(normal, xDir), normal } };
+    }
     case "solid.sphere":
       return { solid: { kind: "sphere", radius }, frame };
     case "solid.torus":
@@ -219,12 +280,12 @@ export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<str
 }
 
 /** A basic solid's place in a frame its own is moved to by `point` and `dir`: the params that change, and the turn a box
- *  or a torus takes on (a cylinder's is in its axis, a sphere has none). */
+ *  or a torus takes on (a cylinder's and a cone's is in its axis, a sphere has none). */
 export function movedPrimitive(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>, was: PrimitiveTurn | undefined, point: (v: Vec3) => Vec3, dir: (v: Vec3) => Vec3): { params: Record<string, unknown>; turn?: PrimitiveTurn } {
   const key = placeKey(command, p);
   const at = point(pointOf(p[key]) ?? [0, 0, 0]);
   if (command === "solid.sphere") return { params: { [key]: at } };
-  if (command === "solid.cylinder") return { params: { [key]: at, axis: dir(primitiveAxis(p["axis"]) ?? [0, 0, 1]) } };
+  if (standsOnBase(command)) return { params: { [key]: at, axis: dir(primitiveAxis(p["axis"]) ?? [0, 0, 1]) } };
   const x0 = was?.x_dir ?? ([1, 0, 0] as Vec3), y0 = was?.y_dir ?? ([0, 1, 0] as Vec3);
   let x = dir(x0);
   const y = dir(y0);

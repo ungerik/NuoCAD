@@ -253,6 +253,7 @@ describe("execute as the generic entry", () => {
       "solid.mirror",
       "solid.pattern.rectangular",
       "solid.pattern.circular",
+      "solid.pattern.path",
       "solid.emboss",
       "solid.hole",
       "solid.pipe",
@@ -260,6 +261,7 @@ describe("execute as the generic entry", () => {
       "solid.coil", "solid.rib", "solid.web",
       "solid.box",
       "solid.cylinder",
+      "solid.cone",
       "solid.sphere",
       "solid.torus",
       "solid.thread",
@@ -432,6 +434,17 @@ describe("execute as the generic entry", () => {
       "inspect.thickness",
       "inspect.free_occurrences",
       "inspect.sweep_clearance",
+      "solid.offset_face",
+      "solid.transform_face",
+      "solid.replace_face",
+      "face.delete",
+      "solid.split_face",
+      "body.repair",
+      "solid.scale",
+      "solid.align",
+      "solid.bounding_solid",
+      "solid.boundary_fill",
+      "solid.solid_sweep",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

@@ -30,11 +30,13 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.move": { translate: "length", origin: "length", angle: "angle" },
   "solid.pattern.rectangular": { count1: "count", spacing1: "length", extent1: "length", spacing_list1: "length", count2: "count", spacing2: "length", extent2: "length", spacing_list2: "length" },
   "solid.pattern.circular": { count: "count", angle: "angle" },
+  "solid.pattern.path": { count: "count", spacing: "length", distance: "length", start: "length", start_fraction: "unitless" },
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
   "solid.sweep": { twist: "angle" },
   "solid.thread": { length: "length", offset: "length" },
   "solid.box": { length: "length", width: "length", height: "length", corner: "length", center: "length" },
   "solid.cylinder": { radius: "length", diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
+  "solid.cone": { radius: "length", diameter: "length", top_radius: "length", top_diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
   "solid.sphere": { radius: "length", diameter: "length", center: "length" },
   "solid.torus": { major: "length", minor: "length", center: "length" },
   "solid.shell": { thickness: "length" },
@@ -108,7 +110,8 @@ function walk(s: Schema<unknown>, v: unknown, at: string, out: ExprField[]): voi
   switch (s.kind) {
     case "object": {
       if (v === null || typeof v !== "object" || Array.isArray(v)) return;
-      const props = (s as ObjectSchema<unknown>).properties;
+      // An object of any shape (anyObject) has no properties to follow.
+      const props = (s as Partial<ObjectSchema<unknown>>).properties ?? {};
       for (const [k, child] of Object.entries(props)) walk(child, (v as Record<string, unknown>)[k], `${at}/${token(k)}`, out);
       return;
     }

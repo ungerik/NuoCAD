@@ -117,7 +117,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
   `tool_features`, `body_features`: every body a step makes, also after an edit adds one), basic solids in one step (`solid.box`, `solid.cylinder`,
-  `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
+  `solid.cone`, `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
   cosmetic or modelled thread, and sketch-point placement), thin supporting walls along sketch curves, filled out to the part (`solid.rib`; `solid.web` for a grid of them, as in a tray; each with its dialog), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
@@ -126,7 +126,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, a sweep also with a twist, with their Pipe and Sweep dialogs), moving, turning and
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
   of features, or of a pocket, hole or boss by its picked faces
-  (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
+  (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs), and along a path (`solid.pattern.path`),
+  changes to a finished body by its faces (`solid.offset_face`, `solid.transform_face`, `solid.replace_face`, `solid.split_face`,
+  `face.delete`), `solid.scale`, `solid.align`, `body.repair`, what a solid passes through as it moves (`solid.solid_sweep`), the
+  cells that bodies close in (`solid.boundary_fill`) and a box round bodies (`solid.bounding_solid`), for agents, without dialogs yet,
   construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
   `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
   find the way from what is picked), which follow what they are made from as the sketches on them do,
