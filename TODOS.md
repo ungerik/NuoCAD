@@ -944,25 +944,35 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
   comparison command as a port (decision 3: `inspect.compare`, ported 2026-12-22); no paid agent runs for now (decision 4).
 
-## P2 — What the sketch solver holds and NuoCAD does not offer
+## P3 — What is left of the constraints between free-form curves
 
-- **What:** Since 2026-12-28 upstream's own solver solves NuoCAD's sketches, and it holds more than PlaneGCS did.
-  NuoCAD still refuses the following, with reasons that name what PlaneGCS could not do (`splineRefusal` and
-  `smoothRefusal` in `src/sketch/spline.ts`, `ellipseRefusal` in `src/sketch/ellipse.ts`):
-  - a point held on a spline's curve;
-  - Tangent of two fit point splines, of a spline and a circle or an ellipse, and of a spline and a curve that share no end;
-  - Curvature (Smooth) with a fit point spline, and of a control point spline with an arc or another spline;
-  - Tangent of an ellipse and anything but a line, and Concentric for an ellipse.
-- **Why:** Upstream offers them, and aircraft outlines are free-form.
-- **What to watch:** upstream meets a Tangent that touches a spline away from its ends only to about 0.0001 mm (the gate's
-  report, "Free-form curves"), and NuoCAD refuses a solution that misses a Tangent by more than 0.000001 mm
-  (`src/sketch/constraint-error.ts`). So that one needs a tolerance of its own, which is the owner's to accept, a fix
-  upstream, or a second solve with the touching point named, as a line tangent to an ellipse gets (`SolidcraftSketch::touching` in
-  `kernel/sketch/src/solidcraft_adapter.rs`).
-- **Also:** a Smooth, or a spline's Tangent, whose curves no longer share an end (their Coincident was deleted) holds nothing,
-  as it did with PlaneGCS, and nothing says so: the sketch solves and still lists the constraint. Its glyph and the solve's
-  report could show it as inactive (`isApart` in `src/sketch/spline.ts`).
-- **Effort:** CC M. **Priority:** P2. **Depends on:** nothing.
+- **State 2027-01-01:** a point on a spline, Tangent of every pair of curves, Curvature (Smooth) between splines and arcs, and
+  Concentric with an ellipse are offered (`tests/sketch-curve-constraints.test.ts`). A Smooth whose curves no longer share an
+  end is shown as inactive. What stays:
+- **Curvature of a fit point spline with an arc** is refused for good, as a fit point spline ends straight and has no curvature
+  there to match an arc's.
+- **Curvature of a control point spline of degree above 3** (imported, or made with `sketch.insert_geometry`) with anything but a
+  line is refused: upstream's `end_curvature` is exact up to degree 3, and NuoCAD's check would refuse the result. It needs
+  upstream's formula for any degree.
+- **Two curves that meet at two places are held tangent at one of them:** a Tangent names two curves and no place, so the solver
+  takes one end by upstream's rule — a point that is an end of both goes first, then an end held on the other curve, then ends
+  joined by Coincident. Picking the other end is refused, with the way round it: a short line from that end, and each curve
+  tangent to it. The end of a spline that runs back into its own first point is refused for a Tangent too (its start is taken).
+  Curvature takes curves only and uses one shared end as well. A place stored with the constraint would hold both.
+- **Holding another end of a tangent curve on the same spline later** (Coincident) moves the Tangent to that end, as a Tangent
+  stores no place (upstream's rule).
+- **Two identical fixed splines with a Tangent between them** report one degree of freedom too many: the named touching point can
+  slide along both (`named_first` in `kernel/sketch/src/solve.rs`).
+- **Amending an earlier step so that the curves of a Curvature no longer share an end** fails the Curvature step with its reason;
+  only an edit later in the timeline shows it as inactive.
+- **A point on a spline that crosses itself closely:** the check searches from 64 samples a piece and refused 1 of 24,000 random
+  points that were on the curve.
+- **About 1 in 80 random sketches does not solve** (17 of 1,400: 35 pairs of curves drawn at random, 40 times each), most of
+  them two ellipses or an ellipse or closed spline with a spline. NuoCAD refuses these with a reason and leaves the sketch as
+  it was; drawing the curves closer to touching helps.
+- **Time:** two fit point splines held tangent take 0.03 s with 10 points each, 0.25 s with 40 and 1.2 s with 100, as upstream
+  tries every coordinate by a small step. A drag solves many times, so it stutters from some 40 points on.
+- **Effort:** CC S each. **Priority:** P3. **Depends on:** upstream for degree-above-3 curvature and spline drag speed.
 
 ## P3 — NuoCAD's own kernel module: OpenCascade behind a Rust and TypeScript API (the sketch solver has its go)
 
@@ -2316,8 +2326,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     that Midpoint (#20489); the Coincident tool's UI says when two points merged (the reply's `merged`).
   - **Medium (M each):** a curve pick matched by its loop order (#30310, with the twin-region item above);
     the conflict probe (75d880c685); Midpoint
-    shifts a dimensioned slot whole (#26218); tangent at the touch point on splines, conics and ellipses
-    (3c271adf90); Break reuses held points (#30180, with #18811); the Extend rewrite (#25266, #25534) and
+    shifts a dimensioned slot whole (#26218); tangent at the touch point on conics (3c271adf90; splines and
+    ellipses landed 2027-01-01); Break reuses held points (#30180, with #18811); the Extend rewrite (#25266, #25534) and
     extending splines and conics; fillet of crossing circles (#2379), T-junctions (#28556), spent lines
     (115a21ef64), released offset lines (#24878); a patterned circle trimmed opens into arcs (#27474).
   - **Large (L each):** live cut of projected curves by Trim, Extend and Break (#8979, #28710); chamfer of arcs,
@@ -2792,7 +2802,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Touches every layer of the sketcher; the solver question below may limit which constraints a spline takes.
 - **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
 - **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
-- **Completed:** #21 (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Open: which constraints a fit point spline's curve takes (planegcs has no natural cubic); see the PR.
+- **Completed:** #21 (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Which constraints a fit point spline's curve takes (planegcs had no natural cubic) was answered 2027-01-01: Coincident, Tangent, and Curvature (but not with an arc).
 
 ## P2 — Design links: what is left (2026-12-27)
 

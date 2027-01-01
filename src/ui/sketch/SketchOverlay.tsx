@@ -20,6 +20,7 @@ import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { toScreen, view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
+import { inactiveConstraints } from "../../sketch/spline";
 import { LooseEndMarkers } from "./LooseEnds";
 import { sketchAllowed } from "../viewport/selectMode";
 import { controlPolygons, drawnPoints, pickWire } from "./wires";
@@ -465,6 +466,7 @@ export function SketchOverlay() {
   // Points a conflicting constraint holds, in the conflict colour (#7244).
   const held = conflictHeld(sk).points;
   const redundant = new Set(sk.report.redundant);
+  const inactive = new Set(inactiveConstraints(asModel(sk)));
   const name = sketchName(snap, sk.stepId) ?? "the sketch";
   const editing = edit.sketch ? undefined : dims.find((d) => d.id === edit.id);
   const draft = liveDim ? draftView(liveDim, p, mmPerPx(), liveDim.typed && preview ? sk : undefined) : null;
@@ -473,7 +475,7 @@ export function SketchOverlay() {
   // selected one) lights the entities its constraints tie and the hovered one shows its label.
   const selectedCons = new Set(selection.flatMap((x) => (x.kind === "skcons" ? [x.id] : [])));
   const hoverId = hover?.kind === "skcons" ? hover.id : null;
-  const looks = glyphs.map((g) => glyphLook(g, { lit: g.group.some((id) => selectedCons.has(id)) || g.id === hoverId, conflicting, redundant }));
+  const looks = glyphs.map((g) => glyphLook(g, { lit: g.group.some((id) => selectedCons.has(id)) || g.id === hoverId, conflicting, redundant, inactive }));
   const hoverGlyph = glyphs.find((g) => g.id === hoverId);
   const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => selectedCons.has(id)));
   const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
@@ -545,7 +547,7 @@ export function SketchOverlay() {
             <g key={`${g.id}-${i}`}>
               {/* A faint leader back to the entity when the glyph was pushed away from it. */}
               {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--text_dim)" strokeOpacity={0.6} strokeWidth={0.8} />}
-              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={look.fill} stroke={look.edge} strokeWidth={1} />
+              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={look.fill} stroke={look.edge} strokeWidth={1} strokeDasharray={look.dashed ? "2 2" : undefined} />
               {g.letter && (
                 <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext" style={{ fill: look.ink }} opacity={look.dim ? 0.45 : 1}>
                   {g.letter}
@@ -571,7 +573,7 @@ export function SketchOverlay() {
           </div>
         ) : null,
       )}
-      {hoverGlyph && <GlyphTip glyph={hoverGlyph} label={glyphLabel(hoverGlyph, redundant)} />}
+      {hoverGlyph && <GlyphTip glyph={hoverGlyph} label={glyphLabel(hoverGlyph, redundant, inactive)} />}
       <div className={`dof ${sk.report.status !== "ok" ? "error" : ""}`}>
         {dofLine(name, sk)}
       </div>

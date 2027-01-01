@@ -30,7 +30,8 @@ import { autoConstrain } from "../sketch/autoConstrain.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { consecutiveTogether, endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { meeting } from "../sketch/constraint-error.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
@@ -1967,24 +1968,42 @@ function tangentEnd(m: SketchModel, v: unknown): string | null {
   return resolvePoint(m, v);
 }
 
-/** The one curve (a line or an arc) that ends at point `q`, leaving out `other`; null when none or several do (upstream
- *  ended_by). */
+/** The one curve that ends at point `q`, leaving out `other`; null when none or several do (upstream ended_by). Where a spline
+ *  ends with one line or arc there, it is the line or the arc (NuoCAD's own: upstream refuses the point). */
 function endedBy(m: SketchModel, q: string, other: string | null): string | null {
-  const owners = m.curves.filter((c) => c.id !== other && (c.type === "line" || c.type === "arc") && (c.start === q || c.end === q));
-  return owners.length === 1 ? owners[0]!.id : null;
+  const owners = m.curves.filter((c) => c.id !== other && (curveEnds(c)?.includes(q) ?? false));
+  const plain = owners.filter((c) => c.type !== "spline");
+  return owners.length === 1 ? owners[0]!.id : plain.length === 1 ? plain[0]!.id : null;
 }
 
 /** Whether `k` already holds through the sketch's own driving constraints (upstream already_held): the same coincidence
- *  either way round, or a point on a curve that is one of the curve's ends or tied to one. */
+ *  either way round, or a point on a curve that is one of the curve's ends, a point it is drawn through, or tied to one. */
 function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
   const joined = (p: string, q: string) => p === q || m.constraints.some((c) => !c.driven && c.kind.kind === "coincident" && ((c.kind.a === p && c.kind.b === q) || (c.kind.a === q && c.kind.b === p)));
   if (k.kind === "coincident") return joined(k.a, k.b);
   if (k.kind === "point_on_curve") {
     const c = curveById(m, k.curve);
-    const ends = curveEnds(c) ?? [];
-    return ends.some((e) => joined(k.point, e)) || m.constraints.some((x) => !x.driven && x.kind.kind === "point_on_curve" && x.kind.point === k.point && x.kind.curve === k.curve);
+    const on = [...(curveEnds(c) ?? []), ...ownPoints(c)];
+    return on.some((e) => joined(k.point, e)) || m.constraints.some((x) => !x.driven && x.kind.kind === "point_on_curve" && x.kind.point === k.point && x.kind.curve === k.curve);
   }
   return false;
+}
+
+/** Refuses a Tangent of `a` and `b` that would hold elsewhere than at the end picked. It names no place: of two where the curves
+ *  meet the solver takes one (constraint-error.ts meeting). Only splines and ellipses can be tangent to a curve in both. `picks`:
+ *  each operand's curve, the operand as given and the end it names. */
+function refuseOtherEnd(m: SketchModel, a: string, b: string, picks: readonly (readonly [string, unknown, string | null])[]): void {
+  if (![a, b].some((c) => ["spline", "ellipse"].includes(curveById(m, c).type))) return;
+  const met = meeting(m, curveById(m, a), curveById(m, b));
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  for (const [id, given, end] of picks) {
+    if (!met || end === null) continue;
+    const ends = curveEnds(curveById(m, id)), loop = ends !== null && root(ends[0]) === root(ends[1]);
+    // A spline that ends in the point it starts from is read at its start there.
+    if (ends && ends[0] === ends[1] && typeof given === "string" && given.endsWith(".end")) throw new RangeError(`${id} starts and ends at ${end}, and a Tangent holds its start there, not its end`);
+    const held = loop ? [met.a, met.b].includes(end) : [met.a, met.b].some((q) => root(q) === root(end));
+    if (!held) throw new RangeError(`${a} and ${b} meet at ${met.a} too, and a Tangent holds them there, not at ${end}: for both ends, draw a short line from ${end} and make each curve tangent to it`);
+  }
 }
 
 /**
@@ -1997,14 +2016,13 @@ function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
 function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
   const pa = tangentEnd(m, p["a"]), pb = tangentEnd(m, p["b"]);
   if (pa === null && pb === null) return null;
-  const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line or an arc`);
+  const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line, an arc or a spline`);
   const ca = pa === null ? curveOrAxisRef(m, p["a"], "a") : null;
   const cb = pb === null ? curveOrAxisRef(m, p["b"], "b") : null;
   // `<curve>.start` / `.end` names its curve (upstream end_owner): at a merged joint two curves end at the one point.
   const endOwner = (v: unknown) => {
     const c = typeof v === "string" ? /^(.+)\.(start|end)$/.exec(v)?.[1] : undefined;
-    // A line or an arc, as endedBy takes: a spline's end stays refused.
-    return c !== undefined && m.curves.some((x) => x.id === c && (x.type === "line" || x.type === "arc")) ? c : null;
+    return c !== undefined && m.curves.some((x) => x.id === c && curveEnds(x) !== null) ? c : null;
   };
   const a = ca ?? endOwner(p["a"]) ?? endedBy(m, pa!, cb);
   if (!a) throw notAnEnd("a");
@@ -2019,6 +2037,7 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   const joint = touch === null || alreadyHeld(m, touch);
   if (touch && !joint) addConstraint(m, touch);
   const tangent = addConstraint(m, { kind: "tangent", a, b });
+  refuseOtherEnd(m, a, b, [[a, p["a"], pa], [b, p["b"], pb]]);
   const end = pa !== null && pb === null ? { q: pa, own: a, other: b } : pb !== null && pa === null ? { q: pb, own: b, other: a } : null;
   const own = end ? curveById(m, end.own) : null;
   if (end && !joint && own?.type === "line") {
@@ -2030,10 +2049,10 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   return { created: created(), strict: true, constraint: tangent.id, holdFirst: holdWhile(m, [{ curve: stay }], [{ curve: moves }]), holdSecond: holdWhile(m, [{ curve: moves }], [{ curve: stay }]) };
 }
 
-/** Concentric with a circle or arc and a sketch point, either way round (upstream #10487, c_concentric): the point and
+/** Concentric with a circle, an arc or an ellipse (NuoCAD's own) and a sketch point, either way round (upstream #10487, c_concentric): the point and
  *  the centre coincide, the first pick staying. Null when the operands are not one round curve and one point. */
 function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
-  const round = (v: unknown) => (typeof v === "string" ? m.curves.find((c): c is SketchCircle | SketchArc => c.id === v && (c.type === "circle" || c.type === "arc")) : undefined);
+  const round = (v: unknown) => (typeof v === "string" ? m.curves.find((c): c is SketchCircle | SketchArc | SketchEllipse => c.id === v && (c.type === "circle" || c.type === "arc" || c.type === "ellipse")) : undefined);
   const point = (v: unknown) => (typeof v === "string" && !m.curves.some((c) => c.id === v) ? resolvePoint(m, v) : null);
   const ca = round(p["a"]), cb = round(p["b"]), pa = point(p["a"]), pb = point(p["b"]);
   const pair = ca && pb ? { c: ca, q: pb, curveFirst: true } : cb && pa ? { c: cb, q: pa, curveFirst: false } : null;

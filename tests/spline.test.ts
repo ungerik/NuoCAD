@@ -148,8 +148,8 @@ describe("sketch.spline.fit_point", () => {
     const ends = view(ops).curves.filter((c) => c.type === "line").flatMap((c) => (c.type === "line" ? [pos(ops, c.start), pos(ops, c.end)] : []));
     expect(ends.some((q) => Math.abs(q[0] + x0) < 1e-6 && Math.abs(q[1]) < 1e-9)).toBe(true);
     expect(ends.some((q) => Math.abs(q[0] - x0) < 1e-6 && Math.abs(q[1]) < 1e-9)).toBe(true);
-    // The new ends stay where they were cut: a spline's curve takes no point-on-curve constraint.
-    expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve")).toBe(false);
+    // The new ends are held where they were cut, on the spline's curve (upstream pin).
+    expect(view(ops).constraints.filter((c) => c.kind.kind === "point_on_curve" && c.kind.curve === "s1")).toHaveLength(2);
   });
 
   it("its points take point constraints and dimensions, and an end joins a line's end", () => {
@@ -162,30 +162,12 @@ describe("sketch.spline.fit_point", () => {
     must(ops.sketch.constraintFix({ entity: "s1.p1" }, meta(ops, "held")));
   });
 
-  it("its curve takes no constraint but Tangent at an end, and refuses with why: point on it, equal, a dimension, two fit splines tangent", () => {
+  it("refuses on its curve what it has no measure for, with why: equal, a dimension", () => {
     const ops = open();
     must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "a spline")));
     must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "a line from its end")));
-    must(ops.sketch.point({ point: [10, 12] }, meta(ops, "a point")));
-    expect(refused(ops.sketch.constraintCoincident({ a: "p1", b: "s1" }, meta(ops, "on the curve")), "BadParams").what).toContain("a point cannot be held on its curve");
-    must(ops.sketch.splineFitPoint({ points: ["s1.start", [-10, 10], [-20, 0]] }, meta(ops, "a second fit spline from its start")));
-    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "s2" }, meta(ops, "two fit splines tangent")), "BadParams").what).toContain("two of them take no tangency yet");
     refused(ops.sketch.constraintEqual({ a: "s1", b: "l1" }, meta(ops, "equal")), "BadParams");
     expect(refused(ops.sketch.dimension({ entities: ["s1"] }, meta(ops, "its size")), "BadParams").what).toContain("dimension its points instead");
-
-    // Value: protects=the Tangents a fit point spline still refuses, each naming why (spline.ts splineRefusal): a periodic
-    // one (no end), a circle, and a line it shares no end with; fails_when=one of those checks goes, and the Tangent lands
-    // holding nothing (fitTangentPrims finds no end direction or no shared end) where upstream holds or refuses it;
-    // why_new=the tests above refuse only two fit splines, and the control spline's rows (below) name a control spline;
-    // seam=none; no_claim=upstream's own wording (NuoCAD's).
-    must(ops.sketch.line({ points: [[40, 40], [50, 40]], infer: false }, meta(ops, "a line apart")));
-    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "l2" }, meta(ops, "tangent apart")), "BadParams").what).toContain("a fit point spline is held tangent only where it and the other curve share an end");
-    must(ops.sketch.circleCenter({ center: [0, 30], radius: 3 }, meta(ops, "a circle")));
-    expect(refused(ops.sketch.constraintTangent({ a: "c1", b: "s1" }, meta(ops, "tangent to a circle")), "BadParams").what).toContain("a fit point spline is held tangent to a line, an arc or a control point spline, not to a circle");
-    must(ops.sketch.splineFitPoint({ points: [[60, 0], [70, 10], [80, 0], [70, -10]], periodic: true }, meta(ops, "a closed spline")));
-    const seam = spline(ops, "s3").points[0]!;
-    must(ops.sketch.line({ points: [seam, [60, -20]], infer: false }, meta(ops, "a line from its seam")));
-    expect(refused(ops.sketch.constraintTangent({ a: "s3", b: "l3" }, meta(ops, "tangent at the seam")), "BadParams").what).toContain("s3 is a periodic spline: it has no end to be tangent at");
   });
 
   it("Trim, Break and Extend refuse the spline itself; Break at its end shared with a line pulls them apart", () => {
@@ -485,20 +467,14 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
     expectClose(pos(ops, "a2.center"), pos(ops, "a1.center"), 1e-9);
   });
 
-  it("refuses with why: a line and an arc, a fit spline, a spline and an arc, an ellipse, curves apart, a circle", () => {
+  it("refuses curvature with why: a line and an arc, curves apart, a circle, a curve and itself", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
     must(ops.sketch.arcCenterPoint({ center: [10, 5], start: "l1.end", sweep: 90 }, meta(ops, "an arc from its end")));
     expect(refused(ops.sketch.constraintCurvature({ a: "l1", b: "a1" }, meta(ops, "G2")), "BadParams").what).toContain("a line does not bend");
-    must(ops.sketch.splineFitPoint({ points: ["l1.start", [-5, 5], [-10, 0]] }, meta(ops, "a fit spline")));
-    expect(refused(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2")), "BadParams").what).toContain("fit point spline");
-    must(ops.sketch.splineControlPoint({ points: ["a1.end", [20, 20], [30, 15]] }, meta(ops, "a control spline from the arc")));
-    expect(refused(ops.sketch.constraintCurvature({ a: "a1", b: "s2" }, meta(ops, "G2")), "BadParams").what).toContain("with a line only");
     must(ops.sketch.circleCenter({ center: [50, 50], radius: 5 }, meta(ops, "a circle")));
     expect(refused(ops.sketch.constraintCurvature({ a: "c1", b: "l1" }, meta(ops, "G2")), "BadParams").what).toContain("sharing an end point");
-    expect(refused(ops.sketch.constraintTangent({ a: "c1", b: "s2" }, meta(ops, "tangent")), "BadParams").what).toContain("not to a circle");
     must(ops.sketch.line({ points: [[100, 0], [110, 0]] }, meta(ops, "a line apart")));
-    expect(refused(ops.sketch.constraintTangent({ a: "l2", b: "s2" }, meta(ops, "tangent apart")), "BadParams").what).toContain("share an end");
     expect(refused(ops.sketch.constraintCurvature({ a: "l2", b: "l1" }, meta(ops, "G2 apart")), "BadParams").what).toContain("sharing an end point");
     refused(ops.sketch.constraintCurvature({ a: "l1", b: "l1" }, meta(ops, "itself")), "BadParams");
   });

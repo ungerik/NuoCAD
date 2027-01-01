@@ -54,6 +54,7 @@ import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
+import { splineAt } from "./curve-eval.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import { serializeLog } from "../src/log/file.js";
@@ -3421,6 +3422,59 @@ describe("app state and sketch tools", () => {
     endTool();
   });
 
+  // Value: protects=the constraint tools reach what the commands offer on free-form curves: clicks on two splines, on a
+  // spline and a circle, on a point and a spline and on an ellipse and a circle land Tangent, Coincident (the point on the
+  // curve) and Concentric, and two splines joined at an end take Curvature; fails_when=a tool's picker passes over a spline or
+  // an ellipse, or sends picks the command refuses; why_new=the commands refused these, so no click was tested;
+  // seam=an in-process runtime; no_claim=where the solved curves are (sketch-curve-constraints.test.ts).
+  it("lands the constraints of splines and ellipses from clicks on them", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const draw = async (command: string, params: object) => void (await mutated({ op: "sketch.edit", command, params } as OpCall, "a curve"));
+    await draw("sketch.spline.fit_point", { points: [[0, 0], [10, 8], [20, 0]], connect: false });
+    await draw("sketch.spline.fit_point", { points: [[0, 20], [10, 12], [20, 20]], connect: false });
+    await draw("sketch.circle.center", { center: [10, -8], radius: 5 });
+    await draw("sketch.point", { point: [30, 6] });
+    await draw("sketch.ellipse", { center: [45, 0], major: [57, 0], minor_radius: 6, axes: false });
+    await draw("sketch.circle.center", { center: [47, 1], radius: 2 });
+    await draw("sketch.spline.control_point", { points: [[0, 40], [8, 48], [16, 48], [24, 40]], connect: false });
+    await draw("sketch.spline.control_point", { points: [[24, 40], [32, 32], [40, 32], [48, 42]] });
+    const middle = (id: string): [number, number] => {
+      const sk = activeSketch()!, c = sk.curves.find((x) => x.id === id)!, at = (p: string) => sk.points.find((q) => q.id === p)!.pos;
+      if (c.type === "spline") return splineAt(c.points.map(at), c.control, c.degree, c.periodic, 0.25) as [number, number];
+      if (c.type === "circle") return [at(c.center)[0] - c.r * Math.SQRT1_2, at(c.center)[1] + c.r * Math.SQRT1_2];
+      if (c.type === "line") return [(at(c.start)[0] + 3 * at(c.end)[0]) / 4, (at(c.start)[1] + 3 * at(c.end)[1]) / 4];
+      if (c.type !== "ellipse") throw new Error(id);
+      const [o, m] = [at(c.center), at(c.major)];
+      return [o[0] - (m[1] - o[1]) * (c.r / Math.hypot(m[0] - o[0], m[1] - o[1])), o[1] + (m[0] - o[0]) * (c.r / Math.hypot(m[0] - o[0], m[1] - o[1]))];
+    };
+    const pick = async (tool: string, ...ids: string[]) => {
+      const before = activeSketch()!.constraints.length;
+      startTool(tool);
+      for (const id of ids) {
+        const point = activeSketch()!.points.find((p) => p.id === id);
+        const { x, y } = projector(activeSketch()!)(point ? point.pos : middle(id))!;
+        await toolClick(x, y, false);
+      }
+      endTool();
+      return activeSketch()!.constraints.slice(before).map((k) => k.kind.kind);
+    };
+    const loose = activeSketch()!.points.find((p) => Math.hypot(p.pos[0] - 30, p.pos[1] - 6) < 1e-9)!.id;
+    expect(await pick("sketch.constraint.tangent", "s1", "s2")).toEqual(["tangent"]);
+    expect(await pick("sketch.constraint.tangent", "c1", "s1")).toEqual(["tangent"]);
+    expect(await pick("sketch.constraint.coincident", loose, "s1")).toEqual(["point_on_curve"]);
+    expect(await pick("sketch.constraint.concentric", "e1", "c2")).toEqual(["concentric"]);
+    expect(await pick("sketch.constraint.curvature", "s3", "s4")).toEqual(["smooth"]);
+    // A dragged end snaps onto a spline, but not onto one its line is tangent to along the way: the touch would move there.
+    await draw("sketch.line", { points: [[100, 9], [128, 9]], connect: false, infer: false });
+    await draw("sketch.spline.fit_point", { points: [[100, 0], [110, 8], [120, 0], [130, 4]], connect: false });
+    const line = activeSketch()!.curves.at(-2)!.id, spline = activeSketch()!.curves.at(-1)!.id, end = (activeSketch()!.curves.at(-2) as { end: string }).end;
+    const snapped = () => dragSnapAt({ entity: end, from: activeSketch()!.points.find((p) => p.id === end)!.pos as [number, number], with: [] }, middle(spline), 0.1, { ctrl: false, alt: false })?.target;
+    expect(snapped()).toMatchObject({ id: spline });
+    expect(await pick("sketch.constraint.tangent", line, spline)).toEqual(["tangent"]);
+    expect(snapped()).not.toMatchObject({ id: spline });
+  });
+
   // Value: protects=upstream #3836's tool part (ported at f79cbc216cf9): the MidPoint tool sends its picks as a and b in
   // pick order, so two picked lines centre the second on the first, and a preselected pair of lines does the same; the
   // lines then share one MidPoint glyph naming both constraints, which hovered lights both lines and their point and is
@@ -3458,16 +3512,20 @@ describe("app state and sketch tools", () => {
     sketchSelAt(sk, -500, -500);
     expect(useAnnotationPointer.getState().at).toBeNull();
     expect(glyphEntities(sk, shared)).toEqual({ curves: ["l1", "l2"], points: [q] });
-    expect(glyphLabel(shared, new Set())).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id})`);
-    expect(glyphLabel(shared, new Set([mids[0]!.id]))).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id}), redundant: already implied by other constraints`);
+    expect(glyphLabel(shared, new Set(), new Set())).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id})`);
+    expect(glyphLabel(shared, new Set([mids[0]!.id]), new Set())).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id}), redundant: already implied by other constraints`);
     // Failing beats lit beats dimmed; the content dims only when every constraint is redundant; the box never dims.
     const [k1, k2] = [mids[0]!.id, mids[1]!.id];
-    const look = (lit: boolean, conflicting: string[], redundant: string[]) => glyphLook(shared, { lit, conflicting: new Set(conflicting), redundant: new Set(redundant) });
-    expect(look(false, [], [k1])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--glyph_edge)", ink: "var(--glyph_text)", dim: false });
+    const look = (lit: boolean, conflicting: string[], redundant: string[], inactive: string[] = []) => glyphLook(shared, { lit, conflicting: new Set(conflicting), redundant: new Set(redundant), inactive: new Set(inactive) });
+    expect(look(false, [], [k1])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--glyph_edge)", ink: "var(--glyph_text)", dim: false, dashed: false });
     expect(look(false, [], [k1, k2]).dim).toBe(true);
-    expect(look(true, [], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--accent)", ink: "var(--accent)", dim: false });
-    expect(look(true, [k2], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--error)", ink: "var(--error)", dim: false });
-    expect(look(false, [k2], [k1, k2])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--error)", ink: "var(--error)", dim: false });
+    expect(look(true, [], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--accent)", ink: "var(--accent)", dim: false, dashed: false });
+    expect(look(true, [k2], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--error)", ink: "var(--error)", dim: false, dashed: false });
+    expect(look(false, [k2], [k1, k2])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--error)", ink: "var(--error)", dim: false, dashed: false });
+    // A constraint that holds nothing now has a dashed box, lit or not, and says so; its content dims as a redundant one's.
+    expect(look(false, [], [], [k1, k2])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--glyph_edge)", ink: "var(--glyph_text)", dim: true, dashed: true });
+    expect(look(true, [], [], [k1, k2])).toMatchObject({ edge: "var(--accent)", dim: false, dashed: true });
+    expect(glyphLabel(shared, new Set(), new Set([k1]))).toContain("inactive: its curves no longer share an end");
     // A line drawn from the shared point holds it: Delete takes the constraints only.
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [q, [40, 40]] } }, "a spoke from it");
     expect(glyphDeletion(activeSketch()!, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
@@ -4010,9 +4068,9 @@ describe("the CREATE tools ported from 122f1135", () => {
 
   // Value: protects=spline and ellipse previews match what the commands draw, a fit spline closes only with 3 distinct
   // points down, an ellipse snaps On and the command holds the point there; fails_when=a control spline closes, the
-  // ellipse preview's minor radius differs from the command's, or the spline's curve offers On; why_new=splineTool.ts
+  // ellipse preview's minor radius differs from the command's, or a spline's curve offers no On; why_new=splineTool.ts
   // and the ellipse snap are new; seam=none; no_claim=how the scene draws the polylines.
-  it("previews splines and ellipses as the commands draw them, and snaps On an ellipse but not a spline's curve", () => {
+  it("previews splines and ellipses as the commands draw them, and snaps On an ellipse and a spline's curve", () => {
     const fit = "sketch.spline.fit_point", ctrl = "sketch.spline.control_point";
     const tri: [number, number][] = [[0, 0], [10, 0], [10, 10]];
     expect(closesSpline(fit, tri, 8)).toBe(true);
@@ -4039,17 +4097,17 @@ describe("the CREATE tools ported from 122f1135", () => {
     expect(Math.max(...outline!.map((q) => Math.abs((q[0] / 10) ** 2 + (q[1] / 4) ** 2 - 1)))).toBeLessThan(1e-9);
     expect(ellipseOutline([0, 0], [10, 0], [12, 3])).toBeNull();
     expect(previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [12, 3])).toEqual([]);
-    // Snapping: the ellipse offers On, the spline's curve nothing (its points snap as points).
+    // Snapping: the ellipse and the spline's curve offer On (the spline's points snap as points).
     const ops = new DesignOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
     must(ops.sketch.splineFitPoint({ points: [[20, 0], [30, 10], [40, 0]], connect: false }, meta(ops, "a spline")));
     const curves = snapCurves(ops.sketches().at(-1)!);
-    expect(curves.map((c) => c.id)).toEqual(["e1"]);
+    expect(curves.map((c) => c.id)).toEqual(["e1", "s1"]);
     const snap = (cursor: [number, number]) => snapPoint({ cursor, px: 0.1, points: [], curves, minor: 1, snapOn: true, suppress: false, midpointsOnly: false });
     const on = snap([6.1, 3.3]);
     expect(on).toMatchObject({ label: "On", ref: expect.stringMatching(/^on:e1:/) });
-    expect(snap([30, 10.2]).label).toBeNull();
+    expect(snap([30, 10.2])).toMatchObject({ label: "On", ref: expect.stringMatching(/^on:s1:/) });
     // The command takes the snap and holds the line's start on the exact curve.
     const l = must(ops.sketch.line({ points: [on.ref as unknown as [number, number], [0, 10]] }, meta(ops, "a line from the ellipse")));
     const sk = ops.sketches().at(-1)!, line = sk.curves.find((c) => c.id === l.created!.curves[0]);

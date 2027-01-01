@@ -25,7 +25,7 @@ export interface SnapCurve {
   readonly r?: number;
   readonly a0?: number;
   readonly a1?: number;
-  /** A free-form curve (an ellipse) as a polyline. */
+  /** A free-form curve (an ellipse or a spline) as a polyline. */
   readonly poly?: readonly P2[];
   /** A construction curve: no tangent, parallel, perpendicular or extension inference from it. */
   readonly construction?: boolean;

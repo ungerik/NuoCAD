@@ -1,7 +1,7 @@
 // The Sketch Report window's rows (ui-egui sketch_report.rs, #6262): what sketch.inspect says about the open sketch, for
 // people. The solver status and degrees of freedom left, how many curves (and construction curves), points, constraints
 // and profiles the sketch has, and which curves and points are not fully constrained yet. NuoCAD adds the constraints
-// the solver names redundant or conflicting (upstream's window leaves them to the JSON).
+// the solver names redundant or conflicting, and those that hold nothing now (upstream's window leaves them to the JSON).
 
 import type { SketchInspected } from "../../sketch/inspect";
 
@@ -26,6 +26,7 @@ export function reportRows(v: SketchInspected): ReportRows {
     ["Profiles", String(v.profiles.length)],
   ];
   if (v.redundant.length) rows.push(["Redundant", v.redundant.join(", ")]);
+  if (v.inactive.length) rows.push(["Inactive", `${v.inactive.join(", ")} (the curves no longer share an end)`]);
   if (v.failing.length) rows.push(["Conflicting", v.failing.join(", ")]);
   const loose: [label: "Curve" | "Point", id: string][] = [
     ...v.curves.filter((c) => !c.fully_constrained).map((c) => ["Curve", `${c.id} (${c.type})`] as ["Curve", string]),

@@ -6,11 +6,10 @@
 // NuoCAD uses, whose curve functions are kernel/sketch-curves; with --solidcore also by the build with upstream's geometry
 // kernel, whose functions those stand in for. What a solve came to is measured here, from the points it
 // gives: how far the point is from the curve, the angle and the bend at a joint.
-// `--check` ends with 1 when either build fails a case that has a solution, or misses it by more than TOLERANCE_MM. A line that touches a spline away from its ends is not among them: NuoCAD offers no such constraint,
-// and its check of every answer (kernel-solver.ts) refuses one.
+// `--check` ends with 1 when either build fails a case that has a solution, or misses it by more than TOLERANCE_MM.
 
 import type { Vec2 } from "../../../src/kernel/types.js";
-import { addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
+import { addCircle, addLine, addPoint, addSpline, curveById, emptySketch, pointById, type ConstraintKind, type SketchModel, type SketchSpline } from "../../../src/sketch/model.js";
 import { splinePieces } from "../../../src/sketch/spline.js";
 import { collapsed } from "../../../src/ops/sketchops.js";
 import { misses, TOLERANCE_MM } from "../../../src/sketch/constraint-error.js";
@@ -69,10 +68,24 @@ function least(f: (t: number) => number): number {
 
 interface Case { readonly name: string; readonly open?: true; /** Has no solution with a control spline held: only a fit spline ends without a bend. */ readonly unsolvable?: true; readonly build: (m: SketchModel, s: SketchSpline) => void; readonly missed: (m: SketchModel, curve: Curve) => number }
 const hold = (m: SketchModel, ids: readonly string[]) => void (m.points = m.points.map((p) => (ids.includes(p.id) ? { ...p, fixed: true } : p)));
-/** Without NuoCAD's own check, which refuses a point on a spline (splineRefusal). */
+/** As it is, without what the command that adds one decides. */
 const constrain = (m: SketchModel, kind: ConstraintKind) => void (m.constraints = [...m.constraints, { id: `k${m.constraints.length + 1}`, kind, driven: false } as SketchModel["constraints"][number]]);
 const pos = (m: SketchModel, id: string) => pointById(m, id).pos;
 const ends = (m: SketchModel, id: string): [Vec2, Vec2] => { const l = curveById(m, id) as { start: string; end: string }; return [pos(m, l.start), pos(m, l.end)]; };
+/** How far curve `c` and another are from touching side by side: `beside` gives the other's distance from a point and its
+ *  direction there, `l` the length that a difference of the directions counts over. */
+const apart = ({ jet }: Curve, beside: (q: Vec2) => { gap: number; d: Vec2 }, l: number) => least((t) => {
+  const [x, y] = jet(t), { gap, d } = beside([x[0], y[0]]);
+  return Math.max(gap, (l * Math.abs(x[1] * d[1] - y[1] * d[0])) / (Math.hypot(x[1], y[1]) * Math.hypot(...d)));
+});
+/** The curvature of a curve at parameter `t`, as a vector: its size over the way it bends. */
+const bendAt = ({ jet }: Curve, t: number): Vec2 => {
+  const [x, y] = jet(t), v2 = x[1] ** 2 + y[1] ** 2, along = (2 * (x[1] * x[2] + y[1] * y[2])) / v2;
+  return [(2 * x[2] - along * x[1]) / v2, (2 * y[2] - along * y[1]) / v2];
+};
+/** Another control point spline, from point `start`. */
+const other = (m: SketchModel, start: string) => addSpline(m, [{ pos: pos(m, start), ref: start }, { pos: [-9, -4] }, { pos: [-20, 3] }, { pos: [-31, -6] }], true, 3, false, "o");
+const otherCurve = (m: SketchModel) => curveOf(m, curveById(m, "o") as SketchSpline);
 const CASES: Case[] = [
   {
     name: "Point on curve",
@@ -97,6 +110,45 @@ const CASES: Case[] = [
       const [a, b] = ends(m, "l"), l = Math.hypot(b[0] - a[0], b[1] - a[1]), [x, y] = jet(0);
       const speed = Math.hypot(x[1], y[1]), bend = (2 * Math.abs(x[1] * y[2] - y[1] * x[2])) / speed ** 3;
       return Math.max(Math.abs((x[1] * (b[1] - a[1]) - y[1] * (b[0] - a[0])) / speed), (bend * l * l) / 2);
+    },
+  },
+  {
+    name: "Tangent to a line somewhere along it",
+    build: (m, s) => void constrain(m, { kind: "tangent", a: addLine(m, addPoint(m, [-6, 17]).id, addPoint(m, [40, 15]).id, false, "l").id, b: s.id }),
+    missed: (m, curve) => {
+      const [a, b] = ends(m, "l"), d: Vec2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d);
+      return apart(curve, (q) => ({ gap: Math.abs(d[0] * (q[1] - a[1]) - d[1] * (q[0] - a[0])) / l, d }), l);
+    },
+  },
+  {
+    name: "Tangent to a line whose end is held on it",
+    build: (m, s) => {
+      const l = addLine(m, addPoint(m, [20, 15]).id, addPoint(m, [44, 21]).id, false, "l");
+      constrain(m, { kind: "point_on_curve", point: l.start, curve: s.id });
+      constrain(m, { kind: "tangent", a: l.id, b: s.id });
+    },
+    missed: (m, curve) => {
+      const [a, b] = ends(m, "l"), d: Vec2 = [b[0] - a[0], b[1] - a[1]];
+      return apart(curve, (q) => ({ gap: Math.hypot(q[0] - a[0], q[1] - a[1]), d }), Math.hypot(...d));
+    },
+  },
+  {
+    name: "Tangent to a circle",
+    build: (m, s) => void constrain(m, { kind: "tangent", a: addCircle(m, { pos: [15, 20] }, 5, "c").id, b: s.id }),
+    missed: (m, curve) => {
+      const c = curveById(m, "c") as { center: string; r: number }, o = pos(m, c.center);
+      return apart(curve, (q) => ({ gap: Math.abs(Math.hypot(q[0] - o[0], q[1] - o[1]) - c.r), d: [o[1] - q[1], q[0] - o[0]] }), c.r);
+    },
+  },
+  {
+    name: "Smooth with a control point spline at its end",
+    open: true,
+    build: (m, s) => void constrain(m, { kind: "smooth", a: other(m, s.points[0]!).id, b: s.id }),
+    missed: (m, curve) => {
+      const o = otherCurve(m), [x, y] = curve.jet(0), [u, v] = o.jet(0), l = 10;
+      const turn = (l * Math.abs(x[1] * v[1] - y[1] * u[1])) / (Math.hypot(x[1], y[1]) * Math.hypot(u[1], v[1]));
+      const [k, n] = [bendAt(curve, 0), bendAt(o, 0)];
+      return Math.max(turn, (Math.hypot(k[0] - n[0], k[1] - n[1]) * l * l) / 2);
     },
   },
 ];

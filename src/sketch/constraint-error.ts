@@ -10,8 +10,8 @@ import type { Vec2 } from "../kernel/types.js";
 import { refreshOffsets } from "./offset.js";
 import { patternImage } from "./pattern.js";
 import { nearestOnEllipse } from "./ellipse.js";
-import { endLeg, fitEndDirection, isApart, sharedEnd, splinePieces } from "./spline.js";
-import { centerOf, curveById, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
+import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, sharedPoint, smoothEnd, splinePieces } from "./spline.js";
+import { centerOf, coincidentGroups, curveById, curveEnds, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
 
 /**
  * How far a solved sketch may miss one of its own constraints, in mm: upstream's solver accepts a solution at this largest
@@ -59,64 +59,225 @@ function offLine(m: SketchModel, line: string, q: Vec2): number {
 function reach(m: SketchModel, c: SketchCurve, end?: string): number {
   if (c.type === "line") return norm(way(m, c.id));
   if (c.type === "spline") {
-    const leg = endLeg(c, end ?? c.points[0]!);
+    // Away from its ends, the mean distance of its points: a short leg at one end says nothing of the way between.
+    if (end === undefined || !curveEnds(c)?.includes(end)) {
+      const q = c.points.map((p) => at(m, p));
+      return q.slice(1).reduce((l, x, i) => l + dist(q[i]!, x), 0) / (q.length - 1);
+    }
+    const leg = endLeg(c, end);
     return dist(at(m, leg.end), at(m, leg.next));
   }
   if (c.type === "ellipse") return Math.min(c.r, majorOf(m, c));
   return radiusOf(m, c);
 }
 
-/** A curve's direction at `q`, a point on it (a spline: at its end `end`); no number where it
- *  has none, so that nothing counts as met there. */
+/** A curve's direction at `q`, a place on it: a spline's at its end where `end` is one, and nearest `q` elsewhere; no number
+ *  where it has none, so that nothing counts as met there. */
 function directionAt(m: SketchModel, c: SketchCurve, q: Vec2, end: string): Vec2 {
   if (c.type === "line") return way(m, c.id);
+  if (c.type === "ellipse" || (c.type === "spline" && !curveEnds(c)?.includes(end))) {
+    const { d } = besideCourse(courseOf(m, c)!)(q, false);
+    return norm(d) > 0 ? d : [NaN, NaN];
+  }
   if (c.type === "spline") {
     if (!c.control) return fitEndDirection(m, c, end) ?? [NaN, NaN];
     const leg = endLeg(c, end), a = at(m, leg.end), b = at(m, leg.next);
     return [b[0] - a[0], b[1] - a[1]];
   }
-  if (c.type === "ellipse") throw new RangeError("an ellipse has no end");
   const o = centerOf(m, c);
   return [-(q[1] - o[1]), q[0] - o[0]];
 }
 
-/** Where `a` and `b` meet at an end of one of them: an end of each in one coincident group, or an end of one held on the
- *  other by a driving Coincident. Null where they touch along their course. */
-function meeting(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string; q: Vec2 } | null {
-  const shared = sharedEnd(m, a, b);
-  if (shared) return { ...shared, q: at(m, shared.a) };
+/** Where `a` and `b` meet at an end of one of them, which is where a Tangent holds them: an end of each in one coincident
+ *  group, an end of one held on the other by a driving Coincident, or an end that is one of the other's own points
+ *  (spline.ts ownPoints). Of several, the solver's choice (upstream touch_point): a point that is an end of both, a held end,
+ *  ends joined by Coincident, an own point. Null where they touch along their course. */
+export function meeting(m: SketchModel, a: SketchCurve, b: SketchCurve): { a: string; b: string; q: Vec2 } | null {
+  const point = sharedPoint(a, b);
+  if (point !== null) return { a: point, b: point, q: at(m, point) };
   for (const [own, other] of [[a, b], [b, a]] as const) {
-    if ((own.type !== "line" && own.type !== "arc") || other.type === "ellipse" || other.type === "spline") continue;
-    for (const p of [own.start, own.end]) if (m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === other.id)) return { a: p, b: p, q: at(m, p) };
+    for (const p of curveEnds(own) ?? []) if (m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === other.id)) return { a: p, b: p, q: at(m, p) };
+  }
+  const joined = sharedEnd(m, a, b);
+  if (joined) return { ...joined, q: at(m, joined.a) };
+  const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
+  for (const [own, other] of [[a, b], [b, a]] as const) {
+    const on = ownPoints(other).map(root), p = curveEnds(own)?.find((e) => on.includes(root(e)));
+    if (p !== undefined) return { a: p, b: p, q: at(m, p) };
   }
   return null;
 }
 
-/** A line's distance from being tangent to an ellipse: its distance from the centre against the ellipse's reach that way. */
-function lineEllipse(m: SketchModel, line: string, e: SketchEllipse): number {
-  const d = way(m, line), l = norm(d);
-  if (!(l > 0)) return Infinity;
-  const n: Vec2 = [-d[1] / l, d[0] / l], c = at(m, e.center), mj = at(m, e.major);
-  const u: Vec2 = [mj[0] - c[0], mj[1] - c[1]], a = norm(u);
-  if (!(a > 0)) return Infinity;
-  const v: Vec2 = [(-u[1] / a) * e.r, (u[0] / a) * e.r];
-  return Math.abs(offLine(m, line, c) - Math.hypot(dot(n, u), dot(n, v)));
+/** A curve that bends freely, as evenly spread samples and as the place and direction at each parameter from 0 to `pieces`. */
+interface Course {
+  readonly pieces: number;
+  readonly closed: boolean;
+  readonly at: (t: number) => { readonly q: Vec2; readonly d: Vec2 };
+}
+
+/** The place and the derivative of a Bézier piece at `t`. */
+function onPiece(p: readonly Vec2[], t: number): { q: Vec2; d: Vec2 } {
+  let row = p.map((x) => [x[0], x[1]] as [number, number]), d: Vec2 = [0, 0];
+  const n = p.length - 1;
+  while (row.length > 1) {
+    if (row.length === 2) d = [n * (row[1]![0] - row[0]![0]), n * (row[1]![1] - row[0]![1])];
+    row = row.slice(1).map((x, i) => [row[i]![0] * (1 - t) + x[0] * t, row[i]![1] * (1 - t) + x[1] * t]);
+  }
+  return { q: row[0]!, d };
+}
+
+/** A spline's or an ellipse's course; null for a line, a circle or an arc, which are tangent along their whole line or circle. */
+function courseOf(m: SketchModel, c: SketchCurve): Course | null {
+  if (c.type === "spline") {
+    const pieces = splinePieces(m, c), n = pieces.length;
+    return { pieces: n, closed: c.periodic, at: (t) => { const i = Math.min(Math.max(Math.floor(t), 0), n - 1); return onPiece(pieces[i]!, t - i); } };
+  }
+  if (c.type !== "ellipse") return null;
+  const o = at(m, c.center), mj = at(m, c.major), u: Vec2 = [mj[0] - o[0], mj[1] - o[1]], a = norm(u), v: Vec2 = [(-u[1] / a) * c.r, (u[0] / a) * c.r];
+  const around = (t: number) => {
+    const x = (t * Math.PI) / 2, cos = Math.cos(x), sin = Math.sin(x);
+    return { q: [o[0] + u[0] * cos + v[0] * sin, o[1] + u[1] * cos + v[1] * sin] as Vec2, d: [v[0] * cos - u[0] * sin, v[1] * cos - u[1] * sin] as Vec2 };
+  };
+  return { pieces: 4, closed: true, at: around };
+}
+
+/** Samples of a course taken for each of its pieces. */
+const SAMPLES = 24;
+
+/** The parameter at which `f` is least between `lo` and `hi`, by golden-section search. */
+function leastBetween(f: (t: number) => number, lo: number, hi: number): number {
+  const g = (Math.sqrt(5) - 1) / 2;
+  let s = hi - g * (hi - lo), t = lo + g * (hi - lo), fs = f(s), ft = f(t);
+  for (let i = 0; i < 80 && hi - lo > 1e-15 * Math.max(1, Math.abs(hi)); i++) {
+    if (fs < ft) (hi = t), (t = s), (ft = fs), (s = hi - g * (hi - lo)), (fs = f(s));
+    else (lo = s), (s = t), (fs = ft), (t = lo + g * (hi - lo)), (ft = f(t));
+  }
+  return (lo + hi) / 2;
+}
+
+/** How far place `q` is from a curve, and the curve's direction at the place nearest it. `coarse`: read off samples. */
+type Beside = (q: Vec2, coarse: boolean) => { readonly gap: number; readonly d: Vec2 };
+
+function besideCourse(course: Course): Beside {
+  const samples = Array.from({ length: course.pieces * SAMPLES + 1 }, (_, i) => course.at(i / SAMPLES));
+  // The box round each piece's samples: pieces farther than a sample found are passed over, so that two splines of hundreds of
+  // points do not take the product of their samples.
+  const boxes = Array.from({ length: course.pieces }, (_, k) => {
+    const box = [Infinity, Infinity, -Infinity, -Infinity] as [number, number, number, number];
+    for (let i = k * SAMPLES; i <= (k + 1) * SAMPLES; i++) {
+      const [x, y] = samples[i]!.q;
+      (box[0] = Math.min(box[0], x)), (box[1] = Math.min(box[1], y)), (box[2] = Math.max(box[2], x)), (box[3] = Math.max(box[3], y));
+    }
+    return box;
+  });
+  const away = (k: number, q: Vec2) => { const b = boxes[k]!; return Math.max(b[0] - q[0], q[0] - b[2], 0) ** 2 + Math.max(b[1] - q[1], q[1] - b[3], 0) ** 2; };
+  return (q, coarse) => {
+    let near = 0, least = Infinity, first = 0;
+    for (let k = 1, a = away(0, q); k < boxes.length; k++) { const x = away(k, q); if (x < a) (a = x), (first = k); }
+    const look = (k: number) => {
+      for (let i = k * SAMPLES; i <= (k + 1) * SAMPLES; i++) {
+        const p = samples[i]!.q, x = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
+        if (x < least) (least = x), (near = i);
+      }
+    };
+    look(first);
+    for (let k = 0; k < boxes.length; k++) if (away(k, q) < least) look(k);
+    const { q: p, d } = samples[near]!;
+    // Of two samples' direction the first is enough for the coarse look; its distance is the one across it.
+    if (coarse) return { gap: Math.min(Math.sqrt(least), Math.abs(cross(d, [q[0] - p[0], q[1] - p[1]])) / (norm(d) || 1)), d };
+    // Where the way to `q` is square to the curve: bisection of the slope of the squared distance, beside the nearest sample.
+    const end = course.pieces, whole = (t: number) => (course.closed ? ((t % end) + end) % end : Math.min(Math.max(t, 0), end));
+    const slope = (t: number) => { const { q: x, d: y } = course.at(whole(t)); return dot([x[0] - q[0], x[1] - q[1]], y); };
+    let lo = (near - 1) / SAMPLES, hi = (near + 1) / SAMPLES;
+    if (!course.closed) (lo = Math.max(lo, 0)), (hi = Math.min(hi, end));
+    let t = near / SAMPLES;
+    if (slope(lo) < 0 && slope(hi) > 0) {
+      for (let i = 0; i < 60; i++) {
+        t = (lo + hi) / 2;
+        if (slope(t) < 0) lo = t;
+        else hi = t;
+      }
+    } else if (slope(lo) >= 0) t = lo;
+    else t = hi;
+    const there = course.at(whole(t));
+    return { gap: dist(there.q, q), d: there.d };
+  };
+}
+
+/** Where `f` is 0 between `lo` and `hi`, and where it comes nearest to 0 without reaching it. */
+function parallels(f: (t: number) => number, lo: number, hi: number): number[] {
+  const PARTS = 8, at = Array.from({ length: PARTS + 1 }, (_, i) => lo + ((hi - lo) * i) / PARTS).map((t) => ({ t, y: f(t) }));
+  // Two zeros within one part show as a dip that reaches over to the other side.
+  const dips = at.slice(1, -1).flatMap(({ y }, i) => {
+    const before = at[i]!, after = at[i + 2]!, side = Math.sign(y);
+    if (!side || Math.sign(before.y) !== side || Math.sign(after.y) !== side || Math.abs(y) > Math.min(Math.abs(before.y), Math.abs(after.y))) return [];
+    return [leastBetween((t) => f(t) * side, before.t, after.t)];
+  });
+  const all = [...at, ...dips.map((t) => ({ t, y: f(t) }))].sort((x, y) => x.t - y.t);
+  const zeros = all.slice(1).flatMap((to, i) => {
+    const from = all[i]!;
+    if (from.y < 0 === to.y < 0) return [];
+    let [a, b] = [from.t, to.t];
+    for (let k = 0; k < 50; k++) { const middle = (a + b) / 2; if (f(middle) < 0 === from.y < 0) a = middle; else b = middle; }
+    return [(a + b) / 2];
+  });
+  return [...dips, ...zeros];
+}
+
+/** How far two curves are from touching side by side, one of them a spline or an ellipse: the least, over the places along
+ *  it, of the larger of the gap to the other curve there and what their directions differ by, as a length. An end that
+ *  merely lies on the other curve does not touch it, as the directions part there. */
+function touchError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
+  const along = courseOf(m, a) ?? courseOf(m, b)!, other = courseOf(m, a) ? b : a, course = courseOf(m, other);
+  const l = Math.min(reach(m, a), reach(m, b));
+  const beside: Beside = course ? besideCourse(course)
+    : other.type === "line" ? (q) => ({ gap: offLine(m, other.id, q), d: way(m, other.id) })
+    : (q) => { const o = centerOf(m, other); return { gap: Math.abs(dist(o, q) - radiusOf(m, other)), d: [-(q[1] - o[1]), q[0] - o[0]] }; };
+  const miss = (t: number, coarse = false) => {
+    const { q, d } = along.at(t), side = beside(q, coarse);
+    // At a cusp the curve stands still: the direction it has there is that of the places beside it.
+    const still = Math.min(norm(d), norm(side.d)) <= 1e-12 * l;
+    return Math.max(side.gap, (still ? Math.PI / 2 : between(d, side.d)) * l);
+  };
+  const n = along.pieces * SAMPLES, coarse = Array.from({ length: n + 1 }, (_, i) => miss(i / SAMPLES, true));
+  // Each dip of the coarse look, the lowest first; a few of them are enough, as the touch is the lowest.
+  const dips = coarse.flatMap((x, i) => (x <= (coarse[i - 1] ?? Infinity) && x <= (coarse[i + 1] ?? Infinity) ? [i] : [])).sort((i, j) => coarse[i]! - coarse[j]!).slice(0, 12);
+  const found = dips.map((i) => {
+    const lo = Math.max(0, (i - 1) / SAMPLES), hi = Math.min(along.pieces, (i + 1) / SAMPLES);
+    return { lo, hi, miss: Math.min(miss(i / SAMPLES), miss(lo), miss(hi), miss(leastBetween(miss, lo, hi))) };
+  }).sort((x, y) => x.miss - y.miss);
+  let least = found[0]?.miss ?? NaN;
+  // Beside an inflection two places lie close together where the curves are parallel, and they touch in one of them.
+  const turned = (t: number) => { const { q, d } = along.at(t), e = beside(q, false).d; return cross(d, e) / Math.max(norm(d) * norm(e), 1e-300); };
+  for (const { lo, hi } of found.slice(0, 3)) {
+    if (least <= 1e-9) break;
+    least = Math.min(least, ...parallels(turned, lo, hi).map((t) => miss(t)));
+  }
+  return Number.isFinite(least) ? least : NaN;
+}
+
+/** What two curves' directions differ by where they meet, as a length. */
+function bendAt(m: SketchModel, a: SketchCurve, b: SketchCurve, met: { a: string; b: string; q: Vec2 }): number {
+  return between(directionAt(m, a, met.q, met.a), directionAt(m, b, met.q, met.b)) * Math.min(reach(m, a, met.a), reach(m, b, met.b));
 }
 
 function tangentError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
   const met = meeting(m, a, b);
-  if (met) {
-    const angle = between(directionAt(m, a, met.q, met.a), directionAt(m, b, met.q, met.b));
-    return angle * Math.min(reach(m, a, met.a), reach(m, b, met.b));
-  }
+  if (met) return bendAt(m, a, b, met);
+  if ([a, b].some((c) => c.type === "spline" || c.type === "ellipse")) return touchError(m, a, b);
   if (a.type === "line" || b.type === "line") {
     const [line, round] = a.type === "line" ? [a, b] : [b, a];
-    if (round.type === "ellipse") return lineEllipse(m, line.id, round);
-    if (round.type === "circle" || round.type === "arc") return Math.abs(offLine(m, line.id, centerOf(m, round)) - radiusOf(m, round));
-    throw new RangeError(`no tangency between ${a.type} and ${b.type} away from their ends`);
+    return Math.abs(offLine(m, line.id, centerOf(m, round)) - radiusOf(m, round));
   }
   const l = dist(centerOf(m, a), centerOf(m, b)), ra = radiusOf(m, a), rb = radiusOf(m, b);
   return Math.min(Math.abs(l - ra - rb), Math.abs(l - Math.abs(ra - rb)));
+}
+
+/** The way a curve leaves its end `end`. */
+function leaving(m: SketchModel, c: SketchCurve, end: string): Vec2 {
+  const d = directionAt(m, c, at(m, end), end);
+  // A spline's is read into the curve, a line's from its start, and an arc's counter-clockwise, as it runs from its start.
+  return c.type === "spline" || curveEnds(c)![0] === end ? d : [-d[0], -d[1]];
 }
 
 /** A curve's signed curvature at its end `end`, read along it away from that end. */
@@ -133,11 +294,15 @@ function endCurvature(m: SketchModel, c: SketchCurve, end: string): number {
 }
 
 function smoothError(m: SketchModel, a: SketchCurve, b: SketchCurve): number {
-  const met = meeting(m, a, b);
+  // Of two places the solver takes an end of both, never an end held on the other curve (upstream smooth_ends).
+  const met = smoothEnd(m, a, b);
   if (!met) return Infinity;
   const l = Math.min(reach(m, a, met.a), reach(m, b, met.b));
-  // Both read away from the common end: where the curves run on into one another, their bends are opposite.
-  return Math.max(tangentError(m, a, b), (Math.abs(endCurvature(m, a, met.a) + endCurvature(m, b, met.b)) * l * l) / 2);
+  // Both read away from the common end: where the curves run on into one another, bends to one side have opposite signs;
+  // where both leave it the same way, one sign.
+  const onward = dot(leaving(m, a, met.a), leaving(m, b, met.b)) < 0;
+  const [ka, kb] = [endCurvature(m, a, met.a), endCurvature(m, b, met.b)];
+  return Math.max(bendAt(m, a, b, { ...met, q: at(m, met.a) }), (Math.abs(onward ? ka + kb : ka - kb) * l * l) / 2);
 }
 
 /** `x` brought to the nearest whole turn: -π to π. */
@@ -197,7 +362,8 @@ export function constraintError(m: SketchModel, c: SketchConstraint): number {
   }
 }
 
-/** A point's distance from a curve of Bézier pieces: the nearest of 64 samples a piece, then golden-section search. */
+/** A point's distance from a curve of Bézier pieces: 64 samples a piece, then golden-section search beside each that is nearer
+ *  than its neighbours, as where a curve crosses itself the nearest sample can lie on the other branch. */
 export function offSpline(pieces: readonly (readonly Vec2[])[], q: Vec2): number {
   let best = Infinity;
   const point = (p: readonly Vec2[], t: number): Vec2 => {
@@ -207,18 +373,20 @@ export function offSpline(pieces: readonly (readonly Vec2[])[], q: Vec2): number
   };
   const N = 64, g = (Math.sqrt(5) - 1) / 2;
   for (const p of pieces) {
-    let near = 0, d = Infinity;
-    for (let i = 0; i <= N; i++) {
-      const x = dist(point(p, i / N), q);
-      if (x < d) (d = x), (near = i);
+    const samples = Array.from({ length: N + 1 }, (_, i) => point(p, i / N)), far = samples.map((x) => dist(x, q));
+    for (let near = 0; near <= N; near++) {
+      const d = far[near]!, before = Math.max(0, near - 1), after = Math.min(N, near + 1);
+      if (d > far[before]! || d > far[after]!) continue;
+      // The curve beside a sample comes no nearer than by about its way to the next ones.
+      if (d - 2 * Math.max(dist(samples[before]!, samples[near]!), dist(samples[near]!, samples[after]!)) > best) continue;
+      let lo = before / N, hi = after / N;
+      for (let i = 0; i < 80; i++) {
+        const s = hi - g * (hi - lo), t = lo + g * (hi - lo);
+        if (dist(point(p, s), q) < dist(point(p, t), q)) hi = t;
+        else lo = s;
+      }
+      best = Math.min(best, d, dist(point(p, (lo + hi) / 2), q));
     }
-    let lo = Math.max(0, (near - 1) / N), hi = Math.min(1, (near + 1) / N);
-    for (let i = 0; i < 80; i++) {
-      const s = hi - g * (hi - lo), t = lo + g * (hi - lo);
-      if (dist(point(p, s), q) < dist(point(p, t), q)) hi = t;
-      else lo = s;
-    }
-    best = Math.min(best, d, dist(point(p, (lo + hi) / 2), q));
   }
   return best;
 }

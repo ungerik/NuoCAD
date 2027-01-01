@@ -5945,7 +5945,7 @@ export class DesignOps implements CadOps {
   private solveRead(params: { sketch?: string }): Result<SketchSolved> {
     const sk = this.readSketch("sketch.solve", params);
     if (!sk.ok) return sk;
-    return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
+    return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length, sk.value.model));
   }
 
   /** What a body is made of and weighs: null for a surface body, 0 for one left out of the mass (upstream measure). */

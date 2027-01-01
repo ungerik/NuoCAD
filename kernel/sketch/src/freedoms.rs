@@ -13,7 +13,7 @@ use up::{Analysis, ConstraintKind, Hold};
 const NEARBY_STEP: f64 = 1e-4;
 
 pub fn determined(sketch: &Sketch) -> Result<Determined, Fault> {
-    let mut of = trace::stage("read", || SolidcraftSketch::of(sketch))?;
+    let mut of = trace::stage("read", || exact(sketch))?;
     let report = trace::stage("solve", || {
         trace::solve("the freedoms where it stands", || up::solve_with(&mut of.sketch, &Hold::default(), None, Analysis::Freedom, None))
     });
@@ -78,6 +78,17 @@ pub fn freedoms(sketch: &Sketch, known: Option<&Determined>) -> Result<SketchFre
     })
 }
 
+/// The sketch with the places named where its free-form curves touch: upstream's own measure of them is less exact than the
+/// solution, and what it reads off while it solves again from there can be off, or nothing. The places come after the sketch's own
+/// points and take no freedom away or add one.
+fn exact(sketch: &Sketch) -> Result<SolidcraftSketch<'_>, Fault> {
+    let mut of = SolidcraftSketch::of(sketch)?;
+    if let Some(named) = of.touching(true)? {
+        of.sketch = named;
+    }
+    Ok(of)
+}
+
 /// The sketch a short step along its freedoms, solved back onto its constraints.
 fn nearby(sketch: &Sketch) -> Option<Sketch> {
     let step = NEARBY_STEP * sketch.points.iter().flat_map(|p| p.pos).fold(1.0, |m: f64, x| m.max(x.abs()));
@@ -131,7 +142,7 @@ struct Pose<'a> {
 impl<'a> Pose<'a> {
     /// None where the sketch does not solve; a fault where it is more than the solver takes.
     fn of(sketch: &'a Sketch) -> Result<Option<Self>, Fault> {
-        let of = SolidcraftSketch::of(sketch)?;
+        let of = exact(sketch)?;
         Ok(degrees("the degrees of freedom", of.sketch.clone())?.map(|dof| Self { of, dof }))
     }
 

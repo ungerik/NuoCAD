@@ -17,6 +17,7 @@ export const sketchSolve = defineCommand({
     failing: array(text(), {}, "the constraints the solver names as conflicting"),
     reason: optional(string("why the last solve failed, where that is no conflict: its solution misses the constraints in `failing`, or the solver could not answer")),
     redundant: array(text(), {}, "constraints that hold but add nothing"),
+    inactive: array(text(), {}, "constraints that hold nothing now: a Smooth (curvature) whose curves no longer share an end"),
     solver: text(undefined, "the solver that produced the positions"),
     profiles: integer("closed regions the sketch has now"),
   }),

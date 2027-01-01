@@ -609,7 +609,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     if (type(id) !== "line") throw new RangeError(`${what} ${id} must be a line`);
   };
   const round = (id: string, what: string) => {
-    if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be a circle or an arc`);
+    if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be ${k.kind === "concentric" ? "a circle, an arc or an ellipse" : "a circle or an arc"}`);
   };
   const refused = splineRefusal(m, k) ?? ellipseRefusal(m, k) ?? smoothRefusal(m, k);
   if (refused) throw new RangeError(refused);
@@ -634,7 +634,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "circle_distance": round(k.a, "a"); round(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "arc_length": if (type(k.curve) !== "arc") throw new RangeError(`curve ${k.curve} must be an arc`); break;
     case "equal": if ((type(k.a) === "line") !== (type(k.b) === "line")) throw new RangeError("equal needs two lines or two circles/arcs"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
-    case "tangent": if (type(k.a) === "line" && type(k.b) === "line") throw new RangeError("tangent needs a circle or an arc"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
+    case "tangent": if (type(k.a) === "line" && type(k.b) === "line") throw new RangeError("tangent needs a curve that is not straight: two lines take Parallel or Collinear"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "coincident":
     case "horizontal_points":
     case "vertical_points":

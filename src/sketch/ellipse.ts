@@ -77,21 +77,14 @@ export function ellipseOfAxis(m: SketchModel, l: string): string | undefined {
   })?.id;
 }
 
-/** Why a constraint naming an ellipse's curve is refused, or null. A point on it, a
- *  line tangent to it and its minor radius (a radius dimension, as upstream) are held, and Equal holds two ellipses
- *  the same size, both half-axes (NuoCAD's own: upstream refuses it, and its Mirror leaves a copied ellipse's radius free);
- *  Concentric, a diameter, Equal to a circle or an arc and tangency to anything but a line are not ported. */
+/** Why a constraint naming an ellipse's curve is refused, or null. A point on it, a Tangent to any curve and its minor
+ *  radius (a radius dimension, as upstream) are held. Two are NuoCAD's own, which upstream refuses: Equal holds two ellipses
+ *  the same size, both half-axes, and Concentric holds its centre on another's. A diameter and Equal to a circle or an arc
+ *  have no meaning for it. */
 export function ellipseRefusal(m: SketchModel, k: ConstraintKind): string | null {
   const ellipse = (id: string) => m.curves.find((c) => c.id === id)?.type === "ellipse";
-  const type = (id: string) => m.curves.find((c) => c.id === id)?.type;
   switch (k.kind) {
-    case "tangent": {
-      if (!ellipse(k.a) && !ellipse(k.b)) return null;
-      const other = ellipse(k.a) ? k.b : k.a;
-      return type(other) === "line" ? null : `${ellipse(k.a) ? k.a : k.b} is an ellipse: it is held tangent to a line only`;
-    }
     case "equal": return ellipse(k.a) !== ellipse(k.b) ? `${ellipse(k.a) ? k.a : k.b} is an ellipse: Equal holds it to another ellipse only` : null;
-    case "concentric": return ellipse(k.a) || ellipse(k.b) ? `${ellipse(k.a) ? k.a : k.b} is an ellipse: Concentric is not ported for ellipses` : null;
     case "diameter": return ellipse(k.curve) ? `${k.curve} is an ellipse: dimension its minor radius (a radius dimension) instead` : null;
     default: return null;
   }

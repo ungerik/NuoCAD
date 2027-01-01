@@ -1,5 +1,5 @@
-// A line tangent to an ellipse: the solver measures the ellipse on a polyline of it, and NuoCAD's crate brings the solution
-// onto the ellipse itself (kernel/sketch/src/solve.rs touch_ellipses).
+// A line tangent to an ellipse: where the solver's solution misses the ellipse itself, NuoCAD's crate brings it there
+// (kernel/sketch/src/solve.rs touch).
 
 import { describe, expect, it } from "vitest";
 import { constraintError } from "../src/sketch/constraint-error.js";
