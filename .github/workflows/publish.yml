@@ -84,7 +84,7 @@ jobs:
           f=$(ls nuocad-*.tgz)
           if [ "$draft" = true ]; then
             for left in $assets; do
-              case $left in nuocad-*.tgz | NuoCAD-* | latest*.yml) gh release delete-asset "$tag" "$left" --yes ;; esac
+              case $left in nuocad-*.tgz | NuoCAD-mac-* | NuoCAD-win-* | NuoCAD-linux-* | latest-mac.yml | latest.yml | latest-linux.yml) gh release delete-asset "$tag" "$left" --yes ;; esac
             done
             gh release upload "$tag" "$f"
           elif printf '%s\n' "$assets" | grep -qxF "$f"; then

@@ -5,7 +5,7 @@
 #
 #   scripts/checked-already.sh <40-char commit sha>   prints passed=true or passed=false, and why on stderr
 #   scripts/checked-already.sh --note <commit>        prints what checks of that commit run on here: a hash of all its files,
-#                                                     and those of the WebAssembly files in kernel/build
+#                                                     and those of the WebAssembly files in kernel/build with their licences
 #
 # The checks leave such a note with their run once all of them passed, as the artifact `tested`. passed=true says that the
 # newest docs-check run of the pull request's last commit passed, and that its note is the one of this commit here, to the
@@ -25,7 +25,7 @@ note() { # the commit
   local tree f
   tree=$(git rev-parse -q --verify "$1^{tree}") || { echo "git has no commit $1" >&2; return 1; }
   echo "files $tree"
-  for f in kernel/build/module/nuocad-kernel.js kernel/build/module/nuocad-kernel.wasm kernel/build/sketch/nuocad-sketch.wasm; do
+  for f in kernel/build/module/{nuocad-kernel.js,nuocad-kernel.wasm,LICENCES.txt} kernel/build/sketch/{nuocad-sketch.wasm,LICENCES.txt}; do
     [ -s "$f" ] || { echo "$f is missing" >&2; return 1; }
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f"; else shasum -a 256 "$f"; fi || return 1
   done

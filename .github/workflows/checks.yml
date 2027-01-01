@@ -110,6 +110,8 @@ jobs:
     if: ${{ !inputs.kernel-published }}
     needs: [solver, kernel, vitest, rest]
     name: note what was tested
+    # Without the note the deployment runs the checks again, which is no fault of the pull request.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

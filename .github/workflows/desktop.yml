@@ -172,7 +172,7 @@ jobs:
             # wherever an upload breaks off.
             assets=$(gh release view "$tag" --json assets -q '.assets[].name')
             for old in $assets; do
-              case $old in latest*.yml) gh release delete-asset "$tag" "$old" --yes ;; esac
+              case $old in latest-mac.yml | latest.yml | latest-linux.yml) gh release delete-asset "$tag" "$old" --yes ;; esac
             done
             gh release upload "$tag" NuoCAD-* --clobber
             gh release upload "$tag" latest-mac.yml latest.yml latest-linux.yml --clobber

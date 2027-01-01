@@ -1421,11 +1421,12 @@ CA="$TMP/checked"; mkdir -p "$CA/repo/scripts/lib" "$CA/repo/kernel/build/module
 cp "$S/checked-already.sh" "$CA/repo/scripts/"; cp "$S/lib/errors.sh" "$CA/repo/scripts/lib/"
 cg() { git -C "$CA/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
 cg init -q && echo kernel/ > "$CA/repo/.gitignore" && cg add -A && cg commit -q -m main && echo change > "$CA/repo/a" && cg add -A && cg commit -q -m merged
-for f in module/nuocad-kernel.js module/nuocad-kernel.wasm sketch/nuocad-sketch.wasm; do echo "$f" > "$CA/repo/kernel/build/$f"; done
+for f in module/nuocad-kernel.js module/nuocad-kernel.wasm module/LICENCES.txt sketch/nuocad-sketch.wasm sketch/LICENCES.txt; do echo "$f" > "$CA/repo/kernel/build/$f"; done
 CA_SHA=$(cg rev-parse HEAD)
 "$CA/repo/scripts/checked-already.sh" --note HEAD > "$CA/same.txt"
 "$CA/repo/scripts/checked-already.sh" --note HEAD^ > "$CA/files.txt"
 sed 's/^[0-9a-f]*\(  .*kernel\.wasm\)$/0000\1/' "$CA/same.txt" > "$CA/kernel.txt"
+sed 's/^[0-9a-f]*\(  .*sketch.LICENCES\.txt\)$/0000\1/' "$CA/same.txt" > "$CA/licences.txt"
 # GitHub's answers: a merged pull request #7, the newest run of whose last commit passed and left the note $CA_NOTE.
 cat > "$CA/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -1450,6 +1451,7 @@ expect "checked-already: ... its newest run failed, and an older one passed" 0 "
 expect "checked-already: ... the run left no note" 0 "what the run tested can't be read" -- refused CA_NOTE=none
 expect "checked-already: ... it tested other files, for another branch or before main moved" 0 "^< files" -- refused CA_NOTE=files
 expect "checked-already: ... it ran on another build of the kernel module" 0 "^< 0000 .*nuocad-kernel.wasm" -- refused CA_NOTE=kernel
+expect "checked-already: ... it had other licence texts of the sketch solver" 0 "^< 0000 .*sketch/LICENCES.txt" -- refused CA_NOTE=licences
 rm "$CA/repo/kernel/build/module/nuocad-kernel.wasm"
 expect "checked-already: ... there is no kernel module here" 0 "nuocad-kernel.wasm is missing" -- refused
 expect "checked-already: a note without it exits 3" 3 "nuocad-kernel.wasm is missing" -- "$CA/repo/scripts/checked-already.sh" --note HEAD

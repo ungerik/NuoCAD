@@ -50,8 +50,10 @@ jobs:
       actions: write
     uses: ./.github/workflows/desktop.yml
 
+  # The conditions name the results: checks.yml skips a job of its own here, and a skipped job before one skips that too
+  # where nothing else is said.
   publish:
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.checks.result == 'success' && needs.package.result == 'success' }}
     needs: [checks, package]
     permissions:
       contents: write
@@ -60,6 +62,7 @@ jobs:
       tag: ${{ github.ref_name }}
 
   desktop:
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     needs: publish
     permissions:
       actions: write
