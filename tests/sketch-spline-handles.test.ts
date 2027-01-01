@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DesignOps, type OpResult } from "../src/ops/cadops.js";
 import { converted, documentOf } from "./solidcraft-support.js";
 import { fitBeziers, handleBeziers, naturalHandles, periodicBeziers, splinePolyline } from "../src/sketch/curves.js";
+import { isNatural } from "../src/sketch/splineHandles.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
@@ -110,6 +111,12 @@ describe(ID, () => {
     expectClose(offset(), was, 1e-6);
     expectClose(at(ops, "s1.h3"), others, 1e-9);
     replays(ops);
+  });
+
+  it("takes a handle set far from the sketch's origin for set", () => {
+    const far = WAVE.map(([x, y]): Vec2 => [x + 800_000, y]), h = naturalHandles(far, false);
+    expect(isNatural(far, h, false)).toBe(true);
+    for (const by of [0.5, 1e-3]) expect(isNatural(far, h.map((q, i): Vec2 => (i === 1 ? [q[0], q[1] + by] : q)), false)).toBe(false);
   });
 
   it("holds a direction by a constraint on the handle's line, and the solver sees the same curve", () => {

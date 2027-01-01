@@ -74,7 +74,9 @@ describe("sameThrough", () => {
     expect(same({ ...flipped(zigzag(-1, 1, -1, 1)), through: [] }, level(0), one)).toBe(2);
     // Moved as well, and nothing to know its direction by: two of four would do, so that it can't be told is said.
     const two = { ...record(zigzag(-1, 1, -3), level(0), 0), through: [] };
-    expect(() => same({ ...flipped(zigzag(1, -1, 4)), through: [] }, level(0), two)).toThrow(/other way/);
+    expect(() => same({ ...flipped(zigzag(1, -2, 4)), through: [] }, level(0), two)).toThrow(/other way/);
+    // Unless the chosen one is where it was, and goes the same way through.
+    expect(same({ ...flipped(zigzag(1, -1, 4)), through: [] }, level(0), two)).toBe(1);
   });
 
   it("keeps the middle one of a curve drawn the other way or mirrored, and moved, as it is the middle one in both", () => {
@@ -89,6 +91,21 @@ describe("sameThrough", () => {
     // One more crossing at its start, and the chosen one is where it was.
     const more: Course = open([straight([-10, 0, 1], [0, 0, -1]), ...zigzag(-1, 1, -1, 1).pieces]);
     expect(same(more)).toBe(2);
+  });
+
+  it("takes no neighbour for the chosen one where one crossing went and another came", () => {
+    // Crossings at 5, 12.5, 27.5, 35; then the first goes and one comes at the end.
+    const w = (index: number) => record(zigzag(-1, 1, -3, 1, -1), level(0), index), next = zigzag(1, 1, -3, 1, -1, 1), moved = zigzag(1, 1, -3, 2, -1, 1);
+    expect(xs(throughPlane(next, level(0)))).toEqual([12.5, 27.5, 35, 45]);
+    expect([1, 2, 3].map((i) => same(next, level(0), { ...w(i), through: [] }))).toEqual([0, 1, 2]);
+    // The one that went is no other, though there are four again.
+    expect(() => same(next, level(0), { ...w(0), through: [] })).toThrow(/not where it was.*`crossing` or `near`/);
+    // The chosen one moved, and the one that stayed says how the numbers go.
+    expect(xs(throughPlane(moved, level(0)))).toEqual([12.5, 26, 36.666667, 45]);
+    expect(same(moved, level(0), { ...w(2), through: [] })).toBe(1);
+    // All moved as one by the distance between two of them: each keeps its number.
+    const on: Course = { ...zigzag(-1, 1, -3, 1, -1), pieces: zigzag(-1, 1, -3, 1, -1).pieces.map((p) => ({ points: p.points.map((q): Vec3 => [q[0] + 7.5, q[1], q[2]]) })) };
+    expect(same(on, level(0), w(1))).toBe(1);
   });
 
   it("knows the side of a closed curve whose start passes a crossing", () => {

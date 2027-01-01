@@ -45,6 +45,19 @@ interface Place { readonly index: number; readonly kind: "face" | "edge" | "corn
 const TOL = SAME_PLACE;
 const apart = (a: readonly number[], b: readonly number[]) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]!) ** 2, 0));
 
+/** How near to an old place something else has come to have taken it, as a part of how far what was named there has gone. */
+const TOOK = 0.1;
+
+/** What stands at the old place `at` of something that went `gone` from there: what is exactly there, or else what came much
+ *  nearer to it than that and was not there before. */
+function successor(at: readonly number[], gone: number, now: readonly { readonly key: string; readonly at: readonly number[] }[], before: (key: string) => readonly number[] | undefined): string | undefined {
+  const near = now.map((x) => ({ key: x.key, d: apart(x.at, at) })).filter((x) => x.d <= Math.max(TOL, TOOK * gone)).sort((a, b) => a.d - b.d);
+  return near.find((x) => {
+    const was = before(x.key);
+    return x.d <= TOL || was === undefined || apart(was, at) > 2 * TOOK * gone;
+  })?.key;
+}
+
 /** What a step built, by name: its faces, edges and corners with where they are. */
 function placesOf(state: ReplayState): (step: string) => readonly Place[] {
   const steps = new Map(state.steps.map((s) => [s.stepId, s])), held = new Map<string, readonly Place[]>();
@@ -162,15 +175,15 @@ export function rebindingOf(before: Side, after: Side, sketch: string, told: Rea
       if (!b || b.kind !== a.kind) add(s.stepId, text, { change: "lost", was: [...a.at] });
       else if (apart(a.at, b.at) <= TOL) add(s.stepId, text, null);
       else {
-        const there = is(ref.step).find((x) => x.kind === a.kind && x.role !== b.role && apart(x.at, a.at) <= TOL);
+        const there = successor(a.at, apart(a.at, b.at), is(ref.step).flatMap((x) => (x.kind === a.kind && x.role !== b.role && x.index !== b.index ? [{ key: x.role, at: x.at }] : [])), (role) => was(ref.step).find((x) => x.kind === a.kind && x.role === role)?.at);
         const asked = there !== undefined && curvesInRole(ref, sketch, before, ids).some((id) => told.has(id));
-        add(s.stepId, text, { change: there && !asked ? "rebound" : "moved", was: [...a.at], is: [...b.at], moved_mm: apart(a.at, b.at), ...(there && !asked ? { instead: there.role } : {}) });
+        add(s.stepId, text, { change: there && !asked ? "rebound" : "moved", was: [...a.at], is: [...b.at], moved_mm: apart(a.at, b.at), ...(there && !asked ? { instead: there } : {}) });
       }
     }
     for (const id of sketchNames(s.params, sketch, ids)) {
       const a = inSketch(old.model, wasAt, id)!, b = inSketch(next?.model, isAt, id);
       if (!b) { add(s.stepId, `${a.kind} ${id}`, { change: "lost", was: [...a.at] }); continue; }
-      const gone = apart(a.at, b.at), other = gone > TOL ? [...(a.kind === "point" ? isAt.keys() : (next?.model.curves ?? []).map((c) => c.id))].find((x) => x !== id && apart(inSketch(next!.model, isAt, x)!.at, a.at) <= TOL) : undefined;
+      const gone = apart(a.at, b.at), other = gone > TOL ? successor(a.at, gone, [...(a.kind === "point" ? isAt.keys() : (next?.model.curves ?? []).map((c) => c.id))].flatMap((x) => (x !== id ? [{ key: x, at: inSketch(next!.model, isAt, x)!.at }] : [])), (x) => inSketch(old.model, wasAt, x)?.at) : undefined;
       const rebound = !told.has(id) && (b.kind !== a.kind || other !== undefined);
       add(s.stepId, `${a.kind} ${id}`, gone <= TOL && !rebound ? null : { change: rebound ? "rebound" : "moved", was: [...a.at], is: [...b.at], moved_mm: gone, ...(rebound ? { instead: b.kind !== a.kind ? `${id} is a ${b.kind} now` : other! } : {}) });
     }

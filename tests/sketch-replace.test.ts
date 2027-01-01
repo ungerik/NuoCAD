@@ -109,6 +109,17 @@ describe(ID, () => {
     expect((ops as any).folded.steps.at(-2).params.breaking ?? (ops as any).folded.steps.at(-1).params.breaking).toBeUndefined();
   });
 
+  it("tells it also where the other thing stands a little beside the old place", () => {
+    const { ops, right } = plate();
+    const order = model(ops, "Plan").curves.map((c) => c.id), at = order.indexOf(right);
+    const corners: V2[] = [[0.02, 0], [20.02, 0], [20.02, 10], [0.02, 10]], left = 3;
+    draw(ops, "Turned", corners.map((_, i) => corners[(i + left - at + 8) % 4]!));
+    expect(lineOf(ops, "Turned", [0.02, 0], [0.02, 10])).toBe(right);
+    const e = no(ops, { sketch: "Plan", from: "Turned", match: "id" });
+    expect(e.what).toContain(`Pin would get something else for face side:${right}`);
+    expect(e.context["references"].changed[0]).toMatchObject({ feature: "Pin", change: "rebound", instead: expect.stringMatching(/^side:/) });
+  });
+
   it("what the call maps is no rebinding", () => {
     const { ops, right } = plate();
     draw(ops, "Same", [[0, 0], [20, 0], [20, 10], [0, 10]]);

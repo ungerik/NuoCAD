@@ -56,6 +56,20 @@ describe(ID, () => {
     expect(refused(ops.execute(ID, { body: { step } }, meta(ops, "again")), "BadParams").what).toMatch(/has these curves of Pin already/);
   });
 
+  it("counts the curves the sketch had of the section already when it measures again", () => {
+    const ops = new DesignOps(kernel, solver), step = run(ops, "solid.box", { center: [0, 0, 5], length: 10, width: 10, height: 10, name: "Cube" }).feature!;
+    run(ops, "solid.hole", { position: [0, 0, 10], direction: [0, 0, -1], diameter: 2 });
+    cut(ops, level(5));
+    const own = run(ops, "sketch.circle.center", { center: [0, 0], radius: 1 }).created!.curves[0]!;
+    const r = run(ops, ID, { body: { step } });
+    expect(r["left_out"]).toMatchObject({ drawn_already: 1 });
+    expect(off(ops)).toMatchObject({ status: "within", gone: [], curves: expect.arrayContaining([own]) });
+    expect(off(ops)["deviation_mm"]).toBeLessThan(1e-5);
+    expect(read(reopened(ops), "sketch.section_deviation", { sketch: "Cut" })["fits"][0]).toEqual(off(ops));
+    run(ops, "sketch.delete", { entities: [own] });
+    expect(off(ops)).toMatchObject({ status: "off", gone: [own] });
+  });
+
   it("joins an outline's lines and arcs in shared points, and takes dimensions", () => {
     const ops = new DesignOps(kernel, solver), { extrude } = box(ops, { p1: [30, 20], distance: 15 });
     const edges = (read(ops, "model.edges", { body: "Box" })["edges"] as P[]).filter((e) => Math.abs(e["mid"][2] - 7.5) < 1e-6);

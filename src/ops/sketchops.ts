@@ -431,6 +431,8 @@ export interface SectionRecord {
   readonly tolerance: number;
   /** In mm, to a nanometre. */
   readonly deviation: number;
+  /** The curves the sketch had already of it, which were left as they are: they trace the section with the step's own. */
+  readonly twins?: readonly string[];
 }
 
 /** One sketch axis line a step used (SketchDecision.axisLines): its link, its line and the line's two points. */
@@ -1546,7 +1548,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
           left_out: { small: fit.small, drawn_already: fit.present },
         };
       };
-      return { created: created(), strict: false, reply, section: { body: name, mesh, tolerance, deviation: Math.round(worst.mm * 1e6) / 1e6 } };
+      return { created: created(), strict: false, reply, section: { body: name, mesh, tolerance, deviation: Math.round(worst.mm * 1e6) / 1e6, ...(fit.twins.length ? { twins: fit.twins } : {}) } };
     }
     case "sketch.constraint.on_plane": {
       const on = heldPlane(p, read);

@@ -212,6 +212,7 @@ const naturalOr = (fit: readonly Vec2[], periodic: boolean): Vec2[] | null => { 
 
 /** Whether handles at `at` leave the spline through `fit` as it is without them (upstream natural_handle_splines). */
 export function isNatural(fit: readonly Vec2[], at: readonly Vec2[], periodic: boolean): boolean {
-  const n = naturalOr(fit, periodic);
-  return n !== null && n.length === at.length && n.every((h, i) => apart(h, at[i]!) <= NATURAL * (1 + len(h[0], h[1])));
+  // Measured by how large the curve is, not by how far from the sketch's origin it was drawn (upstream takes the latter).
+  const n = naturalOr(fit, periodic), size = Math.max(...fit.map((p) => apart(p, fit[0]!)));
+  return n !== null && n.length === at.length && n.every((h, i) => apart(h, at[i]!) <= NATURAL * (1 + size) + 1e-14 * len(h[0], h[1]));
 }

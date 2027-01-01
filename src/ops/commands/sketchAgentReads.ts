@@ -100,7 +100,7 @@ export const sketchSectionDeviation = defineCommand({
       deviation_mm: optional(length("how far the section and the curves are apart now, at most, as the fit itself measures it")),
       at: optional(point2("where that is in the sketch, in mm")),
       facets_mm: optional(length("of a mesh: the same with its flat facets")),
-      curves: ids("its curves that are still there"),
+      curves: ids("its curves that are still there, with those the sketch had of the section already"),
       gone: ids("its curves that are not, as an edit cut or deleted them: what replaced them is not measured"),
       reason: optional(string("why there is nothing to measure")),
     }), {}, "the fits of the sketch, in order"),
@@ -114,7 +114,7 @@ export const sketchSectionDeviation = defineCommand({
     const fits = steps.flatMap((s): { step: string; body: string; tolerance: number; deviation_then: number; status: "within" | "off" | "missed" | "lost"; deviation_mm?: number; at?: Vec2; facets_mm?: number; curves: string[]; gone: string[]; reason?: string }[] => {
       const d = sketchDecision(s), was = d?.section;
       if (!d || !was) return [];
-      const made = d.curves.map((c) => c.id), held = m.curves.filter((c) => made.includes(c.id)), curves = held.map((c) => c.id);
+      const made = [...d.curves.map((c) => c.id), ...(was.twins ?? [])], held = m.curves.filter((c) => made.includes(c.id)), curves = held.map((c) => c.id);
       const row = { step: s.stepId, body: was.body, tolerance: was.tolerance, deviation_then: was.deviation, curves, gone: made.filter((c) => !curves.includes(c)) };
       const nothing = (status: "lost" | "missed", reason: string) => [{ ...row, status, reason }];
       const source = state.sectioned.get(s.stepId);

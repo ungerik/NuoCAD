@@ -201,7 +201,8 @@ const numbered = (all: readonly Through[]): string => all.slice(0, 8).map((x, i)
 /**
  * Which of the crossings `now` is the one that was chosen: the same in number along the curve, also when the curve runs the
  * other way or a closed one starts elsewhere; with more or fewer of them than there were, only one that is still where it
- * was. Throws where none can be told to be it, naming what there is to choose from.
+ * was. As many as before can be others too, one lost at one end and one come at the other: unless all moved together, the
+ * ones that stayed say how the numbers go. Throws where none can be told to be it, naming what there is to choose from.
  */
 export function sameThrough(was: ThroughRecord, c: Course, now: readonly Through[]): number {
   const n = now.length, choose = "choose again with `crossing` or `near`";
@@ -216,6 +217,18 @@ export function sameThrough(was: ThroughRecord, c: Course, now: readonly Through
     throw new RangeError(`the curve crosses this sketch's plane ${n === 1 ? "once" : `${n} times`} now and did ${r.all.length === 1 ? "once" : `${r.all.length} times`} when the crossing was chosen, and none is where that was: ${choose} (${numbered(now)})`);
   }
   if (n === 1 || placed(r)) return r.index;
+  const by: Vec2 = [now[0]!.at[0] - r.all[0]!.at[0], now[0]!.at[1] - r.all[0]!.at[1]];
+  if (!r.all.every((x, i) => apart([x.at[0] + by[0], x.at[1] + by[1]], now[i]!.at) <= SAME_PLACE)) {
+    const chosen = there.filter((i) => now[i]!.way === r.all[r.index]!.way);
+    if (chosen.length === 1) return chosen[0]!;
+    const shifts = new Set(r.all.flatMap((x, i) => {
+      const stays = now.flatMap((y, j) => (y.way === x.way && apart(x.at, y.at) <= SAME_PLACE ? [j] : []));
+      return stays.length === 1 ? [c.closed ? (stays[0]! - i + n) % n : stays[0]! - i] : [];
+    }));
+    const [shift] = shifts, to = r.index + (shift ?? 0), at = c.closed ? to % n : to;
+    if (shifts.size > 1 || (shift && now[at]?.way !== r.all[r.index]!.way)) throw new RangeError(`the crossing that was chosen is not where it was, and others of the curve's crossings of this sketch's plane came or went: ${choose} (${numbered(now)})`);
+    if (shift) return at;
+  }
   if (!c.closed) {
     if (now[r.index]!.way === r.all[r.index]!.way) return r.index;
     // Drawn the other way and moved, or mirrored: nothing tells which, but the middle one is the same either way.

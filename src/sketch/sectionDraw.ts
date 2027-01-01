@@ -27,6 +27,8 @@ export interface SectionFit {
   /** Contours left out: too small for the tolerance, and those the sketch has already. */
   readonly small: number;
   readonly present: number;
+  /** The sketch's curves that those contours are. */
+  readonly twins: readonly string[];
 }
 
 /** A curve of a sketch as a piece of a section. */
@@ -55,10 +57,10 @@ export function measureSection(contours: readonly SectionContour[], curves: read
 
 const same = (a: Vec2, b: Vec2) => len(a[0] - b[0], a[1] - b[1]) <= TWIN;
 
-/** Whether the sketch has a curve that is `f` already. */
-function drawnAlready(m: SketchModel, f: FittedCurve): boolean {
+/** The curve of the sketch that is `f` already. */
+function drawnAlready(m: SketchModel, f: FittedCurve): SketchCurve | undefined {
   const at = (id: string) => pointById(m, id).pos;
-  return m.curves.some((c) => {
+  return m.curves.find((c) => {
     if (c.type !== f.kind) return false;
     switch (f.kind) {
       case "line": return c.type === "line" && ((same(at(c.start), f.a) && same(at(c.end), f.b)) || (same(at(c.start), f.b) && same(at(c.end), f.a)));
@@ -125,6 +127,7 @@ export function drawSection(m: SketchModel, all: readonly SectionContour[], { to
   if (count > MAX_FITTED_CURVES) throw new RangeError(`the section takes ${count} curves at this tolerance, more than the ${MAX_FITTED_CURVES} one call draws: give a larger \`tolerance\`, or \`near\` for the contours you need`);
   const fresh = fitted.filter((x) => !x.f.curves.every((c) => drawnAlready(m, c)));
   if (!fresh.length) throw new RangeError(`the sketch has these curves of ${what} already`);
+  const twins = [...new Set(fitted.filter((x) => !fresh.includes(x)).flatMap((x) => x.f.curves.map((c) => drawnAlready(m, c)!.id)))];
   const joints = new Map<string, string>(), drawn = fresh.map((x) => ({ ...x, at: m.curves.length, count: (draw(m, x.f, joints), x.f.curves.length) }));
   const made = m.curves.slice(after);
   if (construction) for (const c of made) curveById(m, c.id).construction = true;
@@ -134,7 +137,7 @@ export function drawSection(m: SketchModel, all: readonly SectionContour[], { to
     const own = measured ?? joinedBy(f.curves, m.curves.slice(at, at + count).map((c) => sketchPiece(m, c)));
     return { curves: count, closed: f.contour.closed, length, exact: f.exact, measured: own };
   });
-  return { rows, after, small, present: fitted.length - fresh.length };
+  return { rows, after, small, present: fitted.length - fresh.length, twins };
 }
 
 /** How far the ends of curves went as they were joined. */
