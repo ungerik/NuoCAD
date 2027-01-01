@@ -99,6 +99,27 @@ describe("a call with a time limit", () => {
     expect(rt.handle(read)).toMatchObject({ kind: "read", ok: true });
   });
 
+  it("keeps no design that went without what was stopped, as a comparison would", async () => {
+    const rt = await runtime(), { feature } = landed(rt, execute("solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "B" }));
+    landed(rt, execute("sketch.create", { plane: "XY" }));
+    landed(rt, execute("sketch.project", { refs: [{ body: { step: feature } }] }));
+    landed(rt, execute("sketch.finish", {}));
+    const compare = { kind: "read", id: "inspect.compare_designs", params: { a: { revision: 3 } } } as const;
+    const fresh = () => (rt.ops.rebuild(), rt);
+    const wanted = JSON.stringify(fresh().handle(compare));
+    expect(wanted).toContain('"ok":true');
+    let stops = 0;
+    for (let limit = 1; ; limit++, stops++) {
+      fresh();
+      steppedClock();
+      const r = rt.handle({ ...compare, limitMs: limit });
+      vi.restoreAllMocks();
+      expect(JSON.stringify(rt.handle(compare)), `after a limit of ${limit}`).toBe(wanted);
+      if (r.kind === "read" && r.ok) break;
+    }
+    expect(stops).toBeGreaterThan(3);
+  });
+
   it("stops inside a long request of the kernel", async () => {
     const kernel = await initKernel(), rt = new CadRuntime(kernel, solver);
     landed(rt, execute("solid.box", { corner: [0, 0, 0], length: 200, width: 200, height: 5, name: "Sheet" }));

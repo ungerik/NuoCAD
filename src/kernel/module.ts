@@ -193,7 +193,7 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports, Lim
       }
       if (!op.first) op.refused?.(request, check);
     } catch (e) {
-      if (e instanceof KernelFailure && e.failure) return { ok: false, failure: e.failure };
+      if (e instanceof KernelFailure) return { ok: false, failure: e.failure ?? this.session.refusal(e.operation, e.detail, e.inputSummary) };
       throw e;
     }
     const r = this.told(sent as unknown as Request, budget, name, input);

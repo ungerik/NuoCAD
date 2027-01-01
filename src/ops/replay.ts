@@ -932,7 +932,11 @@ export class Replayer {
       if (!moved || pass > resolved.size) {
         // Requirements are evaluated against the end of the path, after every step (requirements.ts).
         const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
-        return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
+        const requirements = keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [];
+        // No design that went without what a time limit stopped gets out, as whoever asked may keep it.
+        const limits = limitsOf(this.kernel);
+        if (limits?.stopped) limits.stopWhenOver();
+        return { ...state, requirements };
       }
       seeds = resolved;
     }
@@ -5169,6 +5173,7 @@ export class Replayer {
     try {
       edit = apply(p, decided);
     } catch (e) {
+      unlessStopped(e);
       return failed(describe(e), e instanceof NotPorted ? "not_ported" : undefined);
     }
     // The cuts this step made are its own: a feature follows the pieces of a cut that ran after it (followSplits).
@@ -5857,6 +5862,7 @@ export class Replayer {
       try {
         geom.push(readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
+        unlessStopped(e);
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
         const without: StepResult =
