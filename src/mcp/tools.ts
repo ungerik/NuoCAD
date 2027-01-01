@@ -289,12 +289,12 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       const has = await ctx.request({ kind: "asset", name: held });
       if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null } };
     }
-    const r = await ctx.request({ kind: "asset.add", bytes });
-    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : design ? "a design file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
+    const r = await ctx.request({ kind: "asset.add", bytes }), tool = nameOf(stl || stepInput ? "read" : "execute");
+    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(tool, pointer, step ? "a STEP file the runtime takes" : design ? "a design file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
     if (step && r.asset.format !== "step") {
       await dropAssets(ctx, [r.asset.asset]);
-      return { ok: false, error: badParams(nameOf("execute"), pointer, "a STEP file (ISO 10303-21 text)", file) };
+      return { ok: false, error: badParams(tool, pointer, "a STEP file (ISO 10303-21 text)", file) };
     }
     if (design && r.asset.format !== "nuocad") {
       await dropAssets(ctx, [r.asset.asset]);
@@ -477,7 +477,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const withAsset = await withImageAsset(ctx, args["id"], params.value, STEP_INPUT_COMMANDS.has(args["id"] as string) ? "/params/path" : pointer);
         if (!withAsset.ok) return refusal(withAsset.error);
         const withDesigns = await withDesignFiles(ctx, args["id"], withAsset.value.params);
-        if (!withDesigns.ok) return refusal(withDesigns.error);
+        if (!withDesigns.ok) {
+          if (withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });
+          return refusal(withDesigns.error);
+        }
         try {
           const r = await ctx.read(args["id"] as string, withDesigns.value.params, limit.value.limitMs);
           // The host says what it finds of each linked file (step A3a), as upstream's component.links does.

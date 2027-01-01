@@ -247,6 +247,12 @@ describe("the two through the MCP server", () => {
     const log = await runtime.handle({ kind: "log" });
     expect(Object.keys((log as unknown as { assets?: object }).assets ?? {})).toEqual([]);
     expect(await call("read", { id: "file.verify_export", params: { path: "none.step" } })).toMatchObject({ error: { context: { pointer: "/params/path" } } });
-    expect(await call("read", { id: "file.verify_export", params: { path: "block.step", design: "none.nuocad" } })).toMatchObject({ error: { context: { pointer: "/params/design" } } });
+    // Value: protects=a STEP file read for a check is let go when the design beside it is refused; seam=the read tool.
+    const drops: string[] = [], request = ctx.request.bind(ctx);
+    const watched = Object.assign(Object.create(ctx) as typeof ctx, { request: (r: Parameters<typeof request>[0]) => (r.kind === "asset.drop" && drops.push(r.name), request(r)) });
+    expect((await callTool(tools, "read", { id: "file.verify_export", params: { path: "block.step", design: "none.nuocad" } }, watched)).structured).toMatchObject({ error: { context: { pointer: "/params/design" } } });
+    expect(drops).toEqual([expect.stringMatching(/\.step$/)]);
+    fs.writeFileSync(path.join(dir, "no.step"), fs.readFileSync(path.join(dir, "block.nuocad")));
+    expect((await call("read", { id: "file.verify_export", params: { path: "no.step" } }))["error"]).toMatchObject({ what: expect.stringMatching(/^read: /), context: { pointer: "/params/path" } });
   });
 });

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
+import { newProject, writeProject } from "../src/project/container.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type Reply = OpResult & Record<string, any>;
@@ -104,6 +105,24 @@ describe("timeline.reorder_many", () => {
     expect(r.broken.map((b: any) => b.feature)).toContain(base);
     must(ops.undo(meta(ops, "back")));
     expectClose(volume(ops, "Box")!, 24000 - HOLE - ROUND);
+  });
+
+  // Value: protects=an import's own step stands after the steps it made, so a feature moved before the import goes before
+  // those too; fails_when=the move goes before the import's own step alone; seam=moveOf.
+  it("moves a feature before all of a linked design", () => {
+    const part = new DesignOps(kernel, solver);
+    run(part, "solid.box", { length: 5, width: 5, height: 5, name: "Part" });
+    const ops = new DesignOps(kernel, solver);
+    const { asset } = must(ops.addAsset(writeProject(newProject(serializeLog(part.entries(), "2027-01-01T00:00:00.000Z")))));
+    const first = run(ops, "solid.box", { length: 20, width: 10, height: 5, name: "First" }).feature!;
+    const link = run(ops, "component.insert_design", { path: asset }).feature!;
+    const last = run(ops, "solid.box", { corner: [50, 0, 0], length: 1, width: 1, height: 1, name: "Last" }).feature!;
+    const made = ops.foldedSteps().filter((s) => s.owner === link).map((s) => s.stepId);
+    expect(made.length).toBeGreaterThan(0);
+    // Right before the link already.
+    expect(run(ops, "timeline.reorder_many", { features: [first], before: link })).toMatchObject({ reordered: false });
+    expect(run(ops, "timeline.reorder_many", { features: [last], before: link })).toMatchObject({ reordered: true, position: 1 });
+    expect(ops.foldedSteps().map((s) => s.stepId)).toEqual([first, last, ...made, link]);
   });
 
   it("takes exactly one place, and not one beside a feature it moves", () => {

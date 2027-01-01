@@ -21,7 +21,9 @@ function bendAt(p: SpacePiece, t: number): Vec3 {
   if (p.kind === "line") return [0, 0, 0];
   if (p.kind === "arc") return scale(sub(p.center, piecePoint(p, t)), 1 / (p.radius * p.radius));
   const { first, second } = bezierJet(p.points, p.weights, t), speed = len3(first);
-  const square = sub(second, scale(first, speed > 0 ? (second[0] * first[0] + second[1] * first[1] + second[2] * first[2]) / (speed * speed) : 0));
+  // Where two control points lie on each other the curve has no speed, and so no bend to tell, as in tightestOn.
+  if (!(speed > 0)) return [0, 0, 0];
+  const square = sub(second, scale(first, dot(second, first) / (speed * speed)));
   return scale(square, 1 / (speed * speed));
 }
 

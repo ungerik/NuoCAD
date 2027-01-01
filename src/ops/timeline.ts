@@ -152,12 +152,13 @@ export const andList = (names: readonly string[]): string => (names.length < 2 ?
 
 /** The steps to move and the one they go before (null: the end), for moving `ids` to the slot `place`: a place in the
  *  timeline, or a feature they go before or after. The steps in between two features that are none (a parameter, a
- *  component) stay before the later one. */
+ *  component) stay before the later one, and go before all its steps: an import's own step stands after those it made. */
 export function moveOf(features: readonly Feature[], folded: Folded, ids: ReadonlySet<string>, place: { position: number } | { after: string } | { before: string }): { steps: string[]; before: string | null; position: number } {
   const slot = "position" in place ? Math.min(place.position, features.length) : features.findIndex((f) => f.id === ("after" in place ? place.after : place.before)) + ("after" in place ? 1 : 0);
   const steps = new Set([...ids].flatMap((id) => [...groupOf(folded, id)]));
   const next = features.slice(slot).find((f) => !ids.has(f.id));
-  return { steps: folded.steps.filter((s) => steps.has(s.stepId)).map((s) => s.stepId), before: next?.id ?? null, position: slot };
+  const group = next && groupOf(folded, next.id);
+  return { steps: folded.steps.filter((s) => steps.has(s.stepId)).map((s) => s.stepId), before: group ? folded.steps.find((s) => group.has(s.stepId))!.stepId : null, position: slot };
 }
 
 /** Whether the move changes the order at all. */
