@@ -16,6 +16,9 @@ import { annotationProblem, annotationRow, scaledTolerance, type Annotation, typ
 import { BLEND_ORDERS, blendControls, type Continuity } from "../sketch/blend.js";
 import { CURVE_MODES, drawConstructionLine, SECOND_CURVE_MODES, type LineMode } from "../sketch/constructionLine.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
+import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups } from "../sketch/groups.js";
+import { conicWeights, divideCurves, transformEntities } from "../sketch/reshape.js";
+import { equationOf, fitEquation, sampleEquation } from "./equation.js";
 import { detachPoint, mergeLines, unlinkCurveGroup } from "../sketch/rejoin.js";
 import { FIT_TOLERANCE, fitWithinTolerance } from "../sketch/toleranceFit.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
@@ -248,6 +251,12 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.blend_curve": ["a", "b", "continuity", "construction", "sketch"],
   "sketch.construction_line": ["mode", "at", "through", "curve", "curve2", "angle", "offset", "near", "solution", "alternate", "length", "construction", "sketch"],
   "sketch.dimension_tolerance": ["dimension", "tolerance", "role", "count", "sketch"],
+  "sketch.conic": ["start", "end", "apex", "rho", "construction", "sketch"],
+  "sketch.equation_curve": ["x", "y", "z", "explicit", "coordinates", "start", "end", "tolerance", "construction", "variable_unit", "sketch"],
+  "sketch.point.divide": ["curve", "curves", "segments", "sketch"],
+  "sketch.group.make": ["curves", "scale", "origin", "name", "show_constraints", "sketch"],
+  "sketch.group.ungroup": ["group", "sketch"],
+  "sketch.transform": ["entities", "factor", "scale_x", "scale_y", "angle", "center", "translate", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
   "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "construction", "sketch"],
@@ -403,7 +412,7 @@ export function mints(command: SketchStepCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.transform"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -540,6 +549,7 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   for (const c of (wireCons ?? []) as WireConstraint[]) placeWireConstraint(m, c, (id) => idTaken(m, id));
   // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
   if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
+  if (command === "sketch.equation_curve") followEquation(m, p, d);
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
   if (command === "sketch.constraint.polygon" && d.curves[0]) followCorners(m, d.curves[0].id, d.constraints);
   if (d.links?.length) {
@@ -616,6 +626,20 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
     ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
   };
+}
+
+/** An equation curve's recorded points put where its formulas place them with the parameters as they are, as many as the
+ *  step made (upstream apply_equation_values): an amend of the step fits them anew. */
+function followEquation(m: SketchModel, p: Record<string, unknown>, d: SketchDecision): void {
+  const eq = equationOf(p), wire = d.wires?.[0], spline = d.curves[0];
+  if (wire && eq.z !== undefined) {
+    const at = sampleEquation(eq, wire.fit.length).points;
+    removeWires(m, new Set([wire.id]));
+    placeWire(m, { ...wire, fit: at }, (id) => idTaken(m, id));
+  } else if (spline?.type === "spline" && eq.z === undefined) {
+    const at = sampleEquation(eq, spline.points.length, spline.periodic).points;
+    spline.points.forEach((q, i) => (pointById(m, q).pos = [at[i]![0], at[i]![1]]));
+  } else throw new RangeError("the step records another kind of curve than its formulas make");
 }
 
 /** A recorded Coincident merge, checked against the Coincident it merges (a log written by hand may carry anything). */
@@ -957,7 +981,15 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read, owner, plane);
+  // A group keeps its shape: what changes one member alone, or drives wholly inside it, is refused (sketch/groups.ts).
+  const guard = groupGuard(m);
+  let edit = applyEdit(command, p, m, solve, read, owner, plane);
+  if (guard) {
+    const held = m.constraints.length;
+    guard(m, command === "sketch.delete" || command === "sketch.remove_link");
+    pruneGroups(m);
+    if (m.constraints.length !== held && edit.incidental) edit = { ...edit, incidental: edit.incidental.filter((id) => m.constraints.some((c) => c.id === id)) };
+  }
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
@@ -1419,7 +1451,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       // its intent on replay rather than failing. Strict as the switch to driving is, so a value the sketch cannot meet is
       // refused; with no constraint named, since the dimension was already there and takes no freedom away.
       if (!want && !c.driven && typed !== undefined) {
-        m.constraints[i] = { ...c, kind: { ...c.kind, value: isAngle(c.kind) ? (typed * Math.PI) / 180 : typed } };
+        const { scaled: _scaled, ...own } = c;
+        m.constraints[i] = { ...own, kind: { ...c.kind, value: isAngle(c.kind) ? (typed * Math.PI) / 180 : typed } };
         return { created: created(), strict: true };
       }
       if (want === c.driven) return { created: created(), strict: false };
@@ -1427,7 +1460,9 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       // drives (upstream settle_point_side, 3cf72dd8a1).
       const settled = want ? c.kind : settlePointSide(m, c.kind);
       const kind = want ? c.kind : { ...settled, value: typed === undefined ? measureDimension(m, settled) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
-      m.constraints[i] = { ...c, kind, driven: want };
+      const { scaled, ...own } = c;
+      // Driving again, it has the value this step gives it, whatever scaled it before.
+      m.constraints[i] = { ...own, ...(want && scaled !== undefined ? { scaled } : {}), kind, driven: want };
       return want ? { created: created(), strict: false } : { created: created(), strict: true, constraint: id };
     }
     case "sketch.delete": {
@@ -1694,7 +1729,9 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (c.type !== "spline") throw new RangeError(`\`${curve}\` is not a spline`);
       if (c.link !== undefined) throw new RangeError(`\`${curve}\` is projected from the model and follows its source's direction: break its link first`);
       if ((m.offsets ?? []).some((o) => o.outputs.includes(curve) || o.sources.some((x) => x.curve === curve))) throw new RangeError(`\`${curve}\` is part of an offset, which follows its direction: delete the offset's distance first`);
-      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse() } : x));
+      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse(), ...(x.weights ? { weights: [...x.weights].reverse() } : {}) } : x));
+      // A point that divides it stays where it is: its share is counted from the other end now.
+      if (!c.periodic) m.constraints = m.constraints.map((k) => (k.kind.kind === "point_along" && k.kind.curve === curve ? { ...k, kind: { ...k.kind, at: 1 - k.kind.at } } : k));
       return { created: created(), strict: false, reply: () => ({ curve }) };
     }
     case "sketch.spline.fit_tolerance": {
@@ -1714,6 +1751,54 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.construction_line": {
       const made = constructionLine(m, p);
       return { ...draw([]), strict: true, reply: () => made };
+    }
+    case "sketch.conic": {
+      const [start, apex, end] = (["start", "apex", "end"] as const).map((k) => pointArg(m, p[k], k));
+      if (dist(start!.pos, end!.pos) < 1e-9 || dist(start!.pos, apex!.pos) < 1e-9 || dist(end!.pos, apex!.pos) < 1e-9) throw new RangeError("start, end and apex must differ");
+      const curve = addSpline(m, [start!, apex!, end!], true, 2, false, undefined, conicWeights(typeof p["rho"] === "number" ? p["rho"] : 0.5)).id;
+      return { ...draw([curve]), reply: () => ({ curve }) };
+    }
+    case "sketch.equation_curve": {
+      const eq = equationOf(p), spatial = eq.z !== undefined;
+      if (spatial && !isThreeD(m)) throw new RangeError("a curve with z(t) leaves the sketch plane: turn on 3D Sketch (sketch.options sketch_3d: true)");
+      const fit = fitEquation(eq), count = fit.points.length - (fit.closed ? 1 : 0);
+      let curve: string;
+      if (spatial) curve = addDrawnWire(m, (prefix) => fresh(m, prefix), fit.points).id;
+      else {
+        // Its points are the formulas' alone: fixed, and tied to nothing they land on.
+        curve = addSpline(m, fit.points.slice(0, count).map(([x, y]) => ({ pos: [x, y] })), false, SPLINE_DEGREE, fit.closed).id;
+        const own = curveById(m, curve);
+        const points = new Set(curvePoints(own));
+        m.points = m.points.map((q) => (points.has(q.id) ? { ...q, fixed: true } : q));
+        if (p["construction"] === true) own.construction = true;
+      }
+      return { created: created(), strict: false, reply: () => ({ curve, points: count, closed: fit.closed, deviation: fit.deviation }) };
+    }
+    case "sketch.point.divide": {
+      const list = (p["curves"] as unknown[] | undefined) ?? [p["curve"]];
+      const made = divideCurves(m, list.map((v, i) => curveRef(m, v, p["curves"] ? `curves[${i}]` : "curve")), p["segments"] as number);
+      return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.group.make": {
+      const made = makeGroup(m, {
+        curves: (p["curves"] as unknown[]).map((v, i) => curveRef(m, v, `curves[${i}]`)),
+        scale: p["scale"] === "free" ? "free" : "fixed",
+        ...(p["origin"] !== undefined ? { origin: pointRef(m, p["origin"], "origin") } : {}),
+        ...(p["name"] !== undefined ? { name: str(p["name"], "name") } : {}),
+        ...(p["show_constraints"] === true ? { show: true } : {}),
+      });
+      return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.group.ungroup": {
+      const made = ungroup(m, str(p["group"], "group"));
+      return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.transform": {
+      const n = (key: string, otherwise: number) => (typeof p[key] === "number" ? p[key] : otherwise), even = n("factor", 1);
+      const entities = (p["entities"] as unknown[]).map((v, i) => str(v, `entities[${i}]`));
+      const made = transformEntities(m, { entities, scale: [n("scale_x", even), n("scale_y", even)], angle: (n("angle", 0) * Math.PI) / 180, center: p["center"] === undefined ? [0, 0] : vec2(p["center"], "center"), translate: p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate") });
+      pruneLinks(m);
+      return { created: created(), strict: false, reply: () => made };
     }
     case "sketch.dimension_tolerance": {
       const id = str(p["dimension"], "dimension"), i = m.constraints.findIndex((c) => c.id === id);
@@ -3312,10 +3397,11 @@ function planarMove(m: SketchModel, p: Record<string, unknown>): void {
     copyThrough(m, curves, points, f, false, () => false, 1);
     return;
   }
-  const moving = entitiesOf(m, names);
+  // A member of a group brings the whole group and its axis (upstream with_groups).
+  const whole = withGroups(m, names).ids, moving = entitiesOf(m, whole);
   refuseMovingCopies(m, moving.curves, moving.points);
   const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
-  const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+  const moved = moveInPlace(m, whole, f, angle, p["rotate_constraints"] !== false);
   const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
   // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
   followPatternSeeds(m);

@@ -14,7 +14,7 @@ import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
@@ -122,6 +122,7 @@ function releasedKind(k: ConstraintKind): string {
     case "horizontal_points": return "Horizontal";
     case "vertical":
     case "vertical_points": return "Vertical";
+    case "point_along": return "PointAlong";
     case "midpoint": return "MidPoint";
     case "parallel": return "Parallel";
     case "perpendicular": return "Perpendicular";
@@ -172,13 +173,13 @@ function exactOf(m: SketchModel, c: SketchCurve, on: (p: Vec2) => Vec3, plane: F
       return [{ type: "circle", origin: on(ctr), x: [...plane.xDir], y: [...plane.yDir], radius: r, interval: [a0, a0 + sweep] }];
     }
     case "spline": {
-      let pieces: Vec2[][];
+      let course: ReturnType<typeof splineCourse>;
       try {
-        pieces = splinePieces(m, c);
+        course = splineCourse(m, c);
       } catch {
         throw new RangeError(NO_EXACT);
       }
-      return pieces.map((pts) => ({ type: "bezier", points: pts.map(on) }));
+      return course.pieces.map((pts, i) => ({ type: "bezier", points: pts.map(on), ...(course.weights ? { weights: [...course.weights[i]!] } : {}) }));
     }
     case "ellipse": {
       const { pieces, weights } = ellipseQuarters(m, c);

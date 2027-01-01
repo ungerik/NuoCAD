@@ -68,6 +68,10 @@ pub struct Sketch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<SketchOffset>>"))]
     pub offsets: Vec<SketchOffset>,
+    /// Curves that keep their shape among each other and move as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<SketchGroup>>"))]
+    pub groups: Vec<SketchGroup>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -118,12 +122,16 @@ pub enum SketchShape {
         r: f64,
     },
     /// Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes
-    /// smoothly, and its last point is its first.
+    /// smoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those
+    /// of rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before.
     Spline {
         points: Vec<String>,
         control: bool,
         degree: u8,
         periodic: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        weights: Option<Vec<f64>>,
     },
 }
 
@@ -160,6 +168,13 @@ pub enum SketchConstraintKind {
     PointOnCurve {
         point: String,
         curve: String,
+    },
+    /// The point lies on the curve where the share `at` of its length, from 0 to 1, is behind it. A circle starts on its
+    /// point toward +X, an ellipse at the end of its major axis.
+    PointAlong {
+        point: String,
+        curve: String,
+        at: f64,
     },
     Midpoint {
         point: String,
@@ -361,6 +376,24 @@ pub struct SketchOffsetSource {
     pub curve: String,
     /// The chain walks it from its start to its end.
     pub forward: bool,
+}
+
+/// Curves that keep their places in the frame of a line, the axis: its start is the frame's origin, and its direction and its
+/// length are the frame's first direction and unit. What holds the curves among each other has no part in a solve, and the
+/// request leaves it out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SketchGroup {
+    /// The axis, a line of the sketch.
+    pub axis: String,
+    /// The axis keeps this length; without one the group may grow and shrink with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub length: Option<f64>,
+    /// The points of its curves, each with its place in the frame.
+    pub points: Vec<(String, Vec2)>,
+    /// The radii of its circles and ellipses, as shares of the axis's length.
+    pub radii: Vec<(String, f64)>,
 }
 
 /// The sketch to solve, and what holds for this solve only.

@@ -7,14 +7,16 @@
 //
 // Lengths come out in mm, angles in degrees (porting guide §5); a bare number is mm or degrees as the field takes it.
 
+import { bindFormula, formulaFields, formulaReads, renameFormula, type BoundFormula } from "./equation.js";
 import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReferences, typedProblem, utf8Length, type Lookup } from "./expr.js";
 import { MAX_EXPRESSION_BYTES } from "./parameters.js";
 import type { ObjectSchema, Schema } from "./schema.js";
 import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js";
 
 /** What a field holds: a length (mm), an angle (degrees), a plain number, a whole number, or a dimension's value, which
- *  is a length or an angle by the dimension it sets (`auto`: the expression's own kind decides, a bare number passes). */
-export type FieldKind = "length" | "angle" | "unitless" | "count" | "auto";
+ *  is a length or an angle by the dimension it sets (`auto`: the expression's own kind decides, a bare number passes). A
+ *  `formula` of an equation curve comes to its text with its parameters' values (equation.ts), not to a number. */
+export type FieldKind = "length" | "angle" | "unitless" | "count" | "auto" | "formula";
 
 type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind | null);
 
@@ -58,7 +60,12 @@ export interface ExprField {
   readonly pointer: string;
   readonly text: string;
   readonly kind: FieldKind;
+  /** A formula's own variable, which is no parameter; null for one without. */
+  readonly variable?: string | null;
 }
+
+/** The parameter names a field reads. */
+export const fieldReads = (f: Pick<ExprField, "text" | "kind" | "variable">): string[] => (f.kind === "formula" ? formulaReads(f.text, f.variable ?? null) : references(definition(f.text)?.expression ?? f.text));
 
 /** A command's params schema, for a registry command (absent for a hand-written one). */
 export type SchemaOf = (command: string) => ObjectSchema<unknown> | undefined;
@@ -97,6 +104,7 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
   }
   const schema = schemaOf?.(command) ?? STEP_SCHEMAS.get(command);
   if (schema) walk(schema, params, "", out);
+  if (command === "sketch.equation_curve") for (const { key, variable } of formulaFields(params)) if (typeof params[key] === "string") out.push({ pointer: `/${key}`, text: params[key], kind: "formula", variable });
   return out;
 }
 
@@ -155,7 +163,8 @@ function walk(s: Schema<unknown>, v: unknown, at: string, out: ExprField[]): voi
 
 /** The number `text` comes to as a field of `kind` holds it, or why it can't. A definition (`w = 3`) evaluates as its
  *  expression until cadops.ts stores the parameter (upstream #2916). */
-export function evaluateField(text: string, kind: FieldKind, lookup: Lookup): { ok: true; value: number } | { ok: false; error: string } {
+export function evaluateField(text: string, kind: FieldKind, lookup: Lookup, variable: string | null = null): { ok: true; value: number | BoundFormula } | { ok: false; error: string } {
+  if (kind === "formula") return bindFormula(text, variable, lookup);
   const def = definition(text);
   const e = def ? def.expression : text;
   switch (kind) {
@@ -213,7 +222,7 @@ export function evaluateStep(command: string, params: Record<string, unknown>, l
   if (!fields.length) return { ok: true, params };
   const copy = structuredClone(params);
   for (const f of fields) {
-    const r = evaluateField(f.text, f.kind, lookup);
+    const r = evaluateField(f.text, f.kind, lookup, f.variable);
     if (!r.ok) return { ok: false, pointer: f.pointer, text: f.text, error: r.error };
     setAt(copy, f.pointer, r.value);
   }
@@ -224,8 +233,7 @@ export function evaluateStep(command: string, params: Record<string, unknown>, l
 export function stepReads(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): string[] {
   const names = new Set<string>();
   for (const f of exprFields(command, params, schemaOf)) {
-    const def = definition(f.text);
-    for (const r of references(def ? def.expression : f.text)) names.add(r);
+    for (const r of fieldReads(f)) names.add(r);
   }
   return [...names];
 }
@@ -233,7 +241,7 @@ export function stepReads(command: string, params: Readonly<Record<string, unkno
 /** The fields of a step that read `name`, as their labels (the field's key path, `distance`, `points/0`). */
 export function fieldsReading(command: string, params: Readonly<Record<string, unknown>>, name: string, schemaOf?: SchemaOf): string[] {
   return exprFields(command, params, schemaOf)
-    .filter((f) => references(f.text).includes(name))
+    .filter((f) => (f.kind === "formula" ? fieldReads(f) : references(f.text)).includes(name))
     .map((f) => f.pointer.slice(1));
 }
 
@@ -244,7 +252,7 @@ export function renameInStep(command: string, params: Readonly<Record<string, un
   const copy = structuredClone(params) as Record<string, unknown>;
   const touched = new Set<string>();
   for (const f of fields) {
-    const next = rename(f.text);
+    const next = f.kind === "formula" ? renameFormula(f.text, f.variable ?? null, rename) : rename(f.text);
     if (next === f.text) continue;
     setAt(copy, f.pointer, next);
     touched.add(f.pointer.split("/")[1]!.replace(/~1/g, "/").replace(/~0/g, "~"));
@@ -277,7 +285,7 @@ export function renamer(map: ReadonlyMap<string, string>): (text: string) => str
 export function definitionsIn(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): { pointer: string; name: string; expression: string; kind: FieldKind }[] {
   const out: { pointer: string; name: string; expression: string; kind: FieldKind }[] = [];
   for (const f of exprFields(command, params, schemaOf)) {
-    const def = definition(f.text);
+    const def = f.kind === "formula" ? null : definition(f.text);
     if (def) out.push({ pointer: f.pointer, name: def.name, expression: def.expression, kind: f.kind });
   }
   return out;

@@ -3,7 +3,7 @@
 // the checks upstream's add_curve makes. The curve maths are in curves.ts; this file knows the model's ids.
 
 import type { Vec2 } from "../kernel/types.js";
-import { fitSpans, len, MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splinePolyline, validatePeriodicPoints } from "./curves.js";
+import { endToEnd, fitSpans, len, MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splinePolyline, validatePeriodicPoints } from "./curves.js";
 import { coincidentGroups, curveEnds, pointById, type ConstraintKind, type SketchCurve, type SketchModel, type SketchSpline } from "./model.js";
 
 /** The fit point spline's degree; a control point spline is cubic too (`sketch.spline.control_point`). */
@@ -16,12 +16,28 @@ export function splinePositions(m: SketchModel, s: SketchSpline): Vec2[] {
 
 /** The spline's curve sampled as a polyline from its start to its end. */
 export function splineCurve(m: SketchModel, s: SketchSpline): Vec2[] {
-  return splinePolyline(splinePositions(m, s), s.control, s.degree, s.periodic);
+  return splinePolyline(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights);
 }
 
-/** The spline's curve as exact Bézier pieces, in order (cubic for a fit spline, `degree + 1` points for a control one). */
+/** The spline's curve as exact Bézier pieces, in order (cubic for a fit spline, `degree + 1` points for a control one). Those
+ *  of a spline with weights are rational: take splineCourse, which gives the weights with them. */
 export function splinePieces(m: SketchModel, s: SketchSpline): Vec2[][] {
-  return splineBeziers(splinePositions(m, s), s.control, s.degree, s.periodic);
+  return splineBeziers(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights !== undefined);
+}
+
+/** The spline's exact pieces with their weights, where it has any: the one form every reader of its curve takes. */
+export function splineCourse(m: SketchModel, s: SketchSpline): { pieces: Vec2[][]; weights?: number[][] } {
+  return { pieces: splinePieces(m, s), ...(s.weights ? { weights: endToEnd(s.weights, s.degree) } : {}) };
+}
+
+/** Largest weight of a point; the least is one divided by it. */
+const MAX_WEIGHT = 1e6;
+
+/** How full the conic `s` is (rho, between 0 and 1: 0.5 a parabola, less an ellipse's arc, more a hyperbola's), or null for
+ *  a spline that is no conic: one piece of degree 2 whose ends weigh 1. */
+export function conicRho(s: SketchSpline): number | null {
+  const w = s.weights;
+  return w?.length === 3 && s.degree === 2 && w[0] === 1 && w[2] === 1 ? w[1]! / (1 + w[1]!) : null;
 }
 
 /** The point of the spline's curve nearest `q`. */
@@ -36,6 +52,11 @@ export function checkSpline(m: SketchModel, s: SketchSpline): void {
   if (s.periodic && s.points.length > MAX_SPLINE_POINTS) throw new RangeError(`a periodic spline takes up to ${MAX_SPLINE_POINTS - 1} points: its closing point on the first is its ${MAX_SPLINE_POINTS}th`);
   if (s.points.length < 2 || s.points.length > MAX_SPLINE_POINTS || !(Number.isInteger(s.degree) && s.degree >= 1 && s.degree <= MAX_BEZIER_DEGREE)) {
     throw new RangeError(`a spline needs 2 to ${MAX_SPLINE_POINTS} points and degree 1 to ${MAX_BEZIER_DEGREE}`);
+  }
+  if (s.weights) {
+    if (!s.control || s.periodic) throw new RangeError("only a control point spline has weights");
+    if (s.weights.length !== s.points.length || (s.points.length - 1) % s.degree !== 0) throw new RangeError("a spline with weights has one for each point, and the points of whole Bézier pieces");
+    if (!s.weights.every((w) => w >= 1 / MAX_WEIGHT && w <= MAX_WEIGHT)) throw new RangeError(`a weight is between ${1 / MAX_WEIGHT} and ${MAX_WEIGHT}`);
   }
   const pos = splinePositions(m, s);
   for (let i = 1; i < pos.length; i++) {
@@ -157,7 +178,9 @@ export function smoothRefusal(m: SketchModel, k: ConstraintKind): string | null 
   const a = m.curves.find((c) => c.id === k.a), b = m.curves.find((c) => c.id === k.b);
   if (!a || !b) return null;
   if (a.id === b.id || !sharedEnd(m, a, b)) return "curvature continuity needs two curves sharing an end point";
-  const pair = [a, b], has = (type: SketchCurve["type"]) => pair.some((c) => c.type === type);
+  const pair = [a, b], rational = pair.find((c) => c.type === "spline" && c.weights);
+  if (rational) return `${rational.id} is a conic or another curve whose points have weights: Curvature holds splines without weights, lines and arcs; draw a control point spline instead`;
+  const has = (type: SketchCurve["type"]) => pair.some((c) => c.type === type);
   const fit = pair.find((c) => c.type === "spline" && !c.control);
   if (has("arc") && has("line")) return "a line and an arc cannot be curvature continuous: a line does not bend";
   if (has("arc") && fit) return `${fit.id} is a fit point spline, which ends straight: it cannot be curvature continuous with an arc; draw a control point spline instead`;

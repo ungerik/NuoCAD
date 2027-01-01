@@ -8,7 +8,7 @@
 import type { Profile, ProfileSegment, Vec2 } from "../kernel/types.js";
 import { arcAngles, dist, lineEnds, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { freeAt, freeBox, freeNearest, freePolyline, freeSamples, type FreeCurve } from "./profiles-freeform.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 
 /** Closer than this (mm) is the same place: outline ends are joined across smaller gaps. */
 const TOL = 1e-3;
@@ -132,9 +132,9 @@ function runOf(m: SketchModel, c: SketchCurve): Run | null {
     return arcRun(ctr, dist(ctr, pointById(m, c.start).pos), ...arcAngles(m, c));
   }
   if (c.type !== "spline" || c.periodic) return null;
-  const pieces = splinePieces(m, c);
+  const course = splineCourse(m, c), { pieces } = course;
   const first = pieces[0]?.[0], last = pieces.at(-1)?.at(-1);
-  return !first || !last || dist(first, last) <= TOL ? null : freeRun({ pieces, closed: false });
+  return !first || !last || dist(first, last) <= TOL ? null : freeRun({ ...course, closed: false });
 }
 
 /** The parts of the profiles' open curves (`ids`: the curves some piece of which bounds a profile) that no outline drawn

@@ -32,7 +32,7 @@ const kindsOf = (type: string, by: string) => schema.$defs[type]!.oneOf.map((o) 
 const json = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Sessions that draw with every curve and hold it with every constraint, drag, offset, pattern and fail to solve. */
-const SESSIONS = ["constraints-wider", "curve-constraints", "dimension-angle-sign", "dimension-side-kept", "ellipses", "sketch-align-points", "sketch-constrain", "sketch-dimension-far", "sketch-draw", "sketch-drag-held-radius", "sketch-faults", "sketch-mixed", "sketch-offset", "sketch-offset-dimension", "sketch-pattern", "sketch-solver", "splines"];
+const SESSIONS = ["constraints-wider", "curve-constraints", "dimension-angle-sign", "dimension-side-kept", "ellipses", "sketch-align-points", "sketch-constrain", "sketch-dimension-far", "sketch-draw", "sketch-drag-held-radius", "sketch-faults", "sketch-mixed", "sketch-offset", "sketch-offset-dimension", "sketch-pattern", "sketch-shapes", "sketch-solver", "splines"];
 
 let asked: { request: SketchRequest; result: { ok: boolean; value?: unknown; failure?: unknown } }[] = [];
 beforeAll(async () => {
@@ -71,6 +71,8 @@ describe("the schema of the sketch solver", () => {
     const solves = asked.flatMap(({ request }) => (request.op === "solveSketch" ? [request] : []));
     for (const field of ["hold", "holdRadii", "toward", "solved"] as const) expect(solves.some((s) => s[field] !== undefined), field).toBe(true);
     expect(sketches.some((s) => s.offsets)).toBe(true);
+    expect(sketches.some((s) => s.groups?.some((g) => g.points.length))).toBe(true);
+    expect(sketches.some((s) => s.curves.some((c) => c.type === "spline" && c.weights))).toBe(true);
     expect(asked.some(({ request, result }) => request.op === "solveSketch" && !result.ok), "a sketch that does not solve").toBe(true);
   });
 

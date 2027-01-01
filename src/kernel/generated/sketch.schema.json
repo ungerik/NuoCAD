@@ -61,6 +61,13 @@
           },
           "type": "array"
         },
+        "groups": {
+          "description": "Curves that keep their shape among each other and move as one.",
+          "items": {
+            "$ref": "#/$defs/SketchGroup"
+          },
+          "type": "array"
+        },
         "offsets": {
           "description": "Curves that keep a distance from others.",
           "items": {
@@ -216,6 +223,32 @@
             "kind",
             "point",
             "curve"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The point lies on the curve where the share `at` of its length, from 0 to 1, is behind it. A circle starts on its\npoint toward +X, an ellipse at the end of its major axis.",
+          "properties": {
+            "at": {
+              "format": "double",
+              "type": "number"
+            },
+            "curve": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "point_along",
+              "type": "string"
+            },
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "point",
+            "curve",
+            "at"
           ],
           "type": "object"
         },
@@ -1015,7 +1048,7 @@
           "type": "object"
         },
         {
-          "description": "Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes\nsmoothly, and its last point is its first.",
+          "description": "Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes\nsmoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those\nof rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before.",
           "properties": {
             "control": {
               "type": "boolean"
@@ -1038,6 +1071,16 @@
             "type": {
               "const": "spline",
               "type": "string"
+            },
+            "weights": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           "required": [
@@ -1122,6 +1165,70 @@
         }
       },
       "required": [
+        "points",
+        "radii"
+      ],
+      "type": "object"
+    },
+    "SketchGroup": {
+      "description": "Curves that keep their places in the frame of a line, the axis: its start is the frame's origin, and its direction and its\nlength are the frame's first direction and unit. What holds the curves among each other has no part in a solve, and the\nrequest leaves it out.",
+      "properties": {
+        "axis": {
+          "description": "The axis, a line of the sketch.",
+          "type": "string"
+        },
+        "length": {
+          "description": "The axis keeps this length; without one the group may grow and shrink with it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "points": {
+          "description": "The points of its curves, each with its place in the frame.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "radii": {
+          "description": "The radii of its circles and ellipses, as shares of the axis's length.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "axis",
         "points",
         "radii"
       ],

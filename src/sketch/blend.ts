@@ -3,9 +3,9 @@
 // one Bézier curve that starts and ends alike.
 
 import type { Vec2 } from "../kernel/types.js";
-import { bezierDerivative } from "./arcWalk.js";
+import { bezierDerivative, rationalDerivatives } from "./arcWalk.js";
 import { arcAngles, curveEnds, lineEnds, radiusOf, type SketchCurve, type SketchModel } from "./model.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 
 /** The continuity a blend may have: the number of derivatives it shares with each curve. */
 export const BLEND_ORDERS = { g1: 1, g2: 2, g3: 3, g4: 4 } as const;
@@ -27,7 +27,9 @@ function endDerivatives(m: SketchModel, c: SketchCurve, p: string, order: number
     // Each derivative turns the radius a quarter further and grows by the sweep.
     for (let j = 1; j <= order; j++) d[j - 1] = [r * sweep ** j * Math.cos(t + (j * Math.PI) / 2), r * sweep ** j * Math.sin(t + (j * Math.PI) / 2)];
   } else if (c.type === "spline") {
-    let q: Vec2[] | undefined = atEnd ? splinePieces(m, c).at(-1) : splinePieces(m, c)[0];
+    const { pieces, weights } = splineCourse(m, c), k = atEnd ? pieces.length - 1 : 0, w = weights?.[k];
+    let q: Vec2[] | undefined = pieces[k];
+    if (q && w) return { d: rationalDerivatives(q, w, atEnd ? 1 : 0, order).slice(1), atEnd };
     for (let j = 1; j <= order && q && q.length > 1; j++) {
       q = bezierDerivative(q);
       d[j - 1] = (atEnd ? q.at(-1) : q[0])!;

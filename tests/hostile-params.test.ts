@@ -81,6 +81,9 @@ function richer(): { ops: DesignOps; dimension: string } {
   const circle = must(ops.sketch.circleCenter({ center: [200, 50], radius: 2 }, meta(ops, "another circle"))).created!.curves[0]!;
   must(ops.sketch.constraintEqual({ a: "c1", b: circle }, meta(ops, "as large as c1")));
   expect([...row, spline]).toEqual(["l9", "l10", "s1"]);
+  // A group, grp1, of a line of its own.
+  const lone = must(ops.sketch.line({ points: [[200, 80], [210, 80]], connect: false }, meta(ops, "a line to group"))).created!.curves;
+  must(ops.execute("sketch.group.make", { curves: lone }, meta(ops, "a group, grp1")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -160,6 +163,12 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.blend_curve": () => ({ a: "l5.end", b: "l6.start", continuity: "g1" }),
   "sketch.construction_line": () => ({ mode: "angle", at: [60, 20], angle: 30, length: 10 }),
   "sketch.dimension_tolerance": (dimension) => ({ dimension, tolerance: { plus: 0.1, minus: 0.05 }, count: 2 }),
+  "sketch.conic": () => ({ start: [100, 90], end: [110, 90], apex: [105, 96], rho: 0.4 }),
+  "sketch.equation_curve": () => ({ x: "20 * cos(t)", y: "5 * sin(t)", start: 0, end: 90, tolerance: 0.1, coordinates: "cartesian", variable_unit: "number" }),
+  "sketch.point.divide": () => ({ curve: "l5", segments: 3 }),
+  "sketch.group.make": () => ({ curves: ["l5", "a1"], scale: "free", name: "Two" }),
+  "sketch.group.ungroup": () => ({ group: "grp1" }),
+  "sketch.transform": () => ({ entities: ["l5"], factor: 1.5, angle: 10, center: [0, 0], translate: [1, 1] }),
   "sketch.freeze_link": () => ({ link: "j1" }),
   "sketch.remove_link": () => ({ link: "j1" }),
   "sketch.redefine": () => ({ sketch: "Hostile", plane: "XZ" }),

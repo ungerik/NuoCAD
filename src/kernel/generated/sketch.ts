@@ -29,7 +29,11 @@ constraints: ReadonlyArray<SketchConstraint>,
 /**
  * Curves that keep a distance from others.
  */
-offsets?: ReadonlyArray<SketchOffset>, };
+offsets?: ReadonlyArray<SketchOffset>, 
+/**
+ * Curves that keep their shape among each other and move as one.
+ */
+groups?: ReadonlyArray<SketchGroup>, };
 
 /**
  * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request, and for the schema.
@@ -56,7 +60,7 @@ export type SketchConstraint = { id: string, kind: SketchConstraintKind, };
 /**
  * What a constraint holds. `curve`, and `a` and `b` where they are no points, name curves. Angles are radians.
  */
-export type SketchConstraintKind = { "kind": "horizontal", curve: string, } | { "kind": "vertical", curve: string, } | { "kind": "horizontal_points", a: string, b: string, } | { "kind": "vertical_points", a: string, b: string, } | { "kind": "coincident", a: string, b: string, } | { "kind": "point_on_curve", point: string, curve: string, } | { "kind": "midpoint", point: string, curve: string, } | { "kind": "parallel", a: string, b: string, } | { "kind": "perpendicular", a: string, b: string, } | { "kind": "collinear", a: string, b: string, } | { "kind": "tangent", a: string, b: string, } | { "kind": "equal", a: string, b: string, } | { "kind": "concentric", a: string, b: string, } | { "kind": "smooth", a: string, b: string, } | { "kind": "symmetric", a: string, b: string, curve: string, } | { "kind": "fix", point: string, at: readonly [number, number], } | { "kind": "distance", a: string, b: string, value: number, } | { "kind": "distance_x", a: string, b: string, value: number, } | { "kind": "distance_y", a: string, b: string, value: number, } | { "kind": "point_line_distance", point: string, curve: string, value: number, } | { "kind": "length", curve: string, value: number, } | { "kind": "line_angle", curve: string, value: number, } | { "kind": "radius", curve: string, value: number, } | { "kind": "diameter", curve: string, value: number, } | { "kind": "line_circle_distance", a: string, b: string, value: number, inside?: boolean, far?: boolean, } | { "kind": "point_circle_distance", point: string, curve: string, value: number, inside?: boolean, far?: boolean, axis?: SketchAxis, } | { "kind": "circle_distance", a: string, b: string, value: number, circles?: TwoCircles, axis?: SketchAxis, } | { "kind": "arc_length", curve: string, value: number, } | { "kind": "angle", a: string, b: string, value: number, flip?: boolean, } | { "kind": "pattern_point", p: string, q: string, center: string | null, angle: number, offset: readonly [number, number], directions: ReadonlyArray<readonly [string, readonly [number, number]] | null>, } | { "kind": "pattern_radius", a: string, b: string, } | { "kind": "radius_gap", a: string, b: string, value: number, };
+export type SketchConstraintKind = { "kind": "horizontal", curve: string, } | { "kind": "vertical", curve: string, } | { "kind": "horizontal_points", a: string, b: string, } | { "kind": "vertical_points", a: string, b: string, } | { "kind": "coincident", a: string, b: string, } | { "kind": "point_on_curve", point: string, curve: string, } | { "kind": "point_along", point: string, curve: string, at: number, } | { "kind": "midpoint", point: string, curve: string, } | { "kind": "parallel", a: string, b: string, } | { "kind": "perpendicular", a: string, b: string, } | { "kind": "collinear", a: string, b: string, } | { "kind": "tangent", a: string, b: string, } | { "kind": "equal", a: string, b: string, } | { "kind": "concentric", a: string, b: string, } | { "kind": "smooth", a: string, b: string, } | { "kind": "symmetric", a: string, b: string, curve: string, } | { "kind": "fix", point: string, at: readonly [number, number], } | { "kind": "distance", a: string, b: string, value: number, } | { "kind": "distance_x", a: string, b: string, value: number, } | { "kind": "distance_y", a: string, b: string, value: number, } | { "kind": "point_line_distance", point: string, curve: string, value: number, } | { "kind": "length", curve: string, value: number, } | { "kind": "line_angle", curve: string, value: number, } | { "kind": "radius", curve: string, value: number, } | { "kind": "diameter", curve: string, value: number, } | { "kind": "line_circle_distance", a: string, b: string, value: number, inside?: boolean, far?: boolean, } | { "kind": "point_circle_distance", point: string, curve: string, value: number, inside?: boolean, far?: boolean, axis?: SketchAxis, } | { "kind": "circle_distance", a: string, b: string, value: number, circles?: TwoCircles, axis?: SketchAxis, } | { "kind": "arc_length", curve: string, value: number, } | { "kind": "angle", a: string, b: string, value: number, flip?: boolean, } | { "kind": "pattern_point", p: string, q: string, center: string | null, angle: number, offset: readonly [number, number], directions: ReadonlyArray<readonly [string, readonly [number, number]] | null>, } | { "kind": "pattern_radius", a: string, b: string, } | { "kind": "radius_gap", a: string, b: string, value: number, };
 
 /**
  * A curve on points of the sketch.
@@ -65,7 +69,7 @@ export type SketchCurve = { id: string,
 /**
  * Projected from elsewhere: a circle or an ellipse keeps its radius.
  */
-linked?: boolean, } & ({ "type": "line", start: string, end: string, } | { "type": "circle", center: string, r: number, } | { "type": "arc", center: string, start: string, end: string, } | { "type": "ellipse", center: string, major: string, r: number, } | { "type": "spline", points: ReadonlyArray<string>, control: boolean, degree: number, periodic: boolean, });
+linked?: boolean, } & ({ "type": "line", start: string, end: string, } | { "type": "circle", center: string, r: number, } | { "type": "arc", center: string, start: string, end: string, } | { "type": "ellipse", center: string, major: string, r: number, } | { "type": "spline", points: ReadonlyArray<string>, control: boolean, degree: number, periodic: boolean, weights?: ReadonlyArray<number>, });
 
 /**
  * Points and radii that go toward a place, as near as the constraints let them. A place that cannot be reached is no
@@ -87,6 +91,29 @@ points: ReadonlyArray<FreePoint>,
  * The circles and ellipses whose radius can change.
  */
 radii: ReadonlyArray<string>, };
+
+/**
+ * Curves that keep their places in the frame of a line, the axis: its start is the frame's origin, and its direction and its
+ * length are the frame's first direction and unit. What holds the curves among each other has no part in a solve, and the
+ * request leaves it out.
+ */
+export type SketchGroup = { 
+/**
+ * The axis, a line of the sketch.
+ */
+axis: string, 
+/**
+ * The axis keeps this length; without one the group may grow and shrink with it.
+ */
+length?: number, 
+/**
+ * The points of its curves, each with its place in the frame.
+ */
+points: ReadonlyArray<readonly [string, readonly [number, number]]>, 
+/**
+ * The radii of its circles and ellipses, as shares of the axis's length.
+ */
+radii: ReadonlyArray<readonly [string, number]>, };
 
 /**
  * A chain of curves with its copy at a distance. A solve keeps the copies where they are, unless a constraint ties one to

@@ -7,6 +7,7 @@
 // replay after an earlier change applies the same constraints instead of inferring again.
 
 import type { Vec2 } from "../kernel/types.js";
+import { groupGuard } from "./groups.js";
 import { addConstraint, centerOf, coincidentGroups, curveById, pointById, resolvePoint, ORIGIN, type ConstraintKind, type SketchModel } from "./model.js";
 import type { Solve } from "./solver.js";
 
@@ -48,10 +49,12 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
   const attempt = (k: ConstraintKind) => {
     if (dof === 0 || trials >= MAX_AUTO_TRIALS) return;
     trials++;
-    const trial = structuredClone(m);
+    const trial = structuredClone(m), guard = groupGuard(trial);
     let id: string;
     try {
       id = addConstraint(trial, k).id;
+      // Nothing may drive wholly inside a group, which holds its own shape.
+      guard?.(trial, false);
     } catch {
       return;
     }

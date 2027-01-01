@@ -572,6 +572,12 @@ describe("a command's description and what it takes", () => {
       "sketch.blend_curve": [{ sketch: "Bits", a: "l2.end", b: "l3.start" }],
       "sketch.construction_line": [{ sketch: "Bits", at: [0, 0], through: [10, 5] }],
       "sketch.dimension_tolerance": [{ sketch: "Plan", dimension: "HEIGHT", tolerance: { plus: 0.1, minus: 0 } }],
+      "sketch.conic": [{ sketch: "Bits", start: [0, 70], end: [10, 70], apex: [5, 76] }],
+      "sketch.equation_curve": [{ sketch: "Bits", explicit: true, y: "sin(36 * x) + 90", start: 0, end: 10 }],
+      "sketch.point.divide": [{ sketch: "Bits", curve: "l3", segments: 2 }],
+      "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
+      "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
       "sketch.freeze_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
@@ -615,6 +621,8 @@ describe("a command's description and what it takes", () => {
         for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
         run("sketch.constraint.equal", { a: "c1", b: "c2" });
         run("sketch.project", { refs: [{ plane: "YZ" }] });
+        // Curves of their own for the commands on groups: a group, grp1, where one is to be taken apart.
+        if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});
       }
       if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });

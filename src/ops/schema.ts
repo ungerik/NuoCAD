@@ -23,7 +23,7 @@ export interface Failure {
 /** A param's meaning, as `x-kind` in the emitted JSON Schema. Reference kinds are resolved against the document before a
  *  command runs (registry.ts). */
 export type SchemaKind =
-  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle"
+  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle" | "formula"
   | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "record" | "array" | "tuple" | "union" | "nullable" | "literal";
 
 export interface Schema<T> {
@@ -94,6 +94,12 @@ export function describe<S extends Schema<unknown>>(s: S, description: string): 
 /** A string of 1 to `max` characters (default an id's bound). */
 export function text(max = MAX_ID_CHARS, description?: string): Schema<string> {
   return make("text", (v, at) => (typeof v === "string" && v.length > 0 && v.length <= max ? null : fail(at, `a non-empty string of at most ${max} characters`, v)), () => ({ type: "string", minLength: 1, maxLength: max }), description);
+}
+
+/** A formula: a number or an expression's text, which stays text until the design's parameters are put in (equation.ts). */
+export function formula(max: number, description?: string): Schema<number | string> {
+  const bound = (v: unknown) => v !== null && typeof v === "object" && typeof (v as { formula?: unknown }).formula === "string" && typeof (v as { values?: unknown }).values === "object";
+  return make("formula", (v, at) => (finite(v) || (typeof v === "string" && v.trim().length > 0 && v.length <= max) || bound(v) ? null : fail(at, `a number, or a formula of at most ${max} characters`, v)), () => ({ anyOf: [{ type: "number" }, { type: "string", minLength: 1, maxLength: max }] }), description);
 }
 
 /** Any string (results: a file's text, an error). */

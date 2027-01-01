@@ -54,6 +54,7 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       constraints: structuredClone(s.model.constraints),
       ...(s.model.links?.length ? { links: structuredClone(s.model.links) } : {}),
       ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
+      ...(s.model.groups?.length ? { groups: structuredClone(s.model.groups) } : {}),
       ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
       // The 3D curves in world coordinates: their own are the sketch's component's.
       ...(s.model.wires?.length ? { wires: s.model.wires.map((w) => worldWire(w, s.component === ROOT_COMPONENT ? null : componentFrame(state.components, s.component))) } : {}),

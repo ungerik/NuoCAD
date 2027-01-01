@@ -10,6 +10,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
+import type { SketchGroup } from "./groups.js";
 import type { OffsetChain } from "./offset.js";
 import type { SketchWire, WireConstraint } from "./wire.js";
 
@@ -65,7 +66,8 @@ export interface SketchArc {
 }
 
 /** A spline (upstream CurveKind::Spline): through its `points` (fit points; a natural cubic, chord-length spaced) or,
- *  with `control`, a clamped uniform B-spline of `degree` over them. A `periodic` fit spline closes smoothly: its last
+ *  with `control`, a clamped uniform B-spline of `degree` over them, or, with `weights` too, rational Bézier pieces of that
+ *  degree end to end (a conic is one of degree 2). A `periodic` fit spline closes smoothly: its last
  *  point is its first. Its ends are its first and last points (none when periodic). Defined in curves.ts and spline.ts. */
 export interface SketchSpline {
   readonly id: string;
@@ -74,6 +76,8 @@ export interface SketchSpline {
   readonly control: boolean;
   readonly degree: number;
   readonly periodic: boolean;
+  /** One for each point; absent in a spline whose points all weigh alike. */
+  readonly weights?: readonly number[];
   construction: boolean;
   /** The link whose reference geometry the spline is (link.ts); never set yet, Project refuses a spline (projectedGeometry.ts NotPorted). */
   readonly link?: string;
@@ -102,6 +106,9 @@ export type ConstraintKind =
   | { readonly kind: "vertical_points"; readonly a: string; readonly b: string }
   | { readonly kind: "coincident"; readonly a: string; readonly b: string }
   | { readonly kind: "point_on_curve"; readonly point: string; readonly curve: string }
+  /** `point` at share `at` (0 to 1) of the length of `curve` from its start, or from where a closed curve starts: a circle on
+   *  sketch +X, an ellipse at the end of its major axis, a periodic spline at its first point (upstream PointAlong). */
+  | { readonly kind: "point_along"; readonly point: string; readonly curve: string; readonly at: number }
   | { readonly kind: "midpoint"; readonly point: string; readonly curve: string }
   | { readonly kind: "parallel"; readonly a: string; readonly b: string }
   | { readonly kind: "perpendicular"; readonly a: string; readonly b: string }
@@ -242,6 +249,8 @@ export interface SketchConstraint {
   readonly tolerance?: DimensionTolerance;
   readonly role?: Exclude<DimensionRole, "normal">;
   readonly count?: number;
+  /** How many times as long as its step set it a later step made it (sketch.transform, sketch.group.ungroup); absent: 1. */
+  readonly scaled?: number;
 }
 
 /** Linked reference geometry's record (upstream Link): what made it, from which reference of the step's params. Its curves
@@ -271,6 +280,8 @@ export interface SketchModel {
   patterns?: SketchPattern[];
   /** The offsets whose copies follow their source curves (offset.ts); absent when the sketch has none. */
   offsets?: OffsetChain[];
+  /** The groups of curves that keep their shape (groups.ts); absent when the sketch has none. */
+  groups?: SketchGroup[];
   /** Each Break or Trim that cut a curve into pieces, in the order they ran (modify.ts recordSplit): a feature that lists
    *  the curve lists every piece (upstream follow_split_curve, 53fceb367d). Absent when no cut made a piece. */
   splits?: CurveSplit[];
@@ -342,6 +353,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "horizontal_points": return "Horizontal";
     case "vertical":
     case "vertical_points": return "Vertical";
+    case "point_along": return "PointAlong";
     case "midpoint": return "MidPoint";
     case "parallel": return "Parallel";
     case "perpendicular": return "Perpendicular";
@@ -404,7 +416,7 @@ export function curveEnds(c: SketchCurve): [string, string] | null {
 
 /** Whether any point, curve, constraint or pattern of the sketch has id `id` (upstream id_taken). */
 export function idTaken(m: SketchModel, id: string): boolean {
-  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true || m.wires?.some((w) => w.id === id) === true || m.wireConstraints?.some((c) => c.id === id) === true;
+  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true || m.groups?.some((g) => g.id === id) === true || m.wires?.some((w) => w.id === id) === true || m.wireConstraints?.some((c) => c.id === id) === true;
 }
 
 /** A new unused id with the given prefix (`l` → `l3`). Throws past the safe integers, where `n++` stops counting. */
@@ -497,13 +509,13 @@ export function addArc(m: SketchModel, center: PointArg, start: PointArg, end: P
 /** A spline over `points` (upstream sketch_create.rs spline): each an existing point or a position for a new point of
  *  its own (`<id>.start`, `<id>.p<i>`, `<id>.end`); a periodic one closes on its first point. Checked as upstream's
  *  add_curve checks it (spline.ts checkSpline). */
-export function addSpline(m: SketchModel, points: readonly PointArg[], control: boolean, degree: number, periodic: boolean, id?: string): SketchSpline {
+export function addSpline(m: SketchModel, points: readonly PointArg[], control: boolean, degree: number, periodic: boolean, id?: string, weights?: readonly number[]): SketchSpline {
   checkSize(m);
   const sid = curveId(m, "s", id);
   const n = points.length;
   const ids = points.map((a, i) => a.ref ?? ownPoint(m, sid, i === 0 ? "start" : i === n - 1 && !periodic ? "end" : `p${i}`, a.pos).id);
   if (periodic && ids[0] !== ids[n - 1]) ids.push(ids[0]!);
-  const s: SketchSpline = { id: sid, type: "spline", points: ids, control, degree, periodic, construction: false };
+  const s: SketchSpline = { id: sid, type: "spline", points: ids, control, degree, periodic, ...(weights ? { weights: [...weights] } : {}), construction: false };
   checkSpline(m, s);
   m.curves.push(s);
   return s;
@@ -570,6 +582,7 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "distance_x":
     case "distance_y": return { ...kind, a: point(kind.a), b: point(kind.b) };
     case "point_on_curve":
+    case "point_along":
     case "midpoint":
     case "point_line_distance":
     case "point_circle_distance": return { ...kind, point: point(kind.point), curve: curve(kind.curve) };
@@ -648,6 +661,10 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "distance":
     case "distance_x":
     case "distance_y": if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
+    case "point_along":
+      if (!(k.at >= 0 && k.at <= 1)) throw new RangeError("a share of a curve's length is between 0 and 1");
+      if (curvePoints(curveById(m, k.curve)).includes(k.point)) throw new RangeError(`${k.point} is a point of ${k.curve}`);
+      break;
     case "point_on_curve": if (curvePoints(curveById(m, k.curve)).includes(k.point)) throw new RangeError(`${k.point} is a point of ${k.curve}`); break;
     case "fix": if (!(Array.isArray(k.at) && k.at.length === 2 && k.at.every(Number.isFinite))) throw new RangeError(`a fix needs the position it holds ${k.point} at`); break;
     case "pattern_point":
@@ -768,6 +785,8 @@ export function pointIsProtected(m: SketchModel, id: string): boolean {
   if (m.curves.some((c) => (c.link !== undefined || offsetCurves.has(c.id)) && curvePoints(c).includes(id))) return true;
   if ((m.offsets ?? []).some((o) => (o.roles ?? []).some((r) => r.start === id || r.end === id))) return true;
   if ((m.patterns ?? []).some((x) => x.entities.includes(id) || (x.kind.type === "circular" && x.kind.center === id) || x.instances.some((i) => i.points.some(([a, b]) => a === id || b === id)))) return true;
+  // A group holds its points, and its axis's, by their ids.
+  if (m.groups?.some((g) => g.points.some(([q]) => q === id) || curvePoints(curveById(m, g.axis)).includes(id))) return true;
   return m.constraints.some((c) => (c.kind.kind === "fix" && c.kind.point === id) || (c.kind.kind === "pattern_point" && (c.kind.p === id || c.kind.q === id || c.kind.center === id)));
 }
 
@@ -971,6 +990,8 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
  *  in_range and radius_in_range, at NuoCAD's bound). */
 export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOrigin: boolean): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
+  // A group keeps the size it was captured with.
+  if (m.groups?.length) return null;
   // A pattern sizes the sketch too (upstream has_size): scaling would move the copies off the spacing it holds.
   const sizes = (m.patterns?.length ?? 0) > 0 || m.constraints.some((c) => c.kind.kind === "fix" || c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
   const { find, roots } = drawingOf(m);

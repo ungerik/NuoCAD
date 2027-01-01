@@ -4,6 +4,7 @@
 // no more than its seeds, and stays within what a solver takes at once.
 
 import { constraintRefs, curvePoints, MODEL_RANGE_MM, type SketchModel } from "./model.js";
+import { groupsOf, heldByGroups } from "./groups.js";
 import { followPatternSeeds, patternsOf } from "./pattern.js";
 
 /** The copies of a sketch's patterns, told apart for one solve. */
@@ -69,12 +70,15 @@ export function copiesInSolve(m: SketchModel, also: Iterable<string> = []): Copi
   }
   for (const c of m.curves) if (!copyCurves.has(c.id)) for (const q of curvePoints(c)) name(q);
   for (const id of also) name(id);
+  const held = heldByGroups(m);
+  for (const g of groupsOf(m)) for (const id of [...g.curves, ...g.points.map(([p]) => p), g.axis]) name(id);
   const inRelations = new Set<string>();
   while (queue.length) {
     const id = queue.pop()!;
     const c = curves.get(id);
     if (c) for (const q of curvePoints(c)) bring(q);
     for (const r of relationOf.get(id) ?? []) {
+      if (held.has(r)) continue;
       // A circle's radius relation comes with the circle only; a point's relation with the point.
       const k = constraints.get(r)?.kind;
       if (k?.kind === "pattern_radius" && !curves.has(id)) continue;

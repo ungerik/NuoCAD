@@ -1,7 +1,7 @@
 // One fit point spline through as few of a list of points as keep them all within a tolerance (upstream
 // crates/sketch/src/curves.rs fit_within_tolerance, #20048): a traced, scanned or computed contour as one sketch curve.
 
-import type { Vec2 } from "../kernel/types.js";
+import type { Vec2, Vec3 } from "../kernel/types.js";
 import { fitBeziersMode, MAX_SPLINE_POINTS, type Cubic } from "./curves.js";
 
 /** Most points a fit takes. */
@@ -30,7 +30,28 @@ export function bezierDistance(b: Cubic, q: Vec2): number {
     const dx = (p1[0] - p0[0]) * v0 + (p2[0] - p1[0]) * v1 + (p3[0] - p2[0]) * v2, dy = (p1[1] - p0[1]) * v0 + (p2[1] - p1[1]) * v1 + (p3[1] - p2[1]) * v2;
     return (p[0] - q[0]) * dx + (p[1] - q[1]) * dy;
   };
-  let best = Math.min(apart(p0, q), apart(p3, q)), prevT = 0, prevS = slope(0);
+  return nearest(slope, (t) => apart(at(t), q), Math.min(apart(p0, q), apart(p3, q)));
+}
+
+/** bezierDistance of a curve in space (upstream bezier_distance3). */
+export function bezierDistance3(b: readonly [Vec3, Vec3, Vec3, Vec3], q: Vec3): number {
+  const mix = (w: readonly number[], ps: readonly Vec3[]): Vec3 => [0, 1, 2].map((i) => ps.reduce((sum, p, k) => sum + p[i]! * w[k]!, 0)) as unknown as Vec3;
+  const at = (t: number): Vec3 => {
+    const s = 1 - t;
+    return mix([s * s * s, 3 * t * s * s, 3 * t * t * s, t * t * t], b);
+  };
+  const legs = [0, 1, 2].map((i): Vec3 => [b[i + 1]![0] - b[i]![0], b[i + 1]![1] - b[i]![1], b[i + 1]![2] - b[i]![2]]);
+  const off = (p: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const slope = (t: number): number => {
+    const s = 1 - t, p = at(t), d = mix([3 * s * s, 6 * t * s, 3 * t * t], legs);
+    return (p[0] - q[0]) * d[0] + (p[1] - q[1]) * d[1] + (p[2] - q[2]) * d[2];
+  };
+  return nearest(slope, (t) => off(at(t)), Math.min(off(b[0]), off(b[3])));
+}
+
+/** The least of `best` and the distances where the distance turns: where its slope changes sign. */
+function nearest(slope: (t: number) => number, distance: (t: number) => number, best: number): number {
+  let prevT = 0, prevS = slope(0);
   const SAMPLES = 64;
   for (let i = 1; i <= SAMPLES; i++) {
     const t = i / SAMPLES, s = slope(t);
@@ -41,7 +62,7 @@ export function bezierDistance(b: Cubic, q: Vec2): number {
         if (slope(lo) * slope(mid) <= 0) hi = mid;
         else lo = mid;
       }
-      best = Math.min(best, apart(at((lo + hi) / 2), q));
+      best = Math.min(best, distance((lo + hi) / 2));
     }
     prevT = t;
     prevS = s;

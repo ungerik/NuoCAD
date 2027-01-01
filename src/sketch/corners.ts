@@ -107,7 +107,7 @@ export function meetLines(m: SketchModel, p: CornerPick): void {
     if (e === ORIGIN || otherCurve || pointById(m, e).fixed || m.constraints.some((k) => constraintRefs(k.kind).points.includes(e))) {
       throw new RangeError(`${l.id} doesn't reach the other line, and its end that would move there is held by other geometry`);
     }
-    const sized = m.constraints.some((k) => ((k.kind.kind === "length" || k.kind.kind === "midpoint") && k.kind.curve === l.id) || (k.kind.kind === "equal" && (k.kind.a === l.id || k.kind.b === l.id)));
+    const sized = m.constraints.some((k) => ((k.kind.kind === "length" || k.kind.kind === "midpoint" || k.kind.kind === "point_along") && k.kind.curve === l.id) || (k.kind.kind === "equal" && (k.kind.a === l.id || k.kind.b === l.id)));
     if (sized) throw new RangeError(`${l.id} doesn't reach the other line, and its length is held: extending or cutting it would change that`);
   }
   for (const e of [na, nb]) pointById(m, e).pos = [meet[0], meet[1]];
@@ -293,11 +293,11 @@ export function openCircleCorner(m: SketchModel, p: CornerPick): OpenedCircle | 
     const [att0, att1] = [endAttached(m, line.id, line.start), endAttached(m, line.id, line.end)];
     const keepFirst = att0 && !att1 ? true : !att0 && att1 ? false : t >= 1 - t;
     const moving = keepFirst ? line.end : line.start;
-    const heldOn = (k: SketchModel["constraints"][number]) => (k.kind.kind === "point_on_curve" || k.kind.kind === "midpoint") && k.kind.curve === line.id && k.kind.point !== moving && (paramOf(sl, pointById(m, k.kind.point).pos) < t) !== keepFirst;
+    const heldOn = (k: SketchModel["constraints"][number]) => (k.kind.kind === "point_on_curve" || k.kind.kind === "point_along" || k.kind.kind === "midpoint") && k.kind.curve === line.id && k.kind.point !== moving && (paramOf(sl, pointById(m, k.kind.point).pos) < t) !== keepFirst;
     if (endAttached(m, line.id, moving) || m.constraints.some((k) => (!k.driven && constraintRefs(k.kind).points.includes(moving)) || heldOn(k))) {
       throw new RangeError(`${line.id} runs on past the circle to geometry that holds it: trim it at the circle first`);
     }
-    const sized = m.constraints.some((k) => ((k.kind.kind === "length" || k.kind.kind === "midpoint") && k.kind.curve === line.id) || (k.kind.kind === "equal" && (k.kind.a === line.id || k.kind.b === line.id)));
+    const sized = m.constraints.some((k) => ((k.kind.kind === "length" || k.kind.kind === "midpoint" || k.kind.kind === "point_along") && k.kind.curve === line.id) || (k.kind.kind === "equal" && (k.kind.a === line.id || k.kind.b === line.id)));
     if (sized) throw new RangeError(`${line.id} runs on past the circle, and its length is held: cutting it there would change that`);
     pointById(m, moving).pos = [hit[0], hit[1]];
     corner = moving;

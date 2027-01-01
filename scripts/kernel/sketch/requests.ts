@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readReproduction, SketchKernel, writeReproduction, type SketchAnswerTo, type SketchResult } from "../../../src/kernel/client/sketch.js";
-import type { Sketch, SketchConstraintKind, SketchCurve, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
+import type { Sketch, SketchConstraintKind, SketchCurve, SketchGroup, SketchPoint, SketchRequest, SketchReproduction, SolveSketch } from "../../../src/kernel/generated/sketch.js";
 import { requestSketch, solvedState } from "../../../src/sketch/kernel-solver.js";
 import { readFlags } from "../args.js";
 import { buildNamed, moduleFile } from "./built.js";
@@ -116,6 +116,36 @@ check("a request that cannot be read is refused as one", why(unread) === "reques
 const unbounded: Sketch = { ...bar(), points: [point("p", 0, 0, true), point("q", NaN, 1)] };
 const infinite = solve(unbounded);
 check("a number that is none is refused by its place", why(infinite) === "input" && !infinite.ok && infinite.failure.detail.includes("q.pos"), infinite);
+
+// A group about the axis x: a line and a circle that keep their places in its frame.
+const grouped = (more: Record<string, SketchConstraintKind>, group: Partial<SketchGroup> = {}, grows = false): Sketch => ({
+  points: [point("o", 0, 0, true), point("x", 8, 6), point("a", 20, 0), point("b", 20, 10), point("m", 30, 5)],
+  curves: [line("axis", "o", "x"), line("l", "a", "b"), circle("c", "m", 4)],
+  constraints: held(more),
+  groups: [{ axis: "axis", ...(grows ? {} : { length: 10 }), points: [["a", [2, 0]], ["b", [2, 1]], ["m", [3, 0.5]]], radii: [["c", 0.4]], ...group }],
+});
+const upright = solve(grouped({ k1: { kind: "vertical", curve: "axis" } }));
+check("a group turns as one about its axis", upright.ok && upright.value.dof === 0 && [[0, 10], [0, 20], [-10, 20], [-5, 30]].every((p, i) => [1, -1].some((s) => p.every((v, j) => near(upright.value.points[i + 1]![j], v * s))) && near(upright.value.radii[2], 4)), upright);
+const larger = solve(grouped({ k1: { kind: "horizontal", curve: "axis" }, k2: { kind: "length", curve: "l", value: 30 } }, {}, true));
+check("a group without a length grows as one", larger.ok && larger.value.dof === 0 && near(Math.abs(larger.value.points[1]![0]), 30) && near(larger.value.radii[2], 12), larger);
+const stiff = solve(grouped({ k2: { kind: "length", curve: "l", value: 30 } }));
+check("a group with a length does not grow", why(stiff) === "notBuilt" && named(stiff).every((id) => id === "k2"), stiff);
+const ungrouped = [{ points: [["none", [0, 0]]] }, { points: [["x", [1, 0]]] }, { radii: [["l", 1]] }, { axis: "c" }, { axis: "none" }].map((g) => why(solve(grouped({}, g as Partial<SketchGroup>))));
+check("a group of what is not there or has no place in it is refused", ungrouped.every((r) => r === "missing" || r === "input"), ungrouped);
+
+// A point at a share of a curve's length, and a curve with weights.
+const shared = (at: number): Sketch => ({ points: [point("o", 0, 0, true), point("q", 30, 0, true), point("p", 4, 3)], curves: [line("l", "o", "q")], constraints: held({ k1: { kind: "point_along", point: "p", curve: "l", at } }) });
+const third = solve(shared(1 / 3));
+check("a point goes to its share of a line's length", third.ok && near(third.value.points[2]![0], 10) && near(third.value.points[2]![1], 0), third);
+check("a share beyond the curve is refused", why(solve(shared(1.5))) === "input");
+const quarter = (weights: number[]): Sketch => ({
+  points: [point("s", 10, 0, true), point("t", 10, 10, true), point("e", 0, 10, true), point("p", 6, 7)],
+  curves: [{ id: "k", type: "spline", points: ["s", "t", "e"], control: true, degree: 2, periodic: false, weights }],
+  constraints: held({ k1: { kind: "point_along", point: "p", curve: "k", at: 0.5 } }),
+});
+const half = solve(quarter([1, Math.SQRT1_2, 1]));
+check("a curve with weights is a quarter of a circle, and its middle is found by length", half.ok && half.value.points[3]!.every((v) => near(v, 10 * Math.SQRT1_2)), half);
+check("weights that do not go with the points are refused", [[1, 1], [1, 0, 1]].every((w) => why(solve(quarter(w))) === "input"));
 
 // A line grabbed at a spot beside it, whose start stays: the spot goes toward its place, and the line turns.
 const pinned = bar({ k1: { kind: "length", curve: "l", value: Math.hypot(30, 1) } });

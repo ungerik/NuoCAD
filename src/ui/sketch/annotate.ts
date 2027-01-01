@@ -50,6 +50,7 @@ const STEP = 17;
 const ICONS: Record<string, string> = {
   coincident: "c_coincident",
   point_on_curve: "c_coincident",
+  point_along: "c_midpoint",
   midpoint: "c_midpoint",
   parallel: "c_parallel",
   perpendicular: "c_perpendicular",
@@ -215,11 +216,12 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
   };
   // The driving midpoint constraints on each point, gathered once: the first one's glyph stands for all of them.
   const sharing = new Map<string, string[]>();
-  for (const c of sk.constraints) if (c.kind.kind === "midpoint" && !c.driven) sharing.set(c.kind.point, [...(sharing.get(c.kind.point) ?? []), c.id]);
+  const shown = shownConstraints(sk);
+  for (const c of shown) if (c.kind.kind === "midpoint" && !c.driven) sharing.set(c.kind.point, [...(sharing.get(c.kind.point) ?? []), c.id]);
   const groups = new Map<string, readonly string[]>();
   for (const ids of sharing.values()) groups.set(ids[0]!, ids);
   const glyphs = patternGlyphs(sk);
-  for (const c of sk.constraints) {
+  for (const c of shown) {
     const k = c.kind;
     if (isDimension(k)) continue;
     if (k.kind === "midpoint" && !c.driven && !groups.has(c.id)) continue; // shown by the first glyph on its point
@@ -239,6 +241,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
       }
       case "coincident": put(c, pointAnchor(k.b), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
       case "point_on_curve":
+      case "point_along":
       case "midpoint":
       case "fix": put(c, pointAnchor(k.point), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
       // On both mirrored points, as upstream draws one glyph per point of the pair.
@@ -315,6 +318,12 @@ export function dimensionText(k: DimensionKind, driven: boolean, value = k.value
   return driven ? `(${t})` : t;
 }
 
+/** The constraints drawn on a sketch: all but those a group holds (sketch/groups.ts), unless it shows them. */
+function shownConstraints(sk: SketchView): readonly SketchConstraint[] {
+  const held = new Set((sk.groups ?? []).flatMap((g) => (g.show_held ? [] : g.held)));
+  return held.size ? sk.constraints.filter((c) => !held.has(c.id)) : sk.constraints;
+}
+
 /** Dimension lines, arrows and text boxes in screen space; `px` is mm per pixel (for default text positions). */
 export function layoutDimensions(sk: SketchView, project: Projector, px: number, p: Prefs = prefs()): DimView[] {
   const m = asModel(sk);
@@ -322,7 +331,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number,
   /** Text boxes laid out so far (screen), in draw order. */
   const placed: { x: number; y: number; w: number; h: number }[] = [];
   const overlaps = (v: DimView) => placed.some((q) => Math.abs(q.x - v.at.x) < q.w + v.half.w - 0.5 && Math.abs(q.y - v.at.y) < q.h + v.half.h - 0.5);
-  for (const c of sk.constraints) {
+  for (const c of shownConstraints(sk)) {
     if (!isDimension(c.kind)) continue;
     let v = layoutDimension(sk, m, c, c.textAt ?? null, project, px, p);
     // A text that would land on an already laid-out dimension's text steps to the next row, up to six times: across the

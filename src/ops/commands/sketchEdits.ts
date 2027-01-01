@@ -3,6 +3,7 @@
 // ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md):
 // crates/engine/src/cmd/sketch.rs (move_points, detach_point, unlink_curve_group, dimension_tolerance, chain),
 // sketch_create.rs (blend_curve, spline reverse and fit_tolerance), sketch_merge_lines.rs, sketch_construction.rs,
+// sketch_create.rs (conic), sketch_equation.rs, sketch_divide.rs, sketch_group.rs, sketch_modify.rs (transform),
 // sketch_ends.rs (loose_ends) and sketch_links.rs (references, update, freeze, repair and remove).
 //
 // Every edit but sketch.repair_link and sketch.update_references works on the sketch being edited, or, with none open, on
@@ -10,10 +11,13 @@
 
 import { badParams } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { angle, anyObject, array, count, flag, integer, length, literal, nullable, number, object, oneOf, openObject, optional, point2, sketchRef, string, text, union, type Infer } from "../schema.js";
+import { angle, anyObject, array, count, flag, formula, integer, length, literal, nullable, number, object, oneOf, openObject, optional, point2, sketchRef, string, text, union, type Infer } from "../schema.js";
 import { DIMENSION_ROLES, MAX_FEATURE_COUNT } from "../../sketch/annotation.js";
 import { BLEND_ORDERS } from "../../sketch/blend.js";
 import { CURVE_MODES, LENGTH_MODES, LINE_MODES, OFFSET_MODES, SECOND_CURVE_MODES } from "../../sketch/constructionLine.js";
+import { MAX_GROUP_NAME } from "../../sketch/groups.js";
+import { MAX_DIVIDED_CURVES, MAX_DIVIDING_POINTS, MAX_SEGMENTS, SCALE_RANGE } from "../../sketch/reshape.js";
+import { COORDINATES, MAX_FORMULA } from "../equation.js";
 import { MAX_MERGED_LINES } from "../../sketch/rejoin.js";
 import { FIT_TOLERANCE, MAX_FITTED_POINTS } from "../../sketch/toleranceFit.js";
 
@@ -283,8 +287,142 @@ export const sketchUpdateReferences = defineCommand({
   rejected: ["capture (a design has no moves waiting to be captured)", "files (component.update_links reads linked files again)"],
 });
 
+const formulaText = (what: string) => formula(MAX_FORMULA, what);
+
+export const sketchConic = defineCommand({
+  id: "sketch.conic",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Draws a conic curve, part of an ellipse, a parabola or a hyperbola, between two points and toward an apex.",
+  params: object({
+    start: place,
+    end: place,
+    apex: union([point2(), text()], "[x, y] in mm, or a point by id", "where its tangents at both ends meet: [x, y] in mm, or a point of the sketch by id"),
+    rho: optional(number("how full it is, between 0 and 1 (default 0.5): below 0.5 part of an ellipse, 0.5 a parabola, above 0.5 a hyperbola")),
+    construction: optional(flag("true: a construction curve (default false)")),
+    sketch,
+  }),
+  result: openObject({ ...made, curve: string("the curve: a spline of degree 2 whose apex has a weight") }),
+  supported: ["it follows its three points when they move, and stays a conic of the same rho", "sketch.inspect lists its `rho` and `weights`", "tangent and point constraints as a spline takes them"],
+  rejected: ["two of the three points at one place", "Smooth (sketch.constraint.curvature) on it", "dragging rho: amend the step"],
+  check: (p) => (p.rho !== undefined && !(p.rho > 1e-6 && p.rho < 1 - 1e-6) ? badParams("sketch.conic", "/rho", "a number between 0 and 1", p.rho) : null),
+});
+
+export const sketchEquationCurve = defineCommand({
+  id: "sketch.equation_curve",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Draws a curve from formulas, x(t) and y(t) or y = f(x), which may read the design's parameters and then follow them.",
+  params: object({
+    x: optional(formulaText("x(t): a formula of `t` in the design's expression language, as \"r * cos(t)\"; left out with `explicit`")),
+    y: formulaText("y(t), or with `explicit` a formula of `x`"),
+    z: optional(formulaText("z(t): makes it a 3D curve, in the coordinates of the sketch's component; needs 3D on (sketch.options sketch_3d: true)")),
+    explicit: optional(flag("true: y = f(x), with `x` running from `start` to `end` in mm (default false)")),
+    coordinates: optional(oneOf(COORDINATES, "what the formulas give: cartesian (default) x, y, z; cylindrical the distance from the z axis, the angle about it from x, and z (without `z`: polar coordinates in the plane); spherical the distance from the origin, the angle from the z axis, and the angle about it from x")),
+    start: formulaText("where the variable starts: a number or an expression; an angle counts in radians (\"360 deg\" is 2 * pi), a length in mm"),
+    end: formulaText("where it ends, as `start`"),
+    tolerance: optional(length(`how far the curve may be from the formulas, in mm (default ${FIT_TOLERANCE.default}, from ${FIT_TOLERANCE.min} to ${FIT_TOLERANCE.max})`)),
+    construction: optional(flag("true: a construction curve; not with `z` (default false)")),
+    variable_unit: optional(oneOf(["number", "range"], "what the variable is in the formulas: number (default) plain, range a length, as `start` and `end` then are")),
+    sketch,
+  }),
+  result: openObject({ ...made, curve: string("the spline, or the 3D curve (`w1`)"), points: integer("how many points it passes through"), closed: flag("whether it ends where it starts, and so closes smoothly"), deviation: number("the largest distance measured between the curve and the formulas, in mm, at up to 4,000 places") }),
+  supported: ["a plain number in sin(), cos() and tan() is in degrees, as in every expression: write `t rad` for radians", "a result without a unit is in mm, or degrees for an angle", "its points are fixed, and are placed again from the formulas when a parameter changes; their number stays until the step is amended"],
+  rejected: ["formulas with no value, or none within the modelling range, at one of its points", "a curve that 500 points do not follow within the tolerance", "a bump narrower than about a thousandth of the curve may pass unseen: the distance is measured at places, not proved"],
+  check: (p) => {
+    const bad = (key: string, expected: string) => badParams("sketch.equation_curve", `/${key}`, expected, (p as Record<string, unknown>)[key]);
+    if (p.explicit === true) {
+      for (const key of ["x", "z"] as const) if (p[key] !== undefined) return bad(key, "absent with `explicit`, which is the plane curve y = f(x)");
+      if (p.coordinates !== undefined && p.coordinates !== "cartesian") return bad("coordinates", "cartesian (the default) with `explicit`");
+    } else if (p.x === undefined) return bad("x", "a formula of t, or `explicit: true` for y = f(x)");
+    if (p.coordinates === "spherical" && p.z === undefined) return bad("z", "the third formula spherical coordinates need");
+    if (p.construction === true && p.z !== undefined) return bad("construction", "absent or false for a 3D curve");
+    return p.tolerance !== undefined && !(p.tolerance >= FIT_TOLERANCE.min && p.tolerance <= FIT_TOLERANCE.max) ? bad("tolerance", `a length from ${FIT_TOLERANCE.min} to ${FIT_TOLERANCE.max} mm`) : null;
+  },
+});
+
+export const sketchPointDivide = defineCommand({
+  id: "sketch.point.divide",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Puts points on curves that divide each into parts of equal length, and holds them there.",
+  params: object({
+    curve: optional(text(undefined, "the curve, by id")),
+    curves: optional(array(text(), { min: 1, max: MAX_DIVIDED_CURVES }, "instead of `curve`: several, each divided alike")),
+    segments: count(2, MAX_SEGMENTS, "how many equal parts"),
+    sketch,
+  }),
+  result: openObject({ ...made, points: ids("the points, along each curve in turn"), constraints: ids("what holds each at its share of the length") }),
+  supported: ["lines, arcs, circles, ellipses and splines, measured along the curve", "an open curve gets a point fewer than parts, a closed one as many, the first where it starts", "the points stay at their shares when the curve changes"],
+  rejected: [`more than ${MAX_DIVIDING_POINTS} points at once`, "a curve without length"],
+  check: (p) => ((p.curve === undefined) === (p.curves === undefined) ? badParams("sketch.point.divide", "/curve", "either `curve` or `curves`", p) : null),
+});
+
+export const sketchGroupMake = defineCommand({
+  id: "sketch.group.make",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Makes curves one group that keeps its shape while it moves, turns and, where asked, grows as one.",
+  params: object({
+    curves: array(text(undefined, "a curve, by id"), { min: 1, max: 20_000 }, "its curves; one of a pattern brings the whole pattern"),
+    scale: optional(oneOf(["fixed", "free"], "fixed (default): it keeps its size; free: its proportions, and one length dimension sizes it")),
+    origin: optional(text(undefined, "the point its origin goes on, by id (default: the middle of the curves)")),
+    name: optional(text(MAX_GROUP_NAME, "a name for it")),
+    show_constraints: optional(flag("true: the app shows the constraints it holds (default false)")),
+    sketch,
+  }),
+  result: openObject({ ...made, group: string("the group"), axis: string("its axis, a construction line from its origin along sketch +X"), origin: string("its origin: the axis's start"), held: ids("the constraints wholly inside it, kept but not solved until it is ungrouped"), dof: nullable(integer(), "the sketch's degrees of freedom now") }),
+  supported: ["nothing moves", "place it by constraints on its origin and axis, or move one member: the rest comes along", "sketch.inspect lists the groups"],
+  rejected: ["a curve of another group, a projected curve and an offset's copy", "an edit that changes one member alone, as a trim: ungroup it first", "a new constraint wholly inside it", "opening it to edit, and copies of it by a pattern (not ported)"],
+});
+
+export const sketchGroupUngroup = defineCommand({
+  id: "sketch.group.ungroup",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Turns a group back into plain curves and lets the constraints it held drive again where they hold.",
+  params: object({ group: text(undefined, "the group, by id"), sketch }),
+  result: openObject({ ...made, curves: ids("its curves"), restored: ids("the constraints that drive again"), dropped: ids("those removed because they no longer hold, as a turned group's Horizontal") }),
+  supported: ["its axis stays as a plain construction line", "the dimensions of a group that grew grow with it, also those set by an expression: their steps keep the value before, and this step scales it"],
+  rejected: ["a group that is not there"],
+});
+
+export const sketchTransform = defineCommand({
+  id: "sketch.transform",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Scales, turns and moves part of a sketch in one step, also by a different width and height.",
+  params: object({
+    entities: array(text(undefined, "a curve or a point, by id"), { min: 1, max: 20_000 }, "what to change; a member of a group brings the whole group"),
+    factor: optional(number("the scale, above 0 (default 1)")),
+    scale_x: optional(number("instead of `factor`: the scale along the sketch's x axis")),
+    scale_y: optional(number("with `scale_x`: the scale along the sketch's y axis")),
+    angle: optional(angle("the turn in degrees, counter-clockwise (default 0)")),
+    center: optional(point2("what it is scaled and turned about, [x, y] in mm (default the sketch's origin)")),
+    translate: optional(point2("the move after that, [dx, dy] in mm (default none)")),
+    sketch,
+  }),
+  result: openObject({ ...made, curves: ids("the curves changed"), released: array(object({ id: string("the constraint"), kind: string("its kind") }), {}, "the constraints that went, as they no longer hold") }),
+  supported: [
+    "the driving lengths, radii and diameters wholly inside grow by `factor`; their steps keep the value before, and this step scales it",
+    "with a different width and height an arc becomes a spline with weights and a circle an ellipse, both exact, and an open fit spline a control point spline",
+    "constraints to what stays are kept where they still hold",
+  ],
+  rejected: ["fixed points, projected geometry and the sketch's origin, when they would move", "a different width and height for a group, a pattern, an offset or what has a driving dimension", "a selection that leaves the constraint solver no way to keep it: the sketch then says what conflicts"],
+  check: (p) => {
+    const bad = (key: string, expected: string) => badParams("sketch.transform", `/${key}`, expected, (p as Record<string, unknown>)[key]);
+    if ((p.scale_x === undefined) !== (p.scale_y === undefined)) return bad(p.scale_x === undefined ? "scale_x" : "scale_y", "both `scale_x` and `scale_y`, or `factor` for an even scale");
+    if (p.factor !== undefined && p.scale_x !== undefined) return bad("factor", "absent with `scale_x` and `scale_y`");
+    for (const key of ["factor", "scale_x", "scale_y"] as const) if (p[key] !== undefined && !(p[key] > SCALE_RANGE[0] && p[key] < SCALE_RANGE[1])) return bad(key, "a scale above 0 and below 1,000,000");
+    return [p.factor, p.scale_x, p.angle, p.translate].every((v) => v === undefined) ? badParams("sketch.transform", "/", "a change: `factor`, `scale_x` and `scale_y`, `angle` or `translate`", p) : null;
+  },
+});
+
 /** The commands above that edit one sketch in a step of their own. */
-export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link";
+export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform";
 
 export type RepairLinkParams = Infer<(typeof sketchRepairLink)["params"]>;
 export type UpdateReferencesParams = Infer<(typeof sketchUpdateReferences)["params"]>;

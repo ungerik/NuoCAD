@@ -11767,7 +11767,7 @@ function serialiseSketch(m: SketchModel): unknown {
   // the old ones (absent for a sketch with none, so its key is as it always was). The splits likewise: a finish's memo
   // restores the model, and the surface extrudes after it read which cuts came after them from it.
   // The 3D curves, their constraints and the sketch's options likewise (absent while a sketch has none).
-  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}), ...(m.wires?.length ? { wires: m.wires } : {}), ...(m.wireConstraints?.length ? { wireConstraints: m.wireConstraints } : {}), ...(m.view ? { view: m.view } : {}) };
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.groups?.length ? { groups: m.groups } : {}), ...(m.splits?.length ? { splits: m.splits } : {}), ...(m.wires?.length ? { wires: m.wires } : {}), ...(m.wireConstraints?.length ? { wireConstraints: m.wireConstraints } : {}), ...(m.view ? { view: m.view } : {}) };
 }
 
 /** What a state's sketch holds, as a hash. Its model never changes once its step has run (SketchState.model), so each is

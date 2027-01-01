@@ -10,6 +10,7 @@ import type { Failure } from "../kernel/generated/api.js";
 import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
 import type { Vec2 } from "../kernel/types.js";
 import { missedBy, type Miss } from "./constraint-error.js";
+import { heldByGroups, pruneGroups, requestGroups } from "./groups.js";
 import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, type SketchModel } from "./model.js";
 import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveState, solveFollowingSources } from "./offset.js";
 import { prunePatterns } from "./pattern.js";
@@ -28,9 +29,9 @@ const NOTHING: ReadonlySet<string> = new Set();
 /** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts), a dimension that only
  *  measures and a join whose curves came apart (spline.ts isApart) hold nothing, and stay out as well. */
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
-  const { ignored } = offsetSolveTerms(m);
-  const constraints: SketchConstraint[] = [];
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
+  const { ignored } = offsetSolveTerms(m), held = heldByGroups(m);
+  const constraints: SketchConstraint[] = [], groups = requestGroups(m);
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -43,6 +44,7 @@ export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING
     curves: m.curves.flatMap((c) => (out.has(c.id) ? [] : [requestCurve(c)])),
     constraints,
     ...(offsets?.length ? { offsets } : {}),
+    ...(groups.length ? { groups } : {}),
   };
 }
 
@@ -56,7 +58,7 @@ function requestCurve(c: ModelCurve): SketchCurve {
     case "circle": return { ...own, type: "circle", center: c.center, r: c.r };
     case "arc": return { ...own, type: "arc", center: c.center, start: c.start, end: c.end };
     case "ellipse": return { ...own, type: "ellipse", center: c.center, major: c.major, r: c.r };
-    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic };
+    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}) };
   }
 }
 
@@ -75,6 +77,7 @@ export class KernelSolver implements SketchSolver {
   constructor(readonly kernel: Pick<SketchKernel, "run" | "reproduction">) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    pruneGroups(model);
     prunePatterns(model);
     const before = saveSolveState(model), { constraints } = model;
     const report = model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
@@ -104,12 +107,14 @@ export class KernelSolver implements SketchSolver {
   }
 
   determined(model: SketchModel): Determination {
+    pruneGroups(model);
     prunePatterns(model);
     const { points, curves } = this.answer({ op: "sketchDetermined", sketch: requestSketch(model) });
     return offsetDetermination(model, { points: new Set(points), curves: new Set(curves) });
   }
 
   freedoms(model: SketchModel, determined?: Determination): Freedoms {
+    pruneGroups(model);
     prunePatterns(model);
     const known = determined && { points: [...determined.points], curves: [...determined.curves] };
     const { points, radii } = this.answer({ op: "sketchFreedoms", sketch: requestSketch(model), ...(known ? { determined: known } : {}) });

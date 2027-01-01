@@ -50,7 +50,7 @@ import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
-import { sketchBlendCurve, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchFreezeLink, sketchMergeLines, sketchMovePoints, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
+import { sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchMergeLines, sketchMovePoints, sketchPointDivide, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
 import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -178,6 +178,12 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchBlendCurve,
   sketchConstructionLine,
   sketchDimensionTolerance,
+  sketchConic,
+  sketchEquationCurve,
+  sketchPointDivide,
+  sketchGroupMake,
+  sketchGroupUngroup,
+  sketchTransform,
   sketchFreezeLink,
   sketchRemoveLink,
   sketchRepairLink,

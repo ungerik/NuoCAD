@@ -7,7 +7,7 @@ import type { Profile, ProfileLoop, ProfileSegment, SegmentChain, Vec2 } from ".
 import { ellipseQuarters } from "./ellipse.js";
 import { arcAngles, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { loopPolyline, signedArea } from "./profiles.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 
 /** Curve ends this close are one point of a chain (upstream chain_ends_meet). */
 export const CHAIN_JOIN_MM = 1e-6;
@@ -59,9 +59,9 @@ export function curveSegments(m: SketchModel, c: SketchCurve): ProfileSegment[] 
       return c.reversed ? [reversedSegment(arc)] : [arc];
     }
     case "spline": {
-      const pieces = splinePieces(m, c);
+      const course = splineCourse(m, c), { pieces } = course;
       if (!pieces.length) return [];
-      return [{ kind: "bezier", from: pieces[0]![0]!, to: pieces.at(-1)!.at(-1)!, pieces, curveId: c.id }];
+      return [{ kind: "bezier", from: pieces[0]![0]!, to: pieces.at(-1)!.at(-1)!, ...course, curveId: c.id }];
     }
     case "ellipse": {
       const { pieces, weights } = ellipseQuarters(m, c);

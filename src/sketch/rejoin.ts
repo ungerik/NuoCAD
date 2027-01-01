@@ -116,7 +116,7 @@ export function mergeLines(m: SketchModel, ids: readonly string[]): { line: stri
   const seen = new Set<string>();
   m.constraints = m.constraints.flatMap((k) => {
     let kind: ConstraintKind = k.kind;
-    if (kind.kind === "midpoint" && inRun.has(kind.curve)) kind = { kind: "point_on_curve", point: kind.point, curve: kept };
+    if ((kind.kind === "midpoint" || kind.kind === "point_along") && inRun.has(kind.curve)) kind = { kind: "point_on_curve", point: kind.point, curve: kept };
     else if (kind.kind === "length" && inRun.has(kind.curve)) return [];
     else if (kind.kind === "equal" && (inRun.has(kind.a) || inRun.has(kind.b))) return [];
     // An angle measured along a piece drawn the other way is half a turn off on the kept line.

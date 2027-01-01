@@ -3323,11 +3323,11 @@
       "id": "sketch.conic",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:246",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.conic",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a control spline of degree 2 with weights, not a curve type of its own; Smooth on it is refused, and rho is changed by amending the step"
     },
     {
       "id": "sketch.constrainer",
@@ -3803,11 +3803,11 @@
       "id": "sketch.equation_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_equation.rs:28",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.equation_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the deviation is measured at up to 4,000 places, where upstream also proves it; a curve keeps its number of points when a parameter changes; upstream's sketch.equation_curve.edit is amending the step; a 3D one joins no other wire"
     },
     {
       "id": "sketch.equation_curve.edit",
@@ -3923,11 +3923,11 @@
       "id": "sketch.group.make",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.group.make",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's solver holds it; text, sketch.group.properties, open and close, and copies of a group by a pattern are not ported"
     },
     {
       "id": "sketch.group.open",
@@ -3953,11 +3953,11 @@
       "id": "sketch.group.ungroup",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:36",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.group.ungroup",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: all length dimensions of a grown group scale, also those with an expression, which their steps keep; a pattern whose relations no longer hold becomes plain curves"
     },
     {
       "id": "sketch.helix",
@@ -4263,11 +4263,11 @@
       "id": "sketch.point.divide",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_divide.rs:28",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.point.divide",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream, held by its PointAlong constraint"
     },
     {
       "id": "sketch.point3d",
@@ -4723,11 +4723,11 @@
       "id": "sketch.transform",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.transform",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an arc becomes a spline with weights and a circle an ellipse under an uneven scale; a scaled dimension's step keeps its own value, and sketch.inspect says scaled_by"
     },
     {
       "id": "sketch.trim",

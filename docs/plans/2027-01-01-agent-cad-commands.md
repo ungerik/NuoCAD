@@ -63,29 +63,29 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `inspect.tolerance_stack` | built | `read inspect.tolerance_stack`: worst case, root sum square and a seeded simulation. No `drawing_dimension`, as NuoCAD has no drawings. |
 | `sketch.blend_curve` | built | `sketch.blend_curve`: a curve between two ends, tangent to both (g1) or sharing derivatives up to the fourth (g4). |
 | `sketch.chain` | built | `sketch.chain`: the curves that run on from one, by shared ends and Coincidents. |
-| `sketch.conic` | todo | |
+| `sketch.conic` | built | `sketch.conic`: part of an ellipse, a parabola or a hyperbola between two points and toward an apex. |
 | `sketch.constraint.along_axis` | todo | |
 | `sketch.constraint.on_plane` | todo | |
 | `sketch.construction_line` | built | `sketch.construction_line`: a line through a point at an angle, parallel, tangent to one or two circles, or halving the angle of two lines. Says how many solutions there are. |
 | `sketch.detach_point` | built | `sketch.detach_point`: a curve gets an end of its own where several share one, moved along it or by an offset. |
 | `sketch.dimension_tolerance` | built | `sketch.dimension_tolerance`: deviations or an ISO fit, reference or exact, and a count on a dimension, shown with it. Changes no size. |
-| `sketch.equation_curve` | todo | |
+| `sketch.equation_curve` | built | `sketch.equation_curve`: a curve from formulas x(t), y(t), z(t) or y = f(x), which follow the design's parameters. Says how far it is from them. |
 | `sketch.freeze_link` | built | `sketch.freeze_link`: linked geometry stays as it is when its source changes or goes. |
-| `sketch.group.make` | todo | |
-| `sketch.group.ungroup` | todo | |
+| `sketch.group.make` | built | `sketch.group.make`: curves that keep their shape and move, turn and, where asked, grow as one. |
+| `sketch.group.ungroup` | built | `sketch.group.ungroup`: plain curves again. The constraints the group held drive again where they hold, at the group's size. |
 | `sketch.helix` | todo | |
 | `sketch.intersection_curve` | todo | |
 | `sketch.loose_ends` | built | `sketch.loose_ends`: the ends that meet nothing, and the ones that only lie on another curve with nothing to hold them there. |
 | `sketch.merge_lines` | built | `sketch.merge_lines`: lines that run on in a straight line made one. Dimensions and features that named one of them name the line that stays. |
 | `sketch.move_points` | built | `sketch.move_points`: several points moved in one change, each found by name or by where it is; says where each ended. |
-| `sketch.point.divide` | todo | |
+| `sketch.point.divide` | built | `sketch.point.divide`: points that divide curves into parts of equal length and stay at their shares. |
 | `sketch.project_to_surface` | todo | |
 | `sketch.references` | built | `sketch.references`: what each link of a sketch reads, and whether it is current, frozen or lost. |
 | `sketch.remove_link` | built | `sketch.remove_link`: a link taken out with its geometry. Points something else stands on stay as ordinary points. |
 | `sketch.repair_link` | built | `sketch.repair_link`: another source for a link whose source is gone. Its curves keep their ids, so dimensions and features on them go on. |
 | `sketch.spline.fit_tolerance` | built | `sketch.spline.fit_tolerance`: a spline through as few of up to 10 000 points as keep it within a tolerance of all. Says the deviation. |
 | `sketch.spline.reverse` | built | `sketch.spline.reverse`: the other end of a spline becomes its start. |
-| `sketch.transform` | todo | |
+| `sketch.transform` | built | `sketch.transform`: scales, turns and moves curves in one step, also by another width than height, with the dimensions inside. |
 | `sketch.unlink_curve_group` | built | `sketch.unlink_curve_group`: one curve taken out of a group of equal, parallel, concentric or collinear curves. The others stay tied. |
 | `sketch.update_references` | built | `sketch.update_references`: says which links changed or are lost, and with `reproject` reads frozen ones again. |
 | `body.repair` | built | `body.repair`: a faulty or an open body checked, sewn and, when asked, its holes closed. The reply says what was found. |

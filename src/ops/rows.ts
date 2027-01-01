@@ -32,6 +32,7 @@ export const constraintRowSchema = object({
   at: optional(point2("where a fix holds its point")),
   flip: optional(flag("an angle measured to the second line's reversed direction")),
   value: optional(number("mm, or degrees for an angle")),
+  scaled_by: optional(number("how many times as long as its own step set it a later sketch.transform or sketch.group.ungroup made the dimension: an amend of that step gives `value` divided by this")),
   text_at: optional(point2("where a dimension's text was placed")),
   tolerance: optional(union([object({ plus: number("how far above the value"), minus: number("how far below it") }), object({ upper: number("the largest size"), lower: number("the smallest") }), object({ fit: text(4, "an ISO 286 class") })], "{plus, minus}, {upper, lower} or {fit}", "the dimension's tolerance (sketch.dimension_tolerance), mm or degrees")),
   role: optional(oneOf(["auxiliary", "exact"], "a dimension shown for information only, or a theoretically exact one")),

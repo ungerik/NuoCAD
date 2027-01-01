@@ -6,7 +6,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dist, pointById, sub, type SketchCurve, type SketchModel } from "./model.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, type FreeCurve } from "./profiles-freeform.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
@@ -30,7 +30,7 @@ export type Shape = AnalyticShape | { readonly kind: "free"; readonly fc: FreeCu
 const norm = (a: number) => ((a % TAU) + TAU) % TAU;
 
 export function shapeOf(m: SketchModel, c: SketchCurve): Shape {
-  if (c.type === "spline") return { kind: "free", fc: { pieces: splinePieces(m, c), closed: c.periodic } };
+  if (c.type === "spline") return { kind: "free", fc: { ...splineCourse(m, c), closed: c.periodic } };
   if (c.type === "ellipse") return { kind: "free", fc: { ...ellipseQuarters(m, c), closed: true } };
   if (c.type === "line") return { kind: "line", a: pointById(m, c.start).pos, b: pointById(m, c.end).pos };
   const ctr = pointById(m, c.center).pos;

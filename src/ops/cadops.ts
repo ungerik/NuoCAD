@@ -54,6 +54,7 @@ import type { Dragged } from "../sketch/drag.js";
 import { areLinkShapes, featureCurves, linkParts, linkShapes, OUTLINE_BEFORE, type LinkShape } from "../sketch/link.js";
 import { linkRows, type LinkRow } from "./sketchLinks.js";
 import type { RegistrySketchEdit, RepairLinkParams, UpdateReferencesParams } from "./commands/sketchEdits.js";
+import type { SketchGroup } from "../sketch/groups.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
@@ -139,7 +140,8 @@ import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand, BOM_TYPES } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type ExprField } from "./exprFields.js";
+import type { BoundFormula } from "./equation.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, fieldReads, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { defaultUnit, definition, evaluate, type Kind, kindOf, references, rustDisplay, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { COMPONENT_METADATA_SET, componentMetadataCall, isVirtual } from "./partprops.js";
@@ -558,6 +560,8 @@ export interface SketchView {
   readonly links?: readonly SketchLink[];
   /** The sketch's associative patterns (sketch/pattern.ts), when it has any. */
   readonly patterns?: readonly SketchPattern[];
+  /** The groups of curves that keep their shape (sketch/groups.ts), when it has any. */
+  readonly groups?: readonly SketchGroup[];
   readonly closed: boolean;
   readonly finished: boolean;
   /** The last solve: degrees of freedom, conflicting and redundant constraints. */
@@ -3697,7 +3701,10 @@ export class DesignOps implements CadOps {
             const partial = renameInStep(s.command, s.params, rename, extensionSchema);
             if (!partial) continue;
             // As renameMany holds the parameters' own expressions: past the limit the saved design would not open again.
-            const long = overlong(exprFields(s.command, { ...s.params, ...partial }, extensionSchema));
+            const renamed = exprFields(s.command, { ...s.params, ...partial }, extensionSchema), long = overlong(renamed);
+            // A formula's variable hides a parameter of its name: one renamed to it would no longer be read.
+            const hidden = exprFields(s.command, s.params, extensionSchema).find((f, i) => f.kind === "formula" && fieldReads(f).length !== fieldReads(renamed[i]!).length);
+            if (hidden) return fail(parameterRefused(id, `${hidden.pointer.slice(1)} of step ${s.stepId} (${s.command}) has a variable \`${hidden.variable}\` of that name, which would hide the parameter there`));
             if (long) return fail(parameterRefused(id, `renaming makes ${long.pointer.slice(1)} of step ${s.stepId} (${s.command}) longer than ${MAX_EXPRESSION_BYTES} bytes`));
             const m = next(`${id}: ${applied.renames.map(([a, b]) => `${a} → ${b}`).join(", ")} in ${s.stepId}`);
             const r = this.appendEntry({ kind: "amend", stepId: s.stepId, params: json(partial), ...(s.decided ? { decided: json(s.decided) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() }, m, s.stepId);
@@ -3866,11 +3873,11 @@ export class DesignOps implements CadOps {
       const lookup = lookupNow();
       const texts: ExprText[] = [];
       for (const f of fieldsOf(named)) {
-        const r = evaluateField(f.text, f.kind, lookup);
+        const r = evaluateField(f.text, f.kind, lookup, f.variable);
         if (!r.ok) return fail(badParams(who, at(f.pointer), `a number or an expression that evaluates (\`${f.text}\`: ${r.error})`, f.text));
         // A driven dimension is measured only once its sketch has run: a step before the sketch may not read it (upstream
         // check_driven_timeline). A new step lands after every sketch; an amend keeps its step's place.
-        const early = stepId === undefined ? undefined : this.drivenAfter(stepId, references(f.text));
+        const early = stepId === undefined ? undefined : this.drivenAfter(stepId, fieldReads(f));
         if (early) return fail(badParams(who, at(f.pointer), `an expression this step can read (\`${early.name}\` is a driven dimension of sketch ${early.sketch}, which comes after this step)`, f.text));
         texts.push({ pointer: f.pointer, text: f.text, kind: f.kind, value: r.value });
       }
@@ -13612,6 +13619,7 @@ export class DesignOps implements CadOps {
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
       ...(step?.sketch?.reply ? structuredClone(step.sketch.reply) : {}),
+      ...(op?.command === "sketch.group.make" && step?.status === "ok" ? { dof: step.sketch?.report?.dof ?? null } : {}),
       ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
       ...(step?.sketch?.linked?.noTrace.length ? { projects_to_nothing: [...step.sketch.linked.noTrace] } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
@@ -14095,7 +14103,7 @@ interface ExprText {
   readonly pointer: string;
   readonly text: string;
   readonly kind: ExprField["kind"];
-  readonly value: number;
+  readonly value: number | BoundFormula;
 }
 
 /** An entry of the call `x` is running with the expression texts in place of the numbers they came to (expressed). A
@@ -14109,8 +14117,8 @@ function withTexts(entry: Entry, x: { readonly command: string; readonly stepId:
   const put: { pointer: string; value: unknown }[] = [];
   for (const f of x.fields) {
     const v = valueAt(params, f.pointer);
-    if (v === f.value) put.push({ pointer: f.pointer, value: f.text });
-    else if (typeof v === "number" && f.value !== 0 && v === -f.value) {
+    if (v === f.value || (f.kind === "formula" && v !== undefined)) put.push({ pointer: f.pointer, value: f.text });
+    else if (typeof v === "number" && typeof f.value === "number" && f.value !== 0 && v === -f.value) {
       // A preview still holds a definition whole (`w = 10`): it is the expression that is turned over.
       const value = `-(${definition(f.text)?.expression ?? withoutFormulaMarker(f.text)})`, r = evaluateField(value, f.kind, lookup);
       const amend = x.stepId !== undefined;

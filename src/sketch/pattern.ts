@@ -8,6 +8,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { addConstraint, constraintRefs, curveById, curvePoints, lineEnds, MAX_ENTITIES, MODEL_RANGE_MM, pointById, resolvePoint, type ConstraintKind, type PatternDirection, type SketchModel } from "./model.js";
+import { heldByGroups } from "./groups.js";
 import { copyThrough } from "./transform.js";
 
 /** Placement relative to the original along a direction: `right` puts the copies after it, `left` before it, `center`
@@ -345,9 +346,12 @@ export function followPatternSeeds(m: SketchModel): void {
   const byId = new Map(m.constraints.map((c) => [c.id, c]));
   const points = new Map(m.points.map((q) => [q.id, q]));
   const curves = new Map(m.curves.map((c) => [c.id, c]));
+  // The copies in a group are where the group has them.
+  const held = heldByGroups(m);
   for (const pattern of patternOrder(m).order) {
     for (const inst of pattern.instances) {
       for (const id of inst.constraints) {
+        if (held.has(id)) continue;
         const k = byId.get(id)?.kind;
         if (k?.kind === "pattern_point") {
           const q = points.get(k.q), seed = points.get(k.p);

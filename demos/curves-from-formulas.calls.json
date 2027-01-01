@@ -1,0 +1,33 @@
+{
+  "title": "Curves from formulas and groups",
+  "group": "Sketch editing",
+  "order": 4.3,
+  "description": "A cam whose outline comes from a formula and follows its lift: a window with a parabola for a side, a group scaled and turned in one step, bolt holes evenly round a circle, and an oval hole.",
+  "calls": [
+    {"intent": "how far it lifts", "say": "A cam lifts a follower. How far is a parameter.", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "lift", "expression": "10 mm"}}},
+    {"intent": "the cam", "say": "A sketch for the cam.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Cam"}}},
+    {"intent": "the outline by its formula", "say": "Equation Curve draws the outline: the radius runs from 30 mm up by the lift and back, once round.", "call": {"op": "sketch.edit", "command": "sketch.equation_curve", "params": {"x": "(30 mm + lift * (1 + cos(t)) / 2) * cos(t)", "y": "(30 mm + lift * (1 + cos(t)) / 2) * sin(t)", "start": 0, "end": 360}}},
+    {"intent": "the bore", "say": "The bore for the shaft.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 6}}},
+    {"intent": "a round window", "say": "A conic between two points, pulled toward a third: a parabola.", "call": {"op": "sketch.edit", "command": "sketch.conic", "params": {"start": [21, -10], "end": [21, 10], "apex": [39, 0]}}},
+    {"intent": "its straight side", "say": "A line closes the window.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[21, 10], [21, -10]]}}},
+    {"intent": "a window on the other side", "say": "A rectangle for a second window,", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-27, -2], "p1": [-19, 2], "connect": false}}},
+    {"intent": "its length", "say": "8 mm long", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$6.created.curves.0"], "value": 8}}},
+    {"intent": "its width", "say": "and 4 mm wide.", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$6.created.curves.1"], "value": 4}}},
+    {"intent": "one group", "say": "Group keeps its shape: from now on it moves as one piece.", "call": {"op": "sketch.edit", "command": "sketch.group.make", "params": {"curves": ["$6.created.curves.0", "$6.created.curves.1", "$6.created.curves.2", "$6.created.curves.3"], "scale": "free", "name": "Window"}}},
+    {"intent": "larger and upright", "say": "Transform makes it half as large again and turns it upright.", "call": {"op": "sketch.edit", "command": "sketch.transform", "params": {"entities": ["$6.created.curves.0"], "factor": 1.5, "angle": 90, "center": [-23, 0]}}},
+    {"intent": "lines again", "say": "Ungrouped, its dimensions hold it again, at 12 by 6 mm.", "call": {"op": "sketch.edit", "command": "sketch.group.ungroup", "params": {"group": "$9.group"}}},
+    {"intent": "a bolt circle", "say": "A circle for the bolts, as a construction curve.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 13, "construction": true}}},
+    {"intent": "six places", "say": "Divide puts six points on it, evenly apart.", "call": {"op": "sketch.edit", "command": "sketch.point.divide", "params": {"curve": "$12.created.curves.0", "segments": 6}}},
+    {"intent": "bolt hole 1", "say": "A bolt hole on each of them.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.0", "radius": 2}}},
+    {"intent": "bolt hole 2", "say": "The second,", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.1", "radius": 2}}},
+    {"intent": "bolt hole 3", "say": "the third,", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.2", "radius": 2}}},
+    {"intent": "bolt hole 4", "say": "the fourth,", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.3", "radius": 2}}},
+    {"intent": "bolt hole 5", "say": "the fifth,", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.4", "radius": 2}}},
+    {"intent": "bolt hole 6", "say": "and the sixth.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": "$13.points.5", "radius": 2}}},
+    {"intent": "an oil hole", "say": "A round hole for the oil,", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 24], "radius": 2, "connect": false}}},
+    {"intent": "made oval", "say": "stretched to an oval: three times as wide, as high as before.", "call": {"op": "sketch.edit", "command": "sketch.transform", "params": {"entities": ["$20.created.curves.0"], "scale_x": 3, "scale_y": 1, "center": [0, 24]}}},
+    {"intent": "finish the sketch", "say": "The sketch is finished.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the cam", "say": "Extrude makes the cam, 8 mm thick.", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$1", "distance": 8, "name": "Cam"}}},
+    {"intent": "a higher lift", "say": "With a lift of 16 mm the outline is drawn anew from its formula.", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "lift", "expression": "16 mm"}}}
+  ]
+}

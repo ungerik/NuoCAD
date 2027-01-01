@@ -66,9 +66,17 @@ every command with what differs from solidcraft.
 - **Agents can look after projected geometry.** `sketch.references` says what each projection reads and whether it is lost,
   `sketch.freeze_link` keeps it as it is, `sketch.repair_link` gives it another source, `sketch.remove_link` takes it out, and
   `sketch.update_references` reads frozen ones again.
+- **Curves from formulas.** `sketch.equation_curve` draws x(t) and y(t), or y = f(x), with the design's parameters in the formulas,
+  and the curve follows when a parameter changes. With a third formula it is a 3D curve.
+- **Conic curves** (`sketch.conic`): part of an ellipse, a parabola or a hyperbola between two points, as full as asked.
+- **Groups in a sketch.** `sketch.group.make` keeps curves in shape while they move, turn and grow as one, and
+  `sketch.group.ungroup` gives their dimensions back, at the new size.
+- **Scale, turn and move in one step.** `sketch.transform` takes the dimensions along, and can scale the width and the height
+  differently.
+- **Points evenly along a curve** (`sketch.point.divide`), which stay evenly apart when the curve changes.
 - **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
-- **Five demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked designs, and Refining a
-  sketch.
+- **Six demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked designs, Refining a
+  sketch, and Curves from formulas and groups.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 
