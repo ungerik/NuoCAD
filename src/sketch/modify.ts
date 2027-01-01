@@ -208,7 +208,9 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
     const o = curveById(m, k.kind.a === id ? k.kind.b : k.kind.a);
     // With a spline or an ellipse it is held at one of several places, an end held on the curve among them.
     if (o.type === "spline" || o.type === "ellipse") {
-      const met = k.kind.kind === "smooth" ? smoothEnd(m, c, o) : meeting(m, c, o), end = met && [c.start, c.end].find((p) => p === met.a);
+      // In the constraint's order, which decides where the two meet at both ends.
+      const first = k.kind.a === id, [a, b] = first ? [c, o] : [o, c];
+      const met = k.kind.kind === "smooth" ? smoothEnd(m, a, b) : meeting(m, a, b), end = met && [c.start, c.end].find((p) => p === (first ? met.a : met.b));
       if (end) out.push([k.id, end]);
       continue;
     }

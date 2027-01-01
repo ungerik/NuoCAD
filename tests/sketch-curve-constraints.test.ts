@@ -352,6 +352,17 @@ describe("what a review of the free-form constraints found", () => {
     expect(Math.min(gap(at(ops, piece.start), before[0]!), gap(at(ops, piece.end), before[0]!))).toBeLessThan(1e-5);
   });
 
+  // Value: the same where line and spline meet at both ends and the constraint names the spline first: its order says which end.
+  it.each(["tangent", "curvature"] as const)("a trimmed chord keeps its %s at the end where it was held", (kind) => {
+    const ops = open(), s = control(ops, [[0, 0], [5, 12], [25, 14], [30, 0]]), pts = (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points;
+    const l = must(ops.sketch.line({ points: [pts.at(-1)!, pts[0]!] as never, infer: false }, meta(ops, "a chord"))).created!.curves[0]!;
+    for (const x of [12, 18]) line(ops, [x, -60], [x, 60]);
+    must(kind === "tangent" ? ops.sketch.constraintTangent({ a: s, b: l }, meta(ops, "G1")) : ops.sketch.constraintCurvature({ a: s, b: l }, meta(ops, "G2")));
+    const before = pts.map((i) => at(ops, i)), c = curve(ops, l) as Extract<SketchCurve, { type: "line" }>, p = at(ops, c.start), q = at(ops, c.end);
+    must(ops.sketch.trim({ curve: l, at: [15, p[1] + ((15 - p[0]) / (q[0] - p[0])) * (q[1] - p[1])] }, meta(ops, "the middle")));
+    (curve(ops, s) as Extract<SketchCurve, { type: "spline" }>).points.forEach((i, n) => expect(gap(at(ops, i), before[n]!)).toBeLessThan(1e-5));
+  });
+
   // Value: protects=Curvature at ends one Coincident ties while the other ends are joined through a third point.
   it("holds Curvature at the ends tied directly", () => {
     const ops = open(), a = control(ops, [[1, 0], [6, 12], [26, 14], [31, 0]]), b = control(ops, [[1, 0], [5, -9], [23, -12], [31, 0]]);
