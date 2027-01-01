@@ -13,9 +13,9 @@ const k = await openModule();
 
 describe("answers and refusals", () => {
   it.each([
-    ["join", { pieces: 1, names: ["a:face:4 and b:block:+z", "a:face:10 and b:block:+y", "a:face:7 and b:block:-z", "a:face:8 and b:block:+x", "a:face:1 and b:block:-y#3", "a:face:0 and b:side", "a:face:6 and b:block:-z#2", "a:face:5 and b:block:+z#2", "a:face:2 and b:block:-y#2", "a:face:3 and b:block:-y", "a:face:9 and b:block:-x"] }],
+    ["join", { pieces: 1, names: ["a:face:4 and b:block:+z#2", "a:face:10 and b:block:+y", "a:face:7 and b:block:-z#2", "a:face:8 and b:block:+x", "a:face:1 and b:block:-y#3", "a:face:0 and b:side", "a:face:6 and b:block:-z", "a:face:5 and b:block:+z", "a:face:2 and b:block:-y#2", "a:face:3 and b:block:-y", "a:face:9 and b:block:-x"] }],
     ["cut", { pieces: 0, names: [] }],
-    ["intersect", { pieces: 1, names: ["a:face:4 and b:block:+z", "a:face:10 and b:block:+y", "a:blend(edge:27)", "a:face:9 and b:block:-x", "a:face:8 and b:block:+x", "a:face:3 and b:block:-y", "a:face:1 and b:block:-y#3", "a:face:0 and b:side", "a:face:7 and b:block:-z", "a:face:2 and b:block:-y#2", "a:face:5 and b:block:+z#2", "a:face:6 and b:block:-z#2"] }],
+    ["intersect", { pieces: 1, names: ["a:face:4 and b:block:+z#2", "a:face:10 and b:block:+y", "a:blend(edge:27)", "a:face:9 and b:block:-x", "a:face:8 and b:block:+x", "a:face:3 and b:block:-y", "a:face:1 and b:block:-y#3", "a:face:0 and b:side", "a:face:7 and b:block:-z#2", "a:face:2 and b:block:-y#2", "a:face:5 and b:block:+z", "a:face:6 and b:block:-z"] }],
   ] as const)("names the faces of a %s of two bodies that share a part of a ring", (operation, names) => {
     const ring = k.primitive({ kind: "torus", major: 20, minor: 5 }, FLAT), block = k.primitive({ kind: "box", size: [60, 30, 4] }, at([-30, 0, -2]));
     const joined = k.boolean("join", roled(ring), [roled(block, "block:")]);
