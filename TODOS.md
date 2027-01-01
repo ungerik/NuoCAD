@@ -1684,7 +1684,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |
 | More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.finish_auto_constrain` | 3 | — | — |
 | Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.drag_end`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 13 | — | — |
-| Sketch groups | `sketch.group.open`, `sketch.group.close`, `sketch.group.properties` | 3 | — | — |
+| Sketch groups | `sketch.group.close`, `sketch.group.properties` | 2 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
 | Timeline editing | `timeline.add`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.move_many`, `timeline.copy`, `timeline.paste`, `timeline.inspect`, `timeline.export_script` | 10 | — | — |

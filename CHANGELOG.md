@@ -56,6 +56,9 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   the direction and strength where you want another one. Each handle is a point with a construction line, so a constraint or a dimension
   can hold it, and you can drag it. `sketch.inspect` lists the curve's direction, strength and curvature at every fit point.
 - **Splines with tangent handles come over from solidcraft files as they are.** They used to lose their handles and change shape.
+- **Change the curves of a group without ungrouping it.** `sketch.group.open` runs edits inside a group in one step: a fillet, another size,
+  a new hole. Everything outside stays where it is, what ties the group to the sketch is kept, and the group closes on its new shape.
+  An edit that would reach outside is refused.
 - **Points on a broken link stay together.** After Break Link, a point held on the freed geometry no longer moves half way when the
   link's old source is changed.
 - **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.

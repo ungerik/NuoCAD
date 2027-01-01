@@ -135,6 +135,7 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.loose_ends.tie": () => ({ within: 0.5 }),
   "sketch.auto_constrain_from_datum": () => ({ datum: "l5.start", include: ["direction", "sizes"] }),
   "sketch.spline.handles": () => ({ curve: "s1", set: [{ point: "s1.start", direction: 20, strength: 1.5 }] }),
+  "sketch.group.open": () => ({ group: "grp1", edits: [{ command: "sketch.point", params: { point: [1, 2] } }, { command: "sketch.delete", params: { entities: ["$0.created.points.0"] } }], broken: "drop" }),
   "sketch.delete": () => ({ entities: ["l5"] }),
   "sketch.drag": () => ({ entity: "l5.end", to: [22, 24] }),
   "sketch.trim": () => ({ curve: "l5", at: [15, 15] }),

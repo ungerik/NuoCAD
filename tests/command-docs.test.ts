@@ -576,6 +576,7 @@ describe("a command's description and what it takes", () => {
       "sketch.equation_curve": [{ sketch: "Bits", explicit: true, y: "sin(36 * x) + 90", start: 0, end: 10 }],
       "sketch.point.divide": [{ sketch: "Bits", curve: "l3", segments: 2 }],
       "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.group.open": [{ sketch: "Bits", group: "grp1", edits: [{ command: "sketch.construction", params: { curves: ["l3"], value: true } }] }],
       "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
       "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
       "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
@@ -644,8 +645,8 @@ describe("a command's description and what it takes", () => {
           run("sketch.options", { sketch_3d: true });
           run("sketch.line3d", { points: [[0, 0, 50], [10, 2, 50]] });
         }
-        // Curves of their own for the commands on groups: a group, grp1, where one is to be taken apart.
-        if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
+        // Curves of their own for the commands on groups: a group, grp1, where one is to be edited or taken apart.
+        if (id === "sketch.group.ungroup" || id === "sketch.group.open") run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});
       }
       if (id === "occurrence.align" || id === "joint.create") run("component.create", { name: "Part", activate: false, grounded: false });

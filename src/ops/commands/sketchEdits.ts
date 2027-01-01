@@ -378,7 +378,7 @@ export const sketchGroupMake = defineCommand({
   }),
   result: openObject({ ...made, group: string("the group"), axis: string("its axis, a construction line from its origin along sketch +X"), origin: string("its origin: the axis's start"), held: ids("the constraints wholly inside it, kept but not solved until it is ungrouped"), dof: nullable(integer(), "the sketch's degrees of freedom now") }),
   supported: ["nothing moves", "place it by constraints on its origin and axis, or move one member: the rest comes along", "sketch.inspect lists the groups"],
-  rejected: ["a curve of another group, a projected curve and an offset's copy", "an edit that changes one member alone, as a trim: ungroup it first", "a new constraint wholly inside it", "opening it to edit, and copies of it by a pattern (not ported)"],
+  rejected: ["a curve of another group, a projected curve and an offset's copy", "an edit that changes one member alone, as a trim, and a new constraint wholly inside it: make them with sketch.group.open", "copies of it by a pattern (not ported)"],
 });
 
 export const sketchGroupUngroup = defineCommand({

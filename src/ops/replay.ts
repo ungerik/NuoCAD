@@ -39,7 +39,7 @@ import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, solveEdit, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
@@ -5531,7 +5531,7 @@ export class Replayer {
     if (shapesRec) placeLinkShapes(target.model, shapesRec);
     let report: SolveReport;
     try {
-      report = this.solveEdit(target.model, edit, solve, solved);
+      report = solveEdit(target.model, edit, solve, solved);
     } catch (e) {
       aborted = true;
       if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
@@ -5568,7 +5568,7 @@ export class Replayer {
           edit = decided
             ? apply(p, drivenDecision(decided))
             : apply({ ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined }, undefined);
-          report = this.solveEdit(target.model, edit, solve, solved);
+          report = solveEdit(target.model, edit, solve, solved);
         } catch (e) {
           return failed(describe(e));
         }
@@ -6415,62 +6415,6 @@ export class Replayer {
     return { whole, own };
   }
 
-  /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
-   *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
-   *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
-   *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
-   *  as they are now and anything gone is let go. */
-  private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve, solved: NonNullable<SolveOptions["solved"]>): SolveReport {
-    // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
-    if (edit.solved) return edit.solved;
-    const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
-    const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
-    let plain: SolveReport | null = null;
-    for (const hold of [edit.holdFirst, edit.holdSecond]) {
-      if (!hold) continue;
-      for (const t of holdTries(hold)) {
-        const trial = structuredClone(model);
-        // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
-        const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
-          const c = trial.curves.find((x) => x.id === id)!;
-          if (c.type === "line") {
-            const [a, b] = lineEnds(trial, c);
-            // sqrt, not Math.hypot (dist): what is solved with it may be measured and recorded, and hypot's last bit differs
-            // between JavaScript engines.
-            return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) }, driven: false }];
-          }
-          // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
-          // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
-          if (c.type !== "ellipse") return [];
-          const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
-          return [
-            { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
-            { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
-          ];
-        });
-        trial.constraints = [...trial.constraints, ...keep];
-        const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
-        if (!ok || collapsed(model, trial)) {
-          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
-          // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
-          // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
-          // up to nine solves). A solution that only misses the tolerance (`reason`) is no conflict: the next try may meet it.
-          if (!t.sized) plain ??= solve(structuredClone(model), { solved });
-          if (plain && plain.status !== "ok" && plain.conflicting.length && !plain.reason) return plain;
-          continue;
-        }
-        // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
-        // offsets and id counters go with the curves, so the two never disagree.
-        model.points = trial.points;
-        model.curves = trial.curves;
-        model.counters = trial.counters;
-        if (trial.offsets) model.offsets = trial.offsets;
-        return solve(model, { solved });
-      }
-    }
-    return solve(model, { solved });
-  }
-
   /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
   crossings(sk: Readonly<SketchState>): ReturnType<typeof crossingRegions> {
     let found = this.crossingCache.get(sk.hash);
@@ -6492,7 +6436,7 @@ export class Replayer {
   trySketchEdit(model: SketchModel, command: SketchEditCommand, params: Record<string, unknown>): { readonly drawn: SketchModel; readonly model: SketchModel; readonly edit: SketchEdit; readonly report: SolveReport } {
     const copy = structuredClone(model), solve: Solve = (m, options) => this.solver.solve(m, options);
     const edit = applySketchEdit(command, params, copy, solve), drawn = structuredClone(copy);
-    return { drawn, edit, report: this.solveEdit(copy, edit, solve, () => model), model: copy };
+    return { drawn, edit, report: solveEdit(copy, edit, solve, () => model), model: copy };
   }
 
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows

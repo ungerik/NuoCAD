@@ -110,11 +110,39 @@ it("turns a spline at one point, tried first, and the body on it follows while t
   expect(await volume()).toBeCloseTo(level, 6);
 });
 
+it("edits a placed group in one step, tried first, with the rest of the sketch and its place untouched", async () => {
+  const a = agent();
+  const sketch = (await a.run("sketch.create", { plane: "XY", name: "Plate" }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [80, 50] });
+  const sides = (await a.run("sketch.rectangle.two_point", { p0: [25, 15], p1: [55, 35] }))["created"].curves as string[];
+  const group = (await a.run("sketch.group.make", { curves: sides, name: "Window" }))["group"] as string;
+  await a.run("sketch.transform", { entities: [sides[0]], angle: 20, center: [40, 25] });
+  const inspect = async () => a.read("sketch.inspect", { sketch }), before = await inspect(), revision = await a.revision();
+  const call = (edits: Said[]) => ({ id: "sketch.group.open", params: { group, edits } });
+  const reaching = (await a.call("execute", { ...call([{ command: "sketch.delete", params: { entities: ["l1"] } }]), intent: "no", expected_revision: revision })).structured["error"];
+  expect(reaching).toMatchObject({ code: "BadParams" });
+  expect(reaching.what).toMatch(/edits\[0\].*`l1` is outside group Window/);
+  const edits = [{ command: "sketch.fillet", params: { point: `${sides[0]}.end`, radius: 4 } }, { command: "sketch.dimension", params: { entities: ["$0.created.curves.0"], type: "radius", value: 5 } }];
+  const wrong = (await a.call("execute", { ...call(edits), intent: "no", expected_revision: revision })).structured["error"];
+  expect(wrong.what).toMatch(/edits\[1\]/);
+  const tried = await a.read("edit.try", call(edits.slice(0, 1)));
+  expect(tried).toMatchObject({ would: "land", revision });
+  expect(await inspect()).toEqual(before);
+  const made = await a.good("execute", { ...call(edits.slice(0, 1)), intent: "a round corner", expected_revision: revision });
+  expect(made["added"]).toEqual(tried["result"].added);
+  const after = await inspect(), of = (s: Said, id: string) => (s["curves"] as Said[]).find((c) => c["id"] === id);
+  for (const id of ["l1", "l2", "l3", "l4", made["axis"]]) expect(of(after, id)).toEqual(of(before, id));
+  expect((after["groups"] as Said[])[0]).toMatchObject({ id: group, curves: made["curves"], held: made["held"] });
+  expect((await a.call("execute", { ...call(edits.slice(0, 1)), intent: "again", expected_revision: revision })).structured["error"]).toMatchObject({ code: "Conflict" });
+  await a.run("edit.undo");
+  expect(await inspect()).toMatchObject({ curves: before["curves"], groups: before["groups"] });
+});
+
 it("describes the commands, and refuses what it cannot do without changing the design", async () => {
   const a = agent();
   await a.run("sketch.create", { plane: "XY" });
   const l = (await a.run("sketch.line", { points: [[0, 0], [10, 0]] }))["created"].curves[0] as string;
-  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
+  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles", "sketch.group.open"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
   const at = await a.revision();
   for (const [id, params] of [["sketch.toggle_diameter", { constraint: "nope", diameter: true }], ["sketch.loose_ends.tie", { points: [`${l}.start`, "nope"] }], ["sketch.auto_constrain_from_datum", { datum: l }]] as const) {
     expect((await a.call("execute", { id, params, intent: "no", expected_revision: at })).structured["error"], id).toMatchObject({ code: "BadParams" });

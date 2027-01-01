@@ -26,6 +26,7 @@ export function substituteRefs(v: unknown, results: readonly (Record<string, unk
   }
   if (Array.isArray(v)) return v.map((x) => substituteRefs(x, results));
   // The steps of a component.edit_in_place are another design's, and name one another: that edit reads them when it runs.
-  if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "steps" && Object.hasOwn(v, "expected_definition") ? x : substituteRefs(x, results)]));
+  // So do the edits of a sketch.group.open.
+  if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === "steps" && Object.hasOwn(v, "expected_definition")) || (k === "edits" && Object.hasOwn(v, "group")) ? x : substituteRefs(x, results)]));
   return v;
 }

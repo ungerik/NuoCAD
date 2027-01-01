@@ -16,6 +16,7 @@ import { annotationProblem, annotationRow, scaledTolerance, type Annotation, typ
 import { BLEND_ORDERS, blendControls, type Continuity } from "../sketch/blend.js";
 import { CURVE_MODES, drawConstructionLine, SECOND_CURVE_MODES, type LineMode } from "../sketch/constructionLine.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
+import { editGroup, type GroupEditCall } from "./groupEdit.js";
 import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups } from "../sketch/groups.js";
 import { conicWeights, divideCurves, transformEntities } from "../sketch/reshape.js";
 import { equationOf, fitEquation, placeEquationAgain, placeEquationAgain3 } from "./equation.js";
@@ -29,7 +30,7 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { INSERT_GEOMETRY_KEYS, insertGeometry, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
-import type { Solve, SolveReport } from "../sketch/solver.js";
+import type { Solve, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { addLink, addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { projected } from "./spaceRefs.js";
 import type { Through } from "../sketch/throughPlane.js";
@@ -277,6 +278,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.point.divide": ["curve", "curves", "segments", "sketch"],
   "sketch.group.make": ["curves", "scale", "origin", "name", "show_constraints", "sketch"],
   "sketch.group.ungroup": ["group", "sketch"],
+  "sketch.group.open": ["group", "edits", "broken", "sketch"],
   "sketch.transform": ["entities", "factor", "scale_x", "scale_y", "angle", "center", "translate", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
@@ -433,7 +435,7 @@ export function mints(command: SketchStepCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.transform", "sketch.spline.handles"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.group.open", "sketch.transform", "sketch.spline.handles"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -1074,7 +1076,7 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
   // A group keeps its shape: what changes one member alone, or drives wholly inside it, is refused (sketch/groups.ts).
-  const guard = groupGuard(m);
+  const guard = groupGuard(m, command === "sketch.group.open" && typeof p["group"] === "string" ? p["group"] : undefined);
   let edit = applyEdit(command, p, m, solve, read, owner, plane);
   if (guard) {
     const held = m.constraints.length;
@@ -1997,6 +1999,20 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const made = ungroup(m, str(p["group"], "group"));
       return { created: created(), strict: true, reply: () => made };
     }
+    case "sketch.group.open": {
+      if (!solve) throw new RangeError("sketch.group.open needs the solver");
+      const made = editGroup(m, str(p["group"], "group"), p["edits"] as GroupEditCall[], p["broken"] === "drop" ? "drop" : "refuse", {
+        solve,
+        apply: (inner, params, x, held) => applySketchEdit(inner, lowerDimensionWords(inner, params), x, held, read, owner, plane),
+        settle: (x, edit, held) => solveEdit(x, edit, held, () => undefined),
+        refusal: (was, now, edit, report, held) => {
+          const added = edit.constraint ? now.constraints.find((c) => c.id === edit.constraint)?.kind : undefined;
+          if (report.status !== "ok") return report.reason ?? conflictsWith(inTheWay(now, was, report, held), was, added);
+          return degenerateCurve(now) ?? (collapsed(was, now) || closedUp(was, now) ? COLLAPSES : null);
+        },
+      });
+      return { created: created(), strict: true, reply: () => ({ ...made }) };
+    }
     case "sketch.transform": {
       const n = (key: string, otherwise: number) => (typeof p[key] === "number" ? p[key] : otherwise), even = n("factor", 1);
       const entities = (p["entities"] as unknown[]).map((v, i) => str(v, `entities[${i}]`));
@@ -2277,6 +2293,62 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
  *  (inTheWay), and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
 export function conflictsWith(others: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
+}
+
+/** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
+ *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
+ *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
+ *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
+ *  as they are now and anything gone is let go. */
+export function solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve, solved: NonNullable<SolveOptions["solved"]>): SolveReport {
+  // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
+  if (edit.solved) return edit.solved;
+  const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
+  const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
+  let plain: SolveReport | null = null;
+  for (const hold of [edit.holdFirst, edit.holdSecond]) {
+    if (!hold) continue;
+    for (const t of holdTries(hold)) {
+      const trial = structuredClone(model);
+      // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
+      const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
+        const c = trial.curves.find((x) => x.id === id)!;
+        if (c.type === "line") {
+          const [a, b] = lineEnds(trial, c);
+          // sqrt, not Math.hypot (dist): what is solved with it may be measured and recorded, and hypot's last bit differs
+          // between JavaScript engines.
+          return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) }, driven: false }];
+        }
+        // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
+        // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
+        if (c.type !== "ellipse") return [];
+        const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
+        return [
+          { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
+          { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
+        ];
+      });
+      trial.constraints = [...trial.constraints, ...keep];
+      const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
+      if (!ok || collapsed(model, trial)) {
+        // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
+        // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
+        // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
+        // up to nine solves). A solution that only misses the tolerance (`reason`) is no conflict: the next try may meet it.
+        if (!t.sized) plain ??= solve(structuredClone(model), { solved });
+        if (plain && plain.status !== "ok" && plain.conflicting.length && !plain.reason) return plain;
+        continue;
+      }
+      // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
+      // offsets and id counters go with the curves, so the two never disagree.
+      model.points = trial.points;
+      model.curves = trial.curves;
+      model.counters = trial.counters;
+      if (trial.offsets) model.offsets = trial.offsets;
+      return solve(model, { solved });
+    }
+  }
+  return solve(model, { solved });
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major

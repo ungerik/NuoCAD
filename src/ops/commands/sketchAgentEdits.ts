@@ -12,6 +12,7 @@ import { edgeRef } from "./bodySteps.js";
 import { fitTangent } from "../rows.js";
 import { MAX_STRENGTH } from "../../sketch/splineHandles.js";
 import { MAX_THROUGH } from "../../sketch/throughPlane.js";
+import { GROUP_EDITS, MAX_GROUP_EDITS } from "../groupEdit.js";
 import { INCLUDES } from "../../sketch/datumConstrain.js";
 import { MAX_AUTO_TRIALS } from "../../sketch/autoConstrain.js";
 
@@ -216,5 +217,48 @@ export const sketchSplineHandles = defineCommand({
     : p.set?.some((x) => x.strength !== undefined && !(x.strength > 0 && x.strength <= MAX_STRENGTH)) ? badParams("sketch.spline.handles", "/set", `a \`strength\` above 0, at most ${MAX_STRENGTH}`, p.set) : null),
 });
 
+export const sketchGroupOpen = defineCommand({
+  id: "sketch.group.open",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Edits the curves of a group in place, in one step: everything outside the group is held where it is, and the group then keeps its new shape.",
+  params: object({
+    group: text(undefined, "the group, by id (`grp1`; sketch.inspect lists them)"),
+    edits: array(object({
+      command: oneOf(GROUP_EDITS, "a sketch edit that draws, changes or holds planar curves"),
+      params: openObject({}, "what that command takes, without `sketch`; `$0.created.curves.0` stands for what an earlier edit of this list made, counted from 0"),
+    }), { min: 1, max: MAX_GROUP_EDITS }, "the edits, in order, each solved before the next"),
+    broken: optional(oneOf(["refuse", "drop"], "constraints the group holds that no longer hold, as the group was turned or scaled since. A Horizontal, a Vertical or an angle of one line becomes its direction to the group's axis by itself. refuse (default): the others stop the edit, by name; drop: they go")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    group: string("the group, under the same id"),
+    axis: string("its axis, where it was"),
+    edits: array(object({ index: integer(), command: string(), created, constraint: optional(string("the constraint the edit was for")), dof: integer("the degrees of freedom left inside after it"), answer: optional(openObject({}, "what the command says beside, as `moved` of sketch.move_points")) }), {}, "what each edit made"),
+    curves: ids("the group's curves now"),
+    added: ids("those drawn by this step"),
+    removed: ids("its curves that went"),
+    held: ids("the constraints it holds now: kept, not solved while it is closed"),
+    converted: array(object({ id: string(), was: string("what it held"), now: string("what it holds, to the axis") }), {}, "directions in the sketch now held to the group's axis"),
+    dropped: array(object({ id: string(), kind: string() }), {}, "constraints the sketch had that are gone: broken ones, and those of what an edit cut or deleted"),
+    free: integer("the degrees of freedom left inside with all else held; 0: its shape is fully determined"),
+    moved: object({ mm: number("how far"), entity: optional(string("the point, or the circle whose radius changed")) }, "the largest change of the group's old curves"),
+  }),
+  supported: [
+    "the group's place, its axis, and every curve, point and constraint outside stay as they are; constraints from outside to the group go on holding",
+    "a dimension in `edits` may follow a parameter: its change rebuilds the group's shape",
+    "curves and points drawn join the group",
+    "a constraint to something outside, which then ties the group",
+  ],
+  rejected: [
+    "an edit that would move, change or remove what is outside, or lose a constraint that ties the group to it (sketch.delete with that constraint's id takes it on purpose)",
+    "an edit that does not solve: nothing of the call is kept",
+    "offsets, projected geometry, 3D curves, and groups within groups",
+    "sketch.construction without `value` and sketch.toggle_driven without `driven`",
+  ],
+});
+
 /** The edits above: what cadops.ts types as checked by these definitions. */
-export type SketchAgentEdit = "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";
+export type SketchAgentEdit = "sketch.group.open" | "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";

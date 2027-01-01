@@ -195,6 +195,7 @@ describe("the command definitions", () => {
       "sketch.auto_constrain_from_datum",
       "sketch.constraint.pierce",
       "sketch.spline.handles",
+      "sketch.group.open",
       "sketch.constrainer",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);

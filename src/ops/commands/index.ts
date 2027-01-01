@@ -59,7 +59,7 @@ import { inspectParameterSweep, inspectParameterVariants } from "./inspect.param
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchAlongAxis, sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchHelix, sketchIntersectionCurve, sketchMergeLines, sketchMovePoints, sketchOnPlane, sketchPointDivide, sketchProjectToSurface, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
-import { sketchAutoConstrainFromDatum, sketchLooseEndsTie, sketchPierce, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
+import { sketchAutoConstrainFromDatum, sketchGroupOpen, sketchLooseEndsTie, sketchPierce, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
 import { sketchConstrainer } from "./sketchAgentReads.js";
 import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
@@ -244,6 +244,7 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchAutoConstrainFromDatum,
   sketchPierce,
   sketchSplineHandles,
+  sketchGroupOpen,
   sketchConstrainer,
 ];
 

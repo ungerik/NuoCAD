@@ -3988,11 +3988,11 @@
       "id": "sketch.group.open",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:50",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.group.open",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one step that holds its edits; the outside is held and checked; sketch.group.close has no counterpart"
     },
     {
       "id": "sketch.group.properties",

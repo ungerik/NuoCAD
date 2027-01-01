@@ -176,6 +176,7 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { amendDimension, dimensionChanges, valueEdited, type Tried } from "./dimensionAmend.js";
 import { sketchRefuses, type MovedValue } from "./sketchTakes.js";
+import { SAYS_WHICH, type GroupEditCall } from "./groupEdit.js";
 import { DIMENSIONED_ROLES, editsSketch, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_ALIGN_POINTS, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
@@ -14711,7 +14712,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   const p = params as Record<string, unknown>;
   if (isCheckedEdit(id)) {
     const own = REGISTRY.get(id)!;
-    return validate(id, own.params, p) ?? own.check?.(p) ?? boundedValues(id, p);
+    return validate(id, own.params, p) ?? own.check?.(p) ?? boundedValues(id, id === "sketch.group.open" ? without(p, "edits") : p) ?? (id === "sketch.group.open" ? groupEditsError(id, p["edits"] as GroupEditCall[]) : null);
   }
   const listed = featureParamsError(id, p);
   if (listed) return badParams(id, listed[0], listed[1], brief(listed[2]));
@@ -15659,6 +15660,23 @@ function nestedEditError(id: string, path: string, command: Exclude<SketchEditCo
   if (extra) return badParams(id, `${path}/${brief(extra)}`, `absent: ${command} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, params[extra]);
   const nested = editParamsError(command, params);
   return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
+}
+
+/** sketch.group.open's `edits`: each with the params its command takes, and none that reads the design. */
+function groupEditsError(id: string, edits: readonly GroupEditCall[]): ErrorBase | null {
+  for (const [i, e] of edits.entries()) {
+    const path = `/edits/${i}/params`, own = lowerDimensionWords(e.command, e.params as Record<string, unknown>), which = SAYS_WHICH[e.command];
+    if (Object.hasOwn(own, "sketch")) return badParams(id, `${path}/sketch`, "absent: the edit is in the group's sketch", own["sketch"]);
+    if (which && typeof own[which] !== "boolean") return badParams(id, `${path}/${which}`, `true or false: within a group ${e.command} says what it is to be`, own[which]);
+    if (own["scale_sketch"] === true) return badParams(id, `${path}/scale_sketch`, "absent: the rest of the sketch keeps its size", true);
+    const model = Object.entries(own).find(([, v]) => [v, ...(Array.isArray(v) ? v : [])].some((x) => isModelOperand(x) || (x !== null && typeof x === "object" && isModelOperand((x as { midpoint?: unknown }).midpoint))));
+    if (model) return badParams(id, `${path}/${brief(model[0])}`, "what the sketch has, by id: an edge or a vertex of the model is projected in a step of its own first", model[1]);
+    const wrong = isCheckedEdit(e.command) ? paramsError(e.command, own) : (nestedEditError(id, path, e.command as Exclude<SketchEditCommand, RegistrySketchEdit>, own) ?? dimensionWordError(e.command, e.command, own) ?? boundedValues(e.command, own));
+    if (!wrong) continue;
+    const at = typeof wrong.context?.["pointer"] === "string" ? wrong.context["pointer"] : "";
+    return { ...wrong, what: `edits[${i}]: ${wrong.what}`, context: { ...wrong.context, pointer: at.startsWith(path) ? at : `${path}${at}`, within: id } };
+  }
+  return null;
 }
 
 /** The constraints a Horizontal/Vertical of several points recorded, one for each point after the first. */

@@ -104,6 +104,13 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
   }
   const schema = schemaOf?.(command) ?? STEP_SCHEMAS.get(command);
   if (schema) walk(schema, params, "", out);
+  // The edits within a group hold expressions where a step of their own would.
+  if (command === "sketch.group.open" && Array.isArray(params["edits"])) {
+    params["edits"].forEach((e: unknown, i) => {
+      const { command: inner, params: own } = (e ?? {}) as { command?: unknown; params?: unknown };
+      if (typeof inner === "string" && inner !== command && own !== null && typeof own === "object" && !Array.isArray(own)) for (const f of exprFields(inner, own as Record<string, unknown>, schemaOf)) out.push({ ...f, pointer: `/edits/${i}/params${f.pointer}` });
+    });
+  }
   if (command === "sketch.equation_curve") for (const { key, variable } of formulaFields(params)) if (typeof params[key] === "string") out.push({ pointer: `/${key}`, text: params[key], kind: "formula", variable });
   return out;
 }

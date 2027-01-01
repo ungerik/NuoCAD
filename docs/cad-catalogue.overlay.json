@@ -64109,9 +64109,8 @@
       ],
       "rejectedModes": [
         "a curve of another group, a projected curve and an offset's copy",
-        "an edit that changes one member alone, as a trim: ungroup it first",
-        "a new constraint wholly inside it",
-        "opening it to edit, and copies of it by a pattern (not ported)"
+        "an edit that changes one member alone, as a trim, and a new constraint wholly inside it: make them with sketch.group.open",
+        "copies of it by a pattern (not ported)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -64306,12 +64305,472 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the group's place, its axis, and every curve, point and constraint outside stay as they are; constraints from outside to the group go on holding",
+        "a dimension in `edits` may follow a parameter: its change rebuilds the group's shape",
+        "curves and points drawn join the group",
+        "a constraint to something outside, which then ties the group"
+      ],
+      "rejectedModes": [
+        "an edit that would move, change or remove what is outside, or lose a constraint that ties the group to it (sketch.delete with that constraint's id takes it on purpose)",
+        "an edit that does not solve: nothing of the call is kept",
+        "offsets, projected geometry, 3D curves, and groups within groups",
+        "sketch.construction without `value` and sketch.toggle_driven without `driven`"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the group, by id (`grp1`; sketch.inspect lists them)"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "enum": [
+                    "sketch.line",
+                    "sketch.line.midpoint",
+                    "sketch.point",
+                    "sketch.rectangle.two_point",
+                    "sketch.rectangle.center",
+                    "sketch.rectangle.three_point",
+                    "sketch.rectangle.rounded",
+                    "sketch.circle.center",
+                    "sketch.circle.two_point",
+                    "sketch.circle.three_point",
+                    "sketch.arc.three_point",
+                    "sketch.arc.center_point",
+                    "sketch.arc.tangent",
+                    "sketch.polygon.inscribed",
+                    "sketch.polygon.circumscribed",
+                    "sketch.polygon.edge",
+                    "sketch.ellipse",
+                    "sketch.conic",
+                    "sketch.blend_curve",
+                    "sketch.slot.center_to_center",
+                    "sketch.slot.overall",
+                    "sketch.slot.center_point",
+                    "sketch.spline.fit_point",
+                    "sketch.spline.control_point",
+                    "sketch.spline.fit_tolerance",
+                    "sketch.spline.reverse",
+                    "sketch.spline.handles",
+                    "sketch.constraint.horizontal_vertical",
+                    "sketch.constraint.coincident",
+                    "sketch.constraint.tangent",
+                    "sketch.constraint.equal",
+                    "sketch.constraint.parallel",
+                    "sketch.constraint.perpendicular",
+                    "sketch.constraint.concentric",
+                    "sketch.constraint.collinear",
+                    "sketch.constraint.curvature",
+                    "sketch.constraint.midpoint",
+                    "sketch.constraint.symmetry",
+                    "sketch.constraint.polygon",
+                    "sketch.dimension",
+                    "sketch.toggle_driven",
+                    "sketch.toggle_diameter",
+                    "sketch.dimension_tolerance",
+                    "sketch.construction",
+                    "sketch.delete",
+                    "sketch.trim",
+                    "sketch.break",
+                    "sketch.extend",
+                    "sketch.fillet",
+                    "sketch.chamfer.equal_distance",
+                    "sketch.chamfer.two_distance",
+                    "sketch.chamfer.distance_angle",
+                    "sketch.merge_lines",
+                    "sketch.detach_point",
+                    "sketch.move_points",
+                    "sketch.move",
+                    "sketch.mirror",
+                    "sketch.transform",
+                    "sketch.pattern.rectangular",
+                    "sketch.pattern.circular"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "a sketch edit that draws, changes or holds planar curves"
+                },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {},
+                  "x-kind": "object",
+                  "description": "what that command takes, without `sketch`; `$0.created.curves.0` stands for what an earlier edit of this list made, counted from 0"
+                }
+              },
+              "required": [
+                "command",
+                "params"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "x-kind": "array",
+            "description": "the edits, in order, each solved before the next"
+          },
+          "broken": {
+            "enum": [
+              "refuse",
+              "drop"
+            ],
+            "x-kind": "one-of",
+            "description": "constraints the group holds that no longer hold, as the group was turned or scaled since. A Horizontal, a Vertical or an angle of one line becomes its direction to the group's axis by itself. refuse (default): the others stop the edit, by name; drop: they go"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "group",
+          "edits"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "group": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the group, under the same id"
+          },
+          "axis": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its axis, where it was"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "command": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "created": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "new points"
+                    },
+                    "curves": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "new curves"
+                    },
+                    "constraints": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "new constraints"
+                    },
+                    "dimensions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "those of them that are dimensions"
+                    }
+                  },
+                  "required": [
+                    "points",
+                    "curves",
+                    "constraints",
+                    "dimensions"
+                  ],
+                  "x-kind": "object",
+                  "description": "what the step added, by id"
+                },
+                "constraint": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the constraint the edit was for"
+                },
+                "dof": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the degrees of freedom left inside after it"
+                },
+                "answer": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {},
+                  "x-kind": "object",
+                  "description": "what the command says beside, as `moved` of sketch.move_points"
+                }
+              },
+              "required": [
+                "index",
+                "command",
+                "created",
+                "dof"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what each edit made"
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the group's curves now"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "those drawn by this step"
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "its curves that went"
+          },
+          "held": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the constraints it holds now: kept, not solved while it is closed"
+          },
+          "converted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "was": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it held"
+                },
+                "now": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it holds, to the axis"
+                }
+              },
+              "required": [
+                "id",
+                "was",
+                "now"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "directions in the sketch now held to the group's axis"
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "id",
+                "kind"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "constraints the sketch had that are gone: broken ones, and those of what an edit cut or deleted"
+          },
+          "free": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the degrees of freedom left inside with all else held; 0: its shape is fully determined"
+          },
+          "moved": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "how far"
+              },
+              "entity": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the point, or the circle whose radius changed"
+              }
+            },
+            "required": [
+              "mm"
+            ],
+            "x-kind": "object",
+            "description": "the largest change of the group's old curves"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "group",
+          "axis",
+          "edits",
+          "curves",
+          "added",
+          "removed",
+          "held",
+          "converted",
+          "dropped",
+          "free",
+          "moved"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.group.properties": {
       "canonicalId": "sketch.group.properties",
