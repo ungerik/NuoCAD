@@ -24,7 +24,8 @@ function read(sk: SketchView): SnapCurve[] {
       const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
       return a && b ? [{ id: c.id, type: "line", a, b, construction }] : [];
     }
-    // A spline or an ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
+    // A spline or an ellipse snaps "On" its polyline; the command projects the click onto the exact ellipse or onto
+    // the spline's polyline, and the solve then puts the point on the exact spline.
     if (c.type === "spline") return [{ id: c.id, type: "spline", poly: splineCurve(m, c) }];
     if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
     const center = pointAt(sk, c.center);

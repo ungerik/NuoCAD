@@ -769,8 +769,11 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 
 - 2027-01-01, solidcraft `ca999a7d` (following upstream; ledger rows `sketch.constraint.coincident`, `.tangent`, `.curvature`
   and `.concentric`, and `sketch.trim`): these take splines and ellipses where they refused them, and `sketch.solve` and
-  `sketch.inspect` list in `inactive` the Curvature constraints whose curves no longer share an end. One result changes: Trim of
-  a curve that a spline cuts holds the new end on the spline, so the sketch has fewer degrees of freedom than before.
+  `sketch.inspect` list in `inactive` the Curvature constraints whose curves no longer share an end. Two results change: a
+  Tangent of a spline whose curves no longer share an end was left out of the solve and now holds, so they touch somewhere along
+  them; and Trim of a curve that a spline cuts holds the new end on the spline, so the sketch has fewer degrees of freedom than
+  before, except at a crossing with a spline or an ellipse that the trimmed line or arc is tangent to elsewhere (holding it there
+  would move the touch to the cut and bend both).
 - 2026-12-31 (the owner's decision: no backwards compatibility while NuoCAD is an alpha): a design saved by an earlier
   version is read by today's rules. A step no longer records which rules it was made under, so one saved before a rule
   changed can build another shape, or fail with its reason, where it kept its old result, and so can a step whose sketch or source is edited now, which gives

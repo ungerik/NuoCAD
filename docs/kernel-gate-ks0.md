@@ -125,9 +125,9 @@ cause was the inexact curvature.
 **Free-form curves, 2027-01-01.** NuoCAD offers what "Free-form curves" found the solver able to hold: a point on a spline, a
 tangent away from the ends, and curvature continuity with a fit point spline. The 0.0001 mm by which the gate saw such a tangent
 missed are gone: since `ca999a7d` upstream measures a free-form curve against a line or a circle exactly, and for two free-form
-curves, which it still compares by polylines (up to 0.03 mm apart), NuoCAD solves once more with the touching point named. The
-tolerance stays 0.000001 mm. Of 1,400 random sketches (35 pairs of curves, 40 times each) 1,384 solve, none in more than 0.3 s; the
-others are refused with a reason.
+curves, which it still compares by polylines (up to 0.03 mm apart), NuoCAD names the touching point for the solver from the start
+(`named_first` in `kernel/sketch/src/solve.rs`). The tolerance stays 0.000001 mm. Of 1,400 random sketches (35 pairs of curves, 40
+times each) 1,383 solve, none in more than 0.3 s; the others are refused with a reason.
 
 ## What was built
 

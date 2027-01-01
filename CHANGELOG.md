@@ -12,11 +12,14 @@ This is no port iteration, so it names no solidcraft commit: it offers more of w
 ### Added
 
 - **A point on a spline.** Coincident holds a point, or the end of a line, an arc or another spline, on a spline's curve. Drawing
-  snaps onto it, too.
+  and dragging snap onto it, too, except that a dragged end does not snap onto a spline or an ellipse that its curve is tangent to
+  elsewhere.
 - **Tangent of any two curves but two lines,** wherever along them they touch: splines with lines, circles, arcs, ellipses and
   other splines, and ellipses with all of these. Before, a spline had to share its end with the other curve, and an ellipse took a
-  line only. Pick the end point of a line, an arc or a spline to have it end on the other curve and run along it there.
-  Two curves that meet at both ends are held at the first of them; picking the other is refused and says what to do instead.
+  line only. Pick the end point of a line, an arc or a spline to have it end on the other curve and run along it there (for a
+  spline that runs back into its own first point, its start is taken and its end is refused). Two curves that meet at two places
+  are held at one of them: a point that is an end of both goes first, then an end held on the other curve, then ends joined by
+  Coincident. Picking the other end is refused and says what to do instead.
 - **Curvature (Smooth) for fit point splines and between splines,** and of a control point spline with an arc.
 - **Concentric with an ellipse:** its centre meets that of a circle, an arc or another ellipse, or a point.
 - **Inactive constraints are shown.** A Curvature whose curves no longer share an end holds nothing. Its glyph now has a dashed box
@@ -25,14 +28,16 @@ This is no port iteration, so it names no solidcraft commit: it offers more of w
 ### Changed
 
 - **A Tangent of a spline no longer depends on a shared end:** when the curves come apart they go on touching, somewhere along them.
-- **Trim of a curve that a spline cuts** holds the new end on the spline, as it does on other curves.
+- **Trim of a curve that a spline cuts** holds the new end on the spline, as it does on other curves, except at a crossing with a
+  spline or an ellipse that the trimmed line or arc is tangent to elsewhere (holding it there would move the touch to the cut and
+  bend both).
 
 ### Not possible
 
-- Curvature of a fit point spline with an arc, as the spline ends straight, and of an imported control point spline of degree above
-  3 with anything but a line. A few sketches with a Tangent of two ellipses or splines do not solve from where they are drawn.
-  They are refused and left as they were; draw the curves closer to touching. Long splines (some 40 points and more) held tangent to
-  one another follow a drag slowly.
+- Curvature of a fit point spline with an arc, as the spline ends straight, and of a control point spline of degree above 3
+  (imported, or made with `sketch.insert_geometry`) with anything but a line. A few sketches with a Tangent of two ellipses or
+  splines do not solve from where they are drawn. They are refused and left as they were; draw the curves closer to touching. Long
+  splines (some 40 points and more) held tangent to one another follow a drag slowly.
 
 The sketch solver's file is published again, as its sources changed. A checkout needs `scripts/kernel/sketch-file.sh` again.
 
