@@ -382,6 +382,24 @@ describe("inspect.hole_stacks", () => {
     expect(made(["Far", "Slot", "Top", "Plate"])).toEqual([[[20, ["Plate", "Top"]]], ["Far", "Slot"]]);
   });
 
+  it("does not line a slot up with a hole by way of another slot", () => {
+    const ops = fresh(), w = 0.15;
+    const round = (z: number, name: string, x: number) => { plate(z, name, ops); run(ops, "solid.cylinder", { diameter: w, height: 10, base: [x, 20, z], operation: "cut", targets: [name] }); };
+    const slot = (z: number, name: string, a: number[], b: number[]) => {
+      plate(z, name, ops);
+      for (const [x, y] of [a, b]) run(ops, "solid.cylinder", { diameter: w, height: 10, base: [x, y, z], operation: "cut", targets: [name] });
+      const across = a[0] === b[0];
+      run(ops, "solid.box", { corner: across ? [a[0]! - w / 2, a[1], z] : [a[0], a[1]! - w / 2, z], length: across ? w : b[0]! - a[0]!, width: across ? b[1]! - a[1]! : w, height: 10, operation: "cut", targets: [name] });
+    };
+    round(0, "Bottom", 30);
+    slot(10, "Middle", [30.18, 15], [30.18, 25]);
+    slot(20, "Top", [20.18, 20], [40.18, 20]);
+    const without = read(ops, "inspect.hole_stacks");
+    round(100, "Far", 30.09);
+    expect(read(ops, "inspect.hole_stacks").stacks).toEqual(without.stacks);
+    expect(without.stacks).toEqual([]);
+  });
+
   it("names a surface body it cannot check", () => {
     const ops = plate();
     const s = run(ops, "sketch.create", { plane: "XY", name: "S" }).feature!;

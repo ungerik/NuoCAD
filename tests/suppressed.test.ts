@@ -168,8 +168,55 @@ describe("a suppressed feature in a component that is deleted", () => {
     expect(run(ops, "parameters.change", { name: "span", expression: "50 mm" }).regenerated ?? []).toEqual([]);
     run(ops, "parameters.delete", { name: "span" });
     const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
-    expect(p.foldedSteps().map((s) => s.command)).not.toContain("component.insert_design");
+    // Nothing of them is in the package: no step, and no file.
+    expect(p.foldedSteps().filter((s) => !s.retracted).map((s) => s.command)).toEqual(["parameters.add", "solid.box", "parameters.change", "parameters.delete"]);
+    expect(p.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+    expect(p.assetNames()).toEqual([]);
     expect(volumes(p)).toEqual([1000]);
+  });
+
+  it("takes what was added to a suppressed link's component along", () => {
+    const ops = design(), c = run(ops, "component.create", { name: "Part", activate: true }).component as string;
+    run(ops, "parameters.add", { name: "span", expression: "40 mm" });
+    const { link, component } = linked(ops, "50 mm");
+    run(ops, "component.activate", { component });
+    off(ops, box(ops, "Own", [0, 0, 0], ["span", 10, 5]));
+    run(ops, "component.activate", { component: "root" });
+    off(ops, link);
+    run(ops, "component.delete", { component: c });
+    run(ops, "parameters.delete", { name: "span" });
+  });
+
+  it("stays where it was moved to another component before, and comes back there", () => {
+    const ops = design(), c = run(ops, "component.create", { name: "Part", activate: true }).component as string;
+    const a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    box(ops, "B", [20, 0, 0], [5, 5, 5]);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.move_features", { features: [a], component: "root" });
+    off(ops, a);
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+    run(ops, "component.delete", { component: c });
+    expect(volumes(ops)).toEqual([]);
+    expect(on(ops, a).failing).toEqual([]);
+    expect(volumes(ops)).toEqual([1000]);
+  });
+
+  it("refuses the delete where a suppressed feature is left outside without what it needs", () => {
+    const ops = design(), c = run(ops, "component.create", { name: "Part", activate: true }).component as string;
+    const a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    run(ops, "component.activate", { component: "root" });
+    const h = hole(ops, [5, 5, 10], 4, "A");
+    off(ops, h);
+    expect(no(ops, "component.delete", { component: c })).toMatch(/Hole1 is suppressed/);
+    on(ops, h);
+    must(ops.retract(h, meta(ops, "no hole")));
+    // Its body was moved out: the step that makes it stays in the component.
+    run(ops, "component.move_bodies", { bodies: ["A"], component: "root" });
+    off(ops, a);
+    expect(no(ops, "component.delete", { component: c })).toMatch(/is suppressed/);
+    on(ops, a);
+    run(ops, "component.delete", { component: c });
+    expect(volumes(ops)).toEqual([1000]);
   });
 });
 

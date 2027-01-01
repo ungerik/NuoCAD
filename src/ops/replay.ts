@@ -532,6 +532,8 @@ export interface TrialStart {
   readonly stepId: string;
   /** Where the free side of an amended dimension starts from, for the step it decides afresh. */
   readonly start?: DimensionStart;
+  /** An amended step as it was. Absent for a new one. */
+  readonly was?: FoldedStep;
   /** The step lands or is edited now, and holds nothing yet that would refuse it: a pipe whose path rules it out is refused
    *  before the kernel builds it, as reading the volume of what it builds may never end. */
   readonly landing?: true;
@@ -3337,6 +3339,8 @@ export class Replayer {
         const earlier = new Set(ctx.deletedComponents);
         const gone = new Set([...tree, ...earlier]);
         const stepComp = (s: FoldedStep) => ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
+        // The components in it whose steps are suppressed are not in the tree, which holds what is built.
+        for (const c of suppressedWithin(folded, gone, stepComp, step)) gone.add(c), ctx.deletedComponents.add(c);
         // What an earlier delete kept, an import's owner step in another component included.
         const keptBefore = (s: FoldedStep) => ctx.keptByDeletes.has(s.stepId) || earlier.has(s.stepId) || earlier.has(stepComp(s));
         const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
@@ -3457,8 +3461,11 @@ export class Replayer {
         // Build O(N) lookup indices once so validation and transfer stay linear even on large logs.
         const liveIds = new Set<string>();
         const sketchChildren = new Map<string, string[]>();
+        const asleep = (id: unknown) => typeof id === "string" && folded.suppressed?.has(id) === true;
         for (const s of folded.steps) {
-          if (folded.retracted.has(s.stepId) || ctx.deletedSteps.has(s.stepId) || !ctx.onPath.has(s.stepId)) continue;
+          // A suppressed feature, and what was drawn in a suppressed sketch, moves too: it is there when it comes back.
+          const sleeps = asleep(s.stepId) || (asleep(s.params["sketch"]) && !folded.retracted.has(s.stepId));
+          if (ctx.deletedSteps.has(s.stepId) || (!sleeps && (folded.retracted.has(s.stepId) || !ctx.onPath.has(s.stepId)))) continue;
           liveIds.add(s.stepId);
           if (typeof s.params["sketch"] === "string" && (editsSketch(s.command) || s.command === "sketch.finish" || s.command === "sketch.edit")) {
             const list = sketchChildren.get(s.params["sketch"]);
@@ -3476,8 +3483,8 @@ export class Replayer {
         for (const fid of features) {
           ctx.stepComponent.set(fid, dest);
           const sk = ctx.sketches.get(fid);
-          if (sk) {
-            sk.component = dest;
+          if (sk) sk.component = dest;
+          if (sk || asleep(fid)) {
             for (const cid of sketchChildren.get(fid) ?? []) ctx.stepComponent.set(cid, dest);
           }
           const datum = ctx.planes.get(fid) ?? ctx.axes.get(fid) ?? ctx.points.get(fid);
@@ -5335,10 +5342,15 @@ export class Replayer {
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
-    // What the design's steps name of an equation curve by its place, which stays there when its points are placed again. A
-    // step that is being added names it as it is, so it counts once it is recorded.
+    // What the design's steps name of an equation curve by its place, which stays there when its points are placed again. What
+    // a step that is being tried names anew is a place of the curve as it is, so that counts once the step has landed.
     const spatial = p["z"] !== undefined, drawn = command === "sketch.equation_curve" ? (spatial ? decided?.wires?.[0] : decided?.curves[0])?.id : undefined;
-    const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.filter((s) => s !== step && ((s.decided ?? s.prior) !== undefined || (!spatial && !editsSketch(s.command))) && (!folded.retracted.has(s.stepId) || folded.suppressed?.has(s.stepId)) && (typeof s.params["sketch"] !== "string" || s.params["sketch"] === target.stepId)), drawn, spatial);
+    const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.flatMap((s) => {
+      if (s === step || (folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId))) return [];
+      const sketch = s.params["sketch"], reads = typeof sketch === "string" ? sketch === target.stepId : editsSketch(s.command) || JSON.stringify(s.params).includes(target.stepId);
+      const named = s.stepId === ctx.trialStart?.stepId ? ctx.trialStart.was : s;
+      return reads && named ? [named] : [];
+    }), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
@@ -11023,6 +11035,21 @@ function stepsBehind(folded: Folded, byId: ReadonlyMap<string, FoldedStep>, ids:
     if (listed) queue.push(...listed, ...listed.flatMap((x) => ownedBy(folded, x)));
   }
   return closure;
+}
+
+/** The components that suppressed steps (before `before`) make inside the components `within`, at every level. */
+export function suppressedWithin(folded: Folded, within: ReadonlySet<string>, componentOf: (s: FoldedStep) => string, before?: FoldedStep): Set<string> {
+  const out = new Set<string>();
+  const end = before ? folded.steps.indexOf(before) : folded.steps.length;
+  const made = folded.suppressed ? folded.steps.slice(0, end).filter((s) => s.command === "component.create" && folded.suppressed!.has(s.stepId)) : [];
+  for (let size = -1; size !== out.size; ) {
+    size = out.size;
+    for (const s of made) {
+      const parent = typeof s.params["parent"] === "string" ? s.params["parent"] : componentOf(s);
+      if (within.has(parent) || out.has(parent)) out.add(s.stepId);
+    }
+  }
+  return out;
 }
 
 /** The step a reference of `step` names, after the step's resolution. */

@@ -372,12 +372,28 @@ describe("sketch.equation_curve", () => {
     run(ops, "parameters.change", { name: "r", expression: "40 mm" });
     const now = count();
     for (const point of [`${w}.5`, `${w}.end`]) expect(no(ops, "sketch.constraint.on_plane", { point, plane: "xy" }).what).toMatch(/amend its sketch.equation_curve step/);
+    expect(no(ops, "sketch.move", { entities: [`${w}@5`], spatial: { translate: [0, 0, 1] } }).what).toMatch(/amend its sketch.equation_curve step/);
     must(ops.amend(c.feature, { x: "r * cos(t)" }, meta(ops, "as it is now")));
     expect(count()).toBe(now);
     run(ops, "sketch.constraint.on_plane", { point: `${w}.end`, plane: "xy" });
     // From here on it is held: the curve keeps its points.
     run(ops, "parameters.change", { name: "r", expression: "400 mm" });
     expect(count()).toBe(now);
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+  });
+
+  it("keeps the number of points of a 3D curve one of which was moved", () => {
+    const ops = sketching();
+    run(ops, "sketch.options", { sketch_3d: true });
+    run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+    const w = run(ops, "sketch.equation_curve", { x: "r * cos(t)", y: "r * sin(t)", z: "t / 90", start: 0, end: 720 })["curve"] as string;
+    const moved = run(ops, "sketch.move", { entities: [`${w}@5`], spatial: { translate: [0, 0, 1] } });
+    const count = () => inspect(ops).wires.find((x) => x.id === w)!["points"] as number, was = count();
+    run(ops, "parameters.change", { name: "r", expression: "40 mm" });
+    expect(count()).toBe(was);
+    // An amend of the move, which names the point already, goes on with it.
+    must(ops.amend(moved.feature, { spatial: { translate: [0, 0, 2] } }, meta(ops, "further")));
+    expect(count()).toBe(was);
     expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
   });
 
@@ -395,11 +411,22 @@ describe("sketch.equation_curve", () => {
       expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
       near([at(ops, mid)[0], at(ops, k.points[0]!)[0]], [was[0], was[0]]);
     }
+    // A step that records no decision names one too: a group by its origin. A body of such a name says nothing of it.
+    const [g1, g2] = line(ops, [20, 0], [25, 0], [25, 5]);
+    const other = points().find((id) => /_1_2$/.test(id) && id !== mid)!;
+    const g = run(ops, "sketch.group.make", { curves: [g1, g2], origin: other });
+    run(ops, "parameters.change", { name: "height", expression: "0 mm" });
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+    expect(points()).toContain(other);
+    must(ops.retract(g.feature, meta(ops, "no group")));
     // Named by nothing any more, it goes where the curve needs it no longer.
     must(ops.retract(v.feature, meta(ops, "let go")));
     run(ops, "parameters.change", { name: "height", expression: "0 mm" });
     expect(points()).not.toContain(mid);
     expect(reopened(ops).getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+    run(ops, "sketch.finish");
+    run(ops, "solid.box", { corner: [0, 0, 50], length: 1, width: 1, height: 1, name: `${c}.m0_1_499` });
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
   });
 
   it("draws y = f(x), angles and lengths as upstream reads them", () => {

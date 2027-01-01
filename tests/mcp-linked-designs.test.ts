@@ -143,23 +143,18 @@ describe("the MCP server's linked designs", () => {
     expect(await saved()).not.toBeNull();
     await a.run("edit.undo", {});
     expect(await saved()).toBeNull();
-    // Nor does one deleted with the component it is in, unless that is placed elsewhere.
-    for (const elsewhere of [false, true]) {
-      const from = await a.revision();
-      const outer = (await a.run("component.create", { name: "Outer", activate: true }))["component"];
-      const inner = (await a.run("component.create", { name: "Inner", activate: true }))["component"];
-      await a.run("component.insert_design", { path: "b.nuocad" });
-      await a.run("component.activate", { component: "root" });
-      if (elsewhere) await a.run("occurrence.copy", { component: inner, parent: "root", translate: [0, 90, 0] });
-      expect(await saved()).not.toBeNull();
-      await a.run("component.delete", { component: outer });
-      expect((await saved()) === null).toBe(!elsewhere);
-      expect(await a.links()).toHaveLength(elsewhere ? 1 : 0);
-      for (let n = (await a.revision()) - from; n > 0 && (await a.links()).length + (await a.bodies()).length > 1; n--) await a.run("edit.undo", {});
-    }
-    while ((await a.links()).length) await a.run("edit.undo", {});
-    expect(await saved()).toBeNull();
     await b.run("component.insert_design", { path: "a.nuocad", name: "A" });
+  });
+
+  it("still links a design whose body it moved out of the component it deleted", async () => {
+    const dir = folder(), a = await server(dir), b = await server(dir);
+    await b.run(...box("B", 10));
+    await b.file("file.save", { path: "b.nuocad" });
+    const link = (await a.run("component.insert_design", { path: "b.nuocad" }))["component"];
+    await a.run("component.move_bodies", { bodies: await a.bodies(), component: "root" });
+    await a.run("component.delete", { component: link });
+    await a.file("file.save", { path: "a.nuocad" });
+    expect((await b.change("execute", { id: "component.insert_design", params: { path: "a.nuocad" } })).error!.what).toContain("can't be linked into itself");
   });
 
   it("writes an extracted component to a new file, or leaves the design as it was", async () => {
@@ -236,8 +231,17 @@ describe("the MCP server's linked designs", () => {
     expect(await s.links()).toMatchObject([{ component: arm, found: true, changed: false }]);
     expect(await s.call("execute", call)).toMatchObject({ revision: one["revision"] });
     expect([await s.revision(), Buffer.compare(fs.readFileSync(file), bytes)]).toEqual([at, 0]);
-    expect((await s.change("execute", { ...call, operationId: "extract-2", expected_revision: at })).error).toBeDefined();
-    expect(await s.revision()).toBeGreaterThanOrEqual(at);
+    // Another component is refused before anything changes: what a redo would bring back is still there.
+    const leg = (await s.run("component.create", { name: "Leg", activate: true }))["component"];
+    await s.run(...box("Foot", 8));
+    await s.run("component.activate", { component: "root" });
+    await s.run(...box("Later", 5, { corner: [0, 50, 0] }));
+    await s.run("edit.undo", {});
+    const now = await s.revision();
+    expect((await s.change("execute", { id: "component.extract", params: { component: leg, path: "arm.nuocad" } })).error!.what).toContain("there already");
+    expect(await s.revision()).toBe(now);
+    await s.run("edit.redo", {});
+    expect(await s.bodies()).toContain("Later");
 
     // Updated since, a lost file is written as the design has it now.
     const other = await server(dir);

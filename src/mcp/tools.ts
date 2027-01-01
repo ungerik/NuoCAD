@@ -393,13 +393,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // The components linked to the file, each with the copy of it the design holds now.
     const linked = async () => {
       const links = await ctx.read("component.links", {});
-      return links.ok ? { ok: true as const, value: ((links.value.value as { links?: { component?: unknown; file?: unknown; path?: unknown }[] }).links ?? []).filter((l) => l.file === at.file) } : links;
+      return links.ok ? { ok: true as const, value: ((links.value.value as { links?: { component?: unknown; name?: unknown; file?: unknown; path?: unknown }[] }).links ?? []).filter((l) => l.file === at.file) } : links;
     };
     if (at.taken) {
       // There is such a file: only an extract sent again, whose component is linked to it, may go on.
-      const links = await linked();
+      const links = await linked(), of = params["component"];
       if (!links.ok) return refusal(links.error);
-      if (!links.value.length) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
+      if (!links.value.some((l) => l.component === of || l.name === of)) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
     }
     const before = await ctx.state();
     if (!before.ok) return refusal(before.error);

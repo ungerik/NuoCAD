@@ -228,6 +228,7 @@ function readPicks(m: SketchModel, ids: readonly string[], copy: boolean, plane:
       const raw = id.slice(at + 1);
       const index = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
       if (!(index < w.fit.length)) throw new RangeError(`\`${id}\`: no such drawn point`);
+      keepsPlace(w, index);
       picks.subpoints.push({ wire: w.id, index });
       continue;
     }

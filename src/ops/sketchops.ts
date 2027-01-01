@@ -655,7 +655,7 @@ function heldPlane(p: Record<string, unknown>, read: ReadRefs | undefined): Wire
  * (`s1.m0_1_2`, followEquation). 0: nothing.
  */
 export function namedPlaces(steps: readonly { readonly params: unknown; readonly decided?: unknown }[], curve: string, spatial: boolean): number {
-  const named = spatial ? new RegExp(`"${curve}[.@][1-9][0-9]*"|"wire":"${curve}","index":[1-9]|"index":[1-9][0-9]*,"wire":"${curve}"`, "g") : new RegExp(`"${curve}\\.m[0-9]+_[0-9]+_([1-9][0-9]{0,3})"`, "g");
+  const named = spatial ? new RegExp(`"${curve}[.@][1-9][0-9]*"|"wire":"${curve}","index":[1-9]|"index":[1-9][0-9]*,"wire":"${curve}"`, "g") : new RegExp(`"${curve}\\.m[0-9]+_[0-9]+_([1-9][0-9]{0,2})"`, "g");
   let parts = 0;
   for (const s of steps) {
     for (const [, of] of JSON.stringify([s.params, s.decided ?? null]).matchAll(named)) {

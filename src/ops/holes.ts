@@ -454,7 +454,7 @@ export function stacksOf(bodies: readonly (readonly Bore[])[], o: StackOptions):
       crosses += (round.length * (round.length - 1)) / 2;
       if (crosses > MAX_CROSSES) return null;
       for (const [n, i] of round.entries()) for (const j of round.slice(n + 1)) if (find(i) !== find(j) && apart(refs[i]!.bore, refs[j]!.bore) <= o.axisTolerance) join(i, j);
-      const together = groups(round), own = together.map((ks): typeof lines[number] => (together.length === 1 ? { ...line, members: ks } : { point: refs[ks[0]!]!.bore.point, axis: canonical(refs[ks[0]!]!.bore.axis), members: ks }));
+      const together = groups(round), own = together.map((ks): typeof lines[number] => (together.length === 1 ? { ...line, members: [...ks] } : { point: refs[ks[0]!]!.bore.point, axis: canonical(refs[ks[0]!]!.bore.axis), members: [...ks] }));
       for (const { k, slot } of run) {
         if (!slot) continue;
         // With every line of this run that it lies along; with none, it is free for another.
