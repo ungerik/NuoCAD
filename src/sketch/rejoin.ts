@@ -5,7 +5,8 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { exactPieces, curveLength, pointAlongFrom } from "./arcWalk.js";
-import { refuseEndless,
+import {
+  refuseEndless,
   addConstraint,
   addPoint,
   coincidentGroups,

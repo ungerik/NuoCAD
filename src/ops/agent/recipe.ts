@@ -231,10 +231,17 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   for (const d of recipe.driven) if (nameTaken(table, d.name)) free(d.name);
   const rename = renamer(renamed);
 
-  // Where the copies go: where the originals are in the world, and on by `translate`.
-  const first = own.size ? here.get(recipe.steps[0]!.step) : undefined, from = first ? (first.component ?? ROOT_COMPONENT) : target;
-  const world = (c: string) => componentWorld(state.occurrences, c);
-  const by: Mat34 = mulMat(invertRigid(world(target)), mulMat(translationMat((p.translate ?? [0, 0, 0]) as Vec3), world(from))), still = isIdentityMat(by, 1e-9);
+  // Where the copies go: where the originals are in the world, and on by `translate`. Each original is in the component it
+  // is in now (a sketch may have moved since it was made), and several may be in several.
+  const homeOf = (step: string) => { const s = here.get(step); return s ? (state.stepComponent.get(step) ?? s.component ?? ROOT_COMPONENT) : target; };
+  const world = (c: string) => componentWorld(state.occurrences, c), shifts = new Map<string, Mat34>();
+  const shiftFrom = (from: string): Mat34 => {
+    const known = shifts.get(from);
+    if (known) return known;
+    const by = mulMat(invertRigid(world(target)), mulMat(translationMat((p.translate ?? [0, 0, 0]) as Vec3), world(from)));
+    shifts.set(from, by);
+    return by;
+  };
   const outside = new Set(recipe.uses.map((u) => ids.get(u.step) ?? u.step));
 
   const map: CopyMap = {
@@ -253,7 +260,8 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
       const params: Record<string, unknown> = { ...c.params };
       if ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof params["name"] === "string") params["name"] = ownName(params["name"]);
       let decided = c.decided;
-      if (!still && !s.owner) {
+      const from = homeOf(s.step), by = shiftFrom(from);
+      if (!isIdentityMat(by, 1e-9) && !s.owner) {
         const shift = by.every((v, k) => k % 4 === 3 || Math.abs(v - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][k]!) < 1e-12), d: Vec3 = [by[3]!, by[7]!, by[11]!];
         const moved = (v: unknown): unknown => (Array.isArray(v) ? v.map((x, k) => (typeof x === "number" ? x + d[k]! : `(${String(x)}) + (${d[k]!} mm)`)) : v);
         const sketch = s.command === "sketch.create" ? state.sketches.get(s.step) : undefined;

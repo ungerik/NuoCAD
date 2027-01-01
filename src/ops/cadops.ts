@@ -6693,7 +6693,7 @@ export class DesignOps implements CadOps {
   private inspectRead(params: { sketch?: string }): Result<SketchInspected> {
     const sk = this.readSketch("sketch.inspect", params);
     if (!sk.ok) return sk;
-    return ok(withReadFields(this.inspectOf(sk.value), { replayer: this.replayer }, sk.value));
+    return ok(withReadFields(this.inspectOf(sk.value), { replayer: this.replayer, state: this.state }, sk.value));
   }
 
   /** sketch.solve with #23's checks (its definition sets ownChecks). */
@@ -6912,7 +6912,7 @@ export class DesignOps implements CadOps {
         case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
         case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
         case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
-        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: this.answeredSteps(this.rawFolded ?? this.folded) }), params as unknown as PasteParams, meta);
+        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: new Map([...this.answeredSteps(this.rawFolded ?? this.folded)].map(([k, v]) => [k, this.standing(v)])) }), params as unknown as PasteParams, meta);
         case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
         case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
         case CONVERT_BLEND_COMMAND: return convertBlends(this.agentHost(), params as unknown as Parameters<typeof convertBlends>[1], meta);
@@ -9352,18 +9352,21 @@ export class DesignOps implements CadOps {
     const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw), asleep = raw.suppressed ?? new Set<string>();
     const entries: Entry[] = [], { there, whole } = this.historyToCopy(raw);
     const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
+    const converted: { step: FoldedStep; decided?: Decided; later?: Record<string, unknown> }[] = [];
     for (const s of raw.steps) {
       if (!there.has(s.stepId)) continue;
       // A converted fillet or chamfer is written as what it was made as, and converted again below.
-      const now = firstMade(answers.get(s.stepId)!), { link, ...rest } = now.params as Record<string, unknown>;
+      const first = firstMade(answers.get(s.stepId)!), now = first.step, { link, ...rest } = now.params as Record<string, unknown>;
       const decided = now.decided ?? (this.state.decided.get(s.stepId) as Decided | undefined) ?? now.prior;
+      if (first.converted) converted.push({ step: s, ...(decided ? { decided } : {}), ...(first.later ? { later: first.later } : {}) });
       entries.push({ kind: "op", stepId: s.stepId, command: now.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
     }
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
     for (const to of ["chamfer", "fillet"]) {
-      const steps = raw.steps.filter((s) => there.has(s.stepId) && s.namedAs !== undefined && s.command === `solid.${to}`).map((s) => s.stepId);
+      const steps = converted.filter((c) => c.step.command === `solid.${to}`).map((c) => c.step.stepId);
       if (steps.length) entries.push({ kind: "op", stepId: this.mintStep(), command: CONVERT_BLEND_COMMAND, params: { steps, to }, ...at("Converted edges") });
     }
+    for (const { step, decided, later } of converted) if (later) entries.push({ kind: "amend", stepId: step.stepId, params: json(later) as Record<string, unknown>, ...(decided ? { decided: json(decided) as Decided } : {}), ...at(step.intent) });
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
     const called = [...(raw.labels ?? [])].filter(([s]) => there.has(s));

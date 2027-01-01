@@ -76,6 +76,9 @@ it("draws one picture in another style, with its surroundings faint, and leaves 
   expect(count(alone, ghost)).toBeGreaterThan(2000);
   expect(count(alone, lines)).toBeGreaterThan(100);
   expect(count(alone, lines)).toBeLessThan(count(alone, ghost));
+  // Also where the style itself draws no edges.
+  const bare = await a.picture({ ...base, style: "shaded", isolate: ["Base"], rest: "hidden" }), lined = await a.picture({ ...base, style: "shaded", isolate: ["Base"], rest: "wireframe" });
+  expect(count(bare, lined)).toBeGreaterThan(100);
   // A body drawn as lines covers nothing: what is behind it is labelled all the same.
   const down = await a.good("screenshot", { ...SMALL, view: "top", labels: "bodies", isolate: ["Base"], rest: "wireframe" });
   expect(down["labelled"].map((l: Said) => l["body"])).toContain("Base");

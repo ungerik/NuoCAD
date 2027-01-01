@@ -13,6 +13,8 @@ import { followsCurves } from "../../sketch/wireBlend.js";
 import { BLEND_ORDERS, type Continuity } from "../../sketch/blend.js";
 import { arcSweep } from "../../sketch/wireGeom.js";
 import type { SketchInspected as InspectReport } from "../../sketch/inspect.js";
+import { applyPoint, placeFrame } from "../../geom/placement.js";
+import { componentWorld } from "../occurrences.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import type { SketchState } from "../replay.js";
 import { constraintRow, constraintRowSchema, fitTangent } from "../rows.js";
@@ -41,7 +43,7 @@ const curveSchema = union(
 const pointSchema = object({
   id: text(),
   at: point2("in sketch coordinates"),
-  world: point3("in model coordinates"),
+  world: point3("in world coordinates, as world_plane"),
   fixed: flag("held where it is: a fixed point, or a driving fix constraint names it"),
   fully_constrained: flag("the constraints determine it"),
   link: nullable(text(), "for a linked point: the id of the link that owns it; null otherwise"),
@@ -172,7 +174,7 @@ function wireConstraintRow({ id, kind }: WireConstraint): SketchInspected["wire_
 }
 
 /** #23's report of sketch `sk` with stage 1's fields added. */
-export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "replayer">, sk: Readonly<SketchState>): SketchInspected {
+export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "replayer" | "state">, sk: Readonly<SketchState>): SketchInspected {
   const m = sk.model;
   const determined = doc.replayer.determined(m);
   const freedoms = determined ? doc.replayer.freedoms(m) : null;
@@ -182,14 +184,16 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
   const ends = looseEnds(m);
   const base = report as unknown as SketchInspected;
   const wires = doc.replayer.wiresSolve(m);
+  // Its frame is in the coordinates of its component.
+  const placed = componentWorld(doc.state.occurrences, sk.component), plane = placeFrame(placed, sk.frame);
   return {
     ...base,
     curves: base.curves.map((c) => (freedoms ? { ...c, free: (c.type === "circle" || c.type === "ellipse") && freedoms.radii.has(c.id) ? ["radius"] : [] } : c)),
-    points: base.points.map((q) => (freedoms ? { ...q, free: q.fully_constrained ? [] : [...(freedoms.points.get(q.id) ?? [])] } : q)),
+    points: base.points.map((q) => ({ ...q, world: [...applyPoint(placed, q.world)], ...(freedoms ? { free: q.fully_constrained ? [] : [...(freedoms.points.get(q.id) ?? [])] } : {}) })),
     constraints: m.constraints.map((c) => constraintRow(c, redundant)),
     profiles: base.profiles.map((p, i) => ({ ...p, material: !material || material.has(found.profiles[i]!), pick: structuredClone(picks[i]!) as { curves: string[] } | { point: Vec2 } })),
     finished: sk.finished,
-    world_plane: { origin: [...sk.frame.origin], x_dir: [...sk.frame.xDir], y_dir: [...sk.frame.yDir] },
+    world_plane: { origin: [...plane.origin], x_dir: [...plane.xDir], y_dir: [...plane.yDir] },
     wires: wiresOf(m).map((w) => ({
       id: w.id,
       points: w.pts.length,

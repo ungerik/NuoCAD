@@ -666,10 +666,20 @@ export function convertedBlend(s: FoldedStep, to: unknown, at: string): FoldedSt
   return s;
 }
 
+/** What a chamfer says that a fillet has no word for. */
+const CHAMFER_ALONE = ["distance2", "angle", "corner", "flip", "tangent_chain"] as const;
+
 /** A step as the command that made it, where it was converted since (`namedAs`): what a log of the design as it stands
- *  writes, with the conversion after it. */
-export function firstMade(s: FoldedStep): FoldedStep {
-  return s.namedAs === undefined ? s : convertedBlend(s, s.namedAs === "solid.chamfer" ? "chamfer" : "fillet", s.changedAt ?? "");
+ *  writes, with the conversion after it and then `later`, the values only the command it is now takes. A fillet made from a
+ *  chamfer and then a full round has no size a chamfer could be written with, so it is written as it is. */
+export function firstMade(s: FoldedStep): { readonly step: FoldedStep; readonly converted: boolean; readonly later?: Record<string, unknown> } {
+  if (s.namedAs === undefined || (s.command === "solid.fillet" && s.params["radius"] === undefined)) return { step: s, converted: false };
+  if (s.command === "solid.fillet") {
+    const { type, ...params } = s.params;
+    return { step: convertedBlend({ ...s, params }, "chamfer", s.changedAt ?? ""), converted: true, ...(type !== undefined ? { later: { type } } : {}) };
+  }
+  const own = CHAMFER_ALONE.filter((k) => s.params[k] !== undefined), params = Object.fromEntries(Object.entries(s.params).filter(([k]) => !(own as readonly string[]).includes(k)));
+  return { step: convertedBlend({ ...s, params }, "fillet", s.changedAt ?? ""), converted: true, ...(own.length ? { later: Object.fromEntries(own.map((k) => [k, s.params[k]])) } : {}) };
 }
 
 /** `s` as a step nothing else made. */

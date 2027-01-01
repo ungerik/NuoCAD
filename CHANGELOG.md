@@ -52,6 +52,8 @@ and what differs. Most are for agents so far; the wedge has a dialog too.
 ### Fixed
 
 - **An extract sent a second time writes a lost file again** for every component it took, and never over one that changed since.
+- **Where a sketch in a placed component lies** is now read in the whole design's coordinates (`world_plane` and each point's `world` of
+  `sketch.inspect`), not in its component's.
 
 ## v0.26.0 (2027-01-02): agents can try a change before they make it
 

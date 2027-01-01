@@ -144,6 +144,17 @@ describe("solid.convert_blend", () => {
     expectClose((await other.measure("Block"))["volume_mm3"] as number, CHAMFER, 1e-5);
   });
 
+  it.each([["distance2", { distance2: 5 }], ["angle", { angle: 30 }], ["flip", { distance2: 5, flip: true }]] as const)("goes into a package with what only a chamfer has: %s", async (_what, set) => {
+    const fillet = await blended();
+    await a.run("solid.convert_blend", { features: [fillet] });
+    await a.run("timeline.edit", { edits: [{ feature: fillet, set }] });
+    const was = await definition(fillet), size = await volume("Block");
+    const packed = (await a.read("file.package", {}))["nuocad"] as string, other = agentClient();
+    expect(other.runtime.handle({ kind: "open", log: (readProject(fromBase64(packed)) as { project: { log: string } }).project.log })).toMatchObject({ ok: true });
+    expect((await other.read("timeline.inspect", { features: [fillet] }))["features"][0]).toMatchObject({ name: was.name, command: "solid.chamfer", definition: was.definition });
+    expectClose((await other.measure("Block"))["volume_mm3"] as number, size, 1e-9);
+  });
+
   it("refuses what has no counterpart, and leaves the design as it was", async () => {
     const fillet = await blended(), mid = await edge("After", [65, 0, 10]);
     const angled = (await a.run("solid.chamfer", { edges: [mid], distance: 2, angle: 30 }))["feature"] as string;

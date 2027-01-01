@@ -458,11 +458,12 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
       for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - fade) + colour[j]! * fade;
     });
   };
-  if (draws.edges) {
+  // A style without edges still draws the bodies that are edges alone.
+  if (draws.edges || bodies.some((b) => b.wire)) {
     const wire = rgb(t.text);
     // Round each cut face, and where two of them meet.
-    for (const { cut } of bodies)
-      for (let i = 0; cut && i + 5 < cut.lines.length; i += 6) {
+    for (const { cut, wire: alone } of bodies)
+      for (let i = 0; cut && (draws.edges || alone) && i + 5 < cut.lines.length; i += 6) {
         const at = (k: number): Vec3 => [cut.lines[k]!, cut.lines[k + 1]!, cut.lines[k + 2]!];
         const pair = ends(at(i), at(i + 3));
         if (pair) segment(r, pair[0], pair[1], 0.8 * SS, (px, d) => {
@@ -484,6 +485,7 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
     }
     // Solid bodies' first, so a faded edge in front blends over them.
     for (const [k, { mesh, fade, wire: alone }] of [...bodies.entries()].sort(([, a], [, b]) => Number(a.fade < 1) - Number(b.fade < 1))) {
+      if (!draws.edges && !alone) continue;
       const own = draws.faces && !alone ? edge : wire;
       // Faint ones first, so that a sharp edge drawn over one wins.
       const smooth = draws.tangents === "drawn" || alone ? null : tangentEdges(mesh);

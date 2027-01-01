@@ -70765,7 +70765,7 @@
                   "maxItems": 3,
                   "items": false,
                   "x-kind": "point3",
-                  "description": "in model coordinates"
+                  "description": "in world coordinates, as world_plane"
                 },
                 "fixed": {
                   "type": "boolean",

@@ -284,6 +284,59 @@ it.each([["along the face's normal", [0, 0, 50], true], ["along the face", [40, 
   expectClose((await a.measure("Pin"))["bbox"].min[2], was.min[2], 1e-9);
 });
 
+/** A part 100 mm along X and turned a quarter about Z, with a block, and the design itself with a cube. */
+async function apart() {
+  const a = agentClient();
+  const cube = (await a.run("solid.box", { corner: [0, 0, 0], length: 5, width: 5, height: 5, name: "Cube" }))["feature"] as string;
+  const part = (await a.run("component.create", { name: "Part", activate: true }))["component"] as string;
+  const block = (await a.run("solid.box", { corner: [0, 0, 0], length: 40, width: 20, height: 10, name: "Block" }))["feature"] as string;
+  await a.run("component.activate", { component: "root" });
+  const occurrence = (await a.read("component.list"))["components"].find((c: Said) => c["id"] === part)["occurrences"][0]["id"] as string;
+  await a.run("occurrence.ground", { occurrence, grounded: false });
+  await a.run("occurrence.move", { occurrence, translate: [100, 0, 0] });
+  await a.run("occurrence.move", { occurrence, axis: [0, 0, 1], angle: 90, origin: [100, 0, 0] });
+  return { a, part, block, cube, occurrence };
+}
+it.each(["the part it is drawn on", "a third component"])("copies a sketch that moved to another component from where it is now: %s", async (where) => {
+  const { a, part, block, occurrence } = await apart();
+  const other = (await a.run("component.create", { name: "Other" }))["component"] as string;
+  const o = (await a.read("component.list"))["components"].find((c: Said) => c["id"] === other)["occurrences"][0]["id"] as string;
+  await a.run("component.activate", { component: "root" });
+  await a.run("occurrence.move", { occurrence: o, translate: [0, 30, 4] });
+  const sketch = (await a.run("sketch.create", { plane: { face: { step: block, role: "+z" } }, name: "Pocket" }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [2, 2], p1: [6, 9] });
+  await a.run("sketch.finish", {});
+  const plane = async (s: string) => (await a.read("sketch.inspect", { sketch: s }))["world_plane"] as Said, was = await plane(sketch);
+  const home = where === "a third component" ? other : part;
+  await a.run("component.move_features", home === part ? { to_parts: true } : { features: [sketch], component: home });
+  const same = async (s: string, by: number[]) => {
+    const now = await plane(s);
+    for (const k of [0, 1, 2]) expectClose(now.origin[k], was.origin[k] + by[k]!, 1e-9), expectClose(now.x_dir[k], was.x_dir[k], 1e-9), expectClose(now.y_dir[k], was.y_dir[k], 1e-9);
+  };
+  await same(sketch, [0, 0, 0]);
+  // Its points lie on that plane as well.
+  const seen = await a.read("sketch.inspect", { sketch }), frame = seen["world_plane"] as Said;
+  for (const q of seen["points"] as Said[]) for (const k of [0, 1, 2]) expectClose(q["world"][k], frame.origin[k] + q["at"][0] * frame.x_dir[k] + q["at"][1] * frame.y_dir[k], 1e-9);
+  // In a third component it stays where it was put when the part moves on, and so does its copy.
+  if (home === other) await a.run("occurrence.move", { occurrence, translate: [0, 0, 15] }), await same(sketch, [0, 0, 0]);
+  for (const component of ["root", home]) for (const translate of [[0, 0, 0], [0, 50, 0]]) {
+    const r = await a.run("timeline.paste", { features: [sketch], translate, component });
+    await same(r["features"][0].feature, translate);
+  }
+});
+it("copies features of several components, each from where its own component stands", async () => {
+  const { a, cube, block } = await apart(), corner = { Cube: [0, 50, 0], Block: [100, 50, 0] };
+  // The turned part's block cannot stand square in the design by its corner.
+  expect((await a.refused("timeline.paste", { features: [cube, block], translate: [0, 50, 0] }))["context"]).toMatchObject({ pointer: "/translate", step: block });
+  const occurrence = (await a.read("component.list"))["components"].find((c: Said) => c["name"] === "Part")["occurrences"][0]["id"] as string;
+  await a.run("occurrence.move", { occurrence, axis: [0, 0, 1], angle: -90, origin: [100, 0, 0] });
+  const r = await a.run("timeline.paste", { features: [cube, block], translate: [0, 50, 0] });
+  for (const name of ["Cube", "Block"] as const) {
+    const now = (await a.measure(r["bodies"][name]))["bbox"];
+    for (const k of [0, 1, 2]) expectClose(now.min[k], corner[name][k]!, 1e-9);
+  }
+});
+
 it("shifts a cut corner with the body it is on", async () => {
   const a = agentClient(), box = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 20, name: "Cube" }))["feature"];
   const cut = (await a.run("solid.vertex_chamfer", { vertices: [{ step: box, role: "+x|+y|+z" }], distance: 3 }))["feature"];
