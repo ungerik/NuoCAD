@@ -111,13 +111,13 @@ export function joinRuns(runs: readonly Run[], near: number): Run[] {
   };
   while (left.length) {
     let cur: Run = left.shift()!;
-    for (const way of [0, 1]) {
+    for (let way = 0; way < 2; way++) {
       for (let on = closes(cur, near) ? null : next(cur); on; on = closes(cur, near) ? null : next(cur)) {
         left.splice(on.at, 1);
         cur = [...cur, ...on.run];
       }
       // Then from its other end, and back to the way it ran.
-      cur = way === 0 ? turned(cur) : turned(cur);
+      cur = turned(cur);
     }
     out.push(cur);
   }

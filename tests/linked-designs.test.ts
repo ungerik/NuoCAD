@@ -357,6 +357,7 @@ const massOf = (ops: DesignOps, body: string) => (read(ops, "inspect.measure", {
 describe("component.extract", () => {
   it("writes the component's history as a design of its own and links the component to it", () => {
     const { ops, arm } = workshop();
+    run(ops, "document.units", { units: "in" });
     const was = boxes(ops), mass = massOf(ops, "Lever"), head = ops.getState().head;
     const r = run(ops, "component.extract", { component: arm, path: "/parts/arm.nuocad", link: { file: "/parts/arm.nuocad" } }) as unknown as { file: string; path: string; component: string; bodies: string[]; copies: unknown[]; feature: string };
     expect(r).toMatchObject({ path: "/parts/arm.nuocad", component: arm, bodies: ["Lever"], copies: [] });
@@ -369,6 +370,7 @@ describe("component.extract", () => {
     // The file: its own steps, the parameters they read, its looks and properties.
     const part = opened(ops.assets.get(r.file)!);
     expect(boxes(part)).toEqual({ Lever: [0, 0, 0, 35, 10, 4] });
+    expect(read(part, "document.inspect")).toMatchObject({ units: "in" });
     expect((read(part, "parameters.list") as unknown as { parameters: { name: string }[] }).parameters.map((x) => x.name)).toEqual(["reach", "span"]);
     expect(massOf(part, "Lever")).toEqual(mass);
     expect(JSON.stringify(read(part, "appearance.list"))).toContain("0000ff");
@@ -443,6 +445,8 @@ describe("component.copies and component.replace_with_link", () => {
     const spots = Object.values(boxes(ops)).map(String).sort();
     const r = run(ops, "component.replace_with_link", { component: "Twin", with: "Linked" });
     expect(r).toMatchObject({ component: arm, name: "Linked", replaced: ["Twin"] });
+    // The drawn part had no material given; the linked one is of steel.
+    expect((r as unknown as { notices: unknown[] }).notices).toEqual(expect.arrayContaining([expect.objectContaining({ code: "material_changed", entities: ["Bar"], what: expect.stringContaining("Steel") })]));
     expect(Object.values(boxes(ops)).map(String).sort()).toEqual(spots);
     expect(ops.getState().components!.map((c) => c.name).sort()).toEqual(["Linked", "Other"]);
     expect(ops.getState().occurrences!.filter((o) => o.component === arm)).toHaveLength(3);
@@ -489,6 +493,7 @@ describe("file.package", () => {
     expect(bytes.length).toBe(r.bytes);
     const got = opened(bytes), project = readDesignFile(bytes);
     expect(boxes(got)).toEqual(boxes(ops));
+    expect(got.getState().components!.map((c) => c.metadata?.part_number)).toContain("B-1");
     expect(project.ok && project.project.log).not.toContain("secret");
     expect(project.ok && [...project.project.files.keys()]).toEqual([]);
     run(got, "parameters.change", { name: "length", expression: "70 mm" });

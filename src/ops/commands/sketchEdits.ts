@@ -89,7 +89,7 @@ export const sketchDetachPoint = defineCommand({
     curve: text(undefined, "the curve that gets a point of its own"),
     point: text(undefined, "the shared point (`l1.end`, `p3`)"),
     offset: optional(point2("how far the curve's own point moves from there, [dx, dy] in mm (default: it stays)")),
-    distance: optional(length("without `offset`: how far along the curve it moves, in mm, at most half the curve's length")),
+    distance: optional(length("without `offset`: how far along the curve it moves, in mm, at most half the curve's length; a point that is no end of it, such as a centre, stays")),
     constraint: optional(text(undefined, "where several Coincidents hold the point: the one to take away")),
     sketch,
   }),

@@ -277,16 +277,20 @@ describe("hostile params", () => {
 });
 
 // The 3D curves a sketch takes from the design name steps of it, so these start from a block, a bar and a drawn line.
-describe("hostile params: 3D curves from faces, bodies and sketches", () => {
-  let ids = { block: "", bar: "", drawn: "", open: "" };
+describe("hostile params: curves and links from faces, bodies and sketches", () => {
+  let ids = { block: "", bar: "", drawn: "", open: "", linked: "", link: "" };
   const standing = (): DesignOps => {
     const ops = new DesignOps(kernel, solver), run = (id: string, p: Record<string, unknown>) => must(ops.execute(id as never, p as never, meta(ops, id)));
     const block = box(ops, { name: "Block" }).extrude.feature!, bar = run("solid.cylinder", { diameter: 10, height: 30, base: [80, 0, 0], operation: "new" }).feature!;
     const drawn = run("sketch.create", { plane: "XY", name: "Drawn" }).feature!;
     run("sketch.line", { points: [[5, 5], [30, 8]], connect: false });
     run("sketch.finish", {});
+    const linked = run("sketch.create", { plane: "XY", name: "Linked" }).feature!;
+    run("sketch.project", { refs: [{ face: { step: block, role: "top" } }] });
+    run("sketch.finish", {});
+    const link = (must(ops.read("sketch.references", { sketch: linked })) as unknown as { references: { link: string }[] }).references[0]!.link;
     const open = run("sketch.create", { plane: "XY", name: "Curves" }).feature!;
-    ids = { block, bar, drawn, open };
+    ids = { block, bar, drawn, open, linked, link };
     return ops;
   };
   const line = () => ({ sketch: ids.drawn, curve: "l1" }), top = () => ({ step: ids.block, role: "top" });
@@ -297,6 +301,8 @@ describe("hostile params: 3D curves from faces, bodies and sketches", () => {
     ],
     "sketch.intersection_curve": () => [{ a: { body: { step: ids.block } }, b: line(), sketch: ids.open }, { a: { face: top() }, b: line() }],
     "sketch.project_to_surface": () => [{ curves: [line()], face: top(), direction: "sketch", flip: false, past_edge: true, sketch: ids.open }, { curves: [line()], faces: [top()], direction: "face_normal" }],
+    "sketch.repair_link": () => [{ link: ids.link, ref: { face: { step: ids.block, role: "bottom" } }, sketch: ids.linked }],
+    "sketch.update_references": () => [{ sketch: ids.linked, reproject: true }, {}],
   };
   for (const [id, seed] of Object.entries(seeds)) {
     it(`${id}: a landing call with one key hostile at a time: a typed result`, () => {

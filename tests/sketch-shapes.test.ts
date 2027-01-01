@@ -310,6 +310,59 @@ describe("sketch.equation_curve", () => {
     near(points(c["curve"]).at(-1)!, [-20, 0]);
   });
 
+  it("keeps its tolerance and its ends when a parameter changes", () => {
+    const ops = sketching();
+    run(ops, "parameters.add", { name: "height", expression: "0 mm" });
+    const wave = { explicit: true, y: "height * sin(x * 180)", start: 0, end: 8 };
+    const made = run(ops, "sketch.equation_curve", wave);
+    const was = curve(ops, made["curve"])["points"] as string[];
+    run(ops, "parameters.change", { name: "height", expression: "5 mm" });
+    const now = curve(ops, made["curve"]), at = now["points_at"] as V[];
+    // The recorded points are still there, at their places along x, with others between them.
+    expect((now["points"] as string[]).filter((id) => was.includes(id))).toEqual(was);
+    expect(at.length).toBeGreaterThan(was.length);
+    for (const [x, y] of at) expectClose(y, 5 * Math.sin(x * Math.PI), 1e-9);
+    expect(Math.max(...at.map((q) => q[1]))).toBeGreaterThan(4.9);
+    expect(inspect(ops).points.filter((q) => q.id !== "origin").every((q) => q.fixed)).toBe(true);
+    expect(curve(reopened(ops), made["curve"])["points_at"]).toEqual(at);
+    // No number of points would do: the step says so rather than draw another curve.
+    run(ops, "parameters.add", { name: "waves", expression: "1 mm" });
+    const many = run(ops, "sketch.equation_curve", { ...wave, y: "sin(x * 180 * waves / 1 mm)" });
+    run(ops, "parameters.change", { name: "waves", expression: "300 mm" });
+    expect(ops.getState().steps.find((s) => s.stepId === many.feature)).toMatchObject({ status: "failed", error: expect.stringMatching(/strays .* amend the step/) });
+  });
+
+  it("opens where its formulas no longer end where they start", () => {
+    const ops = sketching();
+    run(ops, "parameters.add", { name: "sweep", expression: "360" });
+    const c = run(ops, "sketch.equation_curve", { x: "10 * cos(t)", y: "10 * sin(t)", start: 0, end: "sweep" });
+    const first = (curve(ops, c["curve"])["points"] as string[])[0];
+    run(ops, "parameters.change", { name: "sweep", expression: "180" });
+    const half = curve(ops, c["curve"]), at = half["points_at"] as V[];
+    expect(half).toMatchObject({ periodic: false });
+    near(at.at(-1)!, [-10, 0]);
+    expect((half["points"] as string[])[0]).toBe(first);
+    run(ops, "parameters.change", { name: "sweep", expression: "360" });
+    expect(curve(ops, c["curve"])).toMatchObject({ periodic: true });
+  });
+
+  it("fits a 3D curve anew unless one of its points is named", () => {
+    const made = (held: boolean) => {
+      const ops = sketching();
+      run(ops, "sketch.options", { sketch_3d: true });
+      run(ops, "parameters.add", { name: "r", expression: "1 mm" });
+      const w = run(ops, "sketch.equation_curve", { x: "r * cos(t)", y: "r * sin(t)", z: "t / 90", start: 0, end: 720 })["curve"] as string;
+      const count = () => (inspect(ops).wires.find((x) => x.id === w)!["points"] as number);
+      const was = count();
+      if (held) run(ops, "sketch.constraint.on_plane", { point: `${w}.0`, plane: "xy" });
+      run(ops, "parameters.change", { name: "r", expression: "40 mm" });
+      expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+      return count() - was;
+    };
+    expect(made(false)).toBeGreaterThan(0);
+    expect(made(true)).toBe(0);
+  });
+
   it("draws y = f(x), angles and lengths as upstream reads them", () => {
     const ops = sketching();
     run(ops, "parameters.add", { name: "x", expression: "1000 mm" });

@@ -10,7 +10,7 @@
 import { MAX_PLACEMENT_DEPTH } from "../../geom/placement.js";
 import { MAX_ID_CHARS } from "../../log/document.js";
 import { alignHowError, SIDE_WORDS } from "../align.js";
-import { PLANE_WORDS } from "../bodySteps.js";
+import { PLANE_WORDS, sideError } from "../bodySteps.js";
 import { MAX_MOVE_ITEMS } from "../components.js";
 import { BOM_TYPES } from "../metadata.js";
 import { badParams } from "../errors.js";
@@ -125,7 +125,8 @@ export const occurrenceAlign = defineCommand({
     const wrong = alignHowError(p as Record<string, unknown>);
     if (wrong) return badParams("occurrence.align", ...wrong);
     for (const k of ["from", "to"] as const) {
-      const s = p[k];
+      const s = p[k], zero = sideError(s);
+      if (zero) return badParams("occurrence.align", `/${k}${zero}`, "a direction that is not zero", s);
       if (typeof s === "object" && "sketch" in s && (s.point === undefined) === (s.curve === undefined)) return badParams("occurrence.align", `/${k}`, "one of `point` and `curve` of the sketch", s);
     }
     return null;

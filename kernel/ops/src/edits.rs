@@ -288,7 +288,7 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
     }
     if add.is_empty() && take.is_empty() {
         // A face slid along itself, a flat one in its plane or a cylinder along its axis, is where it was.
-        if target.point_distance(inside_point(face)?)? < 1e-6 {
+        if same_surface(face, &target)? {
             return Ok((Body::of(body.shape.clone()), topology.clone()));
         }
         return Err(fail(format!("the faces round \u{ab}{role}\u{bb} do not reach its new place: they meet before it, or run past it")));
@@ -320,6 +320,26 @@ fn one_moved(body: &Body, topology: &Topology, at: usize, role: &str, by: &FaceM
         return Err(fail(format!("the body falls into pieces when \u{ab}{role}\u{bb} is moved that far")));
     }
     Ok((now, names))
+}
+
+/// Whether all of `face` lies on `target`, a whole surface: a point inside it with its normal, its corners and the middles of
+/// its edges. One point alone is on a surface that only crosses the face, too.
+fn same_surface(face: &Shape, target: &Shape) -> Result<bool> {
+    let inside = inside_point(face)?;
+    if target.point_distance(inside)? >= 1e-6 || length(cross(normal_near(face, inside)?, normal_near(target, inside)?)) >= 1e-6 {
+        return Ok(false);
+    }
+    for edge in face.distinct(Kind::Edge)? {
+        if !edge.is_degenerated()? && target.point_distance(edge.middle()?)? >= 1e-6 {
+            return Ok(false);
+        }
+    }
+    for corner in face.distinct(Kind::Vertex)? {
+        if target.point_distance(corner.point()?)? >= 1e-6 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Without the notes of which faces of several bodies were merged: the rooms are no bodies of anyone's.

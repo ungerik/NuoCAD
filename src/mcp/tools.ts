@@ -49,7 +49,7 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
 
 /** Reads an image file a canvas.insert or canvas.decal names by its path (nodeImageReader in files.ts): its bytes, or
  *  why not. */
-export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string; /** Reads a file that this one names beside itself, as it spells it (a mesh file's textures); null: not there. */ readonly beside?: (named: string) => Promise<Uint8Array | null> } | { readonly error: ErrorBase }>;
+export type ImageReader = (path: string, /** The command that reads it, for a refusal; absent: the one that adds such a file. */ id?: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string; /** Reads a file that this one names beside itself, as it spells it (a mesh file's textures); null: not there. */ readonly beside?: (named: string) => Promise<Uint8Array | null> } | { readonly error: ErrorBase }>;
 
 /** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
@@ -257,7 +257,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const file = key === undefined ? undefined : params[key];
     const reader = step ? options.stepFiles : design ? options.linkedDesigns : mesh ? options.meshFiles : options.images;
     if (typeof id !== "string" || key === undefined || !reader || typeof file !== "string" || !file || ASSET_PATH.test(file) || !(await namesFile(ctx, id, file))) return { ok: true, value: { params, added: null } };
-    const read = await reader(file);
+    const read = await reader(file, id);
     if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
     // Upstream names the import after the file: its name without the folders and the extension, cut to the 200
     // characters a name holds.
@@ -381,14 +381,26 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   /** component.extract where the host writes files: the component linked to the file it then writes, both or neither. */
   const extracted = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
     if ("error" in at) return refusal({ ...at.error, context: { ...at.error.context, pointer: "/params/path" } });
+    const before = await ctx.state();
+    if (!before.ok) return refusal(before.error);
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: { ...params, link: { file: at.file, ...(at.relative ? { relative: at.relative } : {}) } } }, meta);
     if (!r.ok) return refusal(r.error);
+    // The answer of an earlier call with this operationId, sent again: the design did not change now, so nothing is undone
+    // for it, and only a component that is still linked to the file gets it.
+    const again = r.value.revision <= before.value.revision;
+    if (again) {
+      const links = await ctx.read("component.links", {});
+      if (!links.ok) return refusal(links.error);
+      const own = ((links.value.value as { links?: { component?: unknown; file?: unknown }[] }).links ?? []).some((l) => l.component === (r.value as { component?: unknown }).component && l.file === at.file);
+      if (!own) return refusal(badParams(EXTRACT, "/operationId", "a fresh operationId: the extract this one made was undone or changed since", meta.operationId));
+    }
     const copy = await ctx.request({ kind: "asset", name: String((r.value as { file?: unknown }).file) });
     try {
       if (copy.kind !== "asset" || !copy.ok) throw new Error("the new design could not be read back");
       at.write(copy.bytes);
     } catch (e) {
-      const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EXTRACT}: the file could not be written`));
+      if (again) return refusal({ code: "Internal", what: `${EXTRACT}: ${String(params["path"])} could not be written: ${errorText(e)}`, recovery: "make the place writable and send the call again, or undo the extract: the component is linked to a file that is not there", sideEffects: "none", context: { id: EXTRACT, pointer: "/params/path" } });
+      const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EXTRACT}: the file could not be written`, r.value.revision));
       return refusal({ code: "Internal", what: `${EXTRACT}: ${String(params["path"])} could not be written: ${errorText(e)}`, recovery: back.ok ? "give another path; the design is as it was before" : "undo the extract (the component is linked to a file that is not there), then give another path", sideEffects: back.ok ? "none" : "unknown", context: { id: EXTRACT, pointer: "/params/path" } });
     }
     return answer({ ...r.value, operationId: meta.operationId });

@@ -327,6 +327,31 @@ describe("inspect.hole_stacks", () => {
     expect(all.stacks).toMatchObject([{ grip_mm: 15, layers: [{ body: "Cover plate (Cover:2)" }, { body: "Plate" }] }]);
   });
 
+  it("does not line two holes up by way of a third that touches neither", () => {
+    const ops = plate();
+    plate(10, "Top", ops);
+    plate(100, "Far", ops);
+    for (const [t, x, z] of [["Plate", 30, 0], ["Far", 30.09, 100], ["Top", 30.18, 10]] as const) run(ops, "solid.cylinder", { diameter: 0.15, height: 10, base: [x, 20, z], operation: "cut", targets: [t] });
+    const r = read(ops, "inspect.hole_stacks");
+    expect(r.stacks).toEqual([]);
+    expect(r.lone).toHaveLength(3);
+    // With the third between them they are one stack, each lined up with the next.
+    const near = plate();
+    plate(10, "Middle", near);
+    plate(20, "Top", near);
+    for (const [t, x, z] of [["Plate", 30, 0], ["Middle", 30.09, 10], ["Top", 30.18, 20]] as const) run(near, "solid.cylinder", { diameter: 6, height: 10, base: [x, 20, z], operation: "cut", targets: [t] });
+    expect(read(near, "inspect.hole_stacks").stacks).toMatchObject([{ grip_mm: 30 }]);
+  });
+
+  it("names a surface body it cannot check", () => {
+    const ops = plate();
+    const s = run(ops, "sketch.create", { plane: "XY", name: "S" }).feature!;
+    run(ops, "sketch.circle.center", { center: [100, 0], radius: 5 });
+    run(ops, "sketch.finish", {});
+    run(ops, "surface.extrude", { sketch: s, distance: 10, name: "Tube" });
+    for (const id of ["inspect.holes", "inspect.hole_stacks"]) expect(read(ops, id).unchecked).toMatchObject([{ reason: expect.stringMatching(/surface body/) }]);
+  });
+
   it("leaves plates that stand apart alone unless the gap is allowed", () => {
     const ops = plate();
     plate(10.5, "Top", ops);

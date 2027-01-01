@@ -244,7 +244,7 @@ function mirroredCurve(m: SketchModel, cur: string, own: string, other: string, 
 }
 
 /** How far the end `p` of `c` moves when it goes `distance` mm along the curve, at most half its length (upstream
- *  real_curve_detach_offset). A point that is no end of the curve (a centre) goes along x. */
+ *  real_curve_detach_offset). A point that is no end of the curve (a centre, a spline's inner point) stays where it is. */
 function alongFrom(m: SketchModel, c: SketchCurve, p: string, distance: number): Vec2 {
   const pieces = exactPieces(m, c), at = pointById(m, p).pos;
   const ends = c.type === "circle" || c.type === "ellipse" ? [] : c.type === "spline" ? [c.points[0], c.points.at(-1)] : [c.start, c.end];

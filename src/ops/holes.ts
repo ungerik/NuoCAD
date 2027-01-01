@@ -440,17 +440,28 @@ export function stacksOf(bodies: readonly (readonly Bore[])[], o: StackOptions):
   }
   const threaded = new Set<number>(), lines: { point: Vec3; axis: Vec3; members: number[] }[] = [];
   for (const members of groups(rounds)) {
-    const first = refs[members[0]!]!.bore, line = { point: first.point, axis: canonical(first.axis), members: [...members] };
+    const first = refs[members[0]!]!.bore, line = { point: first.point, axis: canonical(first.axis) };
     crosses += slots.length;
     if (crosses > MAX_CROSSES) return null;
     // A slot joins the line of a round hole that runs through it, when its stretch touches a member's or a slot's that joins.
     const stretch = (k: number) => runOn(line, refs[k]!.bore);
-    const pieces = [...members.map((k) => ({ t: stretch(k), slot: null as number | null })), ...slots.filter((s) => takesSlot(refs[s]!.bore, line.point, line.axis, o.axisTolerance)).map((s) => ({ t: stretch(s), slot: s as number | null }))].sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1]);
+    const pieces = [...members.map((k) => ({ t: stretch(k), k, slot: false })), ...slots.filter((s) => takesSlot(refs[s]!.bore, line.point, line.axis, o.axisTolerance)).map((s) => ({ t: stretch(s), k: s, slot: true }))].sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1]);
     for (const run of cut(pieces, (p) => p.t, o.touching)) {
-      if (run.every((p) => p.slot !== null)) continue;
-      for (const p of run) if (p.slot !== null) { line.members.push(p.slot); threaded.add(p.slot); }
+      const round = run.filter((p) => !p.slot).map((p) => p.k);
+      if (!round.length) continue;
+      // Holes that only line up by way of one elsewhere on the line, outside this run, do not line up here.
+      for (const k of round) parent[k] = k;
+      crosses += (round.length * (round.length - 1)) / 2;
+      if (crosses > MAX_CROSSES) return null;
+      for (const [n, i] of round.entries()) for (const j of round.slice(n + 1)) if (find(i) !== find(j) && apart(refs[i]!.bore, refs[j]!.bore) <= o.axisTolerance) join(i, j);
+      const together = groups(round), own = together.map((ks): typeof lines[number] => (together.length === 1 ? { ...line, members: ks } : { point: refs[ks[0]!]!.bore.point, axis: canonical(refs[ks[0]!]!.bore.axis), members: ks }));
+      for (const { k, slot } of run) {
+        if (!slot) continue;
+        threaded.add(k);
+        (own.find((l) => takesSlot(refs[k]!.bore, l.point, l.axis, o.axisTolerance)) ?? own[0]!).members.push(k);
+      }
+      lines.push(...own);
     }
-    lines.push(line);
   }
   const free = slots.filter((s) => !threaded.has(s));
   crosses += (free.length * (free.length - 1)) / 2;

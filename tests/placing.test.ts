@@ -256,6 +256,7 @@ describe("occurrence.align", () => {
     run(ops, "sketch.finish", {});
     run(ops, "occurrence.align", { occurrence: part, from: "origin", to: { sketch: "Marks", curve: "c1" } });
     expect(no(ops, "occurrence.align", { occurrence: part, from: [0, 0, 0], to: { sketch: "Marks", curve: "c9" } }).context["pointer"]).toBe("/to/curve");
+    for (const [from, pointer] of [[{ frame: { z: [0, 0, 0] } }, "/from/frame/z"], [{ frame: { z: [0, 0, 1], x: [0, 0, 0] } }, "/from/frame/x"], [{ plane: "XY", x: [0, 0, 0] }, "/from/x"]] as const) expect(no(ops, "occurrence.align", { occurrence: part, from, to: [0, 0, 0] }).context["pointer"]).toBe(pointer);
   });
 
   // Upstream occurrence_align_frame_match_turns_only_the_requested_copy and its values.

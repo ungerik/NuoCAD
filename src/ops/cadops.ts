@@ -6362,8 +6362,9 @@ export class DesignOps implements CadOps {
     const redo: UndoRow[] = [];
     const copy = this.log.clone();
     for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
-      const from = copy.head, entries: LogEntry[] = [];
-      for (let i = to; i >= 0 && i !== from; i = all[i]!.parent) entries.push(all[i]!);
+      // A checkpoint may have been gone back to from beside it: what comes back begins where the two parted.
+      const here = new Set(copy.path().map((e) => e.index)), entries: LogEntry[] = [];
+      for (let i = to; i >= 0 && !here.has(i); i = all[i]!.parent) if (all[i]!.entry.kind !== "head") entries.push(all[i]!);
       redo.push(...rows(entries));
       copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
     }
@@ -6814,10 +6815,12 @@ export class DesignOps implements CadOps {
       const r = this.sectionResult(meta);
       return r.ok ? ok({ ...r.value, checkpoint: c.id, went_back: false }) : r;
     }
-    const from = this.log.head;
+    const from = this.log.head, redone = this.log.redosTo(c.head);
     const r = from === c.head ? this.sectionResult(meta) : this.appendEntry({ kind: "head", to: c.head, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
     if (!r.ok) return r;
-    if (from !== c.head) this.section.logUndone(from, c.head, this.log.unitAt(from));
+    // One undone past is brought back as redos do it.
+    for (const to of redone) this.section.logRedone(to);
+    if (from !== c.head && !redone.length) this.section.logUndone(from, c.head, this.log.unitAt(from));
     this.setActiveComponent(c.component);
     this._activePath = this._activeComponent === c.component ? c.path : [];
     if (!p.keep) this.checkpoints.splice(at);
@@ -8466,12 +8469,12 @@ export class DesignOps implements CadOps {
     const now = (step.params["parameters"] ?? {}) as Record<string, unknown>;
     const next: Record<string, unknown> = { ...(p.merge ? now : {}), ...(p.parameters ?? {}) };
     for (const [k, v] of Object.entries(next)) if (v === null) delete next[k];
-    const bad = this.extensionNumbers(REGISTRY.get(INSERT_DESIGN)!, { ...step.params, parameters: next }, id, "");
-    if (!bad.ok) return bad;
+    const numbers = this.extensionNumbers(REGISTRY.get(INSERT_DESIGN)!, { ...step.params, parameters: next }, id, "");
+    if (!numbers.ok) return numbers;
     if (canonical(next) === canonical(now)) return this.nothingChanged(meta, (r) => ({ ...r, component, parameters: next as Record<string, number | string>, updated: [] }));
     const r = this.rebuildExtension(REGISTRY.get(INSERT_DESIGN)!, step.stepId, { parameters: Object.keys(next).length ? next : null }, meta);
     if (!r.ok) return fail(linkRefusal(id, r.error));
-    return ok({ ...this.withLinkSaid(r.value, { ...(bad.value as InsertDesignParams) }), component, parameters: next as Record<string, number | string>, updated: [component] });
+    return ok({ ...this.withLinkSaid(r.value, { ...(numbers.value as InsertDesignParams) }), component, parameters: next as Record<string, number | string>, updated: [component] });
   }
 
   /** component.link_mode: whether the link keeps its design's components. */
@@ -8638,6 +8641,7 @@ export class DesignOps implements CadOps {
     const apart = linked === null ? null : this.keptApart(linked);
     if (apart) return fail(badParams(id, p.with !== undefined ? "/with" : "/path", apart, p.with ?? p.path));
     const prior = this.state, goes = targets.map((c) => this.componentNameOf(c));
+    const weighed: { body: string; was: string; now: string }[] = [];
     return this.inUnit(meta, (next) => {
       let fresh = false;
       if (linked === null) {
@@ -8691,8 +8695,14 @@ export class DesignOps implements CadOps {
         const out = new Set([...gone, ...entries.flatMap((e) => (e.kind === "retract" ? [e.stepId] : []))]);
         const changed = this.changedSince(before, names, out, makers);
         if (changed !== null) return fail(disabled(id, changed, "a change of that step first"));
+        for (const [maker, now] of makers) {
+          const [a, b] = [bodyMaterial(before.materials, maker), bodyMaterial(this.state.materials, now)];
+          if (a.name !== b.name || a.density !== b.density) weighed.push({ body: [...this.state.bodies].find(([, x]) => x.maker === now)?.[0] ?? now, was: a.name, now: b.name });
+        }
       }
-      return ok({ ...this.unitReply(meta, prior, step.stepId), component: to, name: this.componentNameOf(to), replaced: goes });
+      const reply = this.unitReply(meta, prior, step.stepId);
+      const notices: Notice[] = weighed.map((w) => ({ code: "material_changed", what: `${w.body} is of ${w.now} in the linked design, where the body it replaces was of ${w.was}: its mass changes`, entities: [w.body] }));
+      return ok({ ...reply, ...(notices.length ? { notices: [...(reply.notices ?? []), ...notices] } : {}), component: to, name: this.componentNameOf(to), replaced: goes });
     });
   }
 
@@ -8801,6 +8811,7 @@ export class DesignOps implements CadOps {
       entries.push({ kind: "op", stepId: this.mintStep(), command, params: json(params), ...this.entryMeta({ intent, operationId: `~extract-${entries.length}` } as Meta) });
     };
     op("component.rename", { component: ROOT_COMPONENT, name }, name);
+    if (this.folded.units) op(UNITS_COMMAND, { units: this.folded.units }, "The design's unit");
     for (const q of table.params) if (wanted.has(q.name)) op("parameters.add", { name: here(q.name), expression: rename(q.expression), unit: q.unit, ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${here(q.name)}`);
     for (const d of table.driven) {
       if (!wanted.has(d.name) || own.has(d.sketch)) continue;
@@ -9251,9 +9262,7 @@ export class DesignOps implements CadOps {
     const table = src.state.parameters, given = ((this.rawFolded ?? this.folded).steps.find((s) => s.stepId === link.stepId)?.params["parameters"] ?? {}) as Record<string, unknown>;
     const renamed = new Map<string, string>(), held = new Set([...this.state.parameters.params, ...this.state.parameters.driven].map((p) => p.name));
     for (const p of [...table.params, ...table.driven]) {
-      const base = p.name.replace(/\./g, "_");
-      let free = base;
-      for (let k = 2; held.has(free) || nameTaken(this.state.parameters, free); k++) free = `${base}_${k}`;
+      const free = uniqueName(p.name.replace(/\./g, "_"), (x) => held.has(x) || nameTaken(this.state.parameters, x));
       held.add(free);
       if (free !== p.name) renamed.set(p.name, free);
     }
@@ -13908,7 +13917,6 @@ interface BroughtHistory {
 /** What a flexible link answers in a design without joints, which is every one (upstream says it of such a design). */
 const NO_JOINTS = "the linked design has no joints, so its placement stays rigid: its components move with it";
 
-/** A refusal of the amend a command of links makes, as that command's. */
 /** One linked design an update reads another copy of (DesignOps.linkUpdate): the file as it was, and as it is now. */
 interface DesignUpdate {
   readonly u: { readonly path: string; readonly link?: LinkRecord | null };
@@ -13919,6 +13927,7 @@ interface DesignUpdate {
   readonly now: LinkedDesign;
 }
 
+/** A refusal of the amend a command of links makes, as that command's. */
 function linkRefusal(id: string, e: ErrorBase): ErrorBase {
   const pointer = e.context?.["pointer"];
   return { ...e, context: { ...e.context, command: id, ...(typeof pointer === "string" ? { pointer: pointer.replace(/^\/params/u, "") } : {}) } };

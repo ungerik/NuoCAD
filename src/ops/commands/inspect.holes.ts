@@ -21,6 +21,7 @@ import { between } from "./inspect.clearance.js";
 import { MAX_WORLD_NAME } from "./inspect.compare.js";
 
 const MESH = "mesh body: not checked";
+const OPEN = "surface body: it has no inside for a hole to run through, so it is not checked";
 const DEFAULT_LEAN = 0.001;
 const LEAN_ROUNDING = 1e-9;
 
@@ -90,7 +91,7 @@ function holesRead(p: Infer<typeof holesParams>, doc: ReadContext) {
   const unchecked: { body: string; reason: string }[] = [], found: { body: string; hole: HoleFound; madeBy: string | null }[] = [];
   for (const b of p.body === undefined ? world.bodies.values() : [world.bodies.get(p.body)!]) {
     if (isMeshBody(b.body)) { unchecked.push({ body: b.name, reason: MESH }); continue; }
-    if (!doc.replayer.measure(b.body).closed) continue;
+    if (!doc.replayer.measure(b.body).closed) { unchecked.push({ body: b.name, reason: OPEN }); continue; }
     // A copied body's hole is its hole command's, not the copy's.
     const maker = (face: number) => { const [name] = doc.replayer.facesNamed(world.state, b.name, [face]); return name ? makerOfRole(name.role, b.maker, { copied: new Map() }, place) : null; };
     const inside = (points: readonly Vec3[]) => doc.replayer.ask({ op: "where", body: b.body, points: [...points] }).map((x) => x === "in");
@@ -185,7 +186,7 @@ export const inspectHoleStacks = defineCommand({
     const unchecked: { body: string; reason: string }[] = [], names: string[] = [], bores: Bore[][] = [];
     for (const b of bodies) {
       if (isMeshBody(b.body)) { unchecked.push({ body: b.name, reason: MESH }); continue; }
-      if (!doc.replayer.measure(b.body).closed) continue;
+      if (!doc.replayer.measure(b.body).closed) { unchecked.push({ body: b.name, reason: OPEN }); continue; }
       names.push(b.name);
       bores.push(boresOf(roundOn(doc, b), threadsOn(doc.state.threads, b)));
     }

@@ -71,8 +71,8 @@ describe("the MCP server's linked designs", () => {
     // Saved again without a change: its bytes say another time, its content is the same.
     const before = fs.readFileSync(path.join(dir, "bar.nuocad"));
     await part.run(...box("Two", 5, { corner: [0, 20, 0] }));
-    await part.change("undo", {});
-    await part.change("redo", {});
+    await part.run("edit.undo", {});
+    await part.run("edit.redo", {});
     await part.file("file.save", {});
     expect(designContent(fs.readFileSync(path.join(dir, "bar.nuocad")))).not.toBe(designContent(before));
     expect(await whole.links()).toEqual([expect.objectContaining({ found: true, changed: true })]);
@@ -119,7 +119,31 @@ describe("the MCP server's linked designs", () => {
     await b.file("file.save", {});
     fs.copyFileSync(path.join(dir, "a.nuocad"), path.join(dir, "c.nuocad"));
     expect(await b.file("component.update_links")).toMatchObject({ updated: [], failed: [{ name: "C", error: expect.stringContaining("can't be linked into itself") }] });
-    expect((await b.file("component.relink", { component: "C", path: "a.nuocad" })).error!.what).toContain("can't be linked into itself");
+    expect((await b.file("component.relink", { component: "C", path: "a.nuocad" })).error).toMatchObject({ what: expect.stringContaining("can't be linked into itself"), context: { id: "component.relink" } });
+  });
+
+  it("links a design again that links this one no longer", async () => {
+    const dir = folder(), a = await server(dir), b = await server(dir);
+    await b.run(...box("B", 10));
+    await b.file("file.save", { path: "b.nuocad" });
+    await a.run(...box("A", 20));
+    const link = await a.run("component.insert_design", { path: "b.nuocad" });
+    const saved = async () => {
+      await a.file("file.save", { path: "a.nuocad" });
+      return linksBackTo(fs.readFileSync(path.join(dir, "a.nuocad")), path.join(dir, "b.nuocad"));
+    };
+    expect(await saved()).not.toBeNull();
+    // A suppressed link comes back with an unsuppress, so it counts; one undone or broken does not.
+    await a.run("timeline.suppress", { feature: link["feature"] });
+    expect(await saved()).not.toBeNull();
+    await a.run("edit.undo", {});
+    await a.run("component.break_link", { component: link["component"] });
+    expect(await saved()).toBeNull();
+    await a.run("edit.undo", {});
+    expect(await saved()).not.toBeNull();
+    await a.run("edit.undo", {});
+    expect(await saved()).toBeNull();
+    await b.run("component.insert_design", { path: "a.nuocad", name: "A" });
   });
 
   it("writes an extracted component to a new file, or leaves the design as it was", async () => {
@@ -152,6 +176,46 @@ describe("the MCP server's linked designs", () => {
     expect(await s.run("component.replace_with_link", { component: twin, path: "arm.nuocad" })).toMatchObject({ component: arm, replaced: ["Twin"] });
   });
 
+  it("answers an extract sent again without undoing what came after it", async () => {
+    const dir = folder(), s = await server(dir), file = path.join(dir, "arm.nuocad");
+    const arm = (await s.run("component.create", { name: "Arm", activate: true }))["component"];
+    await s.run(...box("Lever", 30));
+    await s.run("component.activate", { component: "root" });
+    const call = { intent: "the arm apart", expected_revision: await s.revision(), operationId: "extract-1", id: "component.extract", params: { component: arm, path: "arm.nuocad" } };
+    const first = await s.call("execute", call);
+    expect(first.error).toBeUndefined();
+    const bytes = fs.readFileSync(file);
+    await s.run(...box("Later", 5, { corner: [0, 50, 0] }));
+    const at = await s.revision();
+    // The answer got lost and the file too: the same call writes it again, and a write that fails takes nothing back.
+    fs.rmSync(file);
+    expect(await s.call("execute", call)).toMatchObject({ revision: first["revision"] });
+    expect(Buffer.compare(fs.readFileSync(file), bytes)).toBe(0);
+    fs.rmSync(file);
+    fs.chmodSync(dir, 0o555);
+    try {
+      expect((await s.call("execute", call)).error!.what).toContain("could not be written");
+    } finally {
+      fs.chmodSync(dir, 0o755);
+    }
+    expect([await s.revision(), await s.bodies()]).toEqual([at, ["Lever", "Later"]]);
+    // Undone since: there is nothing the file would belong to.
+    await s.run("edit.undo", {});
+    await s.run("edit.undo", {});
+    const no = await s.call("execute", call);
+    expect(no.error!.context).toMatchObject({ pointer: "/operationId" });
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("does not write an extracted component over a file made meanwhile", () => {
+    const dir = folder(), target = nodeDesignTarget({ root: dir });
+    const [one, two] = [target("new.nuocad"), target("new.nuocad")] as { write(b: Uint8Array): void }[];
+    one!.write(new Uint8Array([1]));
+    expect(() => two!.write(new Uint8Array([2]))).toThrow(/made meanwhile/);
+    expect([...fs.readFileSync(path.join(dir, "new.nuocad"))]).toEqual([1]);
+    expect(fs.readdirSync(dir)).toEqual(["new.nuocad"]);
+  });
+
   it("writes the package to a file, but not over the design or a file it links", async () => {
     const dir = folder(), part = await server(dir), s = await server(dir);
     await part.run(...box("Bar", 40));
@@ -159,6 +223,10 @@ describe("the MCP server's linked designs", () => {
     await s.run("component.insert_design", { path: "bar.nuocad" });
     await s.file("file.save", { path: "whole.nuocad" });
     for (const name of ["whole.nuocad", "bar.nuocad", "pack.step"]) expect((await s.file("file.package", { path: name })).error!.context).toMatchObject({ pointer: "/path" });
+    // Nor over one whose link is suppressed.
+    await s.run("timeline.suppress", { feature: "bar" });
+    expect((await s.file("file.package", { path: "bar.nuocad" })).error!.context).toMatchObject({ pointer: "/path" });
+    await s.run("edit.undo", {});
     const r = await s.file("file.package", { path: "pack.nuocad" });
     expect(r).toMatchObject({ path: "pack.nuocad", brought_in: [{ name: "bar" }], not_included: [] });
     expect(r["nuocad"]).toBeUndefined();

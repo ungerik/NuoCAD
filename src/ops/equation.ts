@@ -195,6 +195,44 @@ export function sampleEquation(eq: Equation, count: number, closed?: boolean, pl
   return { points, closed: closes, deviation };
 }
 
+/** Curves placed again lately, by what they were made of: a replay asks for the same one every time. */
+const placedAgain = new Map<string, EquationFit>();
+const MAX_PLACED = 64;
+
+/** The curve of a step made with `count` points (a closed one's last is its first), with the parameters as they are now. It
+ *  closes only where it still ends where it starts; one that was open stays open. `each`: how many stretches lie between two
+ *  of the recorded points, more than one where those no longer keep its spline within the tolerance (upstream keeps a plane
+ *  curve's points whatever they miss). Refused where no number of them does. */
+export function placeEquationAgain(eq: Equation, count: number, closed: boolean): EquationFit & { readonly each: number } {
+  const key = JSON.stringify([eq, count, closed]), at = (each: number): EquationFit => {
+    const k = `${each} ${key}`, known = placedAgain.get(k), fit = known ?? sampleEquation(eq, (count - 1) * each + 1, closed ? undefined : false, MAX_PLACES);
+    placedAgain.delete(k);
+    placedAgain.set(k, fit);
+    if (placedAgain.size > MAX_PLACED) placedAgain.delete(placedAgain.keys().next().value!);
+    return fit;
+  };
+  let strays = 0;
+  for (let each = 1; (count - 1) * each + 1 <= MAX_SPLINE_POINTS; each += Math.ceil(each / 2)) {
+    const fit = at(each);
+    if (fit.deviation <= eq.tolerance) return { ...fit, each };
+    strays = fit.deviation;
+  }
+  return refuse(`with the parameters as they are, the curve strays ${short(strays)} mm from its formulas, more than its tolerance of ${short(eq.tolerance)} mm: amend the step, which fits its points anew, or raise the tolerance`);
+}
+
+/** The 3D curve of a step made with `count` points, with the parameters as they are now: the same number while they keep its
+ *  spline within the tolerance, or while one of them is named by its place (`held`); else fitted anew (upstream
+ *  apply_equation_values). */
+export function placeEquationAgain3(eq: Equation, count: number, held: boolean): Vec3[] {
+  const key = JSON.stringify([eq, count, held]), known = placedAgain.get(key);
+  let fit = known ?? sampleEquation(eq, count, undefined, held ? 0 : MAX_PLACES);
+  if (fit.deviation > eq.tolerance) fit = fitEquation(eq);
+  placedAgain.delete(key);
+  placedAgain.set(key, fit);
+  if (placedAgain.size > MAX_PLACED) placedAgain.delete(placedAgain.keys().next().value!);
+  return fit.points;
+}
+
 /** The curve through as few points as keep its spline within the tolerance of the formulas. */
 export function fitEquation(eq: Equation): EquationFit {
   let count = FIRST_COUNT;

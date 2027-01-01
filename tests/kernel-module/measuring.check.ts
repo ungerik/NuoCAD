@@ -157,6 +157,10 @@ describe("changing a finished body", () => {
     const onto = k.take({ op: "moveFaces", source: drilled, faces: top, by: { kind: "onto", plane: { origin: [0, 0, 25], normal: [0, 0, 1] } } });
     expect(volume(onto)).toBeCloseTo(own * 2.5, 4);
     expect(refusalOf(() => k.take({ op: "moveFaces", source: drilled, faces: top, by: { kind: "offset", distance: -10 } }))).toBeTruthy();
+    // Slid along itself it stays; upright about the line y = 15 in it, it only crosses where it was.
+    const slid = k.take({ op: "moveFaces", source: block, faces: top, by: { kind: "motion", matrix: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] } });
+    expect(volume(slid)).toBeCloseTo(volume(block), 6);
+    for (const source of [block, drilled]) expect(refusalOf(() => k.take({ op: "moveFaces", source, faces: [face(source.topology, "+z")], by: { kind: "motion", matrix: [1, 0, 0, 0, 0, 0, -1, 25, 0, 1, 0, -5] } }))).toMatch(/do not reach its new place/);
   });
   it("widens and narrows a hole, and moves it", () => {
     const wall = [face(drilled.topology, "hole")];

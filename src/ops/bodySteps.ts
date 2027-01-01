@@ -221,7 +221,7 @@ export function bodyStepError(command: string, p: Params): [string, string, unkn
 }
 
 /** Where in an Align's side something is wrong; null for a sound one. */
-function sideError(v: unknown): string | null {
+export function sideError(v: unknown): string | null {
   if (v === "origin" || isVec3(v)) return null;
   if (v === null || typeof v !== "object" || Array.isArray(v)) return "";
   const o = v as Params, kinds = ["vertex", "edge", "face", "plane", "sketch", "frame"].filter((k) => o[k] !== undefined), kind = kinds[0];

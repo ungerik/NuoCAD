@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type Reply = OpResult & Record<string, any>;
@@ -136,6 +137,16 @@ describe("timeline.dependents and timeline.compute_all", () => {
   });
 });
 
+describe("timeline.compute_all's comparison", () => {
+  it("says when a body came out elsewhere with the same size", () => {
+    const at = (x: number) => ({ bodies: 1, faces: 6, edges: 12, volume_mm3: 1, area_mm2: 6, bbox: { min: [x, 0, 0], max: [x + 1, 1, 1] } });
+    const body = { body: {} }, state = { steps: [], bodies: new Map([["Box", body]]) };
+    const doc = { state, folded: { steps: [], retracted: new Set() }, replayer: { measure: () => at(0) }, rebuilt: () => ({ ms: 1, state: { steps: [] }, bodies: new Map([["Box", at(2)]]) }) };
+    const r = must(REGISTRY.get("timeline.compute_all")!.read!({} as never, doc as never) as never) as any;
+    expect(r).toMatchObject({ same: false, differs: [{ name: "Box" }] });
+  });
+});
+
 describe("edit.checkpoint", () => {
   it("goes back with the undo history, and redo brings back what came after", () => {
     const { ops, hole } = plate();
@@ -151,6 +162,30 @@ describe("edit.checkpoint", () => {
     run(ops, "edit.restore_checkpoint", { checkpoint: c });
     // Used up.
     expect(no(ops, "edit.restore_checkpoint", { checkpoint: c })).toMatch(/none is kept/);
+  });
+
+  it("tells the same next undo and redo everywhere, from before the checkpoint and from beside it", () => {
+    const agree = (ops: DesignOps) => {
+      const said = ops.nextUndoRedo(), r = read(ops, "document.inspect", { history: true });
+      expect([r.undo_history[0]?.label ?? null, r.redo_history[0]?.label ?? null]).toEqual([said.undo?.command ?? null, said.redo?.command ?? null]);
+      return said;
+    };
+    const { ops } = plate();
+    const c = run(ops, "edit.checkpoint", {}).checkpoint as number, whole = volume(ops, "Box");
+    for (let i = 0; i < 20 && agree(ops).undo; i++) must(ops.undo(meta(ops, "back")));
+    expect(ops.getState().bodies).toEqual([]);
+    // Forward to it over the undos: as the redos would, which leaves none.
+    run(ops, "edit.restore_checkpoint", { checkpoint: c, keep: true });
+    expect(volume(ops, "Box")).toBe(whole);
+    expect(agree(ops).redo).toBeNull();
+    refused(ops.redo(meta(ops, "nothing to redo")), "Disabled");
+    // From an edit made beside it: redo goes back to that edit, and names it alone.
+    must(ops.undo(meta(ops, "back")));
+    run(ops, "solid.box", { corner: [100, 0, 0], length: 5, width: 5, height: 5, name: "Other" });
+    run(ops, "edit.restore_checkpoint", { checkpoint: c, keep: true });
+    expect(agree(ops).redo).toMatchObject({ command: "solid.box" });
+    must(ops.redo(meta(ops, "to the other")));
+    expect(agree(ops)).toMatchObject({ undo: { command: "solid.box" }, redo: null });
   });
 
   it("keeps the latest 16 of a user's, which internal ones do not push out, and forgets one alone", () => {

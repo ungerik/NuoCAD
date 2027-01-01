@@ -7433,6 +7433,11 @@
                   "x-kind": "flag",
                   "description": "a linked design: whether the link keeps its components"
                 },
+                "suppressed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true: the link is suppressed, so nothing of it is built now; an update or a relink changes it all the same"
+                },
                 "read_at": {
                   "type": "string",
                   "x-kind": "text",
@@ -48042,7 +48047,7 @@
             "minimum": 0.000001,
             "maximum": 1000000,
             "x-kind": "length",
-            "description": "without `offset`: how far along the curve it moves, in mm, at most half the curve's length"
+            "description": "without `offset`: how far along the curve it moves, in mm, at most half the curve's length; a point that is no end of it, such as a centre, stays"
           },
           "constraint": {
             "type": "string",

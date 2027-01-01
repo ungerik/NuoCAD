@@ -142,6 +142,10 @@ export const fileExportFaceDxf = defineCommand({
       const world = worldOf(doc), rp = doc.replayer;
       if (!world.bodies.size) return fail(disabled(ID, "the design has no body to export", "solid.extrude"));
       let name = p.body ?? "", index: number;
+      if (p.body !== undefined) {
+        const on = exactBody(ID, world, p.body);
+        if ("error" in on) return fail(on.error);
+      }
       if (p.face) {
         const at = findEntity(doc, world, ID, "face", p.face, "/face", p.body);
         if ("error" in at) return fail(at.error);

@@ -37,7 +37,7 @@ import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namesFitPoint, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
@@ -743,9 +743,6 @@ export class Replayer {
   private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
   /** A mesh file's meshes as imported with a unit, a gap and an up axis (meshFile): fixed by the file's hash and those. */
   private readonly meshReads = new Map<string, MeshImport | { readonly error: string }>();
-  /** The part properties each STEP asset's top product gives (step.ts stepPartProperties of StepText.root, its values
-   *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
-   *  read from the text alone) so an import's part properties never make the kernel read a file again. */
   /** The designs linked in this one as built from their files with the values a link gives (designFile), by asset and
    *  values, and what each gives the components made of it, kept apart as stepRoots is. */
   private readonly designReads = new Map<string, DesignFileRead>();
@@ -753,6 +750,9 @@ export class Replayer {
   /** Builds a linked design (DesignOps.readLinked, set by DesignOps), and how many designs this one is linked in. */
   designReader: ((bytes: Uint8Array, values: LinkValues, inner: Replayer) => DesignFileRead) | null = null;
   private depth = 0;
+  /** The part properties each STEP asset's top product gives (step.ts stepPartProperties of StepText.root, its values
+   *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
+   *  read from the text alone) so an import's part properties never make the kernel read a file again. */
   private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
   /** What each STEP asset reads otherwise with its units' factors (unitsRead). */
   private readonly unitReads = new Map<string, UnitsRead>();
@@ -778,6 +778,7 @@ export class Replayer {
     for (const [k, r] of this.stepReads) f.stepReads.set(k, r);
     for (const [k, r] of this.meshReads) f.meshReads.set(k, r);
     for (const [k, r] of this.designReads) f.designReads.set(k, r);
+    for (const [k, r] of this.designProperties) f.designProperties.set(k, r);
     f.designReader = this.designReader;
     f.depth = this.depth;
     f.assetBytes = this.assetBytes;
@@ -5333,8 +5334,11 @@ export class Replayer {
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
     const placed = THREE_D_PLACED.has(command) ? [target.frame, target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component)] : null;
+    // A 3D equation curve keeps its number of points while a step names one of them by its place.
+    const wire = command === "sketch.equation_curve" && p["z"] !== undefined ? decided?.wires?.[0]?.id : undefined;
+    const fitHeld = wire !== undefined && namesFitPoint(folded.steps.filter((s) => s.stepId !== step.stepId), wire);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
-      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : [])];
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? ["held"] : [])];
       return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
@@ -5431,7 +5435,7 @@ export class Replayer {
     let made: SketchDecision | undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
-      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d, read);
+      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d, read, fitHeld);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
@@ -10498,7 +10502,6 @@ function rolesByIndex(t: Topology): string[] {
 
 /** The roles that `topology` names with `prefix`, a body's maker, before them, without it (StepResult.shelled). */
 const rolesUnder = (prefix: string, topology: Topology): string[] => topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
-/** Whether patternSlots found places, rather than what is wrong with the params. */
 /** The middle of a box. */
 const middleOf = ({ min, max }: { readonly min: Vec3; readonly max: Vec3 }): Vec3 => scale(add(min, max), 0.5);
 
@@ -10518,6 +10521,7 @@ function offOriginal(all: PatternSlot[]): { slots: PatternSlot[]; left: string |
 }
 const warnedOf = (o: Outcome, more: string | undefined): Outcome => (more === undefined ? o : { ...o, warning: o.warning ? `${o.warning}; ${more}` : more });
 
+/** Whether patternSlots found places, rather than what is wrong with the params. */
 const isSlots = (x: PatternSlot[] | PatternProblem): x is PatternSlot[] => typeof x[0] !== "string";
 
 /** Two directions that make a right-handed frame with the unit vector `z`. */

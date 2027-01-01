@@ -151,6 +151,7 @@ describe("file.export_face_dxf", () => {
       expect(e.context).toMatchObject({ pointer });
       expect(e.what + JSON.stringify(e.context)).toMatch(what);
     };
+    expect(refused(ops.read("file.export_face_dxf", { body: "Nothing", face: { step: hole, role: "wall" } }), "UnresolvedReference").context).toMatchObject({ pointer: "/body" });
     for (const point of [[40, 15, 10], [40, 30, 10], [13, 8, 10]]) no({ body: "Plate", point }, "/point", /several faces/);
     assertPlate(draw(ops, { body: "Plate", point: [30, 20, 10.001] }).dxf, [0, 0, 40, 30], [10, 8]);
     no({ body: "Plate", point: [13, 8, 5] }, "/point", /flat face/);

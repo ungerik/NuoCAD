@@ -4,6 +4,7 @@
 
 import { sha256 } from "../util/sha256.js";
 import { isRecord } from "../util/json.js";
+import { DocumentLog, type Entry } from "../log/document.js";
 import { assetsOf, readDesignFile } from "./container.js";
 
 /** How deep linkedFilesIn looks into designs linked in designs. */
@@ -24,23 +25,18 @@ interface LinkedFile {
   readonly asset: string;
 }
 
-/** The designs the log of a design file links, each as its last entry has it. */
-function linksIn(log: string): LinkedFile[] {
-  const at = new Map<string, { file?: string; asset?: string }>();
-  for (const line of log.split("\n").slice(1)) {
-    if (!line.includes(".nuocad")) continue;
-    let e: unknown;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const entry = isRecord(e) ? e["entry"] : null, step = isRecord(entry) ? entry["stepId"] : null, params = isRecord(entry) ? entry["params"] : null;
-    if (typeof step !== "string" || !isRecord(params)) continue;
-    const link = params["link"], path = params["path"], was = at.get(step) ?? {};
-    at.set(step, { ...was, ...(isRecord(link) && typeof link["file"] === "string" ? { file: link["file"] } : {}), ...(typeof path === "string" && path.endsWith(".nuocad") ? { asset: path } : {}) });
+/** The designs the log of a design file links where it stands now, those of suppressed steps too, as an unsuppress brings
+ *  them back: an undone, deleted or broken link is none. Nothing where the log cannot be read. */
+function linksIn(text: string): LinkedFile[] {
+  if (!text.includes(".nuocad")) return [];
+  const log = new DocumentLog();
+  try {
+    for (const line of text.split("\n").slice(1)) if (line.trim() !== "") log.append((JSON.parse(line) as { entry: Entry }).entry);
+    const { steps, retracted, suppressed } = log.fold();
+    return steps.flatMap(({ stepId, params: { link, path } }) => ((!retracted.has(stepId) || suppressed?.has(stepId)) && isRecord(link) && typeof link["file"] === "string" && typeof path === "string" && path.endsWith(".nuocad") ? [{ file: link["file"], asset: path }] : []));
+  } catch {
+    return [];
   }
-  return [...at.values()].filter((x): x is LinkedFile => x.file !== undefined && x.asset !== undefined);
 }
 
 /** The files through which the design file `bytes` links `file`, from the first linked one on and `file` at the end, or null

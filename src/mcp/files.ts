@@ -758,6 +758,26 @@ function writeAtomic(target: string, bytes: Uint8Array): void {
   putInPlace(stage(target, bytes), target);
 }
 
+/** The staged file put at `target`, which must not be there: another writer's file of that name stays as it is. */
+function putNew(tmp: string, target: string): void {
+  try {
+    // A link is refused where there is a file already, as a rename is not.
+    fs.linkSync(tmp, target);
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "EEXIST") throw new Error("a file with that name was made meanwhile", { cause: e });
+    // A file system without links (FAT, some network folders): a copy, refused in the same way.
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "ENOSYS") throw e;
+    try {
+      fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
+    } catch (no) {
+      throw (no as NodeJS.ErrnoException).code === "EEXIST" ? new Error("a file with that name was made meanwhile", { cause: no }) : no;
+    }
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** The staged file renamed over `target`, or deleted when that fails. */
 function putInPlace(tmp: string, target: string): void {
   try {
@@ -846,11 +866,11 @@ function readBeside(root: string, folder: string, named: string): Uint8Array | n
  *  the design's own file now, which cannot be linked into itself. */
 export function nodeLinkedDesignReader(options: { readonly root: string; readonly projectDir?: string | null | (() => string | null); readonly own?: () => string | null }): ImageReader {
   const read = nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed", options.projectDir);
-  return async (given) => {
+  return async (given, id = "component.insert_design") => {
     const r = await read(given);
     if ("error" in r) return r;
     const cycle = linkCycle(r.bytes, r.file!, realOf(options.own?.() ?? null));
-    return cycle === null ? r : { error: badParams("component.insert_design", "/path", `another file: ${cycle}`, given) };
+    return cycle === null ? r : { error: badParams(id, "/path", `another file: ${cycle}`, given) };
   };
 }
 
@@ -878,20 +898,12 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       return refuse("a file in a folder that is there");
     }
     if (!isBelow(path.relative(root, target))) return refuse(`a file in ${root}, the directory this server writes`);
-    const taken = () => fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined;
-    if (taken()) return refuse("a new file: this one is there already");
+    if (fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined) return refuse("a new file: this one is there already");
     const dir = realOf(options.projectDir?.() ?? null), relative = dir === null ? "" : path.relative(dir, target);
     return {
       file: target,
       ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
-      write(bytes) {
-        const tmp = stage(target, bytes);
-        if (taken()) {
-          fs.rmSync(tmp, { force: true });
-          throw new Error("a file with that name was made meanwhile");
-        }
-        putInPlace(tmp, target);
-      },
+      write: (bytes) => putNew(stage(target, bytes), target),
     };
   };
 }

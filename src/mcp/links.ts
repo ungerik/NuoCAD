@@ -253,7 +253,7 @@ export function broughtInResult(b: BroughtIn): HandlerResult {
 }
 
 /** Reads the file component.relink names: nodeStepReader, and nodeDesignReader for a linked design. */
-export type LinkReader = (path: string) => Promise<{ readonly bytes: Uint8Array; readonly file?: string; readonly relative?: string } | { readonly error: ErrorBase }>;
+export type LinkReader = (path: string, id?: string) => Promise<{ readonly bytes: Uint8Array; readonly file?: string; readonly relative?: string } | { readonly error: ErrorBase }>;
 
 /** component.update_links and component.relink, run by a host that reads files (the MCP server): each changed file is
  *  added as an asset and the core's component.apply_link_update brings them all in as one undo step. */
@@ -280,7 +280,7 @@ export function linkHandlers(files: LinkFiles, readStep: LinkReader, readDesign:
     if (!Array.isArray(chosen)) return refusal(chosen);
     const l = chosen[0]!;
     const { format } = l.importer;
-    const read = await (format === "nuocad" ? readDesign : readStep)(String(params["path"]));
+    const read = await (format === "nuocad" ? readDesign : readStep)(String(params["path"]), "component.relink");
     if ("error" in read) return refusal(read.error);
     const cycle = format === "nuocad" ? (files.cycle?.(read.bytes, read.file ?? String(params["path"])) ?? null) : null;
     if (cycle !== null) return refusal(badParams(id, "/path", `another file: ${cycle}`, params["path"]));

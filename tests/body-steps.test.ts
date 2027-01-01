@@ -135,6 +135,8 @@ describe("solid.transform_face", () => {
     no("solid.transform_face", { face: at(s, "+z"), axis: [1, 0, 0], translate: [0, 0, 1] });
     no("solid.transform_face", { face: at(s, "+z"), axis: [0, 0, 0], angle: 3 });
     no("solid.transform_face", { face: at(s, "+z"), translate: [0, 0, -13] });
+    // Turned upright about a line in it, it crosses its old place and meets no wall round it there.
+    no("solid.transform_face", { face: at(s, "+z"), axis: [0, 1, 0], angle: 90 });
   });
 });
 

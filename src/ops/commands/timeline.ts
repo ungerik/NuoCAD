@@ -7,6 +7,7 @@
 // src/ops/timeline.ts says what a feature is.
 
 import { MAX_ID_CHARS } from "../../log/document.js";
+import type { Measures } from "../../kernel/types.js";
 import { badParams, fail, ok, type ErrorBase } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, count, flag, integer, nullable, object, openObject, optional, string, text } from "../schema.js";
@@ -147,11 +148,12 @@ export const timelineComputeAll = defineCommand({
       const now = status.get(s.stepId)?.status ?? "missing";
       if (now !== s.status) differs.push({ name: s.stepId, was: s.status, now });
     }
-    const shape = (m: { faces: number; edges: number; volume_mm3: number | null; area_mm2: number }) => `${m.faces} faces, ${m.edges} edges, ${m.area_mm2} mm², ${m.volume_mm3 === null ? "a surface" : `${m.volume_mm3} mm³`}`;
+    const shape = (m: Measures) => `${m.faces} faces, ${m.edges} edges, ${m.area_mm2} mm², ${m.volume_mm3 === null ? "a surface" : `${m.volume_mm3} mm³`}, from (${m.bbox.min.join(", ")}) to (${m.bbox.max.join(", ")})`;
+    const placed = (a: Measures, b: Measures) => (["min", "max"] as const).every((k) => a.bbox[k].every((x, i) => near(x, b.bbox[k][i]!)));
     const shown = new Map([...doc.state.bodies].map(([name, b]) => [name, doc.replayer.measure(b.body)]));
     for (const name of new Set([...shown.keys(), ...bodies.keys()])) {
       const a = shown.get(name), b = bodies.get(name);
-      if (a && b && a.faces === b.faces && a.edges === b.edges && near(a.volume_mm3, b.volume_mm3) && near(a.area_mm2, b.area_mm2)) continue;
+      if (a && b && a.faces === b.faces && a.edges === b.edges && near(a.volume_mm3, b.volume_mm3) && near(a.area_mm2, b.area_mm2) && placed(a, b)) continue;
       differs.push({ name, was: a ? shape(a) : "no body", now: b ? shape(b) : "no body" });
     }
     return ok({ features: features.length, errors: failed.length, failed, ms: Math.round(ms), same: differs.length === 0, differs });
