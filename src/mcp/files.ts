@@ -1014,6 +1014,30 @@ function realOf(file: string | null): string | null {
   return file;
 }
 
+/** Takes back `bytes`, written to `target`, for what `was` there (null: nothing), but only while it is still what was written:
+ *  another program may save into it at any time. So the file is moved aside before it is looked at, and nothing is ever put
+ *  over one that is there. One that went missing since comes back as it was. */
+function takeBack(target: string, bytes: Uint8Array, was: Uint8Array | null): void {
+  const aside = path.join(path.dirname(target), `.${randomUUID()}.tmp`), before = was && stage(target, was);
+  try {
+    let other = false;
+    try {
+      fs.renameSync(target, aside);
+      other = !fs.readFileSync(aside).equals(bytes);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+    if (other) {
+      // Where somebody saved again meanwhile, that is the newer one.
+      if (!fs.existsSync(target)) putNew(aside, target);
+      throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
+    }
+    if (before) putNew(before, target);
+  } finally {
+    for (const f of [aside, before]) if (f) fs.rmSync(f, { force: true });
+  }
+}
+
 /** Where component.extract writes the new design's file (nuocadTools' `designTarget`), confined to `root`: a new .nuocad
  *  file, or with `overwrite` one that is there, but never one of `avoid` or `keep`. */
 export function nodeDesignTarget(options: { readonly root: string; readonly projectDir?: () => string | null }): DesignTarget {
@@ -1040,29 +1064,11 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       file: target,
       ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
       write: (bytes) => {
-        // Taken back only while it is what was written here: another program may have saved into it since.
-        const untouched = (): boolean => {
-          const now = fs.existsSync(target) ? fs.readFileSync(target) : null;
-          if (now !== null && !now.equals(bytes)) throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
-          return now !== null;
-        };
-        if (there === undefined) {
-          const made = putNew(stage(target, bytes), target);
-          return () => (made && untouched() ? fs.rmSync(target) : undefined);
-        }
+        if (there === undefined) return putNew(stage(target, bytes), target) ? () => takeBack(target, bytes, null) : () => undefined;
         if (readOnlyOnDisk(target)) throw new Error("the file is read-only on disk");
         const was = fs.readFileSync(target);
         putInPlace(stage(target, bytes), target);
-        // Staged before it looks, so that nothing but the rename is between the two; one taken away meanwhile comes back.
-        return () => {
-          const before = stage(target, was);
-          try {
-            if (untouched()) putInPlace(before, target);
-            else putNew(before, target);
-          } finally {
-            fs.rmSync(before, { force: true });
-          }
-        };
+        return () => takeBack(target, bytes, was);
       },
     };
   };

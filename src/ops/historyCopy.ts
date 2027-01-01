@@ -98,7 +98,8 @@ function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names:
     return v.map((x) => mapped(x, m, key, false, names));
   }
   if (v === null || typeof v !== "object") return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapped(x, m, k, false, names)]));
+  // What a step settled for others is kept by their ids (component.move_features' sketch_frames).
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [m.ids.get(k) ?? k, mapped(x, m, k, false, names)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */

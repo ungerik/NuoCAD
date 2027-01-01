@@ -168,6 +168,11 @@ describe("solid.convert_blend", () => {
     const packed = (await a.read("file.package", {}))["nuocad"] as string, other = agentClient();
     other.runtime.handle({ kind: "open", log: (readProject(fromBase64(packed)) as { project: { log: string } }).project.log });
     expect(await names(other)).toEqual(was);
+    // A name that was given is not counted on to a later one.
+    await other.run("solid.box", { length: 10, width: 10, height: 10, corner: [90, 0, 0], name: "Later" });
+    const later = ((await other.read("model.edges", { body: "Later" }))["edges"] as any[])[0].edge;
+    await other.run("solid.chamfer", { edges: [later], distance: 1 });
+    expect((await names(other)).map((n: string[]) => n[0]!).filter((n: string) => n.startsWith("Chamfer"))).toEqual(["Chamfer1", "Chamfer2"]);
   });
 
   it("refuses what has no counterpart, and leaves the design as it was", async () => {

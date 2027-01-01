@@ -289,7 +289,7 @@ export const componentApplyPosition = defineCommand({
   effects: "mutating",
   runs: "others",
   summary: "Puts a component's placements, or some of them, where a kept pose has them.",
-  params: object({ ...poseKey, occurrences: optional(array(text(200), { min: 1, max: MAX_LISTED }, "these of its placements alone, by id or name (\"Bracket:2\"); the others stay where they are. Default: all of them")) }),
+  params: object({ ...poseKey, occurrences: optional(array(text(200), { min: 1, max: MAX_LISTED }, "these of its placements alone, by id or name (\"Bracket:2\"); the others stay where they are, but a mirror goes along with the one it mirrors. Default: all of them")) }),
   result: openObject({ ...mutation, position: string(), component: string(), moved, unknown: array(string(), {}, "placements made since, which the pose says nothing of: they stay") }),
   supported: ["one undo", "a pose the design stands in already, which changes nothing"],
   rejected: ["a pose that no longer fits, as component.positions says: a part is gone or grounded elsewhere, or a joint does not hold in it", "some of the placements where that would open a joint to one that stays"],

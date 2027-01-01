@@ -393,6 +393,95 @@ it("does not shift what takes its shape from something that stays", async () => 
   expect(plate["feature"]).toBeDefined();
 });
 
+it("copies what stands on a body that stays, with the edges and faces it made there", async () => {
+  const a = agentClient(), plate = (await a.run("solid.box", { corner: [0, 0, 0], length: 200, width: 60, height: 10, name: "Plate" }))["feature"] as string;
+  const on = async (x: number, name: string) => {
+    const s = (await a.run("sketch.create", { plane: { origin: [x, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name }))["feature"] as string;
+    await a.run("sketch.circle.center", { center: [10, 10], radius: 4 });
+    await a.run("sketch.finish", {});
+    return s;
+  };
+  const edgeAt = async (at: number[]) => ((await a.read("model.edges", { body: "Plate" }))["edges"] as Said[]).filter((e) => Math.abs(e["mid"][2] - at[2]!) < 1e-6 && Math.hypot(e["mid"][0] - at[0]!, e["mid"][1] - at[1]!) < 4.1)[0]!["edge"];
+  /** What the features add to the plate once more, 40 mm further. */
+  const again = async (features: string[], more: Said = {}) => {
+    const was = await volume(a, "Plate");
+    await a.run("timeline.paste", { features, translate: [0, 30, 0], ...more });
+    return (await volume(a, "Plate")) - was;
+  };
+  const since = async (make: () => Promise<string[]>) => { const was = await volume(a, "Plate"), features = await make(); return { features, by: (await volume(a, "Plate")) - was }; };
+  const bosses = await since(async () => {
+    const s = await on(0, "Boss"), boss = (await a.run("solid.extrude", { sketch: s, distance: 5, operation: "join", target_features: [plate] }))["feature"];
+    const top = (await a.run("solid.fillet", { edges: [await edgeAt([10, 10, 15])], radius: 1 }))["feature"], foot = (await a.run("solid.fillet", { edges: [await edgeAt([10, 10, 10])], radius: 1 }))["feature"];
+    return [s, boss, top, foot];
+  });
+  expectClose(await again(bosses.features), bosses.by, 1e-6);
+  const pocket = await since(async () => {
+    const s = await on(40, "Pocket"), cut = (await a.run("solid.extrude", { sketch: s, distance: 5, direction: "negative", operation: "cut", targets: ["Plate"] }))["feature"];
+    return [s, cut, (await a.run("solid.chamfer", { edges: [await edgeAt([50, 10, 10])], distance: 1 }))["feature"]];
+  });
+  expect(pocket.by).toBeLessThan(-200);
+  expectClose(await again(pocket.features), pocket.by, 1e-6);
+  const raised = await since(async () => {
+    const s = await on(80, "Raised");
+    return [s, (await a.run("solid.emboss", { sketch: s, depth: 2, face: { step: plate, role: "+z" } }))["feature"]];
+  });
+  expectClose(await again(raised.features), raised.by, 1e-6);
+  const drilled = await since(async () => {
+    const s = (await a.run("sketch.create", { plane: { origin: [120, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Holes" }))["feature"] as string;
+    const point = (await a.run("sketch.point", { point: [10, 10] }))["created"].points[0];
+    await a.run("sketch.finish", {});
+    return [s, (await a.run("solid.hole", { sketch: s, points: [point], diameter: 4, depth: 6, targets: ["Plate"] }))["feature"]];
+  });
+  expect(drilled.by).toBeLessThan(-50);
+  expectClose(await again(drilled.features), drilled.by, 1e-6);
+  await noShift(a, [drilled.features[1]!], drilled.features[1]!);
+  // A rounding of the plate's own edge stays with the plate.
+  const own = (await a.run("solid.fillet", { edges: [{ step: plate, role: "+x|+y" }], radius: 1 }))["feature"] as string;
+  await noShift(a, [own], own);
+});
+
+it("knows what a step names since it was changed in the recipe", async () => {
+  const a = agentClient(), low = await outlined(a, "XY", "Low"), other = await outlined(a, "XY", "Other"), slab = (await a.run("solid.extrude", { sketch: low, distance: 5, name: "Slab" }))["feature"] as string;
+  const script = (await a.read("timeline.export_script", { features: [low, slab] }))["recipe"];
+  script.steps.find((x: Said) => x["step"] === slab).params.sketch = other;
+  expect((await a.refused("timeline.paste", { recipe: script, translate: [0, 0, 20] }))["context"]).toMatchObject({ pointer: "/translate", step: slab });
+});
+
+it.each(["x", "y", true] as const)("keeps a sketch turned over (flip: %s) in another design and with another plane", async (flip) => {
+  const a = agentClient(), plane = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, s = (await a.run("sketch.create", { plane, flip, name: "Over" }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [2, 3], p1: [10, 7] });
+  await a.run("sketch.finish", {});
+  const slab = (await a.run("solid.extrude", { sketch: s, distance: 5, name: "Slab" }))["feature"] as string, was = (await a.measure("Slab"))["bbox"];
+  const script = (await a.read("timeline.export_script", { features: [s, slab] }))["recipe"], b = agentClient();
+  const same = async (on: AgentClient, r: Said, by: number[]) => {
+    const now = (await on.measure(r["bodies"]["Slab"]))["bbox"];
+    for (const k of [0, 1, 2]) expectClose([now.min[k], now.max[k]], [was.min[k] + by[k]!, was.max[k] + by[k]!], 1e-9);
+  };
+  await same(b, await b.run("timeline.paste", { recipe: script, translate: [0, 0, 20] }), [0, 0, 20]);
+  const sketch = script.steps.find((x: Said) => x["step"] === s);
+  sketch.params.plane.origin = [50, 0, 0];
+  await same(a, await a.run("timeline.paste", { recipe: script, translate: [0, 0, 20] }), [50, 0, 20]);
+  // Turned back in the recipe alone.
+  sketch.params.plane.origin = [0, 0, 0], delete sketch.params.flip;
+  expectClose((await a.measure((await a.run("timeline.paste", { recipe: script, translate: [0, 0, 20] }))["bodies"]["Slab"]))["bbox"].min, [2, 3, 20], 1e-9);
+});
+
+it("tells curves in space from flat ones in a recipe of another design", async () => {
+  const plane = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, a = agentClient(), b = agentClient();
+  const flat = (await a.run("sketch.create", { plane, name: "Flat" }))["feature"] as string;
+  const ends = [(await a.run("sketch.line", { points: [[0, 0], [2, 0]] }))["created"].curves[0], (await a.run("sketch.line", { points: [[20, 10], [20, 12]] }))["created"].curves[0]];
+  await a.run("sketch.blend_curve", { a: `${ends[0]}.end`, b: `${ends[1]}.start` });
+  await a.run("sketch.finish", {});
+  await b.run("timeline.paste", { recipe: (await a.read("timeline.export_script", { features: [flat] }))["recipe"], translate: [0, 0, 20] });
+  const coil = (await a.run("sketch.create", { plane, name: "Coil" }))["feature"] as string;
+  await a.run("sketch.options", { sketch_3d: true });
+  await a.run("sketch.equation_curve", { x: "10 * cos(t)", y: "10 * sin(t)", z: "t / 90", start: 0, end: 720 });
+  await a.run("sketch.finish", {});
+  const log = await b.log();
+  expect((await b.refused("timeline.paste", { recipe: (await a.read("timeline.export_script", { features: [coil] }))["recipe"], translate: [0, 0, 20] }))["context"]).toMatchObject({ pointer: "/translate", step: coil });
+  expect(await b.log()).toBe(log);
+});
+
 it.each(["origin", "X", { axis: "Y" }, { plane: "XZ" }])("does not shift a sketch tied to the design's own %j", async (ref) => {
   const a = agentClient(), s = (await a.run("sketch.create", { plane: { origin: [10, 5, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Tied" }))["feature"] as string;
   const link = (await a.run("sketch.project", { refs: [ref] }))["feature"] as string;
@@ -480,6 +569,11 @@ it("reads a parameter of the same words anew where the dimension in it comes in 
   const r = await b.run("timeline.paste", { recipe: script, parameters: "rename" });
   expect(r["parameters"].renamed).toEqual({ span: "span_2", reach: "reach_2" });
   expectClose(await volume(b, "Bar"), 24 * 25, 1e-9);
+  // Within the design the copies read the same parameter.
+  const copy = await a.run("timeline.paste", { features: [box], translate: [0, 50, 0] });
+  expect(copy["parameters"]).toMatchObject({ added: [], renamed: {} });
+  const master = (await a.read("timeline.inspect", { features: ["Master"] }))["features"][0].feature;
+  expect((await a.run("timeline.paste", { features: [master, box] }))["parameters"]).toMatchObject({ added: [], renamed: { reach: "reach_2" } });
 });
 
 it("does not shift a sketch with curves in space, and says what a shifted one no longer follows", async () => {

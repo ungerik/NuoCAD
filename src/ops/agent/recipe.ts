@@ -28,7 +28,7 @@ import { extensionSchema } from "../paramops.js";
 import { isPrimitive, placeKey } from "../primitives.js";
 import { namesBody } from "../replay.js";
 import { makerStep, PLACE_MARK } from "../roles.js";
-import { faceFrame, parseFacePlane } from "../sketchplane.js";
+import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "../sketchplane.js";
 import { wiresOf } from "../../sketch/wire.js";
 import { featureByKey, featuresOf, groupOf, usedBy, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
@@ -82,7 +82,7 @@ export function featuresAsked(side: Side, id: string, keys: readonly string[] | 
 }
 
 /** The recipe of `features`. `whole`: with every feature they build on, so that it stands on its own. */
-export function recipeOf(src: RecipeSource, id: string, features: readonly Feature[], whole: boolean): Result<Recipe> {
+export function recipeOf(src: RecipeSource, id: string, features: readonly Feature[], whole: boolean, stays = false): Result<Recipe> {
   const { folded, state, stored } = src, all = featuresOf(state, folded), ids = new Set(folded.steps.map((s) => s.stepId));
   const owner = new Map(all.flatMap((f) => [...groupOf(folded, f.id)].map((s) => [s, f] as const)));
   const taken = new Set(features.map((f) => f.id)), bySteps = new Map(folded.steps.map((s) => [s.stepId, s]));
@@ -120,7 +120,8 @@ export function recipeOf(src: RecipeSource, id: string, features: readonly Featu
   const made = new Map([...state.bodies].map(([name, b]) => [makerStep(b.maker), name]));
   const uses = new Set(steps.flatMap((s) => [...usedBy(s, ids)]).filter((u) => !own.has(u)));
   const wanted = readBy(steps);
-  const outside = table.driven.find((d) => wanted.has(d.name) && !own.has(d.sketch));
+  // A copy within the design (`stays`) goes on reading it there.
+  const outside = stays ? undefined : table.driven.find((d) => wanted.has(d.name) && !own.has(d.sketch));
   if (outside) return fail(withContext(disabled(id, `a value reads ${outside.name}, a dimension of sketch ${owner.get(outside.sketch)?.name ?? outside.sketch}, which is not among the features`, "that sketch among the features, or build_on: \"include\""), { feature: outside.sketch }));
   return ok({
     format: RECIPE_FORMAT,
@@ -178,19 +179,24 @@ function changedAt(v: unknown, path: readonly string[], to: (x: unknown) => unkn
   return Object.hasOwn(v, key) ? { ...v, [key]: changedAt((v as Record<string, unknown>)[key], rest, to) } : v;
 }
 /** What a moved step may name that stays where it is: the bodies it joins or cuts, and what an extrude runs to. */
-const STAYS: ReadonlySet<string> = new Set(["targets", "target", "to"]);
+const STAYS: ReadonlySet<string> = new Set(["targets", "target", "target_features", "to"]);
+/** The face an emboss or an engraving goes onto stays as well, where its sketch goes along. */
+const ON_FACE = /^solid\.(emboss|engrave)$/;
 /** Whether a following step takes its shape from something that is not copied with it: one of the steps `ids` or the bodies
- *  `bodies`, or the design's own origin. Moved, it would be half here and half there. */
-function heldOutside(command: string, params: Readonly<Record<string, unknown>>, ids: ReadonlySet<string>, bodies: ReadonlySet<string>): boolean {
-  const own = Object.fromEntries(Object.entries(params).filter(([k]) => !STAYS.has(k)));
-  const named = (v: unknown, body: boolean): boolean => (typeof v === "string" ? body && bodies.has(v) : Array.isArray(v) ? v.some((x) => named(x, body)) : v !== null && typeof v === "object" ? Object.entries(v).some(([k, x]) => named(x, BODY_PARAMS.has(k))) : false);
-  if (firstNamed(own, ids) !== undefined || named(own, false)) return true;
+ *  `bodies`, or the design's own origin. Moved, it would be half here and half there. A face or an edge that one of the steps
+ *  `own` made on a body that stays goes along with that step. */
+function heldOutside(command: string, params: Readonly<Record<string, unknown>>, own: ReadonlySet<string>, ids: ReadonlySet<string>, bodies: ReadonlySet<string>): boolean {
+  const held = (v: unknown, body: boolean): boolean => {
+    if (typeof v === "string") return (body && bodies.has(v)) || (firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined);
+    if (Array.isArray(v)) return v.some((x) => held(x, body));
+    if (v === null || typeof v !== "object") return false;
+    if ("step" in v && ("role" in v || "index" in v)) return firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined;
+    return Object.entries(v).some(([k, x]) => held(x, BODY_PARAMS.has(k)));
+  };
+  if (Object.entries(params).some(([k, v]) => !STAYS.has(k) && !(k === "face" && ON_FACE.test(command)) && held(v, BODY_PARAMS.has(k)))) return true;
   const origin = (v: unknown): boolean => (typeof v === "string" ? /^(origin|X|Y|Z|XY|XZ|YZ)$/i.test(v) : v !== null && typeof v === "object" && ["origin", "axis", "plane"].some((k) => k in v && ((v as Record<string, unknown>)[k] === true || origin((v as Record<string, unknown>)[k]))));
   return /^sketch\.(project|intersect|include_3d)$/.test(command) && Array.isArray(params["refs"]) && params["refs"].some(origin);
 }
-/** Sketch steps that draw in space, in the component's coordinates. */
-const IN_SPACE = /^sketch\.(\w*3d(\.\w+)?|helix|blend_curve|intersection_curve|project_to_surface)$/;
-
 /** A following step's own places and ways taken along `by`; null where they cannot be. `turned`: `by` is no mere shift. */
 function carriedValues(command: string, params: Record<string, unknown>, by: Mat34, turned: boolean): Record<string, unknown> | null {
   // Distances go to edges by the way these run in the world, and to the faces of an edge by which one faces up most.
@@ -211,7 +217,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   if (!recipe) {
     const asked = featuresAsked(before, id, p.features);
     if (!asked.ok) return asked;
-    const r = recipeOf(source(), id, asked.value, false);
+    const r = recipeOf(source(), id, asked.value, false, true);
     if (!r.ok) return r;
     recipe = r.value;
   }
@@ -269,7 +275,8 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   };
   // The same text means something else where it reads one that comes in under another name.
   const other = new Set([...recipe.driven.filter((d) => nameTaken(table, d.name)), ...recipe.parameters.filter((q) => { const mine = findParam(table, q.name); return mine ? mine.expression !== q.expression : drivenOf(table, q.name) !== undefined; })].map((q) => q.name));
-  for (let n = -1; p.parameters !== "keep_ours" && n !== other.size; ) {
+  // Copies within the design go on with its own parameters, unless they are asked to have theirs.
+  for (let n = -1; (p.parameters === "rename" || (p.recipe !== undefined && p.parameters !== "keep_ours")) && n !== other.size; ) {
     n = other.size;
     for (const q of recipe.parameters) if (references(q.expression).some((x) => other.has(x))) other.add(q.name);
   }
@@ -279,7 +286,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     if (mine && !other.has(q.name)) continue;
     if (p.parameters === "keep_ours" && mine) kept.push(q.name);
     else if (p.parameters === "rename") free(q.name), added.push(q);
-    else return fail(withContext(badParams(id, "/parameters", `"keep_ours" (the copies follow this design's) or "rename" (the recipe's comes in under another name): ${q.name} is ${mine?.expression ?? "a dimension"} here and ${q.expression} in the recipe`, p.parameters ?? "refuse"), { parameter: q.name, pointer_in_recipe: `/recipe/parameters/${i}` }));
+    else return fail(withContext(badParams(id, "/parameters", `"keep_ours" (the copies follow this design's) or "rename" (the recipe's comes in under another name): ${q.name} is ${mine?.expression ?? "a dimension"} here and ${q.expression} in the recipe${mine?.expression === q.expression ? `, but ${references(q.expression).find((x) => other.has(x))} is another one there` : ""}`, p.parameters ?? "refuse"), { parameter: q.name, pointer_in_recipe: `/recipe/parameters/${i}` }));
   }
   for (const d of recipe.driven) if (nameTaken(table, d.name)) free(d.name);
   const rename = renamer(renamed);
@@ -295,8 +302,10 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     shifts.set(from, by);
     return by;
   };
-  const outside = new Set(recipe.uses.map((u) => ids.get(u.step) ?? u.step));
-  const used = new Set(recipe.uses.map((u) => u.step)), usedBodies = new Set(recipe.uses.flatMap((u) => u.body ?? []));
+  // A step may have been changed since the recipe was taken: what it names of this design counts as well.
+  const beside = [...here.keys()].filter((s) => !own.has(s)), outside = new Set([...recipe.uses.map((u) => ids.get(u.step) ?? u.step), ...beside]);
+  const copied = new Set(own.keys()), used = new Set([...recipe.uses.map((u) => u.step), ...beside]);
+  const usedBodies = new Set([...recipe.uses.flatMap((u) => u.body ?? []), ...[...state.bodies].filter(([n, b]) => !names.has(n) && !own.has(makerStep(b.maker))).map(([n]) => n)]);
   const standing = own.size ? source().answered : undefined;
 
   const map: CopyMap = {
@@ -309,7 +318,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const at = (intent: string): { intent: string; operationId: string; at: string } => ({ intent, operationId: next(intent).operationId, at: h.stamp() });
     const op = (command: string, params: Record<string, unknown>, intent: string): Entry => ({ kind: "op", stepId: h.mintStep(), command, params: json(params), ...at(intent) }) as Entry;
     const entries: Entry[] = added.map((q) => op("parameters.add", { name: renamed.get(q.name) ?? q.name, expression: rename(q.expression), ...(q.unit ? { unit: q.unit } : {}), ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${renamed.get(q.name) ?? q.name}`));
-    const fallback: string[] = [], loose: string[] = [], holes: { step: string; position: unknown }[] = [];
+    const fallback: string[] = [], elsewhere: string[] = [], loose: string[] = [], holes: { step: string; position: unknown }[] = [];
     for (const s of recipe.steps) {
       const c = copiedStep({ stepId: s.step, command: s.command, params: s.params, intent: s.intent ?? meta.intent, ...(s.decided ? { decided: s.decided as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(s.local !== undefined ? { local: s.local } : {}) }, ROOT_COMPONENT, map);
       let params: Record<string, unknown> = { ...c.params };
@@ -320,13 +329,15 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         const shift = by.every((v, k) => k % 4 === 3 || Math.abs(v - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][k]!) < 1e-12), d: Vec3 = [by[3]!, by[7]!, by[11]!];
         const moved = (v: unknown): unknown => (Array.isArray(v) ? v.map((x, k) => (typeof x === "number" ? x + d[k]! : `(${String(x)}) + (${d[k]!} mm)`)) : v);
         // This design's own sketch says where it lies, unless the recipe has another plane for it by now.
-        const same = s.command === "sketch.create" && here.has(s.step) && canonical(json(standing?.get(s.step)?.params["plane"])) === canonical(json(s.params["plane"]));
-        const sketch = same ? state.sketches.get(s.step) : undefined, free = s.command === "sketch.create" && !same ? freePlane(s.params["plane"]) : null;
+        const planeOf = (q: Readonly<Record<string, unknown>> | undefined) => canonical(json({ plane: q?.["plane"], flip: q?.["flip"] }));
+        const same = s.command === "sketch.create" && here.has(s.step) && planeOf(standing?.get(s.step)?.params) === planeOf(s.params);
+        const sketch = same ? state.sketches.get(s.step) : undefined, free = s.command === "sketch.create" && !same ? freePlane(s.params) : null;
         const links = s.command.startsWith("sketch.") && firstNamed([params, decided], outside) !== undefined;
         if (decided?.[EDGE_PLACES] !== undefined) decided = { ...decided, [EDGE_PLACES]: movedPlaces(decided[EDGE_PLACES], by) };
         // 3D curves are in the component's coordinates, whatever the sketch's plane.
-        if (IN_SPACE.test(s.command) || (sketch && wiresOf(sketch.model).length)) fallback.push(s.step);
+        if (sketch && wiresOf(sketch.model).length) fallback.push(s.step);
         else if (free) {
+          elsewhere.push(s.step);
           const f = placeFrame(by, free);
           params["plane"] = { origin: f.origin, x_dir: f.xDir, y_dir: f.yDir };
           delete params["flip"];
@@ -347,8 +358,11 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         } else if (shift && isPrimitive(s.command)) {
           const key = placeKey(s.command, params);
           params[key] = moved(params[key] ?? [0, 0, 0]);
+        } else if (s.command === "solid.hole" && params["sketch"] !== undefined) {
+          // On the points of a sketch it goes where that does, through the bodies it names or finds there.
+          if (!own.has(String(s.params["sketch"]))) fallback.push(s.step);
         } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, position: moved(params["position"]) });
-        else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, used, usedBodies)) fallback.push(s.step);
+        else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, copied, used, usedBodies)) fallback.push(s.step);
         else {
           const carried = carriedValues(s.command, params, by, !shift);
           if (carried) params = carried;
@@ -357,15 +371,19 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
       }
       entries.push({ kind: "op", stepId: c.stepId, command: c.command, params: json(params), ...(target !== ROOT_COMPONENT ? { component: target } : {}), ...(decided ? { decided } : {}), ...(c.owner !== undefined ? { owner: c.owner } : {}), ...(c.local !== undefined ? { local: c.local } : {}), ...at(c.intent) } as Entry);
     }
-    if (fallback.length) {
-      const s = own.get(fallback[0]!)!;
+    const stands = (step: string) => {
+      const s = own.get(step)!;
       return fail(withContext(badParams(id, "/translate", `absent: ${s.command} ${s.step} stands at a place of its own or follows something that is not copied or does not go along. Paste without it and move what it made with solid.move, or copy the whole component and place it (component.paste_new)`, p.translate), { step: s.step, command: s.command }));
-    }
+    };
+    if (fallback.length) return stands(fallback[0]!);
     for (const d of recipe.driven) entries.push(op("parameters.name_driven", { sketch: ids.get(d.sketch)!, constraint: d.constraint, name: renamed.get(d.name) ?? d.name }, `Parameter ${renamed.get(d.name) ?? d.name}`));
     const asleep = recipe.steps.filter((s) => s.suppressed).map((s) => ids.get(s.step)!);
     if (asleep.length) entries.push(op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original"));
     const landed = h.landEntries(entries);
     if (!landed.ok) return landed;
+    // Only now that it is drawn does one this design never had say whether it holds 3D curves.
+    const inSpace = elsewhere.find((s) => { const sk = h.now().state.sketches.get(ids.get(s)!); return sk !== undefined && wiresOf(sk.model).length > 0; });
+    if (inSpace !== undefined) return stands(inSpace);
     for (const x of holes) {
       const r = h.amend(x.step, { position: x.position }, next("Moved with the copies"));
       if (!r.ok) return r;
@@ -395,11 +413,14 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   });
 }
 
-/** The frame of a plane given by its numbers; null for any other, and for the slanted or unsized one a sketch would refuse. */
-function freePlane(plane: unknown): Frame | null {
-  if (plane === null || typeof plane !== "object") return null;
+/** The frame of a sketch's plane given by its numbers, turned over as the sketch asks; null for any other. */
+function freePlane(params: Readonly<Record<string, unknown>>): Frame | null {
+  const { plane, flip } = params;
+  if (plane === null || typeof plane !== "object" || (flip !== undefined && typeof flip !== "boolean" && !/^[xy]$/i.test(String(flip)))) return null;
   const { origin, x_dir, y_dir } = plane as Record<string, unknown>, [o, x, y] = [origin, x_dir, y_dir].map(vectorOf);
-  return o && x && y ? { origin: o, xDir: x, yDir: y, normal: cross(x, y) } : null;
+  if (!o || !x || !y) return null;
+  const f = { origin: o, xDir: x, yDir: y, normal: cross(x, y) }, axis = flipAxis(flip, f);
+  return axis ? flipFrame(f, axis === "y") : f;
 }
 
 /** The body names a step gives. */

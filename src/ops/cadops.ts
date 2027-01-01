@@ -9797,7 +9797,7 @@ export class DesignOps implements CadOps {
     };
     // A link in a component that was deleted there is none here.
     const unlinked = (s: FoldedStep): FoldedStep => (src.state.deletedSteps.has(s.stepId) && OWNER_COMMANDS.has(s.command) ? { ...s, params: Object.fromEntries(Object.entries(s.params).filter(([k]) => k !== "link")) } : s);
-    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(src.standing(unlinked(answers.get(s.stepId)!)), s.component ?? ROOT_COMPONENT, map), ...this.entryMeta(next(s.intent)) }) as Entry);
+    const copies: Entry[] = steps.map((s) => ({ kind: "op", ...copiedStep(unlinked(answers.get(s.stepId)!), s.component ?? ROOT_COMPONENT, map), ...this.entryMeta(next(s.intent)) }) as Entry);
     const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
