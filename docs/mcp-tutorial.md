@@ -238,18 +238,102 @@ NuoCAD exposes a compact, strongly typed set of MCP tools built over the same co
 |---|---|
 | `list_commands`, `describe_command` | Discover available CAD commands and their exact JSON schemas on demand. |
 | `get_state`, `get_history`, `get_operation` | Inspect bodies, sketches, features, parameters, requirements, the append-only design log, and whether a retried `operationId` landed. |
-| `read` | Run read-only inspections: exact measurements (`inspect.measure`), mass and centre of mass by the bodies' materials (`inspect.center_of_mass`, `material.list`), clearances (`inspect.clearance`), interference (`inspect.interference`), how far points lie from a solid (`inspect.distance_to_body`), how two bodies differ (`inspect.compare`), which bodies two designs or two revisions differ in (`inspect.compare_designs`), what other parameter values would give (`inspect.parameter_variants`, `inspect.parameter_sweep`), the saved Section Analyses and the exact regions a plane cuts (`inspect.section.list`, `inspect.section.measure`), BOM, and `selection.get`. |
-| `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `parameters.*`, `component.*`, `material.*`, `requirement.*`) with `intent` and `expected_revision`, or cut the view open to see inside (`inspect.section`, which leaves the bodies whole). |
+| `read` | Run read-only inspections: document state and timeline checks (`document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`), exact faces, edges, threads and meshes (`model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`), measurements (`inspect.measure`), mass and centre of mass (`inspect.center_of_mass`, `material.list`), clearances, interference, wall thickness, minimum radius, continuity, holes, hole stacks, tolerance stacks, free occurrences and sweep clearance (`inspect.clearance`, `inspect.interference`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.thickness`, `inspect.minimum_radius`, `inspect.continuity`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `inspect.tolerance_stack`), sketch chains, loose ends and links (`sketch.chain`, `sketch.loose_ends`, `sketch.references`), Section Analyses (`inspect.section.list`, `inspect.section.measure`), linked components and copies (`component.links`, `component.copies`), BOM, export verification (`file.verify_export`), and `selection.get`. |
+| `execute`, `batch` | Run one or more parametric mutations (`sketch.*`, `solid.*`, `surface.*`, `face.delete`, `body.repair`, `parameters.*`, `component.*`, `occurrence.*`, `browser.reparent`, `timeline.suppress`, `timeline.reorder_many`, `edit.checkpoint`, `edit.restore_checkpoint`, `document.units`, `material.*`, `requirement.*`) with `intent` and `expected_revision`, or cut the view open to see inside (`inspect.section`, which leaves the bodies whole). |
 | `amend`, `retract`, `resolve` | Edit earlier steps parametrically, delete steps, or resolve downstream reference conflicts explicitly. |
 | `screenshot`, `view` | Render pictures from the agent's own camera with optional face/edge/body/sketch labels, with some bodies hidden or see-through, or the model cut open (`section`), in that one picture, inspect the user's viewport, pick entities, set the selection by item or rule (`select.*`), or highlight geometry for you. |
 | `user` | Ask you in the app: `user.ask` opens a card where you pick a face, an edge or a body, or drag a value, and the agent goes on with your answer. `user.events` tells it what you selected and changed. The desktop app and the plugin of version 0.12.0 and older do not offer it. |
 | `show_design` | Open a live 3D view of the design in the chat, in clients that show MCP Apps: it follows every change, shows what the agent highlights, and a click on a face, an edge or a corner tells the agent which one you mean. Other clients get a few lines of text. An older `nuocad-bridge` does not offer it. |
-| `file` | In the live app: updates linked STEP files (`component.update_links`) and lists, opens or discards designs a crash left unsaved (`doc.recovery_list`, `doc.recover`, `doc.recovery_discard`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`), converts solidcraft designs (`.sc`) it opens and writes STEP/STL/3MF/DXF exports to disk with export evidence. In both: makes a link that holds the design (`doc.link`) and opens one (`doc.open_link`). |
+| `file` | In the live app: updates linked STEP files and linked designs (`component.update_links`) and lists, opens or discards designs a crash left unsaved (`doc.recovery_list`, `doc.recover`, `doc.recovery_discard`). In standalone headless `nuocad-mcp`: also opens/saves `.nuocad` files (`doc.open`, `file.save`), converts solidcraft designs (`.sc`) it opens, relinks linked files (`component.relink`), writes STEP/STL/3MF/DXF exports (including `file.export_face_dxf`) and self-contained design packages (`file.package`) to disk with export evidence, and reads/writes linked design files for `component.insert_design`, `component.extract`, `component.replace_with_link` and `file.verify_export`. In both: makes a link that holds the design (`doc.link`) and opens one (`doc.open_link`). |
 | `ui` | Optional UI automation (`ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent`) for testing — enabled automatically in development mode (`bun run dev`), otherwise off unless you enable **Let the agent use the mouse and keyboard** in Preferences. |
 | `pending`, `cancel`, `running` | Track or cancel queued long-running calls (`cancel` removes queued calls; an already-running call cannot be stopped yet; `nuocad-mcp` headless auto mode reports nothing pending). |
 
 > [!TIP]
 > **You stay in control of the camera.** An agent always renders `screenshot` from its own private camera. It only animates *your* viewport when you allow **Let the agent move my view to show its work** (and never while you are orbiting), and the top bar's **Agent** chip announces why it moved.
+
+## Working with linked designs
+
+Through standalone `nuocad-mcp`, an agent can assemble a design from separate `.nuocad` part files, drive their parameters, pull in updates, extract a component into its own file, break a link, or package everything into one file to share. All paths stay inside the server's root folder.
+
+### 1. Insert a linked design and set its parameters
+
+Call `execute` with `component.insert_design`. The server reads the file, attaches it as a design asset, and builds it with the parameter values you pass (numbers or expressions over the host design's parameters):
+
+```json
+{
+  "id": "component.insert_design",
+  "params": { "path": "bar.nuocad", "name": "Bar", "parameters": { "length": "span * 2" } },
+  "intent": "Link the bar part and drive its length",
+  "expected_revision": 3
+}
+```
+
+To change those parameter values later without re-reading the file from disk, call `execute` with `component.set_link_parameters` (for example `{"component": "Bar", "parameters": {"length": "50 mm"}}`, or `merge: true` to edit one parameter).
+
+### 2. Check whether a linked file changed
+
+Call `read` with `component.links`. For a linked design, NuoCAD compares its history's content hash rather than raw zip bytes, so re-saving `bar.nuocad` unchanged keeps `changed: false`:
+
+```json
+{
+  "links": [
+    {
+      "component": "...",
+      "name": "Bar",
+      "file": "/path/to/bar.nuocad",
+      "relative": "bar.nuocad",
+      "importer": { "format": "nuocad" },
+      "found": true,
+      "changed": true
+    }
+  ]
+}
+```
+
+### 3. Bring changes in or relink
+
+Call `file` with `component.update_links` (`{}` for every link, or `{"component": "Bar"}` for one). The reply lists `updated`, `unchanged`, `failed`, and a `report` of kept, new and gone bodies:
+
+```json
+{
+  "updated": [{ "component": "...", "name": "Bar" }],
+  "unchanged": [],
+  "failed": [],
+  "report": [{ "bodies": { "kept": ["Bar"], "new": ["Two"], "gone": [] } }]
+}
+```
+
+If the file moved, point the link at its new location with `file` (`component.relink` with `{"component": "Bar", "path": "moved.nuocad"}`).
+
+### 4. Extract a component to a file of its own
+
+Call `execute` with `component.extract` (by itself, not inside `batch`):
+
+```json
+{
+  "id": "component.extract",
+  "params": { "component": "Arm", "path": "arm.nuocad" },
+  "intent": "Extract Arm into its own file",
+  "expected_revision": 7
+}
+```
+
+Through `nuocad-mcp` this writes `arm.nuocad` (refusing to overwrite an existing file) and links the component to it, returning `component`, `bodies`, `notices` and any matching `copies` you can replace with `component.replace_with_link`. In the open app, where no file is written to disk, the extracted design stays inside the open design as an asset and `notices` says so.
+
+### 5. Break a link or package into one file
+
+Call `execute` with `component.break_link` (`{"component": "Bar"}`) to copy the linked design's history, parameters and nested links into this design as ordinary steps (`history: true`), keeping any moves, colours, mass overrides or deletions made here.
+
+To send a self-contained copy without changing the open design, call `file` with `file.package` (`{"path": "pack.nuocad"}`, or `keep_history: false` for finished bodies only). The server writes `pack.nuocad` (refusing to overwrite the open design or any file it links), strips folder paths from linked-file records, and replies with `bytes`, `brought_in` and `not_included`:
+
+```json
+{
+  "path": "pack.nuocad",
+  "bytes": 12345,
+  "brought_in": [{ "component": "...", "name": "Bar" }],
+  "not_included": []
+}
+```
 
 ## Let the agent ask you
 

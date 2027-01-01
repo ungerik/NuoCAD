@@ -48,10 +48,10 @@ export interface DesignAsset {
 }
 
 /** An asset as asset.add answers: an image (a canvas's), a STEP file (file.insert_step's), a mesh file
- *  (file.insert_mesh's) or a design file (inspect.compare_designs's). */
+ *  (file.insert_mesh's) or a design file (component.insert_design's, inspect.compare_designs's or file.verify_export's). */
 export type Asset = ImageAsset | StepAsset | MeshAsset | DesignAsset;
 
-/** A design file's asset name: `assets/<sha256>.nuocad`. It is in the store for a read only; no step names one. */
+/** A design file's asset name: `assets/<sha256>.nuocad` (used by component.insert_design steps and reads such as inspect.compare_designs). */
 export const DESIGN_ASSET = /^assets\/[0-9a-f]{64}\.nuocad$/;
 
 /** The largest mesh file the design takes as an asset, as for a STEP file. */

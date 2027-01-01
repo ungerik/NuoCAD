@@ -40,7 +40,7 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `document.revision` | built | `read document.revision`. The number starts anew with each design, so the answer names the design too. |
 | `document.units` | built | Sets the unit lengths are shown in (`document.inspect`, `sketch.export_dxf`). Every number of a call stays in mm, and so does a bare number in an expression: no size can change. |
 | `edit.checkpoint` | built | Held by the session: 16 of the user's, 16 internal ones, 64 held ones. |
-| `edit.restore_checkpoint` | built | Going back adds an entry to the log, so `edit.redo` brings back what came after. |
+| `edit.restore_checkpoint` | built | Going back adds an entry to the log, so `edit.redo` brings back what came after, also where other changes were undone before the checkpoint. |
 | `timeline.compute_all` | built | A read: builds the design from nothing beside the one shown and says whether every step and body came out the same. |
 | `timeline.dependents` | built | `read timeline.dependents`. |
 | `timeline.reorder_many` | built | An op that the fold applies: a later step order, one undo. Refused when a feature would break or come before what it uses, unless `allow_errors`. |
@@ -73,7 +73,7 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `sketch.freeze_link` | built | `sketch.freeze_link`: linked geometry stays as it is when its source changes or goes. |
 | `sketch.group.make` | built | `sketch.group.make`: curves that keep their shape and move, turn and, where asked, grow as one. |
 | `sketch.group.ungroup` | built | `sketch.group.ungroup`: plain curves again. The constraints the group held drive again where they hold, at the group's size. |
-| `sketch.helix` | built | `sketch.helix`: a 3D curve wound on a cylinder or a cone by turns, by pitch or by both, which follows the face. |
+| `sketch.helix` | built | `sketch.helix`: a 3D curve wound on a cylinder or a cone by turns, by pitch or by both, which follows the face; at most 1,000 turns (upstream takes 10,000). |
 | `sketch.intersection_curve` | built | `sketch.intersection_curve`: the 3D curves in which two bodies, faces or sketch curves cross, which follow both. |
 | `sketch.loose_ends` | built | `sketch.loose_ends`: the ends that meet nothing, and the ones that only lie on another curve with nothing to hold them there. |
 | `sketch.merge_lines` | built | `sketch.merge_lines`: lines that run on in a straight line made one. Dimensions and features that named one of them name the line that stays. |
@@ -85,8 +85,8 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `sketch.repair_link` | built | `sketch.repair_link`: another source for a link whose source is gone. Its curves keep their ids, so dimensions and features on them go on. |
 | `sketch.spline.fit_tolerance` | built | `sketch.spline.fit_tolerance`: a spline through as few of up to 10 000 points as keep it within a tolerance of all. Says the deviation. |
 | `sketch.spline.reverse` | built | `sketch.spline.reverse`: the other end of a spline becomes its start. |
-| `sketch.transform` | built | `sketch.transform`: scales, turns and moves curves in one step, also by another width than height, with the dimensions inside. |
-| `sketch.unlink_curve_group` | built | `sketch.unlink_curve_group`: one curve taken out of a group of equal, parallel, concentric or collinear curves. The others stay tied. |
+| `sketch.transform` | built | `sketch.transform`: scales, turns and moves curves in one step, also by another width than height (refused where driving dimensions, groups, patterns or offsets are on the curves), with the dimensions inside. |
+| `sketch.unlink_curve_group` | built | `sketch.unlink_curve_group`: one curve taken out of a group of equal or parallel curves only. The others stay tied. |
 | `sketch.update_references` | built | `sketch.update_references`: says which links changed or are lost, and with `reproject` reads frozen ones again. |
 | `body.repair` | built | `body.repair`: a faulty or an open body checked, sewn and, when asked, its holes closed. The reply says what was found. |
 | `face.delete` | built | `face.delete`: faces off a body and the gap closed, or left open as a surface body with `heal: false`. |
@@ -114,3 +114,30 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `file.export_face_dxf` | built | `file.export_face_dxf`: a flat face's outline and holes as a DXF at 1:1, with arcs, ellipses and splines as themselves; written to a file through the MCP server's `file` tool. |
 | `file.package` | built | `file.package`: a copy of the design as one file, with every linked design's history in it, or with the finished bodies only. Written to a file through the MCP server's `file` tool. |
 | `file.verify_export` | built | `file.verify_export`, and `stamp: true` of `file.export_step`: whether a STEP file was made from the design as it is now, or at which revision it was. It checks where the file came from, not its shapes. |
+
+## Notes as built
+
+- **Suppression and component deletes.** `component.links` lists a suppressed link with `suppressed: true`. `component.extract` refuses
+  a component with a suppressed feature and names it. `component.copy_bodies` and pasted copies (`component.paste_new`) leave suppressed
+  features out and say so (`left_out`). `component.delete` counts suppressed features as if they were built: it keeps what one outside
+  uses, what one inside cuts into a body outside, and any `solid.remove` made in a deleted component of a body outside it, built or
+  suppressed. Where a deleted component had to do with what stays (something in the design is suppressed, was moved into or out of it,
+  or was used up in it), `file.package` and `component.break_link` copy the whole history with the deleted component, so a copy always
+  does what the original does; `file.package` says so in `notices`, and `keep_history: false` leaves every feature out. Else nothing of
+  a deleted component is in the copy. A linked design that is also placed outside a deleted component keeps its link.
+- **Breaking links and packaging.** In `component.break_link`, bodies the user moved, coloured, left out of the mass, used up or deleted
+  stay so, and a design linked in the linked one keeps its one component. A suppressed link is broken with everything that was not built
+  before staying suppressed; where a body would change all the same, the inner link keeps its bodies without their history and a notice
+  says so (`tests/broken-links.test.ts`). `file.package` holds no folder path of a linked file, also not inside designs that stay
+  linked files in the package, and drops folders from the text (`intent`) that says what a relink or insert was done for; over MCP
+  a relink's `intent` names only the file (`src/mcp/links.ts`).
+- **Curves from formulas under parameter changes.** When a parameter changes, `sketch.equation_curve` adds points between the recorded
+  ones where the tolerance asks for it, and removes them again when nothing names them. To name such an added point by its place, amend
+  the curve's step first.
+- **Units, notices and surface bodies.** A component extracted to a file (`component.extract`) takes the design's unit
+  (`document.units`) with it; in the open app, where no file is written to disk, the new design stays inside the open design as an asset
+  and `notices` says so. Link replies (such as `component.update_links` and `component.replace_with_link`) report `material_changed` in
+  `notices` when a body's material changed. Checks that take solid bodies only list surface bodies in `unchecked` (`inspect.holes`,
+  `inspect.hole_stacks`) or as `skipped` / `incomplete` (`inspect.thickness`).
+- **Redo after restoring a checkpoint.** `edit.redo` after `edit.restore_checkpoint` brings the trial back also where other changes were
+  undone before the checkpoint.

@@ -113,9 +113,10 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   and any resend of it is `BadParams`. A change to the section on show alone
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `document.metadata`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`,
+`model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `requirement.list`, `assembly.intended_contact.list`,
+`component.list`, `component.links`, `component.copies`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,

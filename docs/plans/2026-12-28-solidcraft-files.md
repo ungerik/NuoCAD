@@ -97,10 +97,11 @@ bodies with the same volumes as solidcraft's own program builds.
 
 ## Left out of SF1
 
-- **Features NuoCAD does not have:** joints, drawings, sheet metal, T-spline forms, cone, wedge, draft, offset, delete,
-  split and edit face, scale, thin extrude, variable and curvature fillets, a mirror of features, a pattern along a path or of
-  components, guide rails, a sweep or pipe along a body's edges. Each arrives with the port of its feature, and its converter
-  belongs in that change.
+- **Features NuoCAD does not have:** joints, drawings, sheet metal, T-spline forms, wedge, draft, edit face, thin
+  extrude, variable and curvature fillets, a mirror of features, a pattern of components, guide rails, a sweep or pipe
+  along a body's edges. Each arrives with the port of its feature, and its converter belongs in that change. `solid.cone`
+  is converted since 2027-01-01; offset, delete and split face, scale and patterns along a path exist as agent commands
+  (`docs/plans/2027-01-01-agent-cad-commands.md`), but the converter does not read them from `.sc` files yet.
 - **The shapes solidcraft cached** (`cache/bodies.bin`). Reading them would let NuoCAD keep a body it cannot build as a fixed
   shape, and compare volumes. They are records of solidcraft's kernel, not STEP.
 - **Which bodies and sketches were hidden** does not come over. They are shown.

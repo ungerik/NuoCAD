@@ -97,7 +97,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
   revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
   log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text, with each part's mass
-  when asked for.
+  when asked for. Placements can carry their own bill-of-materials type (`occurrence.bom_type`), and agents can link
+  another design file into a component with parameter values (`component.insert_design`), extract a component into a
+  file of its own (`component.extract`), or package a design with everything it links into one file (`file.package`).
 - **Materials and mass** (`src/ops/materials.ts`, `src/ops/materialCard.ts`). Use Physical Material (`material.assign`)
   to choose one of thirteen materials or create your own with a density, an optional colour and optional engineering
   data, or give one body the mass its data sheet says (`body.mass`). NuoCAD uses Default (1.29 g/cm³) for solids without a
@@ -112,7 +114,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   filter set for text, hatching, dimension clutter, colours and layers. 3D sketch curves
   ([docs/plans/2026-12-18-3d-sketches.md](docs/plans/2026-12-18-3d-sketches.md)): 3D points, lines, arcs and fit and
   control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
-  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
+  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog). For agents, dimensions can also
+  carry tolerances, ISO fits and feature counts (`sketch.dimension_tolerance`), and sketches support curves from
+  formulas over the design's parameters (`sketch.equation_curve`), conics, blend curves, groups, transforms, divided
+  curves, linked-reference management, and 3D helices, intersection curves, surface projections and 3D constraints.
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade in NuoCAD's own WebAssembly module (`kernel/`) with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
@@ -263,7 +268,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns along a path. Of the surface commands,
+- **Broader 3D solid modelling**: a dialog for patterns along a path (`solid.pattern.path` is built for agents). Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
@@ -274,7 +279,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: thirty-six scripted demos that together show the construction commands (still without a demo:
+- **Feature demos**: forty-four scripted demos that together show the construction commands (still without a demo:
   `sketch.insert_geometry` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in

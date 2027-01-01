@@ -5,7 +5,7 @@ this plan builds on its project file and log loader. Studio's side was read at `
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
 `file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, K5 (solid patterns) built 2026-12-25, E10 (file formats as extensions, imported materials, Blender files) built 2026-12-28, the rest not built.
-A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b planned in full 2026-12-20 (decisions 64 to 67, decided the same day), not built.
+A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b planned in full 2026-12-20 (decisions 64 to 67; 67 changed by the owner 2027-01-01) and built 2027-01-01 ("A3b as built").
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -1223,7 +1223,8 @@ move's `translate`/`origin` as typed), which old logs simply lack.
 ### Linked files (A3)
 
 Planned 2026-12-20 (decisions 54 to 57); A3a (linked STEP files) built 2026-12-20, as "A3a as built" below records, and
-A3b (linked designs) planned in full the same day ("Linked designs (A3b)", decisions 64 to 67 decided), not built. A link is a component whose content comes from a file
+A3b (linked designs) planned in full the same day ("Linked designs (A3b)", decisions 64 to 67; 67 changed by the owner
+2027-01-01) and built 2027-01-01 ("A3b as built"). A link is a component whose content comes from a file
 outside the design and is read again when that file changes. There are two kinds, built as two steps:
 
 - **A linked STEP file (A3a):** upstream's `file.insert_step` with `link: true`, on top of STEP import (X2).
@@ -1303,7 +1304,7 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 | `component.break_link` | the core | an amend that removes `link`; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history |
 
 The rest of upstream's link vocabulary (`insert_design`, `set_link_parameters`, `link_mode`, `extract`, `copies`,
-`replace_with_link`) is A3b's or later.
+`replace_with_link`) is A3b's (built 2027-01-01, "A3b as built" below).
 
 #### Matching bodies and faces when the file changes (decision 55)
 
@@ -1583,10 +1584,28 @@ below had put off (`component.link_mode`, `.extract`, `.copies`, `.replace_with_
   (the log without its header line, `designContent`) is no change. A file that links back to this design is refused in the host, which
   knows the paths (`linkCycle`).
 - **Break Link** (decision 64) copies the history in, with the links inside it, to 32 levels; one whose history does not build the same
-  bodies here keeps its bodies, and `notices` says so.
-- **Extract** links a component with components inside it with `structure: true` (upstream puts all bodies into the one component). A
-  component whose bodies were built or changed by steps outside it is refused. Requirements, saved sections and parameter groups stay
-  behind, which `notices` says. The file's parameters are not bound to this design's (as upstream). A name with a dot gets `_` for it.
+  bodies here keeps its bodies, and `notices` says so. Bodies the user moved, coloured, left out of the mass, used up or deleted stay
+  so, and a design linked inside the linked one keeps its one component. A suppressed link is broken with everything that was not built
+  before staying suppressed; where a body would change all the same, the inner link keeps its bodies without their history and a notice
+  says so (`tests/broken-links.test.ts`).
+- **Suppression and component deletes.** `component.links` lists a suppressed link with `suppressed: true`. `component.extract` refuses
+  a component with a suppressed feature and names it. `component.copy_bodies` and pasted copies leave suppressed features out and say
+  so (`left_out`). `component.delete` counts suppressed features as if they were built: it keeps what one outside uses, what one inside
+  cuts into a body outside, and any `solid.remove` made in a deleted component of a body outside it, built or suppressed. Where a
+  deleted component had to do with what stays (something in the design is suppressed, was moved into or out of it, or was used up in
+  it), `file.package` and `component.break_link` copy the whole history with the deleted component, so a copy always does what the
+  original does; `file.package` says so in `notices`, and `keep_history: false` leaves every feature out. Else nothing of a deleted
+  component is in the copy. A linked design that is also placed outside a deleted component keeps its link.
+- **Packages (`file.package`).** A package holds no folder path of a linked file, also not inside designs that stay linked files in the
+  package, and drops folders from the text (`intent`) that says what a relink or insert was done for; over MCP a relink's `intent`
+  names only the file (`src/mcp/links.ts`).
+- **Extract and notices.** `component.extract` links a component with components inside it with `structure: true` (upstream puts all
+  bodies into the one component) and takes the design's unit (`document.units`) with it. A component whose bodies were built or changed
+  by steps outside it is refused. Requirements, saved sections and parameter groups stay behind, which `notices` says. The file's
+  parameters are not bound to this design's (as upstream). A name with a dot gets `_` for it. Through `nuocad-mcp` the new design is
+  written to a file on disk; in the open app it stays inside the open design as an asset and `notices` says so. Link replies (such as
+  `component.replace_with_link` and `component.update_links`) report `material_changed` in `notices` when a linked body has another
+  material.
 - **Left:** extensions of a linked design in `requires` (decision 66), which waits for that header; an Insert Design… dialog in the app
   (the commands work through Agent access with an asset, and through the MCP server with a path); faces of a STEP file imported
   *inside* a linked design, which become conflicts when that import reads another file (A3a matches only its own imports).
@@ -1980,7 +1999,7 @@ first. Read at `0b976da3bc2406ccde5b057f049805e1a13a8ab6`: `crates/engine/src/cm
 | **Faces** (built 2026-12-25) | the same two commands with `faces`: the pocket, hole or boss that the picked faces close in, repeated on its body, on an imported part too | the kernel's tool from picked faces |
 | **Features** (built 2026-12-25) | the same two commands with `features`: a cut, a boss or a hole repeated by the step that made it | each step's tool kept beside its result |
 
-Left for later and listed in `TODOS.md`: the command `solid.pattern.path`, and, refused by name until then, patterns of
+`solid.pattern.path` was built for agents on 2027-01-01 (no dialog yet). Left for later and listed in `TODOS.md`: patterns of
 `components` and `occurrences`, `skip_members`, To Object (`reference1`, `reference2`).
 
 **One step makes every copy.** A move that copies lands one step for each copy, because a body is known by the step that

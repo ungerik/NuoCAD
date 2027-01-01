@@ -335,9 +335,10 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. Pass `linkedDesigns: nodeLinkedDesignReader({root, projectDir, own})`
   (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path, and
   `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one. A handler in `files` for a
-  read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
-  export to a `path`, with an export record kept with the design; the export's read checks its params, and `read`
-  refuses a `path` for it, naming the `file` tool.
+  read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf`, `file.export_face_dxf`,
+  `file.export_step`, `file.package`, `inspect.failure_report` and `sketch.solver_report`) lets the `file` tool write
+  that export to a `path`, with an export record kept with the design for design exports; the export's read checks its
+  params, and `read` refuses a `path` for it, naming the `file` tool.
 - **Pictures:** `viewTools(endpoint)` gives `screenshot` and `view` (including `view.state`, `view.render`,
   `view.pick`, `selection.get` and `select.*`). The tools send their requests to a
   `ViewEndpoint` the host draws with: `render(request)` answers a PNG and the camera it was taken from, `state(session)`
