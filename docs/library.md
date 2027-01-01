@@ -115,8 +115,8 @@ session.close(); // frees its bodies
 ```
 
 It is the instance the runtime of the same process or worker runs on, so the file loads once, and a session apart, so nothing
-a host builds touches a design. Requests, answers, failures and who frees a body are in [kernel-api.md](kernel-api.md). The
-API can still change between versions, until the kernel plan's step KM7 (`nuocad/kernel` as the interface of NuoCAD itself).
+a host builds touches a design. Requests, answers, failures and who frees a body are in [kernel-api.md](kernel-api.md). NuoCAD
+itself asks its kernel by the same requests since 2027-01-01. While it is an alpha, the API can still change between versions.
 
 ## Read-only React viewer
 

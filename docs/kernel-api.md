@@ -257,9 +257,9 @@ Looked at and left:
 |---|---|
 | Merging the many small reads (`edgesAt`, `faceInside`, `faceNearest`, …) into one | A crossing costs almost nothing (gate KM0 measured it), so it would only make each caller's code longer |
 | `faceNormal` and `faceNearest` as one; `edgeCurve` and `edgePieces`; `revolve` and `revolveProfiles`; solids and sheets | Each pair answers in other forms or refuses other inputs. As one they would be a union every caller takes apart again |
-| Edges by their number instead of by midpoint | The steps of a saved design name edges by role and look them up by place; numbers of one body mean nothing in the next. Looked at again in step KM7 |
+| Edges by their number instead of by midpoint | The steps of a saved design name edges by role and look them up by place; numbers of one body mean nothing in the next. Looked at again in step KM7 (the app on the new API), and left |
 | All angles in one unit | See "Rules that hold for all of them" |
-| Failures as returned values | Step KM7, with `nuocad/kernel` as the interface. Until then the thrown failure carries the value |
+| Failures as returned values | Built in step KM7 (the app on the new API): `run` answers the failure, `take` throws it with the value |
 
 ## The generated files
 

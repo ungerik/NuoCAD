@@ -986,8 +986,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   surfaces and faces of triangles alone, which no test has.
   **KM3 (the switch) is built (2026-12-29, `docs/kernel-km3-switch.md`):** the app, the tests and the package run on the
   module. The first module was published on 2026-12-30.
-  **KM4 (removing replicad) is built (2026-12-31;** the plan, "KM4 as built"). Next are KM5 (the procedure for a new OCCT
-  release) and KM7 (the app's own code on the new API).
+  **KM4 (removing replicad) is built (2026-12-31;** the plan, "KM4 as built"). **KM5's procedure for a new OCCT release
+  (`scripts/occt-bump.sh`) and KM7 (the app's own code on the new API) are built (2027-01-01;** the plan, "KM7 in more detail").
   - **The joins of `demos/construction-planes` take 70 ms in the module and took 49 in replicad's adapter** (the comparison of a
     join's result with what went in, `docs/kernel-km3-switch.md`). Look at it with the next change to the kernel's sources.
   - **After step KM3 (the switch), a fixed order for the colours of an assembly's STEP file** (owner, 2026-12-29): OCCT takes
