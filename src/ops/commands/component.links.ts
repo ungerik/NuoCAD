@@ -40,6 +40,7 @@ const linkEntry = object({
   content: optional(string("a linked design: the SHA-256 of its history, without when it was saved: a file is changed when its content is")),
   parameters: optional(record(union([real(), string()], "a number or an expression of this design's parameters", "a value the link gives"), 1000, "a linked design: the values the link gives its parameters")),
   structure: optional(flag("a linked design: whether the link keeps its components")),
+  suppressed: optional(flag("true: the link is suppressed, so nothing of it is built now; an update or a relink changes it all the same")),
   read_at: optional(string("when the copy was last read in: the time of the import's insert or of its latest amend (an update, a relink), ISO 8601")),
   found: optional(nullable(flag("the host's: whether the file is there (null: not looked for)"))),
   changed: optional(nullable(flag("the host's: whether the file says something else than the copy: another SHA-256, for a design another content (null: not found)"))),
@@ -70,14 +71,17 @@ export const componentLinks = defineCommand({
     const links: Infer<typeof linkEntry>[] = [];
     for (const s of doc.folded.steps) {
       const design = s.command === INSERT_DESIGN;
-      if ((s.command !== "file.insert_step" && !design) || doc.folded.retracted.has(s.stepId) || doc.state.deletedSteps.has(s.stepId)) continue;
+      const asleep = doc.folded.suppressed?.has(s.stepId) === true;
+      if ((s.command !== "file.insert_step" && !design) || (doc.folded.retracted.has(s.stepId) && !asleep) || doc.state.deletedSteps.has(s.stepId)) continue;
       const link = s.params["link"] as LinkRecord | boolean | undefined;
       if (link === undefined || typeof link === "boolean") continue;
       const own = s.decided?.["component"];
-      const component = typeof own === "string" && doc.state.components.has(own) ? own : ROOT_COMPONENT;
+      // A suppressed link's component is not built, and keeps its id and its name.
+      const made = asleep ? doc.folded.steps.find((x) => x.stepId === own)?.params["name"] : undefined;
+      const component = typeof own === "string" && (doc.state.components.has(own) || asleep) ? own : ROOT_COMPONENT;
       links.push({
         component,
-        name: doc.state.components.get(component)?.name ?? doc.state.rootName,
+        name: doc.state.components.get(component)?.name ?? (asleep ? String(made ?? s.params["name"] ?? own) : doc.state.rootName),
         step: s.stepId,
         path: String(s.params["path"]),
         file: link.file,
@@ -85,6 +89,7 @@ export const componentLinks = defineCommand({
         ...(link.handle !== undefined ? { handle: link.handle } : {}),
         importer: { format: design ? "nuocad" : "step" },
         ...(design ? designSaid(s.params, doc.assets) : {}),
+        ...(asleep ? { suppressed: true } : {}),
         ...(s.changedAt !== undefined ? { read_at: s.changedAt } : {}),
         ...(doc.replayer.readsOldUnits(s.params) ? { older_units: true } : {}),
       });

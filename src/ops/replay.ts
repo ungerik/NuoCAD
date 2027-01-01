@@ -11417,8 +11417,8 @@ function piecesWarning(name: string, pieces: number): string {
   return `\`${name}\` is ${pieces} pieces that share no face, kept as one body (upstream makes each a body of its own)`;
 }
 
-/** The names the steps on the path give the bodies they make. */
-const namesGiven = (folded: Folded): Set<string> => new Set(folded.steps.filter((s) => namesBody(s.command) && !folded.retracted.has(s.stepId)).flatMap((s) => [...(typeof s.params["name"] === "string" && extrudeMayName(s.params) ? [s.params["name"]] : []), ...givenBodyNames(s.params)]));
+/** The names the steps in the design give the bodies they make, a suppressed one's too: it comes back with its name. */
+const namesGiven = (folded: Folded): Set<string> => new Set(folded.steps.filter((s) => namesBody(s.command) && (!folded.retracted.has(s.stepId) || folded.suppressed?.has(s.stepId))).flatMap((s) => [...(typeof s.params["name"] === "string" && extrudeMayName(s.params) ? [s.params["name"]] : []), ...givenBodyNames(s.params)]));
 
 /** `BodyN` with the smallest N no body on this pass has (a log written by hand names no body). */
 function freshName(ctx: Ctx, folded: Folded): string {

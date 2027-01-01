@@ -22,7 +22,7 @@ export interface Feature {
 
 /** Whether a step is a feature of its own: one the timeline names, or a builder's (an import, an extension's step); not
  *  one a builder generated, whose owner stands for it. */
-function isFeature(s: FoldedStep): boolean {
+export function isFeature(s: FoldedStep): boolean {
   return s.owner === undefined && (FEATURE_COMMANDS.has(s.command) || REGISTRY.get(s.command)?.build !== undefined);
 }
 
@@ -107,7 +107,7 @@ export function warningChanges(features: readonly Feature[], before: ReplayState
 }
 
 /** The ids of the steps a step builds on by name of step: every step id in its params, and its makers as it recorded them. */
-function usedBy(s: FoldedStep, ids: ReadonlySet<string>): Set<string> {
+export function usedBy(s: FoldedStep, ids: ReadonlySet<string>): Set<string> {
   const out = new Set<string>();
   const walk = (v: unknown, depth: number): void => {
     if (depth > 12) return;
@@ -133,7 +133,8 @@ export function aheadOfWhatTheyUse(features: readonly Feature[], folded: Folded,
   const out = new Map<string, { user: Feature; used: Set<string> }>();
   for (const s of folded.steps) {
     const user = featureOf.get(s.stepId);
-    if (!user || folded.retracted.has(s.stepId)) continue;
+    // A suppressed step uses what it used: it comes back to this order.
+    if (!user || (folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId))) continue;
     for (const id of usedBy(s, ids)) {
       if (!(was.get(id)! < was.get(s.stepId)! && now.get(id)! > now.get(s.stepId)!)) continue;
       const used = featureOf.get(id);

@@ -13,6 +13,7 @@ import { REGISTRY } from "./commands/index.js";
 import type { ObjectSchema } from "./schema.js";
 import { findParam, isParameterCommand, isText, reported, type Applied, type Evaluated, type ParamGroup, type ParamTable, type ParamUser } from "./parameters.js";
 import { roundReported, valueInUnit } from "./expr.js";
+import { sessionRetracted, type ReplayState } from "./replay.js";
 
 /** A registry command's params schema when an extension builds its steps: its values may hold expressions. */
 export const extensionSchema: SchemaOf = (command) => {
@@ -21,12 +22,12 @@ export const extensionSchema: SchemaOf = (command) => {
 };
 
 /** The steps on the path whose values read `name` (upstream's feature and dimension users), as the log stores them.
- *  `gone`: the steps replay left retracted though the log does not retract them itself (the edits of a deleted sketch or
+ *  A suppressed step reads them too. `gone`: the steps replay left retracted though the log does not retract them itself (the edits of a deleted sketch or
  *  of a cancelled Edit Sketch session, the steps of a deleted component), which read nothing in the design. */
 export function stepUsers(folded: Folded, name: string, sketchName: (id: string) => string, gone?: ReadonlySet<string>): ParamUser[] {
   const out: ParamUser[] = [];
   for (const s of folded.steps) {
-    if (folded.retracted.has(s.stepId) || gone?.has(s.stepId) || isParameterCommand(s.command)) continue;
+    if ((folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId)) || gone?.has(s.stepId) || isParameterCommand(s.command)) continue;
     const fields = fieldsReading(s.command, s.params, name, extensionSchema);
     if (!fields.length) continue;
     if (s.command === "sketch.dimension" || s.command === "sketch.toggle_driven") {
@@ -42,9 +43,12 @@ export function stepUsers(folded: Folded, name: string, sketchName: (id: string)
   return out;
 }
 
-/** The steps a replay left retracted (stepUsers' `gone`). */
-export function retractedSteps(state: { readonly steps: readonly { readonly stepId: string; readonly status: string }[] }): Set<string> {
-  return new Set(state.steps.filter((s) => s.status === "retracted").map((s) => s.stepId));
+/** The steps a replay left retracted (stepUsers' `gone`), without those only left out because they or their sketch are
+ *  suppressed: these read their parameters again when they come back. */
+export function retractedSteps(state: Pick<ReplayState, "steps" | "deletedSteps">, folded: Folded): Set<string> {
+  const off = new Set(state.steps.filter((s) => s.status === "retracted").map((s) => s.stepId)), asleep = folded.suppressed;
+  if (asleep) for (const s of folded.steps) if (!state.deletedSteps.has(s.stepId) && (asleep.has(s.stepId) || (typeof s.params["sketch"] === "string" && asleep.has(s.params["sketch"]) && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)))) off.delete(s.stepId);
+  return off;
 }
 
 /** A parameters.* refusal in upstream's words: the call changed nothing. `whole`: a reason not to cut (Outcome). */

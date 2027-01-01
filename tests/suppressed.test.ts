@@ -1,0 +1,232 @@
+// What a suppressed feature is to the rest of the design (timeline.suppress): it is still in it. Whatever goes through the
+// design to change, copy, list or protect something counts it, so that it comes back as it was, or is named where it can
+// not. Sizes are worked out by hand from the boxes.
+
+import { describe, expect, it } from "vitest";
+import { AssetStore } from "../src/ops/assets.js";
+import { DesignOps, loadableCommands, loadedParamsError, type OpResult } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
+import { fromBase64 } from "../src/util/base64.js";
+import { kernel, meta, must, refused, solver } from "./support.js";
+
+type P = Record<string, unknown>;
+type Reply = OpResult & Record<string, any>;
+const run = (ops: DesignOps, id: string, params: P): Reply => must(ops.execute(id, params, meta(ops, id))) as Reply;
+const no = (ops: DesignOps, id: string, params: P): string => {
+  const before = JSON.stringify(ops.entries()), e = refused(ops.execute(id, params, meta(ops, id)), "BadParams");
+  expect(JSON.stringify(ops.entries())).toBe(before);
+  return e.what + JSON.stringify(e.context);
+};
+const read = (ops: DesignOps, id: string, params: P = {}) => must(ops.read(id, params)) as any;
+const design = () => new DesignOps(kernel, solver);
+const box = (ops: DesignOps, name: string, corner: number[], size: (number | string)[]) => run(ops, "solid.box", { corner, length: size[0], width: size[1], height: size[2], name }).feature!;
+const hole = (ops: DesignOps, at: number[], diameter: number, body: string) => run(ops, "solid.hole", { position: at, direction: [0, 0, -1], diameter, targets: [body] }).feature!;
+const off = (ops: DesignOps, feature: string) => run(ops, "timeline.suppress", { feature, suppressed: true });
+const on = (ops: DesignOps, feature: string) => run(ops, "timeline.suppress", { feature, suppressed: false });
+const volume = (ops: DesignOps, name: string) => ops.getState().bodies.find((b) => b.name === name)?.measures.volume_mm3;
+const volumes = (ops: DesignOps) => ops.getState().bodies.map((b) => Math.round(b.measures.volume_mm3! * 1e3) / 1e3);
+const BORE = (diameter: number, depth: number) => (Math.PI * diameter ** 2 * depth) / 4;
+
+const logOf = (ops: DesignOps) => serializeLog(ops.entries(), "2027-01-01T00:00:00.000Z");
+const fileOf = (ops: DesignOps) => writeProject({ ...newProject(logOf(ops)), files: ops.assets.pick(ops.assetNames()) });
+function opened(bytes: Uint8Array): DesignOps {
+  const r = readDesignFile(bytes);
+  if (!r.ok) throw new Error(r.what);
+  const parsed = parseLog(r.project.log, loadableCommands(), loadedParamsError);
+  if (!parsed.ok) throw new Error(parsed.error.what);
+  const assets = new AssetStore();
+  expect(assets.load(Object.entries(assetsOf(r.project)))).toEqual([]);
+  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((x) => x.entry), { assets });
+}
+/** A design with a bar of the parameter `length` (40 mm) by 10 by 5 linked in, its length `value`. */
+function linked(ops: DesignOps, value: string): { link: string; component: string } {
+  const bar = design();
+  run(bar, "parameters.add", { name: "length", expression: "40 mm" });
+  box(bar, "Bar", [0, 0, 0], ["length", 10, 5]);
+  const path = must(ops.addAsset(fileOf(bar))).asset;
+  const r = run(ops, "component.insert_design", { path, name: "Beam", parameters: { length: value }, link: { file: "/x/bar.nuocad" } });
+  return { link: r.feature!, component: r.component as string };
+}
+
+describe("a suppressed feature and the parameters it reads", () => {
+  it("keeps reading a parameter that is renamed, and the parameter cannot be deleted", () => {
+    const ops = design();
+    run(ops, "parameters.add", { name: "span", expression: "40 mm" });
+    const a = box(ops, "A", [0, 0, 0], ["span", 10, 5]);
+    off(ops, a);
+    expect(no(ops, "parameters.delete", { name: "span" })).toContain("span");
+    expect(run(ops, "parameters.rename", { name: "span", new_name: "reach" })).toMatchObject({ references_updated: 1 });
+    // Another parameter of the old name is not what it reads.
+    run(ops, "parameters.add", { name: "span", expression: "5 mm" });
+    on(ops, a);
+    expect(volume(ops, "A")).toBeCloseTo(2000, 6);
+  });
+
+  it("does so in a suppressed sketch too", () => {
+    const ops = design();
+    run(ops, "parameters.add", { name: "span", expression: "40 mm" });
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
+    const line = run(ops, "sketch.line", { points: [[0, 0], [40, 0]] }).created!.curves[0]!;
+    run(ops, "sketch.dimension", { entities: [line], value: "span" });
+    run(ops, "sketch.finish", {});
+    off(ops, sketch);
+    expect(no(ops, "parameters.delete", { name: "span" })).toContain("span");
+    run(ops, "parameters.rename", { name: "span", new_name: "reach" });
+    expect(on(ops, sketch).failing).toEqual([]);
+    run(ops, "parameters.change", { name: "reach", expression: "44 mm" });
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  it("gives a suppressed link the values of now", () => {
+    const ops = design();
+    run(ops, "parameters.add", { name: "span", expression: "30 mm" });
+    const { link } = linked(ops, "span * 2");
+    expect(volumes(ops)).toEqual([3000]);
+    off(ops, link);
+    const r = run(ops, "parameters.change", { name: "span", expression: "35 mm" });
+    expect(r.regenerated).toEqual([link]);
+    expect(volumes(ops)).toEqual([]);
+    on(ops, link);
+    expect(volumes(ops)).toEqual([3500]);
+    must(ops.undo(meta(ops, "back")));
+    must(ops.undo(meta(ops, "back")));
+    on(ops, link);
+    expect(volumes(ops)).toEqual([3000]);
+  });
+});
+
+describe("a suppressed feature and its place in the design", () => {
+  it("keeps its body's name", () => {
+    const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    off(ops, a);
+    const other = run(ops, "solid.box", { corner: [50, 0, 0], length: 20, width: 10, height: 10 });
+    expect(other.created_bodies).not.toContain("A");
+    expect(ops.execute("solid.box", { corner: [90, 0, 0], length: 5, width: 5, height: 5, name: "A" }, meta(ops, "A again")).ok ? ops.getState().bodies.map((b) => b.name) : []).not.toContain("A");
+    expect(on(ops, a).failing).toEqual([]);
+    expect(volume(ops, "A")).toBeCloseTo(1000, 6);
+  });
+
+  it("is not moved before what it uses", () => {
+    const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]), h = hole(ops, [5, 5, 10], 4, "A");
+    off(ops, h);
+    expect(no(ops, "timeline.reorder_many", { features: [h], before: a })).toContain("Hole1");
+    run(ops, "timeline.reorder_many", { features: [h], before: a, allow_errors: true });
+  });
+
+  it("is named by Paste New, which leaves it out", () => {
+    const ops = design();
+    run(ops, "component.create", { name: "Part" });
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const h = hole(ops, [5, 5, 10], 4, "A");
+    off(ops, h);
+    run(ops, "component.activate", { component: "root" });
+    expect(run(ops, "component.paste_new", { component: "Part" }).notices).toContainEqual({ code: "left_out", what: expect.stringContaining("Hole1"), entities: [h] });
+  });
+});
+
+describe("a suppressed feature in a component that leaves the design", () => {
+  const part = () => {
+    const ops = design(), c = run(ops, "component.create", { name: "Part" }).component as string;
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const h = hole(ops, [5, 5, 10], 4, "A");
+    off(ops, h);
+    run(ops, "component.activate", { component: "root" });
+    return { ops, c, h };
+  };
+
+  it("refuses the extraction, naming it, until it is back", () => {
+    const { ops, h } = part();
+    expect(no(ops, "component.extract", { component: "Part", path: "part.nuocad" })).toMatch(/Hole1 is suppressed/);
+    on(ops, h);
+    run(ops, "component.extract", { component: "Part", path: "part.nuocad" });
+    expect(volumes(ops)).toEqual([Math.round((1000 - BORE(4, 10)) * 1e3) / 1e3]);
+  });
+
+  it("refuses it also where the suppressed feature outside uses the component", () => {
+    const ops = design();
+    run(ops, "component.create", { name: "Part" });
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    run(ops, "component.activate", { component: "root" });
+    const h = hole(ops, [5, 5, 10], 4, "A");
+    off(ops, h);
+    expect(no(ops, "component.extract", { component: "Part", path: "part.nuocad" })).toMatch(/Hole1/);
+  });
+});
+
+describe("file.package and component.break_link with something suppressed", () => {
+  const packed = (ops: DesignOps) => { const p = read(ops, "file.package"); return { ...p, design: opened(fromBase64(p.nuocad)!) }; };
+
+  it("keep a suppressed sketch with what was drawn in it", () => {
+    const ops = design();
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
+    run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] });
+    run(ops, "sketch.finish", {});
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    off(ops, sketch);
+    const again = packed(ops).design;
+    expect(volumes(again)).toEqual([1000]);
+    on(again, sketch);
+    expect(again.getState().open_sketch ?? null).toBeNull();
+    run(again, "solid.extrude", { sketch, distance: 10, name: "Plate" });
+    expect(volume(again, "Plate")).toBeCloseTo(12000, 6);
+
+    const host = design();
+    const r = run(host, "component.insert_design", { path: must(host.addAsset(fileOf(ops))).asset, name: "Base" });
+    expect(run(host, "component.break_link", { component: r.component }).break_link).toMatchObject({ history: true });
+    const copy = host.foldedSteps().find((s) => s.command === "sketch.create")!;
+    expect(copy.suppressed).toBe(true);
+    on(host, copy.stepId);
+    run(host, "solid.extrude", { sketch: copy.stepId, distance: 10, name: "Plate" });
+    expect(volume(host, "Plate")).toBeCloseTo(12000, 6);
+  });
+
+  it("bring a suppressed link's history in, suppressed", () => {
+    const ops = design();
+    const { link } = linked(ops, "50 mm");
+    box(ops, "A", [0, 0, 20], [10, 10, 10]);
+    off(ops, link);
+    const p = packed(ops);
+    expect(p).toMatchObject({ brought_in: [{ name: "Beam" }], not_included: [] });
+    expect(volumes(p.design)).toEqual([1000]);
+    const bar = p.design.foldedSteps().find((s: { command: string; suppressed?: true }) => s.command === "solid.box" && s.suppressed)!;
+    on(p.design, bar.stepId);
+    expect(volumes(p.design).sort()).toEqual([1000, 2500]);
+    // The design itself stays as it was.
+    expect(volumes(ops)).toEqual([1000]);
+  });
+
+  it("keep a link whose suppressed user could not go on, and say so", () => {
+    const ops = design();
+    const { component } = linked(ops, "50 mm");
+    const bar = ops.getState().bodies[0]!.name, h = hole(ops, [5, 5, 5], 4, bar);
+    off(ops, h);
+    const r = run(ops, "component.break_link", { component });
+    expect(r.break_link).toMatchObject({ history: false, notices: [expect.stringContaining("Hole1")] });
+    on(ops, h);
+    expect(volumes(ops)).toEqual([Math.round((2500 - BORE(4, 5)) * 1e3) / 1e3]);
+  });
+});
+
+describe("a suppressed link", () => {
+  it("is listed, and an update changes it while it stays suppressed", () => {
+    const ops = design();
+    const { link, component } = linked(ops, "50 mm");
+    off(ops, link);
+    expect(read(ops, "component.links").links).toEqual([expect.objectContaining({ step: link, component, name: "Beam", file: "/x/bar.nuocad", suppressed: true })]);
+    const taller = design();
+    run(taller, "parameters.add", { name: "length", expression: "40 mm" });
+    box(taller, "Bar", [0, 0, 0], ["length", 10, 8]);
+    const path = must(ops.addAsset(fileOf(taller))).asset;
+    const before = ops.revision;
+    run(ops, "component.apply_link_update", { updates: [{ step: link, path }] });
+    expect(volumes(ops)).toEqual([]);
+    expect(read(ops, "component.links").links[0]).toMatchObject({ path, suppressed: true });
+    must(ops.undo(meta(ops, "back")));
+    expect(ops.revision).toBeGreaterThan(before);
+    on(ops, link);
+    expect(volumes(ops)).toEqual([2500]);
+    must(ops.undo(meta(ops, "back")));
+    must(ops.redo(meta(ops, "again")));
+  });
+});

@@ -64,7 +64,7 @@ import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstrain
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, sessionRetracted, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { KernelFailure, MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
@@ -123,7 +123,7 @@ import { ancestors, commonAncestor, losesPlacements, losesPlacementsText, picked
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
-import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, moveOf, movesNothing, newlyBroken, suppressedSteps, warningChanges, type Feature } from "./timeline.js";
+import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, isFeature, moveOf, movesNothing, newlyBroken, suppressedSteps, usedBy, warningChanges, type Feature } from "./timeline.js";
 import { entityRefsIn, heldRefs, importNow, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
@@ -3698,9 +3698,9 @@ export class DesignOps implements CadOps {
       if (applied.renames.length) {
         if (this.draft) warnings.push("a preview renames no value that reads the old name: the steps reading it fail there");
         else {
-          const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
+          const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b]))), there = this.inDesign(stored);
           for (const s of stored.steps) {
-            if (stored.retracted.has(s.stepId) || isParameterCommand(s.command)) continue;
+            if (!there.has(s.stepId) || isParameterCommand(s.command)) continue;
             const partial = renameInStep(s.command, s.params, rename, extensionSchema);
             if (!partial) continue;
             // As renameMany holds the parameters' own expressions: past the limit the saved design would not open again.
@@ -3731,7 +3731,7 @@ export class DesignOps implements CadOps {
           if (moved.length) warnings.push(`extension step ${s.stepId} (${s.command}) reads ${moved.map((n) => `\`${n}\``).join(", ")}, which changed, but its extension is not installed: its steps keep the values they were built with`);
           continue;
         }
-        if (!def?.build || rawNow.retracted.has(s.stepId) || s.owner !== undefined) continue;
+        if (!def?.build || (rawNow.retracted.has(s.stepId) && !rawNow.suppressed?.has(s.stepId)) || s.owner !== undefined) continue;
         if (!exprFields(s.command, s.params, extensionSchema).length) continue;
         const was = evaluateStep(s.command, (stepsBefore.get(s.stepId) ?? s.params) as Record<string, unknown>, lookupBefore, extensionSchema);
         const is = evaluateStep(s.command, s.params, lookupAfter, extensionSchema);
@@ -3741,7 +3741,7 @@ export class DesignOps implements CadOps {
           continue;
         }
         if (!is.ok) return fail(parameterRefused(id, `extension step ${s.stepId} (${s.command}): ${is.pointer.slice(1)}: \`${is.text}\`: ${is.error}`));
-        const r = this.rebuildExtension(def, s.stepId, {}, next(`${id}: rebuild ${s.stepId}`), { params: (stepsBefore.get(s.stepId) ?? s.params) as Record<string, unknown>, lookup: lookupBefore });
+        const r = this.awake([s.stepId], next(`${id}: rebuild ${s.stepId}`), (m) => this.rebuildExtension(def, s.stepId, {}, m, { params: (stepsBefore.get(s.stepId) ?? s.params) as Record<string, unknown>, lookup: lookupBefore }));
         if (!r.ok) return fail({ ...r.error, what: `${id}: extension step ${s.stepId} (${s.command}) reads a changed parameter, and its rebuild was refused: ${r.error.what}` });
         last = r.value;
         regenerated.push(s.stepId);
@@ -3778,7 +3778,7 @@ export class DesignOps implements CadOps {
       return typeof p === "string" ? p : id;
     };
     return {
-      stepUsers: (name) => stepUsers(stored, name, sketchName, retractedSteps(state)),
+      stepUsers: (name) => stepUsers(stored, name, sketchName, retractedSteps(state, stored)),
       drivenDimension: (sketch, constraint) => {
         const id = state.sketches.has(sketch) ? sketch : this.sketchByKey(sketch);
         const sk = id ? state.sketches.get(id) : undefined;
@@ -4482,7 +4482,7 @@ export class DesignOps implements CadOps {
     const change = { parent: parentValue, transform: isIdentityMat(next) ? null : next };
     const prior = this.state;
     const raw = this.rawFolded ?? this.folded;
-    const live = raw.steps.filter((s) => !raw.retracted.has(s.stepId));
+    const there = this.inDesign(raw), live = raw.steps.filter((s) => there.has(s.stepId));
     // What reads geometry through the placement follows it (upstream component_reparent.rs): a face plane's, a canvas's
     // and a projection's `path`.
     const paths = new Map<string, Record<string, unknown>>();
@@ -5114,8 +5114,9 @@ export class DesignOps implements CadOps {
         const names = featureNamesOf(this.folded, this.state.deletedSteps);
         const listing = landing.map((s) => (outsideLists.has(s.stepId) ? { ...s, params: { ...s.params, [FEATURE_SELECTIONS[s.command]!.features]: outsideLists.get(s.stepId) } } : s));
         const retained: Notice[] = retainedOf(listing, fresh, root, this.folded, this.state, (sid) => this.stepLabel(names, sid), new Set([...frozenMakers, ...rebinding.rebound])).map((r) => ({ code: "retains_external", what: r.what, entities: [r.step, r.target] }));
+        const asleep: Notice[] = this.folded.steps.filter((s) => this.folded.suppressed?.has(s.stepId) && isFeature(s) && !this.state.deletedSteps.has(s.stepId) && inside.has(this.stepComponentOf(s.stepId))).map((s) => ({ code: "left_out", what: `${this.stepLabel(names, s.stepId)} is suppressed, so the copy does not have it`, entities: [s.stepId] }));
         const folds: Notice[] = fold.notices.map(({ cut, kind }) => ({ code: "folded", what: `${cut.name} copied as it was after ${sourceLabel(cut.by)}: ${kind === "features" ? "its earlier features were folded into the copy" : "its earlier history was folded into a snapshot"}`, entities: [snapshots.get(cut)!.step, cut.by] }));
-        return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }], frozen_bodies: [...frozenNames.values()], notices: [...(last.value.notices ?? []), ...retained, ...folds] });
+        return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }], frozen_bodies: [...frozenNames.values()], notices: [...(last.value.notices ?? []), ...retained, ...folds, ...asleep] });
       });
       letGo(landed.ok);
       return landed;
@@ -8393,6 +8394,13 @@ export class DesignOps implements CadOps {
     return { design: read, taken: this.namesTakenOutside(owner) };
   }
 
+  /** What a linked component is called, also while its link is suppressed. */
+  private linkName(link: FoldedStep): string {
+    const c = link.decided?.["component"];
+    const name = this.folded.steps.find((s) => s.stepId === c)?.params["name"];
+    return typeof c === "string" && this.state.components.has(c) ? this.componentNameOf(c) : typeof name === "string" ? name : String(link.params["name"] ?? link.stepId);
+  }
+
   /** The live step that links a design into component `c` (component.insert_design), or undefined. */
   private designLinkOf(c: string): FoldedStep | undefined {
     return this.folded.steps.find((s) => s.command === INSERT_DESIGN && s.decided?.["component"] === c && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
@@ -8568,6 +8576,10 @@ export class DesignOps implements CadOps {
     const live = this.folded.steps.filter((s) => this.isLive(s.stepId));
     const steps = live.filter((s) => s.stepId !== c && s.command !== "component.move_features" && s.command !== "component.delete" && !(SAYS_OF_COMPONENT.has(s.command) && s.params["component"] === c) && inside.has(s.command === "component.create" ? s.stepId : this.stepComponentOf(s.stepId)));
     const own = new Set(steps.map((s) => s.stepId));
+    const there = this.inDesign(), asleep = this.folded.steps.find((s) => there.has(s.stepId) && !this.isLive(s.stepId) && inside.has(this.stepComponentOf(s.stepId)));
+    if (asleep) return refuse(`a component without suppressed features: ${label(asleep.stepId)} is suppressed; bring it back (timeline.suppress with suppressed: false) or delete it first`);
+    const user = this.asleepUser(new Set([...own, c]));
+    if (user) return refuse(`a component no suppressed feature uses: ${user} does, outside ${name}; bring it back (timeline.suppress with suppressed: false) or delete it first`);
     const failing = steps.find((s) => this.state.steps.some((r) => r.stepId === s.stepId && r.status !== "ok"));
     if (failing) return refuse(`a component that builds: ${label(failing.stepId)} fails, fix it first`);
     const made = steps.find((s) => s.owner !== undefined && !own.has(s.owner));
@@ -8865,9 +8877,11 @@ export class DesignOps implements CadOps {
       assets.load([...this.assets.hold(this.assetNames())]);
       const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((r) => r.entry), { replayer: this.replayer.fork(), assets, now: this.now, random: this.random });
       const brought: { component: string; name: string }[] = [], apart: { component: string; name: string; reason: string }[] = [], notices: string[] = [];
-      for (const s of copy.folded.steps.filter((x) => x.command === INSERT_DESIGN && copy.isLive(x.stepId))) {
-        const component = String(s.decided?.["component"]), name = copy.componentNameOf(component);
-        const r = copy.breakDesignLink(copy.folded.steps.find((x) => x.stepId === s.stepId)!, { intent: `${name} brought in`, expected_revision: copy.log.revision, operationId: `~package-${s.stepId}`.slice(0, MAX_ID_CHARS) });
+      const held = copy.inDesign();
+      for (const s of copy.folded.steps.filter((x) => x.command === INSERT_DESIGN && held.has(x.stepId))) {
+        const component = String(s.decided?.["component"]), name = copy.linkName(s);
+        // A suppressed link's history comes in suppressed.
+        const r = copy.awake([s.stepId], { intent: `${name} brought in`, expected_revision: copy.log.revision, operationId: `~package-${s.stepId}`.slice(0, MAX_ID_CHARS) }, (m) => copy.breakDesignLink(copy.folded.steps.find((x) => x.stepId === s.stepId)!, m), (v) => copy.leftOfLink(Object.values((s.decided?.["generated"] ?? {}) as Record<string, string>), v));
         const said = r.ok ? r.value.break_link! : null;
         if (said?.history) brought.push({ component, name });
         else apart.push({ component, name, reason: said?.notices[0] ?? (r.ok ? "" : r.error.what) });
@@ -8889,21 +8903,28 @@ export class DesignOps implements CadOps {
     }
   }
 
+  /** What component.break_link left of a link, to suppress: the features that came in or, where its history did not, the
+   *  bodies it had (`generated`: the steps the link made). */
+  private leftOfLink(generated: readonly string[], r: OpResult): string[] {
+    const came = new Set(r.break_link?.history ? r.break_link.features : generated);
+    return this.folded.steps.filter((s) => came.has(s.stepId) && !this.folded.retracted.has(s.stepId) && (isFeature(s) || s.command === DESIGN_BODY)).map((s) => s.stepId);
+  }
+
   /** The design's log as its steps stand now: each once with its last values, no undone or retracted one, no record of
    *  where a linked file lies. */
   private asItStands(): { entries: Entry[]; files: AssetStore } {
     const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw), asleep = raw.suppressed ?? new Set<string>();
-    const entries: Entry[] = [];
+    const entries: Entry[] = [], there = this.inDesign(raw);
     const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
     for (const s of raw.steps) {
-      if (raw.retracted.has(s.stepId) && !asleep.has(s.stepId)) continue;
-      if (!asleep.has(s.stepId) && this.state.steps.find((r) => r.stepId === s.stepId)?.status === "retracted") continue;
+      if (!there.has(s.stepId)) continue;
       const now = answers.get(s.stepId)!, { link, ...rest } = now.params as Record<string, unknown>;
       const decided = now.decided ?? (this.state.decided.get(s.stepId) as Decided | undefined) ?? now.prior;
       entries.push({ kind: "op", stepId: s.stepId, command: s.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
     }
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
-    if (asleep.size) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: [...asleep], suppressed: true }, ...at("Suppressed steps") });
+    const off = [...asleep].filter((s) => there.has(s));
+    if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
     if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
     return { entries, files: this.assets };
   }
@@ -9018,7 +9039,50 @@ export class DesignOps implements CadOps {
     return ok(undefined);
   }
 
-  /** Whether the step is in the design: not taken out, by a retract, a delete or an answer to a conflict. */
+  /** The steps in the design: those that are built, and those left out of what is built because they, or the sketch they
+   *  edit, are suppressed. What goes through the design to change, copy or look for something uses this; `isLive` tells
+   *  only what is built. */
+  private inDesign(folded: Folded = this.folded): Set<string> {
+    const status = new Map(this.state.steps.map((s) => [s.stepId, s.status])), asleep = folded.suppressed;
+    const there = (s: FoldedStep): boolean => {
+      if (this.state.deletedSteps.has(s.stepId)) return false;
+      const home = s.owner === undefined ? this.stepComponentOf(s.stepId) : ROOT_COMPONENT;
+      if (asleep?.has(s.stepId)) return home === ROOT_COMPONENT || this.state.components.has(home) || asleep.has(home);
+      if (folded.retracted.has(s.stepId)) return false;
+      if (status.get(s.stepId) !== "retracted") return true;
+      const sketch = s.params["sketch"];
+      return typeof sketch === "string" && asleep?.has(sketch) === true && !sessionRetracted(folded, s);
+    };
+    return new Set(folded.steps.filter(there).map((s) => s.stepId));
+  }
+
+  /** The suppressed step that uses one of `steps` without being one of them, as its timeline names it, or null. */
+  private asleepUser(steps: ReadonlySet<string>): string | null {
+    const asleep = this.folded.suppressed;
+    if (!asleep?.size) return null;
+    const there = this.inDesign(), ids = new Set(this.folded.steps.map((s) => s.stepId));
+    const user = this.folded.steps.find((s) => there.has(s.stepId) && !this.isLive(s.stepId) && !steps.has(s.stepId) && [...usedBy(s, ids)].some((x) => steps.has(x)));
+    return user ? this.stepLabel(featureNamesOf(this.folded, this.state.deletedSteps), user.stepId) : null;
+  }
+
+  /** Runs `run` with the suppressed steps among `owners` (extension steps) built, and suppresses them again after it, as one
+   *  change; `after`: what is suppressed then, by default the same steps with what they generated. */
+  private awake(owners: readonly string[], meta: Meta, run: (meta: Meta) => Result<OpResult>, after?: (r: OpResult) => readonly string[]): Result<OpResult> {
+    const asleep = owners.filter((id) => this.folded.suppressed?.has(id));
+    if (!asleep.length) return run(meta);
+    return this.inUnit(meta, (next) => {
+      const say = (ids: readonly string[], suppressed: boolean) => this.appendOp(SUPPRESS_COMMAND, { steps: suppressedSteps(this.folded, ids), suppressed }, next(suppressed ? "Suppressed again" : "Built for the change"), this.mintStep(), undefined, ROOT_COMPONENT);
+      const on = say(asleep, false);
+      if (!on.ok) return on;
+      const r = run(next());
+      if (!r.ok) return r;
+      const off = say(after?.(r.value) ?? asleep, true);
+      return off.ok ? ok({ ...r.value, revision: off.value.revision, head: off.value.head, operationId: meta.operationId }) : off;
+    });
+  }
+
+  /** Whether the step is built with the design: not taken out, by a retract, a delete or an answer to a conflict, and not
+   *  suppressed. */
   private isLive(stepId: string): boolean {
     return !this.folded.retracted.has(stepId) && !this.state.deletedSteps.has(stepId) && this.state.steps.find((s) => s.stepId === stepId)?.status !== "retracted";
   }
@@ -9144,9 +9208,11 @@ export class DesignOps implements CadOps {
     const generated = this.generatedByLocal(link.stepId);
     const made = new Map<string, string>(); // what the link has of it already: its components and placements
     const ids = new Map<string, string>();
+    const user = this.asleepUser(new Set([link.stepId, ...generated.values()].map((s) => (typeof s === "string" ? s : s.stepId))));
+    if (user) return refuse(`${user} uses it and is suppressed, so it can not go on with the copied steps: bring it back (timeline.suppress with suppressed: false) first`);
+    const there = src.inDesign(folded);
     const steps = folded.steps.filter((s) => {
-      if (folded.retracted.has(s.stepId) && !asleep.has(s.stepId)) return false;
-      if (!asleep.has(s.stepId) && src.state.steps.find((r) => r.stepId === s.stepId)?.status === "retracted") return false;
+      if (!there.has(s.stepId)) return false;
       if (isParameterCommand(s.command) || isMetadataCommand(s.command) || isSectionStep(s.command) || (s.command === "component.rename" && s.params["component"] === ROOT_COMPONENT)) return false;
       const has = s.command === "component.create" ? generated.get(localOfComponent(s.stepId)) : s.command === "occurrence.copy" ? generated.get(localOfPlacement(s.stepId)) : undefined;
       if (has) made.set(s.stepId, has.stepId), ids.set(s.stepId, has.stepId);
@@ -9646,7 +9712,9 @@ export class DesignOps implements CadOps {
     const def = REGISTRY.get(id)!;
     const bad = validate(id, def.params, params);
     if (bad) return fail(bad);
-    return this.linkUpdate(id, params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[], meta, params["keep_units"] === true);
+    const updates = params["updates"] as { step: string; path: string; link?: LinkRecord | null; body_index?: number }[];
+    // A suppressed link is built for the update, so that it comes back as its file is now.
+    return this.awake(this.draft ? [] : updates.map((u) => u.step), meta, (m) => this.linkUpdate(id, updates, m, params["keep_units"] === true));
   }
 
   /** The update itself, for component.apply_link_update and for an amend of an import's file (`id` names the call).
@@ -13431,14 +13499,13 @@ export class DesignOps implements CadOps {
     return held;
   }
 
-  /** Names a new or renamed body may not take: every built body, and every step on the path that names one (an extrude, a
-   *  surface extrude or a thicken; built or not). */
+  /** Names a new or renamed body may not take: every built body, and every step in the design that names one (an extrude, a
+   *  surface extrude or a thicken; built or not, also a suppressed one, which takes its name again when it comes back). */
   private namesHeld(exceptStep?: string): Set<string> {
-    const held = new Set<string>();
-    const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const held = new Set<string>(), there = this.inDesign();
     for (const [name, b] of this.state.bodies) if (b.step !== exceptStep && (exceptStep === undefined || !b.maker.startsWith(`${exceptStep}${PLACE_MARK}`))) held.add(name);
     for (const s of this.folded.steps) {
-      if (!(namesBody(s.command) || SOLID_PATTERNS.has(s.command)) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
+      if (!(namesBody(s.command) || SOLID_PATTERNS.has(s.command)) || s.stepId === exceptStep || !there.has(s.stepId)) continue;
       for (const n of givenNames(s)) held.add(n);
       if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
     }

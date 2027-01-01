@@ -91,7 +91,7 @@ export const parametersUsers = defineCommand({
     const name = p.name.trim();
     if (!name) return fail(badParams("parameters.users", "/name", "a parameter's name", p.name));
     if (!hasParameter(doc.state.parameters, name)) return fail({ code: "BadParams", what: `parameters.users: no parameter \`${name}\``, recovery: "parameters.list names them", sideEffects: "none", context: { name } });
-    const steps = stepUsers(doc.folded, name, sketchName(doc), retractedSteps(doc.state));
+    const steps = stepUsers(doc.folded, name, sketchName(doc), retractedSteps(doc.state, doc.folded));
     const drives = [...new Map(steps.map((u) => [u.type === "parameter" ? "" : u.feature, u])).values()].filter((u) => u.type !== "parameter").map((u) => ({ id: (u as { feature: string }).feature, name: (u as { name: string }).name }));
     return ok({ name, users: [...parameterUsers(doc.state.parameters, name), ...steps] as unknown as Record<string, unknown>[], drives });
   },
