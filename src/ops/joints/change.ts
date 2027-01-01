@@ -12,7 +12,7 @@ import type { Meta, OpResult } from "../cadops.js";
 import { worldOf } from "../entities.js";
 import { badParams, disabled, fail, internal, ok, type ErrorBase, type Result } from "../errors.js";
 import { componentNameOf, placementLabel, samePath } from "../occurrences.js";
-import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, xOf, zOf, type Assembly, type JointNow, type JointScene } from "./model.js";
+import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, withMirrors, xOf, zOf, type Assembly, type JointNow, type JointScene } from "./model.js";
 import { inWorld, placeOf, sideOf, turnedOver, type PlaceGiven, type SideFound, type SideGiven } from "./sides.js";
 import { squared, turnBy, unitOf } from "./exact.js";
 import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind } from "./solve.js";
@@ -67,7 +67,16 @@ function motionOf(from: Mat34, to: Mat34) {
   return { moved_mm: Math.hypot(...sub(atOf(to), atOf(from))), turned_deg: Math.abs(deg) < 1e-9 ? 0 : deg, ...(Math.abs(deg) < 1e-9 ? {} : { axis: [...turn.axis] as [number, number, number] }) };
 }
 export const movedRows = (s: JointScene, moved: ReadonlyMap<string, Mat34>) =>
-  [...moved].map(([id, m]) => ({ occurrence: id, name: occurrenceLabel(s.doc, id), transform: [...clean(m)], ...motionOf(s.doc.state.occurrences.get(id)!.transform, m) }));
+  [...withMirrors(s, moved)].map(([id, m]) => ({ occurrence: id, name: occurrenceLabel(s.doc, id), transform: [...clean(m)], ...motionOf(s.doc.state.occurrences.get(id)!.transform, m) }));
+
+/** Why placements can't go where a command found they would: a joint that holds would open, as of a part that a mirror of one
+ *  of them is joined to. */
+function keepsJoints(s: JointScene, id: string, all: readonly JointNow[], moved: ReadonlyMap<string, Mat34>, what: string, recovery: string): ErrorBase | null {
+  const lost = opened(s, all, moved);
+  if (!lost.length) return null;
+  const along = [...withMirrors(s, moved).keys()].filter((o) => !moved.has(o)).map((o) => occurrenceLabel(s.doc, o));
+  return withContext(disabled(id, `${what} would open ${list(lost.map((l) => `${l.joint.name} (${l.why})`))}${along.length ? `: ${list(along)} ${along.length === 1 ? "is a mirror and goes" : "are mirrors and go"} along` : ""}`, recovery), { joints: lost.map((l) => l.joint.id) });
+}
 
 /** Lands the placements, and then `more`, as one change. */
 function land(h: AgentHost, id: string, meta: Meta, moved: ReadonlyMap<string, Mat34>, more?: (meta: Meta) => Result<OpResult>): Result<OpResult> {
@@ -331,7 +340,15 @@ function posed(s: JointScene, id: string, component: string, all: readonly Joint
   const at: Fixed[] = a.joints.flatMap((n, link) => (asked.get(n.joint.id) ?? []).flatMap((to, value) => (to === null ? [] : [{ link, value, to }])));
   const r = settled(a.m, at), moved = movedBy(s.doc, a, r.poses);
   for (const [o, m] of start ?? []) if (!moved.has(o) && !a.group.has(o)) moved.set(o, m);
-  const here = all.filter((n) => n.joint.component === component), open = states(s, here, moved).filter((x) => x.state === "open");
+  const here = all.filter((n) => n.joint.component === component), stand = withMirrors(s, moved), open = states(s, here, stand).filter((x) => x.state === "open");
+  // A value the solver had no say in: of a joint between parts that rigid joints hold together.
+  for (const n of r.ok && !open.length ? here : []) {
+    const want = asked.get(n.joint.id), st = want && statusOf(s, n, stand);
+    if (!want || !st) continue;
+    if (st.state === "broken") return fail(withContext(disabled(id, `${n.joint.name} is broken and has no value: ${st.why}`, "joint.create with `joint`, or joint.delete"), { joint: n.joint.id }));
+    const off = VALUES[n.kind].findIndex((v, i) => { const to = want[i]; return to !== null && to !== undefined && Math.abs(v.kind === "angle" ? Math.sin((st.values[i]! - to) / 2) * 2 : st.values[i]! - to) > (v.kind === "angle" ? 10 * HOLDS_RAD : 10 * HOLDS_MM); });
+    if (off >= 0) return fail(withContext(disabled(id, `${n.joint.name} can't have the ${VALUES[n.kind][off]!.name} asked for: it stays at ${shown(n.kind, st.values)[off]}${a.joints.includes(n) ? "" : ", as rigid joints hold its two parts together"}`, "no value for it; or component.unlock or joint.delete for the rigid joint"), { joint: n.joint.id, values: shown(n.kind, st.values) }));
+  }
   if (!r.ok || open.length) {
     const first = states(s, here, start).filter((x) => x.state === "open");
     return fail(withContext(disabled(id, `the joints of ${componentNameOf(s.doc.state, component)} can't all hold${at.length ? " with the values asked for" : ""} where ${hold.size || start?.size ? "what is given stays" : "the grounded parts are"}: ${open.length ? list(open.map((o) => `${o.name}: ${o.why}`)) : "the parts get stuck on the way to the values"}`, "other values, fewer parts held, wider limits, or one joint less (joint.list says which equations repeat others)"), { open: open.length ? open : first, held: a.heldBy.flatMap((w, k) => (a.m.held[k] && w.occurrence ? [{ occurrence: w.occurrence, name: occurrenceLabel(s.doc, w.occurrence), why: w.why }] : [])) }));
@@ -472,8 +489,8 @@ export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<
     also_moves: (s.places.get(component) ?? []).map((i) => i.path).filter((x) => component !== ROOT_COMPONENT && !samePath(x, head)).map((x) => [...x, o]),
   };
   if (p.exact && !reached) return fail(withContext(disabled(id, `${name} can't get there: ${[...(gap.mm ? [`${gap.mm} mm`] : []), ...(gap.deg ? [`${gap.deg}°`] : [])].join(" and ")} would be left${links.length ? `, held by ${list(links.map((l) => `${l.name}${l.limit ? ` (its ${l.limit.value} at its limit)` : ""}`))}` : ""}`, "another target; exact: false, which goes as far as the joints let it; or other joints or limits"), report));
-  const outer = opened(s, all.filter((n) => n.joint.component !== component), moved);
-  if (outer.length) return fail(withContext(disabled(id, `it would open ${list(outer.map((l) => `${l.joint.name} (${l.why})`))}, outside ${componentNameOf(state, component)}`, "joint.delete first, or a drag of the whole part that holds it"), { joints: outer.map((l) => l.joint.id) }));
+  const opens = keepsJoints(s, id, all, moved, "it", "joint.delete first, or a drag of the whole part that holds it");
+  if (opens) return fail(opens);
   const r = land(h, id, meta, moved);
   return r.ok ? ok({ ...r.value, ...report } as unknown as OpResult) : r;
 }
@@ -502,6 +519,8 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   if (!name) return wrong(id, "/name", "a name", p.name);
   if (there && !p.replace) return wrong(id, "/replace", `true, to keep this pose in place of "${name}", or another name`, p.replace);
   if (!parts.length) return fail(disabled(id, `${called} has no placements in it, so it has no pose`, "component.create or occurrence.copy, which place one"));
+  const hold = heldBy(s, id, p.hold);
+  if (!hold.ok) return hold;
   const start = new Map<string, Mat34>();
   for (const [k, g] of (p.placements ?? []).entries()) {
     const at = placeOf(s, id, g.occurrence, `/placements/${k}/occurrence`), o = "path" in at ? at.path.at(-1) : undefined;
@@ -509,24 +528,22 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
     if (o === undefined || s.doc.state.occurrences.get(o)!.parent !== component) return wrong(id, `/placements/${k}/occurrence`, `a placement in ${called}`, g.occurrence);
     if (start.has(o)) return wrong(id, `/placements/${k}/occurrence`, "each placement once", g.occurrence);
     if (!isPlacement(g.transform, 1e-6)) return wrong(id, `/placements/${k}/transform`, "a rigid placement: 12 numbers, a rotation and a translation, row by row", g.transform);
-    const why = heldWhy(s.doc, o, new Set()), to = clean(g.transform), was = s.doc.state.occurrences.get(o)!.transform;
-    if (why && to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
+    const why = heldWhy(s.doc, o, hold.value), to = clean(g.transform), was = s.doc.state.occurrences.get(o)!.transform;
+    if (why && to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
     start.set(o, to);
   }
   const asked = valuesAsked(h, id, p.values, "/values");
   if (!asked.ok) return asked;
-  const hold = heldBy(s, id, p.hold);
-  if (!hold.ok) return hold;
   const all = jointsNow(s), here = all.filter((n) => n.joint.component === component), broken = states(s, here).filter((x) => x.state === "broken");
   for (const j of asked.value.keys()) if (!here.some((n) => n.joint.id === j)) return wrong(id, "/values", `joints of ${called}: ${s.doc.folded.joints!.get(j)!.name} belongs to another component`, p.values);
   if (broken.length) return fail(withContext(disabled(id, `joints of ${called} are broken: ${list(broken.map((b) => `${b.name} (${b.why})`))}`, "joint.create with `joint`, or joint.delete"), { joints: broken }));
   const solved = here.length ? posed(s, id, component, all, new Set([...hold.value, ...start.keys()]), asked.value, start) : ok({ moved: start, kept: [] });
   if (!solved.ok) return solved;
-  const { moved } = solved.value, placements = Object.fromEntries(parts.map((o) => [o, [...clean(moved.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
+  const { moved } = solved.value, stand = withMirrors(s, moved), placements = Object.fromEntries(parts.map((o) => [o, [...clean(stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)]]));
   const at = new Map(Object.entries(placements)), joints = Object.fromEntries(here.map((n) => { const st = statusOf(s, n, at); return [n.joint.id, "values" in st ? shown(n.kind, st.values) : []]; }));
   // A pose that is not applied may yet be one that breaks something further out: said, since it would be refused later.
-  const outer = opened(s, all.filter((n) => n.joint.component !== component), moved);
-  if (outer.length) return fail(withContext(disabled(id, `the pose would open ${list(outer.map((l) => `${l.joint.name} (${l.why})`))}, outside ${called}`, "another pose, or joint.delete first"), { joints: outer.map((l) => l.joint.id) }));
+  const opens = keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
+  if (opens) return fail(opens);
   const r = land(h, id, meta, p.apply ? moved : new Map(), (m) => h.appendOp(id, { name, component, placements, joints }, m, h.mintStep(), ROOT_COMPONENT));
   return r.ok ? ok({ ...r.value, position: name, component, moved: movedRows(s, moved), applied: p.apply === true || moved.size === 0, values: here.map((n) => ({ joint: n.joint.id, name: n.joint.name, values: joints[n.joint.id]! })), placements: parts.length, replaced: there !== undefined } as unknown as OpResult) : r;
 }
@@ -543,16 +560,20 @@ export interface PositionNow {
 /** What a kept pose is worth in the design as it is now: whether its parts are there, its joints hold in it and have the values
  *  they had. */
 export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
-  const why: string[] = [], moved = new Map<string, Mat34>(), at = new Map<string, Mat34>(), parts = placedIn(s, v.component);
+  const why: string[] = [], mirrors: string[] = [], moved = new Map<string, Mat34>(), at = new Map<string, Mat34>(), parts = placedIn(s, v.component);
   for (const [o, m] of Object.entries(v.placements)) {
     const now = s.doc.state.occurrences.get(o);
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
     at.set(o, m);
     if (!m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) continue;
     const held = heldWhy(s.doc, o, new Set());
-    if (held) why.push(`${occurrenceLabel(s.doc, o)} is ${held === "grounded" ? "grounded elsewhere" : "a mirror now"}`);
-    moved.set(o, m);
+    if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
+    if (held === "mirrored") mirrors.push(o);
+    else moved.set(o, m);
   }
+  // A mirror goes where the one it mirrors does.
+  const stand = mirrors.length ? withMirrors(s, moved) : moved;
+  for (const o of mirrors) if (v.placements[o]!.some((x, i) => Math.abs(x - (stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) why.push(`${occurrenceLabel(s.doc, o)} is a mirror, and what it mirrors stands elsewhere`);
   for (const n of jointsNow(s, [...(s.doc.folded.joints?.values() ?? [])].filter((j) => j.component === v.component))) {
     const st = statusOf(s, n, at), had = v.joints[n.joint.id];
     if (st.state !== "holds") why.push(`${n.joint.name}: ${st.why}`);
@@ -564,7 +585,7 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
 export function positionBy(h: AgentHost, id: string, p: { readonly name: string; readonly component?: string }): { readonly position: StoredPosition } | { readonly error: ErrorBase } {
   const c = componentBy(h, id, p.component ?? ROOT_COMPONENT, "/component"), all = [...(h.now().folded.positions?.values() ?? [])];
   if ("error" in c) return c;
-  const hit = h.now().folded.positions?.get(positionKey(c.component, p.name));
+  const hit = h.now().folded.positions?.get(positionKey(c.component, p.name.trim()));
   return hit ? { position: hit } : { error: withContext(badParams(id, "/name", "a pose kept of that component", p.name), { candidates: all.map((x) => ({ name: x.name, component: x.component })) }) };
 }
 
@@ -573,10 +594,10 @@ export function applyPosition(h: AgentHost, p: { readonly name: string; readonly
   if ("error" in found) return fail(found.error);
   const s = sceneNow(h), now = positionNow(s, found.position);
   if (now.status === "stale") return fail(withContext(disabled(id, `the pose no longer fits the design: ${list(now.why)}`, `component.capture_position with replace: true and the joint values it had, which works it out anew (${JSON.stringify(found.position.joints)})`), { why: now.why, values: found.position.joints }));
-  const outer = opened(s, jointsNow(s).filter((n) => n.joint.component !== found.position.component), now.moved);
-  if (outer.length) return fail(withContext(disabled(id, `it would open ${list(outer.map((l) => `${l.joint.name} (${l.why})`))}`, "joint.delete first"), { joints: outer.map((l) => l.joint.id) }));
+  const opens = keepsJoints(s, id, jointsNow(s), now.moved, "it", "joint.delete first");
+  if (opens) return fail(opens);
   const r = land(h, id, meta, now.moved);
-  return r.ok ? ok({ ...r.value, position: p.name, component: found.position.component, moved: movedRows(s, now.moved), unknown: now.unknown } as unknown as OpResult) : r;
+  return r.ok ? ok({ ...r.value, position: found.position.name, component: found.position.component, moved: movedRows(s, now.moved), unknown: now.unknown } as unknown as OpResult) : r;
 }
 
 export function deletePosition(h: AgentHost, p: { readonly name: string; readonly component?: string }, meta: Meta): Result<OpResult> {

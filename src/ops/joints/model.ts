@@ -12,7 +12,7 @@ import { hyp, unitOf } from "./exact.js";
 import type { Vec3 } from "../../geom/types.js";
 import { ROOT_COMPONENT, type JointSide, type StoredJoint } from "../../log/document.js";
 import type { Scene, World } from "../entities.js";
-import { componentInstances, componentNameOf, mirrorSpecOf, occurrenceName, samePath, type Instance } from "../occurrences.js";
+import { componentInstances, componentNameOf, middlesOf, mirrorSpecOf, occurrenceName, resolveMirroredPlacements, samePath, type Instance } from "../occurrences.js";
 import { faceFrame } from "../sketchplane.js";
 import { lookAt, type Looked, type Target } from "../agent/looked.js";
 import { gapOf, holds, HOLDS_MM, HOLDS_RAD, limitedValues, between, VALUES, type Gap, type JointKind, type Limit, type Link, type Mechanism } from "./solve.js";
@@ -124,8 +124,21 @@ export function statusOf(s: JointScene, n: JointNow, moved?: ReadonlyMap<string,
 /** A joint's values as a call gives and reads them: degrees and mm. */
 export const shown = (kind: JointKind, values: readonly number[]): number[] => values.map((v, i) => { const x = VALUES[kind][i]!.kind === "angle" ? v / DEG : v; return Math.abs(x) < 1e-9 ? 0 : Number(x.toPrecision(12)); });
 
-/** The joints that hold now and would not with the placements `moved`, or whose placement would be gone. */
-export function opened(s: JointScene, all: readonly JointNow[], moved: ReadonlyMap<string, Mat34>): { readonly joint: StoredJoint; readonly why: string }[] {
+/** The placements `moved` with the mirrors that go along with them, where they would stand. */
+export function withMirrors(s: JointScene, moved: ReadonlyMap<string, Mat34>): ReadonlyMap<string, Mat34> {
+  const { state, folded } = s.doc, mirrors = new Map(moved.size ? folded.steps.flatMap((x) => { const m = state.occurrences.has(x.stepId) ? mirrorSpecOf(x.params) : null; return m ? [[x.stepId, m] as const] : []; }) : []);
+  if (!mirrors.size) return moved;
+  const then = new Map([...state.occurrences].map(([id, o]) => [id, { ...o, transform: moved.get(id) ?? o.transform }])), lost = resolveMirroredPlacements(then, mirrors, middlesOf(state.bodies, (b) => s.doc.replayer.measure(b).bbox)), out = new Map(moved);
+  for (const id of mirrors.keys()) {
+    const now = then.get(id)!.transform, was = state.occurrences.get(id)!.transform;
+    if (!lost.has(id) && now.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? 1e-7 : 1e-10))) out.set(id, now);
+  }
+  return out;
+}
+
+/** The joints that hold now and would not with the placements `moves` and the mirrors of them, or whose placement would be gone. */
+export function opened(s: JointScene, all: readonly JointNow[], moves: ReadonlyMap<string, Mat34>): { readonly joint: StoredJoint; readonly why: string }[] {
+  const moved = withMirrors(s, moves);
   return all.flatMap((n) => {
     const over = [...n.joint.a.path, ...n.joint.b.path].some((id) => moved.has(id));
     if (!over || statusOf(s, n).state !== "holds") return [];

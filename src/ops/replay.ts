@@ -106,7 +106,7 @@ import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSo
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placedBomType, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, middlesOf, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placedBomType, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
@@ -1438,16 +1438,7 @@ export class Replayer {
     }
     // Mirrored placements follow their source's place in the world as it stands at the end (step A1).
     if (ctx.mirrored.size) {
-      const failed = resolveMirroredPlacements(ctx.occurrences, ctx.mirrored, (component, axis) => {
-        let lo = Infinity, hi = -Infinity;
-        for (const b of ctx.bodies.values()) {
-          if (b.component !== component) continue;
-          const box = this.measure(b.body).bbox;
-          lo = Math.min(lo, box.min[axis]);
-          hi = Math.max(hi, box.max[axis]);
-        }
-        return lo <= hi ? (lo + hi) / 2 : null;
-      });
+      const failed = resolveMirroredPlacements(ctx.occurrences, ctx.mirrored, middlesOf(ctx.bodies, (b) => this.measure(b).bbox));
       for (const [id, why] of failed) {
         const s = folded.steps.find((x) => x.stepId === id);
         if (s) results.set(id, stepFailed(s, why).result);

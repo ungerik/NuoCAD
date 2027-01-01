@@ -371,6 +371,18 @@ export function nearestOwnAxis(sourceWorld: Mat34, normal: Vec3): 0 | 1 | 2 {
   return best;
 }
 
+/** What `resolveMirroredPlacements` asks for the middle of a part: of the box round the bodies of a component. */
+export const middlesOf = <B>(bodies: ReadonlyMap<string, { readonly component: string; readonly body: B }>, boxOf: (body: B) => { readonly min: Vec3; readonly max: Vec3 }) => (component: string, axis: 0 | 1 | 2): number | null => {
+  let lo = Infinity, hi = -Infinity;
+  for (const b of bodies.values()) {
+    if (b.component !== component) continue;
+    const box = boxOf(b.body);
+    lo = Math.min(lo, box.min[axis]);
+    hi = Math.max(hi, box.max[axis]);
+  }
+  return lo <= hi ? (lo + hi) / 2 : null;
+};
+
 /** Resolves every mirrored placement in creation order (one may mirror another): each gets its transform from its
  *  source's place in the world as it stands now. Returns the ones that could not be placed, with why (their source is
  *  gone, or it or their parent is placed nowhere); those keep the identity. `midOf` answers the middle of a component's

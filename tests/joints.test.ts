@@ -320,6 +320,64 @@ describe("component.capture_position", () => {
   });
 });
 
+describe("parts that a command would move without being asked", () => {
+  /** A grounded frame, an arm 30 mm up, and its mirror image across YZ, which goes where the arm goes. */
+  const mirrored = () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 10, [0], [20, 0, 30]);
+    run(ops, "component.mirror", { components: ["Arm:1"], plane: "YZ" });
+    return ops;
+  };
+
+  it("counts a mirror as moved with what it mirrors, and opens no joint by it", () => {
+    const ops = mirrored(), lock = run(ops, "joint.create", { kind: "rigid", a: { occurrence: "Frame:1" }, b: { occurrence: "Arm:2" }, name: "Lock", z: [0, 0, 1] }).joint, before = asIs(ops);
+    const e = no(ops, "occurrence.drag", { occurrence: "Arm:1", translate: [20, 0, 0], exact: true }, "Disabled");
+    expect(e.what).toMatch(/would open Lock.*Arm:2 is a mirror and goes along/);
+    expect(e.context.joints).toEqual([lock]);
+    for (const [command, params] of [["occurrence.move", { occurrence: "Arm:1", translate: [20, 0, 0] }], ["component.capture_position", { name: "P", placements: [{ occurrence: "Arm:1", transform: [1, 0, 0, 40, 0, 1, 0, 0, 0, 0, 1, 30] }] }]] as const) expect(no(ops, command, params, "Disabled").what).toMatch(/Lock/);
+    expect(asIs(ops)).toBe(before);
+    run(ops, "joint.delete", { joints: ["Lock"] });
+    expect(run(ops, "occurrence.drag", { occurrence: "Arm:1", translate: [20, 0, 0] }).moved.map((m: any) => m.name).sort()).toEqual(["Arm:1", "Arm:2"]);
+  });
+
+  it("keeps a pose with its mirrors in it, and goes back to it", () => {
+    const ops = mirrored(), there = at(ops, "Arm:2");
+    run(ops, "component.capture_position", { name: "Home" });
+    run(ops, "component.capture_position", { name: "Out", placements: [{ occurrence: "Arm:1", transform: [1, 0, 0, 40, 0, 1, 0, 0, 0, 0, 1, 30] }], apply: true });
+    const out = at(ops, "Arm:2");
+    expect(out).not.toEqual(there);
+    expect(read(ops, "component.positions").positions.map((x: any) => [x.name, x.status, x.stands])).toEqual([["Home", "valid", false], ["Out", "valid", true]]);
+    run(ops, "component.apply_position", { name: "Home" });
+    expectClose(at(ops, "Arm:2"), there, 1e-9);
+  });
+
+  it("refuses a joint value that a rigid joint beside it rules out", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Turn" });
+    run(ops, "joint.create", { kind: "rigid", a: { occurrence: "Frame:1" }, b: { occurrence: "Arm:1" }, name: "Lock", z: [0, 0, 1] });
+    const before = asIs(ops), ask = (to: number) => ({ values: [{ joint: "Turn", values: [to] }] });
+    for (const [command, params] of [["component.capture_position", { name: "P", ...ask(45) }], ["joint.solve", ask(45)]] as const) expect(no(ops, command, params, "Disabled").what).toMatch(/Turn can't have the .* asked for: it stays at 0, as rigid joints/);
+    expect(asIs(ops)).toBe(before);
+    expect(run(ops, "joint.solve", ask(0)).moved).toEqual([]);
+    run(ops, "joint.delete", { joints: ["Lock"] });
+    expect(run(ops, "joint.solve", ask(45)).moved).toHaveLength(1);
+  });
+
+  it("never moves a part that the call holds", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, []);
+    part(ops, "Arm", 30, []);
+    const to = [1, 0, 0, 10, 0, 1, 0, 0, 0, 0, 1, 0], placements = [{ occurrence: "Arm:1", transform: to }];
+    expect(no(ops, "component.capture_position", { name: "P", hold: ["Arm:1"], placements, apply: true }).what).toMatch(/in `hold`/);
+    expect(at(ops, "Arm:1")).toEqual([0, 0, 0]);
+    run(ops, "component.capture_position", { name: "P", hold: ["Frame:1"], placements, apply: true });
+    expect(at(ops, "Arm:1")).toEqual([10, 0, 0]);
+  });
+});
+
 describe("what a change does to the joints", () => {
   it("is part of what a trial and a deletion say", () => {
     const { ops } = crankDrive(), hole = (ops.entries() as any[]).map((e) => e.entry).find((e) => e.command === "solid.cylinder" && e.params.base[0] === 50).stepId, before = asIs(ops);
