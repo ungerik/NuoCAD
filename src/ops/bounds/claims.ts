@@ -148,28 +148,41 @@ export function rolled(net: FaceNet, r: number, limit: number, work: number): Ve
   return both(told(radius, limit, (box) => at(box).s), over(face, limit, work, go));
 }
 
-/** How far apart two flat or round surfaces of one kind are everywhere: that one lies out of the other, or null where they are
- *  not parallel. Their axes and angles are the same to the last digits, so the distance is that to some nm. */
-function parallel(net: FaceNet, from: FaceNet, face: SurfaceOver): number | null {
+/** How far apart two flat or round surfaces of one kind are all over the face, where they are parallel but for rounding: between
+ *  two bounds, which take in what their axes and sizes differ by. Null where they are not. */
+function parallel(net: FaceNet, from: FaceNet, face: SurfaceOver): Iv | null {
   const a = net.place, b = from.place, kind = net.kind;
   if (!a || !b || from.kind !== kind) return null;
-  const dot = (p: readonly number[], q: readonly number[]) => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]!, way = [0, 1, 2].map((k) => a.origin[k]! - b.origin[k]!), up = dot(way, b.axis), aside = Math.sqrt(Math.max(0, dot(way, way) - up * up)), turn = Math.hypot(a.axis[1]! * b.axis[2]! - a.axis[2]! * b.axis[1]!, a.axis[2]! * b.axis[0]! - a.axis[0]! * b.axis[2]!, a.axis[0]! * b.axis[1]! - a.axis[1]! * b.axis[0]!);
-  const near = 1e-9, straight = turn < 1e-12, facing = dot(a.axis, b.axis) > 0 ? 1 : -1;
-  const fits = kind === "plane" ? straight : kind === "sphere" ? dot(way, way) < near * near : kind === "cylinder" ? straight && aside < near : kind === "cone" ? straight && aside < near && Math.abs(a.sizes[1] * facing - b.sizes[1]) < 1e-12 : kind === "torus" ? straight && dot(way, way) < near * near && Math.abs(a.sizes[0] - b.sizes[0]) < near : false;
-  if (!fits) return null;
-  const off = face.cells.slice(0, 1).map((c) => outOf(from, face.at(...(boxJets(point(c)) as [Jet, Jet])).s)!.v)[0];
-  return off ? middle(off) : null;
+  const dot = (p: readonly number[], q: readonly number[]) => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]!, len = (p: readonly number[]) => Math.sqrt(dot(p, p));
+  const cross = (p: readonly number[], q: readonly number[]) => [p[1]! * q[2]! - p[2]! * q[1]!, p[2]! * q[0]! - p[0]! * q[2]!, p[0]! * q[1]! - p[1]! * q[0]!];
+  // The way between the two axes by the cross product: what is left of the whole way without the part along the axis would
+  // lose it where that part is long.
+  const way = [0, 1, 2].map((k) => a.origin[k]! - b.origin[k]!), aside = len(cross(way, b.axis)), turn = len(cross(a.axis, b.axis)), facing = dot(a.axis, b.axis) > 0 ? 1 : -1;
+  const near = 1e-9, straight = turn < 1e-12, lean = kind === "cone" ? Math.abs(a.sizes[1] * facing - b.sizes[1]) : 0, wide = kind === "torus" ? Math.abs(a.sizes[0] - b.sizes[0]) : 0;
+  const astray = kind === "plane" ? 0 : kind === "sphere" || kind === "torus" ? len(way) : aside;
+  if (!(astray < near && wide < near && lean < 1e-12 && (straight || kind === "sphere"))) return null;
+  // As far as the face reaches from where the two meet, which is what a turn of the axis is carried over.
+  const all = face.cells.map((c) => face.at(...(boxJets(c) as [Jet, Jet])).s), reach = Math.max(...all.map((s) => Math.hypot(...s.map((x, k) => Math.max(Math.abs(x.v[0] - b.origin[k]!), Math.abs(x.v[1] - b.origin[k]!))))));
+  const off = outOf(from, face.at(...(boxJets(point(face.cells[0]!)) as [Jet, Jet])).s)?.v, slack = astray + wide + (kind === "sphere" ? 0 : turn + lean) * 2 * reach;
+  return off && Number.isFinite(slack) ? [off[0] - slack, off[1] + slack] : null;
 }
 
-/** Whether every point of a face lies `distance` out of another one, along that one's outward normal. From a flat or round face
+/** What a distance between two bounds says of one that should be `distance`: null where it says neither. */
+function held([low, high]: Iv, distance: number, limit: number): Verdict | null {
+  const upper = Math.max(Math.abs(low - distance), Math.abs(high - distance)), lower = Math.max(0, low - distance, distance - high);
+  return upper <= limit || lower > limit ? { ...exact(upper, limit), outcome: upper <= limit ? "proven" : "disproven", lower, upper } : null;
+}
+
+/** Whether every point of a face lies `distance` out of the surface another one lies on, along that one's outward normal: where
+ *  that other face ends is no part of it. From a flat or round face
  *  that is the true distance. From a free one it is told place by place, by the parameters the two share: null where they
  *  share none. */
 export function offset(net: FaceNet, from: FaceNet, distance: number, limit: number, work: number): Verdict | null {
   const face = surfaceOver(net), base = surfaceOver(from);
   if (!face) return unknown(`the kernel has no exact patches of a surface of kind ${net.kind}`);
   if (!base) return unknown(`the kernel has no exact patches of a surface of kind ${from.kind}`);
-  const same = parallel(net, from, face);
-  if (same !== null) return exact(Math.abs(same - distance), limit);
+  const same = parallel(net, from, face), all = same && held(same, distance, limit);
+  if (all) return all;
   if (from.place) {
     // Two surfaces of one formula: a parallel plane, or the same axis with another radius.
     return over(face, limit, work, (box) => {

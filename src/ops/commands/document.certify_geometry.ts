@@ -16,8 +16,10 @@ import { isMeshBody } from "../../kernel/meshbody.js";
 import { piecePoint } from "../../kernel/spacePath.js";
 import type { FaceNet, Vec3 } from "../../kernel/types.js";
 import type { FoldedStep } from "../../log/document.js";
-import { offset, rolled, seam, unknown, type Verdict } from "../bounds/claims.js";
+import { offset, rolled, seam, unknown, type Verdict as Bounds } from "../bounds/claims.js";
 import { surfaceOver } from "../bounds/surface.js";
+import { evaluateStep, exprFields, takesTexts } from "../exprFields.js";
+import { parameterValues } from "../replay.js";
 import { exactBody, edgeRows, faceRows, featureOfStep, findEntity, measured, plain, worldOf, type EdgeRow, type FaceRow, type Named, type World } from "../entities.js";
 import { badParams, fail, ok, type ErrorBase } from "../errors.js";
 import { samePath } from "../occurrences.js";
@@ -51,12 +53,14 @@ const asked = union(
   [
     object({ kind: literal("blend", "a face is what a ball of this radius leaves that rolls along"), face: named("face", "the round face"), radius: number("mm, above 0") }),
     object({ kind: literal("seam", "two faces close onto each other along an edge, and run smoothly on"), edge: named("edge", "the edge, between two faces of one body, or an open edge of a sheet"), with: optional(named("edge", "the edge of another body it lies on")), tangent: optional(flag("false: only that they close; default true")) }),
-    object({ kind: literal("offset", "every point of a face lies this far from another face"), face: named("face", "the face that was offset"), from: named("face", "the face it lies off"), distance: number("mm along the outward normal of `from`; negative: into the material") }),
+    object({ kind: literal("offset", "every point of a face lies this far from another face"), face: named("face", "the face that was offset"), from: named("face", "the face it lies off"), distance: number("mm along the outward normal of `from`; negative: into the material"), past_edges: optional(flag("true: where `from` ends, the surface it lies on goes on, as round the outer side of a wall; default false: a place of the face found past the edges of `from` disproves it")) }),
   ],
-  "{kind: blend, face, radius}, {kind: seam, edge, with?, tangent?} or {kind: offset, face, from, distance}",
+  "{kind: blend, face, radius}, {kind: seam, edge, with?, tangent?} or {kind: offset, face, from, distance, past_edges?}",
   "a claim",
 );
 
+/** `facing`: of an offset a call asks for, how many places of the face were looked at, and how many lie past the other's edges. */
+type Verdict = Bounds & { readonly facing?: { readonly looked: number; readonly past_edges: number } };
 type Kind = (typeof KINDS)[number];
 interface On { readonly body: string; readonly index: number }
 /** One thing to be judged. `verdict` is asked for only when its turn comes. */
@@ -140,12 +144,31 @@ function seamAcross(s: Skin, edge: EdgeRow, a: number, t: Skin, other: EdgeRow, 
   return { gap: judge("gap"), angle: judge("angle") };
 }
 
-function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number): Claim["judge"] {
-  return (limit, work) => orSampled(offset(s.nets[face]!, t.nets[from]!, distance, limit, work), () => {
-    const rp = s.doc.replayer, places = rp.ask({ op: "sampleFaces", body: s.b.body, faces: [face], across: 12 })[0]!;
-    const all = places.flatMap((p) => { const q = rp.ask({ op: "faceNearest", body: t.b.body, face: from, at: p.at }); return q ? [{ off: Math.abs((dot(sub(p.at, q.at), q.normal) < 0 ? -1 : 1) * dist3(p.at, q.at) - distance), at: p.at as Vec3 }] : []; });
-    return all.length ? atSamples(worstOf(all), all.length, limit, "the two surfaces have no exact form in common parameters: the distance to the nearest place was measured at places") : unknown("the kernel could not measure the distance");
+/** `over`: whether the face has to lie over the other one itself too, and not past its edges, over the surface it goes on as. */
+function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number, over: boolean): Claim["judge"] {
+  const rp = s.doc.replayer;
+  /** Places of the face, each against the nearest one of the other face. Straight out of that one the way there is along its
+   *  normal; to a place past its edges it is not. */
+  const places = (limit: number) => rp.ask({ op: "sampleFaces", body: s.b.body, faces: [face], across: 12 })[0]!.flatMap((p) => {
+    const q = rp.ask({ op: "faceNearest", body: t.b.body, face: from, at: p.at });
+    if (!q) return [];
+    const way = sub(p.at, q.at), out = dot(way, q.normal);
+    return [{ off: Math.abs((out < 0 ? -1 : 1) * len3(way) - distance), at: p.at as Vec3, past: len3(cross(way, q.normal)) > limit }];
   });
+  return (limit, work) => {
+    let all: ReturnType<typeof places> | null = null;
+    const v = orSampled(offset(s.nets[face]!, t.nets[from]!, distance, limit, work), () => {
+      all = places(limit);
+      const here = all.filter((x) => !x.past);
+      return here.length ? atSamples(worstOf(here), here.length, limit, "the two surfaces have no exact form in common parameters: the distance to the nearest place was measured at places") : unknown(all.length ? "no place looked at lies over the other face, and the two surfaces have no exact form in common parameters" : "the kernel could not measure the distance");
+    });
+    if (!over) return v;
+    all ??= places(limit);
+    const past = all.filter((x) => x.past), facing = { looked: all.length, past_edges: past.length };
+    if (!past.length || v.outcome === "disproven") return { ...v, facing };
+    const worst = worstOf(past);
+    return { ...v, facing, outcome: "disproven", method: "samples", lower: Math.max(v.lower, worst.off), upper: null, at: worst.at, share: 0, open: [], why: `${past.length} of ${all.length} places looked at lie past the edges of \`from\`, not over it. To hold the face to the surface \`from\` lies on, also past its edges, give \`past_edges: true\`` };
+  };
 }
 
 /* ------------------------------------------------- what the features promise ------------------------------------------------- */
@@ -163,6 +186,8 @@ function ownRole(role: string, maker: string): string {
 const inside = (own: string, word: string): string | null => (own.startsWith(`${word}(`) && own.endsWith(")") ? own.slice(word.length + 1, -1) : null);
 /** Whether a face goes by a name, or by it with more in front. */
 const goesBy = (row: FaceRow, role: string): boolean => row.ref !== null && (row.ref.role === role || row.ref.role.endsWith(`:${role}`));
+
+const unread = (what: string, v: unknown): string => `its ${what} (${JSON.stringify(v) ?? "none"}) comes to no number here`;
 
 /** What the features that made the faces of a body promise of them. */
 function promised(s: Skin, skinOf: (name: string) => Skin, world: World, steps: ReadonlyMap<string, FoldedStep>, only: ReadonlySet<string> | null, missing: Missing[]): Claim[] {
@@ -191,8 +216,9 @@ function promised(s: Skin, skinOf: (name: string) => Skin, world: World, steps: 
       const rounded = roleParts(blend), radius = p["radius"];
       const mover = moved(maker);
       if (mover) skip(`${mover.command} moved it afterwards, so its radius is meant to be another one; its seams are checked`);
+      else if (p["type"] === "full_round") skip("a full round has no radius of its own to hold it to; its seams are checked");
       else if (typeof radius === "number") out.push({ kind: "blend_radius", feature: maker, faces: [on(row.index)], edge: null, nominal: radius, judge: radiusOf(s, row.index, radius) });
-      else skip("a full round has no radius of its own to hold it to; its seams are checked");
+      else skip(unread("radius", radius));
       let met = 0;
       for (const e of around) {
         const next = s.faces[facesOf(e).find((f) => f !== row.index)!]!, fellow = next.madeBy !== null && makerStep(next.madeBy) === maker ? inside(ownRole(next.ref!.role, maker), "blend") : null;
@@ -202,17 +228,20 @@ function promised(s: Skin, skinOf: (name: string) => Skin, world: World, steps: 
         close(maker, e, rounds || (fellow !== null && (rounded.length > 2 || roleParts(fellow).length > 2)));
       }
       if (!met && rounded.length <= 2) skip("none of the faces it rounds lies beside it under its name any more: that it runs smoothly into them is not checked");
-    } else if (step.command === "solid.shell" && inner !== null && typeof p["thickness"] === "number") {
+    } else if (step.command === "solid.shell" && inner !== null) {
+      if (typeof p["thickness"] !== "number") { skip(unread("thickness", p["thickness"])); continue; }
       const from = s.faces.filter((f) => goesBy(f, inner));
       if (from.length !== 1) { skip(from.length ? "several faces go by the name of its outer side" : "its outer side is gone or goes by another name"); continue; }
-      out.push({ kind: "offset", feature: maker, faces: [on(row.index), on(from[0]!.index)], edge: null, nominal: -(p["thickness"] as number), judge: offsetOf(s, row.index, s, from[0]!.index, -(p["thickness"] as number)) });
-    } else if (step.command === "surface.thicken" && own.startsWith("opposite:") && typeof p["thickness"] === "number") {
+      out.push({ kind: "offset", feature: maker, faces: [on(row.index), on(from[0]!.index)], edge: null, nominal: -(p["thickness"] as number), judge: offsetOf(s, row.index, s, from[0]!.index, -(p["thickness"] as number), false) });
+    } else if (step.command === "surface.thicken" && own.startsWith("opposite:")) {
+      if (typeof p["thickness"] !== "number") { skip(unread("thickness", p["thickness"])); continue; }
       const from = s.faces.filter((f) => goesBy(f, own.slice("opposite:".length)) && !f.ref!.role.includes("opposite:"));
       if (from.length !== 1) { skip("its other side is gone or goes by another name"); continue; }
       // Both sides look out of the material, so each lies the thickness behind the other.
       const t = -Math.abs(p["thickness"] as number);
-      out.push({ kind: "offset", feature: maker, faces: [on(row.index), on(from[0]!.index)], edge: null, nominal: t, judge: offsetOf(s, row.index, s, from[0]!.index, t) });
-    } else if (step.command === "surface.offset" && typeof p["distance"] === "number") {
+      out.push({ kind: "offset", feature: maker, faces: [on(row.index), on(from[0]!.index)], edge: null, nominal: t, judge: offsetOf(s, row.index, s, from[0]!.index, t, false) });
+    } else if (step.command === "surface.offset") {
+      if (typeof p["distance"] !== "number") { skip(unread("distance", p["distance"])); continue; }
       const mover = moved(maker);
       if (mover) { skip(`${mover.command} moved it afterwards: what that promises is checked`); continue; }
       const refs = (Array.isArray(p["faces"]) ? p["faces"] : []) as Named[], sources = new Set<string>();
@@ -220,7 +249,7 @@ function promised(s: Skin, skinOf: (name: string) => Skin, world: World, steps: 
       const from = [...world.bodies.values()].filter((b) => [...sources].some((n) => world.bodies.get(n)!.maker === b.maker) && samePath(b.path, s.b.path)).flatMap((b) => { const t = skinOf(b.name); return t.faces.filter((f) => goesBy(f, own)).map((f) => ({ t, face: f.index })); });
       if (from.length !== 1) { skip(from.length ? "several faces go by the name of the one it was offset from" : "the face it was offset from is gone, goes by another name or stands in another place"); continue; }
       const { t, face } = from[0]!, d = p["distance"] as number;
-      out.push({ kind: "offset", feature: maker, faces: [on(row.index), { body: t.name, index: face }], edge: null, nominal: d, judge: offsetOf(s, row.index, t, face, d) });
+      out.push({ kind: "offset", feature: maker, faces: [on(row.index), { body: t.name, index: face }], edge: null, nominal: d, judge: offsetOf(s, row.index, t, face, d, false) });
     } else if (FILLS.has(step.command)) {
       const smooth = smoothOf(step);
       if (smooth === null) skip("how smoothly it meets each edge was given edge by edge: that it closes is checked, a claim of its own can name the smooth ones");
@@ -284,7 +313,7 @@ export const documentCertifyGeometry = defineCommand({
     claims: array(
       object({
         feature: nullable(string(), "the step that promises it; null: a claim of the call"),
-        kind: oneOf(KINDS, "blend_radius: every line across the blend is an arc of that radius, and lies on a ball of it; seam_gap: the two faces close; seam_tangency: they run smoothly on; offset: every point lies that far from the other face"),
+        kind: oneOf(KINDS, "blend_radius: every line across the blend is an arc of that radius, and lies on a ball of it; seam_gap: the two faces close; seam_tangency: they run smoothly on; offset: every point lies that far from the surface the other face lies on, which goes on past that face's edges; for an offset the call asks for, `facing` says whether it lies over the face itself"),
         faces: array(faceOf, {}, "the faces it is about; of an offset the offset one first"),
         edge: optional(object({ body: string(), index: integer("its place in the body's order of edges"), edge: nullable(ref) }, "the seam")),
         nominal: number("what it should be: mm, or degrees for seam_tangency"),
@@ -292,6 +321,7 @@ export const documentCertifyGeometry = defineCommand({
         unit: oneOf(["mm", "deg"]),
         outcome: oneOf(OUTCOMES, "proven: no point is off by more than the tolerance; disproven: a place is, and is told; sampled: no place looked at is, and nothing is known between them; indeterminate: the work ran out before either was shown"),
         method: oneOf(["closed_form", "bounds", "samples"], "closed_form: by comparing the formulas of two surfaces; bounds: interval bounds of the exact surfaces over the whole seam or face; samples: at places"),
+        facing: optional(object({ looked: integer("places of the face looked at"), past_edges: integer("those not over the other face, but past its edges") }, "of an offset the call asks for: samples, so none past the edges is no proof that none is")),
         off_at_least: number("how far off it is at the worst place found"),
         off_at_most: nullable(number(), "no point is further off; null: nothing bounds it"),
         at: nullable(point3(), "the worst place found; null: none was looked at, or it is off alike everywhere"),
@@ -328,7 +358,15 @@ export const documentCertifyGeometry = defineCommand({
   },
   read: (p, doc) => measured(ID, () => {
     const world = worldOf(doc), missing: Missing[] = [], skins = new Map<string, Skin>(), skinOf = (name: string) => skins.get(name) ?? skins.set(name, new Skin(doc, world, name)).get(name)!;
-    const steps = new Map(doc.folded.steps.map((s) => [s.stepId, s])), feature = featureOfStep(doc);
+    let values: ReturnType<typeof parameterValues> | null = null;
+    /** A step with the sizes typed as text or by parameters as the numbers they come to now. */
+    const inNumbers = (s: FoldedStep): FoldedStep => {
+      if (!takesTexts(s.command) || !exprFields(s.command, s.params).length) return s;
+      values ??= parameterValues(doc.state);
+      const { values: known, errors } = values, r = evaluateStep(s.command, s.params, (n) => known.get(n) ?? { error: errors.get(n) ?? `unknown parameter \`${n}\`` });
+      return r.ok ? { ...s, params: r.params } : s;
+    };
+    const steps = new Map(doc.folded.steps.map((s) => [s.stepId, inNumbers(s)])), feature = featureOfStep(doc);
     for (const [k, f] of (p.features ?? []).entries()) if (!steps.has(f)) return fail(badParams(ID, `/features/${k}`, "the step id of a feature (timeline.list gives them)", f));
     const claims: Claim[] = [];
     if (p.claims) {
@@ -371,6 +409,7 @@ export const documentCertifyGeometry = defineCommand({
         unit: c.kind === "seam_tangency" ? ("deg" as const) : ("mm" as const),
         outcome: v.outcome,
         method: v.method,
+        ...(v.facing ? { facing: v.facing } : {}),
         off_at_least: v.lower,
         off_at_most: v.upper,
         at: v.at && plain(v.at),
@@ -396,7 +435,7 @@ export const documentCertifyGeometry = defineCommand({
   }),
 });
 
-type Asked = { readonly kind: "blend"; readonly face: Named; readonly radius: number } | { readonly kind: "seam"; readonly edge: Named; readonly with?: Named | undefined; readonly tangent?: boolean | undefined } | { readonly kind: "offset"; readonly face: Named; readonly from: Named; readonly distance: number };
+type Asked = { readonly kind: "blend"; readonly face: Named; readonly radius: number } | { readonly kind: "seam"; readonly edge: Named; readonly with?: Named | undefined; readonly tangent?: boolean | undefined } | { readonly kind: "offset"; readonly face: Named; readonly from: Named; readonly distance: number; readonly past_edges?: boolean | undefined };
 
 /** A claim of the call. */
 function claimed(doc: ReadContext, world: World, skinOf: (name: string) => Skin, c: Asked, pointer: string): { readonly claims: readonly Claim[] } | { readonly error: ErrorBase } {
@@ -414,7 +453,7 @@ function claimed(doc: ReadContext, world: World, skinOf: (name: string) => Skin,
   if (c.kind === "offset") {
     const f = find("face", c.face, "face"), g = "error" in f ? f : find("face", c.from, "from");
     if ("error" in f) return f;
-    return "error" in g ? g : { claims: [{ ...base, kind: "offset", faces: [f, g], nominal: c.distance, judge: offsetOf(skinOf(f.body), f.index, skinOf(g.body), g.index, c.distance) }] };
+    return "error" in g ? g : { claims: [{ ...base, kind: "offset", faces: [f, g], nominal: c.distance, judge: offsetOf(skinOf(f.body), f.index, skinOf(g.body), g.index, c.distance, c.past_edges !== true) }] };
   }
   const e = find("edge", c.edge, "edge");
   if ("error" in e) return e;

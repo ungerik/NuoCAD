@@ -145,6 +145,48 @@ describe("document.certify_geometry", () => {
     expect(r.claims.filter((c: any) => c.feature === fill).map((c: any) => [c.kind, c.outcome])).toEqual([["seam_gap", "proven"]]);
   });
 
+  it("disproves an offset between faces that do not lie over each other, unless the surface past their edges is meant", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "A" });
+    run(ops, "solid.box", { corner: [100, 0, 1], length: 10, width: 10, height: 10, name: "B" });
+    run(ops, "solid.box", { corner: [0, 0, 11], length: 10, width: 10, height: 2, name: "C" });
+    const top = (body: string, z: number) => faces(ops, body).find((f) => f.plane_normal?.[2] === z).face, up = (body: string) => top(body, 1);
+    const claim = (face: unknown, more = {}) => certify(ops, { claims: [{ kind: "offset", face, from: up("A"), distance: 1, ...more }] });
+    const r = claim(up("B"));
+    expect(r).toMatchObject({ all_proven: false, claims: [{ outcome: "disproven", method: "samples", facing: { looked: expect.any(Number) } }] });
+    expect(r.claims[0].facing.past_edges).toBe(r.claims[0].facing.looked);
+    expect(r.claims[0].off_at_least).toBeGreaterThan(80);
+    expect(r.claims[0].why).toContain("past_edges");
+    expect(claim(up("B"), { past_edges: true })).toMatchObject({ all_proven: true, claims: [{ outcome: "proven", method: "closed_form" }] });
+    // Right above it, looking the other way.
+    expect(claim(top("C", -1))).toMatchObject({ all_proven: true, claims: [{ outcome: "proven", facing: { past_edges: 0 } }] });
+  });
+
+  it("does not lose the way between two axes where they are far along each other", () => {
+    const ops = fresh();
+    run(ops, "solid.cylinder", { diameter: 20, height: 500020, base: [0, 0, 0], name: "Base" });
+    run(ops, "solid.cylinder", { diameter: 22, height: 10, base: [0.001, 0, 500000], name: "Test" });
+    const side = (body: string) => faces(ops, body).find((f) => f.surface_type === "cylinder").face;
+    const claim = (tolerance_mm: number) => certify(ops, { tolerance_mm, claims: [{ kind: "offset", face: side("Test"), from: side("Base"), distance: 1, past_edges: true }] }).claims[0];
+    expect(claim(0.00095).outcome).toBe("disproven");
+    expect(claim(0.00095).off_at_least).toBeGreaterThan(0.00095);
+    expect(claim(0.0011)).toMatchObject({ outcome: "proven" });
+    expect(claim(0.0011).off_at_most).toBeGreaterThanOrEqual(0.001);
+  });
+
+  it("holds blends and walls to sizes given as text and by parameters, and says so where a size is no number", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "wall", expression: "2 mm" });
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, name: "Block" });
+    const up = edges(ops, "Block").filter((e) => Math.abs(e.mid[2] - 10) < 1e-6);
+    const round = run(ops, "solid.fillet", { edges: up.map((e) => e.edge), radius: "wall * 2 + 1" }).feature!;
+    const hollow = run(ops, "solid.shell", { body: "Block", faces: [faces(ops, "Block").find((f) => f.plane_normal?.[2] === 1).face], thickness: "wall" }).feature!;
+    const r = certify(ops);
+    expect(r).toMatchObject({ all_proven: true, not_covered: [] });
+    expect(r.claims.filter((c: any) => c.kind === "blend_radius" && c.feature === round).map((c: any) => c.nominal)).toEqual([5, 5, 5, 5]);
+    expect(r.claims.filter((c: any) => c.kind === "offset" && c.feature === hollow).every((c: any) => c.nominal === -2)).toBe(true);
+  });
+
   it("refuses what it can't mean", () => {
     const { ops } = block(), [f] = faces(ops, "Block"), e = edges(ops, "Block")[0].edge;
     for (const p of [{ tolerance_mm: 0 }, { tolerance_deg: -1 }, { work: 0 }, { claims: [] }, { claims: [{ kind: "blend", face: f.face, radius: 0 }] }, { claims: [{ kind: "offset", face: f.face, distance: 1 }] }, { claims: [{ kind: "nothing" }] }, { show: "some" }, { claims: [{ kind: "seam", edge: e, with: e }] }]) no(ops, p);
