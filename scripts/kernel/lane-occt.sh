@@ -18,7 +18,7 @@
 #
 # The first run compiles OCCT for each variant (assert uses the release's), minutes on many cores. It is kept in the Docker
 # volume that scripts/kernel/container.sh names. What is built lies in kernel/build and is never uploaded anywhere.
-# Exit 0 ok · 1 a check failed · 2 usage · 3 environment.
+# Exit 0 ok · 2 usage · 3 the module that ships is not there, for a checked build · any other: a check or a build failed.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
     --part) case "${2:-}" in checks|disturbed|inputs) ;; *) usage "--part takes a part: checks, disturbed or inputs" ;; esac; PARTS="$PARTS $2"; shift 2 ;;
     --shard) [[ "${2:-}" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] || usage "--shard takes <i>/<n>, i from 1 to n"; SHARD=$2; shift 2 ;;
     --list-parts) LIST=yes; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' scripts/kernel/lane-occt.sh | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) usage "unknown argument: $1" ;;
   esac
 done

@@ -439,6 +439,8 @@ expect "kernel/lane-occt.sh: a build there is not exits 2" 2 "--checked takes a 
 expect "kernel/lane-occt.sh: --shard without --part checks exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --checked asan --shard 1/4
 expect "kernel/lane-occt.sh: --shard with another part exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --part checks --part inputs --shard 1/4
 expect "kernel/lane-occt.sh: --shard 5/4 exits 2" 2 "--shard takes <i>/<n>" -- "$S/kernel/lane-occt.sh" --part checks --shard 5/4
+expect "kernel/lane-occt.sh: an unknown argument exits 2" 2 "unknown argument: --all" -- "$S/kernel/lane-occt.sh" --all
+expect "kernel/lane-occt.sh: --help in another folder" 0 "usage" -- sh -c "cd '$S/kernel' && ./lane-occt.sh --help"
 for part in "" " " "checks inputs" input; do
   expect "kernel/lane-occt.sh: --part \"$part\" exits 2" 2 "--part takes a part" -- "$S/kernel/lane-occt.sh" --part "$part"
 done

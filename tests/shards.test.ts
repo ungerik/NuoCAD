@@ -106,7 +106,10 @@ describe("the suite's shards", () => {
   });
   it.each(["release", "assert", "asan", "ubsan"])("run every part of the kernel's lane once in CI, on the build %s", (variant) => {
     const lane = (args: readonly string[]) => spawnSync(path.join(ROOT, "scripts/kernel/lane-occt.sh"), [...args, "--list-parts"], { encoding: "utf8" }).stdout.trim().split(" ");
-    const jobs = [...readFileSync(path.join(ROOT, ".github/workflows/kernel-occt.yml"), "utf8").matchAll(/ lane: "(.*)" \}/g)].map((m) => m[1]!.split(" "));
+    const lanes = [...readFileSync(path.join(ROOT, ".github/workflows/kernel-occt.yml"), "utf8").matchAll(/^ +- \{ name: .* lane: "(.*)" \}$/gm)].map((m) => m[1]!);
+    // Nothing else, as `--list-parts` and `--help` end the lane before it checks anything.
+    for (const args of lanes) expect(args).toMatch(/^(--checked \w+)?( ?--part \w+)*( --shard \d+\/\d+)?$/);
+    const jobs = lanes.map((args) => args.split(" "));
     const own = jobs.filter((args) => (args.includes("--checked") ? args[args.indexOf("--checked") + 1] : "release") === variant);
     // The shards of each part, which must be those of one split: 1/4 to 4/4, and 1/1 for a part that runs whole.
     const started: Record<string, string[]> = {};
