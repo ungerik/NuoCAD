@@ -141,6 +141,8 @@ export interface Folded {
   readonly suppressed?: ReadonlySet<string>;
   /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
   readonly units?: DesignUnit;
+  /** The named groups of the timeline (GROUP_COMMAND), by id, each with the steps in it. Absent: none. */
+  readonly groups?: ReadonlyMap<string, TimelineGroup>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -149,6 +151,12 @@ export interface Folded {
   /** The entries it was folded from, so that a replay can look at the design as it was before one of them: a prefix of
    *  them is that design's own path (foldPath). */
   readonly path?: readonly LogEntry[];
+}
+
+/** A named group of the timeline: it says how the history is read, and never what is built. */
+export interface TimelineGroup {
+  readonly name: string;
+  readonly steps: ReadonlySet<string>;
 }
 
 /** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
@@ -161,8 +169,11 @@ export const UNITS_COMMAND = "document.units";
 /** The units a design may be shown in (upstream DESIGN_UNITS). What is stored, and every number of a call, stays mm. */
 export const DESIGN_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
 export type DesignUnit = (typeof DESIGN_UNITS)[number];
+/** Params: `{steps, group, name?}`: the steps go into the group `group` (an id; null: into none), leaving the one they were
+ *  in, and `name` names it. A group nothing is left in is gone. The order of the steps stays. */
+export const GROUP_COMMAND = "timeline.move_to_group";
 /** Whether `command` is one the fold applies itself. */
-export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND;
+export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND || command === GROUP_COMMAND;
 
 /** `steps` with those of `moved` put, in their order, just before the step `before` (null, or a step not there: last). */
 export function reordered<T extends { readonly stepId: string }>(steps: readonly T[], moved: ReadonlySet<string>, before: string | null): T[] {
@@ -326,8 +337,12 @@ export class DocumentLog {
     if (this._head < 0) return -1;
     const unit = this.entries[this._head]!.entry.unit;
     let p = this.entries[this._head]!.parent;
-    while (unit !== undefined && p >= 0 && this.entries[p]!.entry.unit === unit) p = this.entries[p]!.parent;
-    return p;
+    let first = this._head;
+    while (unit !== undefined && p >= 0 && this.entries[p]!.entry.unit === unit) (first = p), (p = this.entries[p]!.parent);
+    // A change that set the design aside before it built another (file.revert_saved) began by moving the head: one undo
+    // goes back to where it was.
+    const before = unit === undefined ? undefined : this.entries[first - 1];
+    return before?.entry.kind === "head" && before.entry.unit === unit ? before.parent : p;
   }
 
   /** Where the log stands now. */
@@ -365,6 +380,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const retracted = new Set<string>();
   const suppressed = new Set<string>();
   let units: DesignUnit = "mm";
+  const groups = new Map<string, { name: string; steps: Set<string> }>();
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -393,6 +409,18 @@ export function foldPath(path: readonly LogEntry[]): Folded {
             for (const id of named) {
               if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
               else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
+            }
+          } else if (e.command === GROUP_COMMAND) {
+            const { group: to, name } = e.params;
+            for (const [id, g] of groups) {
+              for (const s of named) g.steps.delete(s);
+              if (!g.steps.size && id !== to) groups.delete(id);
+            }
+            if (typeof to === "string") {
+              const g = groups.get(to) ?? { name: to, steps: new Set<string>() };
+              if (typeof name === "string") g.name = name;
+              for (const s of named) g.steps.add(s);
+              if (g.steps.size) groups.set(to, g);
             }
           } else {
             place();
@@ -479,7 +507,12 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   // What a step made stays when that step alone is taken out of the design: then nothing manages it any more, as the
   // component of a link whose history came in (component.break_link).
   if (retracted.size) steps = steps.map((s) => (s.owner === undefined || !retracted.has(s.owner) || suppressed.has(s.owner) || retracted.has(s.stepId) ? s : free(s)));
-  return { steps, retracted, resolutions, path, ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  // A step taken out of the design is in no group any more; a suppressed one still is.
+  for (const [id, g] of groups) {
+    for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
+    if (!g.steps.size) groups.delete(id);
+  }
+  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** `s` as a step nothing else made. */

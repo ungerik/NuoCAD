@@ -224,10 +224,10 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
       // In auto mode the list names the tab's tools and view resources too (ui, user, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
-      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, linkedDesigns, designTarget, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...userTools(null), ...localLongCallTools()] : [])],
+      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, ownDesign: ownFile, linkedDesigns, designTarget, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...userTools(null), ...localLongCallTools()] : [])],
       // The live 3D view's HTML (V11) beside the design's resources, when show_design is served.
       resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? [...viewResources(viewEndpoint), ...userResources(null)] : [])],
-      instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : []), ...(auto ? [USER_INSTRUCTIONS] : [])].join("\n"),
+      instructions: [defaultInstructions({ ...(commands ? { commands } : {}) }), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : []), ...(auto ? [USER_INSTRUCTIONS] : [])].join("\n"),
     };
   };
   if (auto) {

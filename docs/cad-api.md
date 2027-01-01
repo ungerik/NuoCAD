@@ -73,8 +73,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results` and `timeline.compare_saved`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the

@@ -5,6 +5,7 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
+import type { DesignCopy } from "./agent/host.js";
 import type { KernelRecord } from "./failures.js";
 import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
@@ -49,6 +50,9 @@ export interface ReadContext {
   readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };
   /** The design as it would be without `steps`, built in a copy. */
   readonly without: (steps: ReadonlySet<string>) => ReplayState;
+  /** `run` with a copy of the design, which it may change and read as it likes: nothing of it reaches the design, its log,
+   *  its files or what is kept of its builds (edit.try, timeline.roll_to). */
+  readonly aside: <T>(run: (copy: DesignCopy) => T) => T;
   /** The design built again from nothing, no kept result used, with what each body measures and how long it took (ms). */
   readonly rebuilt: () => { readonly ms: number; readonly state: ReplayState; readonly bodies: ReadonlyMap<string, Measures> };
   /** The open design's identity: new whenever a design is opened or started. */
@@ -66,6 +70,8 @@ export interface ReadContext {
   readonly logAt: (source: DesignSource, pointer: string, label: string) => Result<DesignLog>;
   /** A STEP asset's bytes, by asset name: what a read of a STEP file looks into. */
   readonly stepBytes: (name: string) => Uint8Array | undefined;
+  /** A design file's bytes, by its asset's name. */
+  readonly designBytes: (name: string) => Uint8Array | undefined;
   /** The components whose own history builds the same bodies as the linked component named (component.copies). */
   readonly componentCopies: (component: string) => Result<{ copies: { component: string; name: string }[] }>;
   /** The design as one file with every design linked in it brought in (file.package). */

@@ -30,7 +30,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, REVISION_FILES } from "../project/tree.js";
+import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, RESULTS_FILE, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -204,6 +204,19 @@ function isOwnWork(now: string, before: string | null, project: Project): boolea
     const [name, digest] = part.split(":");
     return was.includes(part) || own.get(name!) === digest!.replace(IGNORED, "");
   });
+}
+
+/** What a project keeps of its bodies' results (file.save's `results`, which a later save goes on with). */
+function resultsKept(project: Project | null): "none" | "measures" | "shapes" {
+  const part = project?.files.get(RESULTS_FILE);
+  if (!part) return "none";
+  const text = new TextDecoder().decode(part);
+  try {
+    const v = JSON.parse(text) as { bodies?: unknown };
+    return Array.isArray(v.bodies) && v.bodies.some((b) => typeof (b as { shape?: unknown } | null)?.shape === "string") ? "shapes" : "measures";
+  } catch {
+    return "none";
+  }
 }
 
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
@@ -414,6 +427,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         }
       }
     }
+    // What the bodies came out as, read at the very revision saved (src/ops/agent/saved.ts).
+    const keeps = params["results"] ?? resultsKept(current.project);
+    let results: Uint8Array | null = null;
+    if (keeps === "measures" || keeps === "shapes") {
+      if (!isDirTarget && ext === ".jsonl") warnings.push(`${given}: a bare log holds no results: save a project (.nuocad) to keep them`);
+      else {
+        const built = await ctx.read("timeline.results", { shapes: keeps === "shapes" });
+        if (!built.ok || built.value.revision !== r.revision) {
+          unstage();
+          return { structured: null, error: built.ok ? { code: "Conflict", what: `${given}: the design changed while its results were read; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/results" } } : built.error };
+        }
+        results = new TextEncoder().encode(JSON.stringify({ nuocad: version, ...(built.value.value as object) }) + "\n");
+      }
+    }
     // Past the last await: the design and its project are taken as they are now, so an export record added meanwhile
     // (exportTo) is kept, and a design opened meanwhile is not written under this one's log.
     if (design !== opened) {
@@ -423,6 +450,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     let saved: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
+    if (results) files.set(RESULTS_FILE, results);
+    else if (isDirTarget || ext !== ".jsonl") files.delete(RESULTS_FILE);
     if (autoPreviewComputed) saved = applyAutoPreview(saved, autoPreviewPng);
     const rows: { format: AlsoExportFormat; path: string; error?: string; evidence?: string }[] = [];
     if (at) {
@@ -509,7 +538,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     current = { file: target, project: saved };
     options.onFile?.(target, r.revision);
     if (!isDirTarget && ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) options.onUnsavedRecord?.();
-    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
+    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(results ? { results: keeps as "measures" | "shapes" } : {}), ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
   /** An export with a `path` (PATH_EXPORTS): the read run without it, its file written there, and its record kept. */
@@ -913,10 +942,26 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
   };
 }
 
-/** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are
- *  (nuocadTools' `designFiles`): the server puts its bytes in for the read and lets them go after it. */
+/** Reads a design file (.nuocad, a .jsonl log, or a project's folder) for a command that looks at it, as
+ *  inspect.compare_designs, confined to `root` as the file handlers are (nuocadTools' `designFiles`): the server puts its
+ *  bytes in for the call and lets them go after it. */
 export function nodeDesignReader(options: { readonly root: string }): ImageReader {
-  return nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed");
+  const root = fs.realpathSync(options.root);
+  const file = nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed");
+  return async (given) => {
+    let real: string;
+    try {
+      real = fs.realpathSync(path.resolve(root, given));
+      if (!isBelow(path.relative(root, real)) || !fs.statSync(real).isDirectory()) return file(given);
+    } catch {
+      return file(given);
+    }
+    try {
+      return { bytes: writeProject(loadDirectory(real, localLocator(real, "directory")).project, undefined, { includeSessions: false }), file: real };
+    } catch (e) {
+      return { error: { code: "BadParams", what: `${given}: ${errorText(e)}`, recovery: `name a design file or a project's folder inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    }
+  };
 }
 
 /** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */

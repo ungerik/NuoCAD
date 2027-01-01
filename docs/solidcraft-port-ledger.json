@@ -553,11 +553,11 @@
       "id": "body.remove_history",
       "kind": "command",
       "source": "crates/engine/src/cmd/remove_history.rs:40",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#body.remove_history",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: makes an independent body beside the parametric one, with provenance and what it no longer reads; upstream's replaces the body's features"
     },
     {
       "id": "body.rename",
@@ -1903,11 +1903,11 @@
       "id": "file.revert_saved",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:132",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#file.revert_saved",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: moves the head, nothing is lost: answers what is set aside, what comes back and the call that goes forward again; also to a revision of the log"
     },
     {
       "id": "file.save",
@@ -5603,11 +5603,11 @@
       "id": "timeline.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:149",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: features by step id or name, never the selection; dependents refuse (default, with the whole impact), delete or keep_failing; one unit of retracts"
     },
     {
       "id": "timeline.dependents",
@@ -5673,11 +5673,11 @@
       "id": "timeline.move_to_group",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:179",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.move_to_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies; a reorder it needs is refused with what it moves and does unless order says reorder or keep"
     },
     {
       "id": "timeline.paste",
@@ -5753,11 +5753,11 @@
       "id": "timeline.roll_to",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:196",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.roll_to",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read: built on a copy up to a feature, a place or the first failure, with any other read answered there; no marker stays in the history"
     },
     {
       "id": "timeline.roll_to_end",
@@ -5833,11 +5833,11 @@
       "id": "timeline.use_rebuilt",
       "kind": "command",
       "source": "crates/engine/src/cmd/kept_body.rs:22",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.use_rebuilt",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: body results saved with file.save's results are compared by timeline.compare_saved; use rebuilt drops a saved one, use saved brings it in as an import with provenance"
     },
     {
       "id": "view.ambient_occlusion",

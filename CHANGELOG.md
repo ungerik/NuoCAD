@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: agents can try a change before they make it (2027-01-01)
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
+`docs/plans/2027-01-01-agent-command-interfaces.md` lists every command with what differs from solidcraft.
+
+### Added
+
+- **Agents can try any change first.** `edit.try` runs a command, a batch or an edit on a copy of the design and says what it would do
+  to bodies, features, references, requirements and sketches. The design stays as it is, and the answer holds the call that makes the
+  change.
+- **Agents can delete features knowing what goes with them** (`timeline.delete`), put features into named groups
+  (`timeline.move_to_group`), and look at the design as it was at any place of its timeline without moving it (`timeline.roll_to`).
+- **Back to the saved file without losing anything.** `file.revert_saved` takes the design back to its file or to an earlier revision,
+  says what it set aside, and how to get that back.
+- **A saved design can keep what its bodies came out as.** With `results`, `file.save` stores their measures or exact shapes.
+  `timeline.compare_saved` later says whether the design still builds the same, and `timeline.use_rebuilt` takes a saved body back.
+- **A copy of a body without its history** (`body.remove_history`), for a fixture or to hand on: the original stays as it is.
+
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The plan `docs/plans/2027-01-01-agent-cad-commands.md` lists

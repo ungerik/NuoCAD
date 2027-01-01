@@ -22,6 +22,7 @@ export const fileSave = defineCommand({
     path: optional(text(1000, "where to save; default the design's own file or directory. The host decides which paths it writes")),
     format: optional(oneOf(["zip", "directory"] as const, "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path")),
     overwrite: optional(flag("replace what is at path even though it is another design, or another program changed it since this one was opened or saved there; without it that save is refused with Conflict and nothing is written (default false)")),
+    results: optional(oneOf(["none", "measures", "shapes"] as const, "keep in the file what the bodies came out as: \"measures\" for timeline.compare_saved, \"shapes\" with their exact shapes too, which timeline.use_rebuilt can take back; \"none\" drops them. Default: as the design's file already has it, none in a new one")),
     also_export: optional(
       nullable(
         alsoExportList(
@@ -35,10 +36,11 @@ export const fileSave = defineCommand({
     bytes: integer("the file's size (or total written bytes for a directory)"),
     revision: integer("the revision saved"),
     format: optional(oneOf(["zip", "directory", "bare-log"] as const, "the encoding written")),
+    results: optional(oneOf(["measures", "shapes"] as const, "what the file holds of the bodies as they are built at this revision; absent: nothing")),
     also_exported: optional(array(object({ format: oneOf(ALSO_EXPORT_FORMATS), path: text(1000, "the file beside the design"), error: optional(string("why it was not written; a file already at path is as it was")), evidence: optional(string("its export record's id in the saved design (evidence.jsonl)")) }), {}, "each file export on save wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)")),
     warnings: optional(array(string("something the file left out"))),
   }),
-  supported: ["path (default the design's own file or directory)", "format: zip|directory", "overwrite (upstream #5467; here it is also needed to replace another design)", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
+  supported: ["path (default the design's own file or directory)", "format: zip|directory", "overwrite (upstream #5467; here it is also needed to replace another design)", "results: measures|shapes, in results.json", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
   rejected: ["compression", "cache", "preview", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
 });
 

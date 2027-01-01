@@ -17,6 +17,8 @@ const FORMAT_VERSION = 1;
 export const MANIFEST_FILE = "manifest.json";
 export const LOG_FILE = "log.jsonl";
 export const PREVIEW_FILE = "preview.png";
+/** What the design's bodies came out as when it was saved (file.save's `results`; src/ops/agent/saved.ts). */
+export const RESULTS_FILE = "results.json";
 export const ASSET_PATTERN = /^assets\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
 
 export const MAX_ENTRIES = 10_000;
@@ -149,6 +151,7 @@ const MANAGED_PROJECT_FILES = new Set([
   MANIFEST_FILE,
   LOG_FILE,
   PREVIEW_FILE,
+  RESULTS_FILE,
   "screenshots.jsonl",
   "audio.jsonl",
   "evidence.jsonl",
@@ -181,7 +184,7 @@ export function folderUse(names: Iterable<string>, manifest: Uint8Array | null):
 }
 
 /** The files whose change means that someone else saved the project: every one a save may write new contents to, but the
- *  preview, which holds nothing of the user's. A folder's revision token is made of them. */
+ *  preview and the results, which hold nothing of the user's. A folder's revision token is made of them. */
 export const REVISION_FILES: readonly string[] = [LOG_FILE, MANIFEST_FILE, "screenshots.jsonl", "audio.jsonl", "evidence.jsonl"];
 
 /** A folder's revision token from its files' times and sizes (`stamp`: null for a file not there), or undefined when it

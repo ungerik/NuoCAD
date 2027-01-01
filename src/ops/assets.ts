@@ -102,6 +102,17 @@ export class AssetStore {
    *  smaller ones. */
   constructor(private readonly bounds: ProjectBounds = PROJECT_BOUNDS) {}
 
+  /** A store of its own with the same files, for a copy of the design: what the copy puts in never reaches this one. The
+   *  bytes are shared, as they never change. */
+  copy(): AssetStore {
+    const c = new AssetStore(this.bounds);
+    for (const [k, v] of this.held) c.held.set(k, v);
+    for (const [k, v] of this.images) c.images.set(k, v);
+    for (const [k, v] of this.adds) c.adds.set(k, v);
+    for (const [k, v] of this.zipped) c.zipped.set(k, v);
+    return c;
+  }
+
   /** An image's bytes in, checked as a canvas image (PNG or JPEG, its bytes and declared pixels capped): its name, held
    *  once per hash, or why it is no canvas image. The bytes are copied, so the caller may reuse its buffer. */
   private addImage(bytes: unknown): Result<ImageAsset> {

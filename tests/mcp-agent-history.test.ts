@@ -1,0 +1,140 @@
+// The history commands for agents through the MCP server, with real files (docs/plans/2027-01-01-agent-command-interfaces.md):
+// trials of calls that name files, and a design compared with and taken back to its own saved file.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadCadRuntime } from "../src/lib/index.js";
+import { callTool, nuocadTools, toolContext, type NuocadToolsOptions } from "../src/lib/mcp.js";
+import { nodeDesignReader, nodeFileHandlers, nodeLinkedDesignReader, nodeStepReader } from "../src/lib/mcp-server.js";
+import { readDesignFile } from "../src/project/container.js";
+import { RESULTS_FILE } from "../src/project/tree.js";
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const c of cleanups.splice(0).reverse()) c();
+});
+const folder = (): string => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-agent-history-")));
+  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+type Said = Record<string, any>;
+
+async function server(dir: string, more: NuocadToolsOptions = {}) {
+  const ctx = toolContext(await loadCadRuntime());
+  let file: string | null = null;
+  const own = () => file, projectDir = () => (file === null ? null : path.dirname(file));
+  const tools = nuocadTools({
+    stepFiles: nodeStepReader({ root: dir, projectDir }),
+    linkedDesigns: nodeLinkedDesignReader({ root: dir, projectDir, own }),
+    designFiles: nodeDesignReader({ root: dir }),
+    ownDesign: own,
+    files: nodeFileHandlers({ root: dir, onFile: (f) => void (file = f) }),
+    ...more,
+  });
+  const call = async (tool: string, args: Said): Promise<Said> => (await callTool(tools, tool, args, ctx)).structured as Said;
+  const state = () => call("get_state", {});
+  const change = async (tool: string, args: Said) => call(tool, { intent: "a step", expected_revision: (await state())["revision"], ...args });
+  const good = (r: Said): Said => (expect(r["error"]).toBeUndefined(), r);
+  return {
+    ctx, call, state, change,
+    run: async (id: string, params: Said) => good(await change("execute", { id, params })),
+    read: async (id: string, params: Said = {}) => good(await call("read", { id, params }))["value"] as Said,
+    save: async (params: Said) => good(await call("file", { id: "file.save", params })),
+    bodies: async () => ((await state())["bodies"] as Said[]).map((b) => b["name"]),
+    assets: async () => (await ctx.request({ kind: "log" }) as unknown as { assets: unknown }).assets,
+  };
+}
+const box = (name: string, length: number) => ["solid.box", { corner: [0, 0, 0], length, width: 10, height: 5, name }] as const;
+
+describe("history commands through the MCP server", () => {
+  it("tries calls that name files and repeats them as they were given", async () => {
+    const dir = folder(), part = await server(dir), whole = await server(dir);
+    await part.run(...box("Bar", 40));
+    await part.save({ path: "bar.nuocad" });
+    await whole.run(...box("Base", 10));
+    const before = await whole.state();
+    const one = await whole.read("edit.try", { id: "component.insert_design", params: { path: "bar.nuocad", name: "Linked" } });
+    expect(one).toMatchObject({ would: "land", harm: false, apply: { tool: "execute", arguments: { id: "component.insert_design", params: { path: "bar.nuocad", name: "Linked" } } } });
+    expect(one["impact"].bodies).toEqual([expect.objectContaining({ body: "Bar", change: "created", before: null })]);
+    const many = await whole.read("edit.try", { steps: [{ id: "component.insert_design", params: { path: "bar.nuocad" } }, { id: "solid.remove", params: { bodies: ["Base"] } }] });
+    expect(many["apply"].arguments.steps[0].params).toEqual({ path: "bar.nuocad" });
+    expect(await whole.state()).toEqual(before);
+    // What it says to call is what lands.
+    const landed = await whole.change(one["apply"].tool, one["apply"].arguments);
+    expect(landed["error"]).toBeUndefined();
+    expect(await whole.bodies()).toEqual(["Base", "Bar"]);
+
+    const missing = await whole.call("read", { id: "edit.try", params: { steps: [{ id: "solid.box", params: {} }, { id: "component.insert_design", params: { path: "none.nuocad" } }] } });
+    expect(missing["error"].context.pointer).toBe("/params/steps/1/params/path");
+  });
+
+  it("keeps to the commands this server serves inside a trial too", async () => {
+    const s = await server(folder(), { commands: ["solid.box", "edit.try", "timeline.roll_to"] });
+    await s.run(...box("Bar", 40));
+    for (const params of [{ id: "solid.remove", params: {} }, { steps: [{ id: "solid.remove", params: {} }] }]) expect((await s.call("read", { id: "edit.try", params }))["error"].code).toBe("BadParams");
+    const r = await s.call("read", { id: "timeline.roll_to", params: { position: 1, read: { id: "inspect.measure", params: { body: "Bar" } } } });
+    expect(r["error"].context.pointer).toBe("/params/read/id");
+  });
+
+  for (const [what, target] of [["file", { path: "part.nuocad" }], ["folder", { path: "part", format: "directory" }]] as const) {
+    it(`compares the design with its own saved ${what}, and takes a saved body back`, async () => {
+      const dir = folder(), s = await server(dir);
+      await s.run(...box("Bar", 40));
+      expect((await s.call("read", { id: "timeline.compare_saved" }))["error"].what).toMatch(/none of its own yet/);
+      expect(await s.save({ ...target })).not.toHaveProperty("results");
+      expect((await s.call("read", { id: "timeline.compare_saved" }))["error"].what).toMatch(/results/);
+      expect(await s.save({ results: "shapes" })).toMatchObject({ results: "shapes" });
+      expect(await s.read("timeline.compare_saved")).toMatchObject({ of: "this_state", saved: { with_shapes: true } });
+      // A later save goes on with what the file has, at the state saved.
+      await s.run("solid.box", { corner: [0, 20, 0], length: 1, width: 1, height: 1, name: "Two" });
+      expect(await s.read("timeline.compare_saved")).toMatchObject({ of: "earlier_state" });
+      expect(await s.save({})).toMatchObject({ results: "shapes" });
+      const compared = await s.read("timeline.compare_saved");
+      expect(compared).toMatchObject({ of: "this_state" });
+      expect(compared["bodies"].map((b: Said) => b["status"])).toEqual(["same", "same"]);
+      const taken = await s.run("timeline.use_rebuilt", { use: "saved", bodies: ["Two"] });
+      expect(taken["warnings"]).toEqual([]);
+      expect(await s.bodies()).toEqual(["Bar", "Two"]);
+      // Dropped when asked to, and the folder's file with it.
+      expect(await s.save({ results: "none" })).not.toHaveProperty("results");
+      if (what === "folder") expect(fs.existsSync(path.join(dir, "part", RESULTS_FILE))).toBe(false);
+      else {
+        const read = readDesignFile(fs.readFileSync(path.join(dir, "part.nuocad")));
+        expect(read.ok && read.project.files.has(RESULTS_FILE)).toBe(false);
+      }
+    });
+
+    it(`goes back to the saved ${what} and forward again, keeping no asset of it`, async () => {
+      const dir = folder(), s = await server(dir);
+      await s.run(...box("Bar", 40));
+      await s.save({ ...target });
+      await s.run("solid.box", { corner: [0, 20, 0], length: 1, width: 1, height: 1, name: "Two" });
+      const revision = (await s.state())["revision"] as number;
+      const tried = await s.read("edit.try", { id: "file.revert_saved", params: {} });
+      expect(tried).toMatchObject({ would: "land", apply: { arguments: { id: "file.revert_saved", params: {} } } });
+      expect(await s.bodies()).toEqual(["Bar", "Two"]);
+      const stale = await s.call("execute", { id: "file.revert_saved", params: {}, intent: "back", expected_revision: revision - 1 });
+      expect(stale["error"].code).toBe("Conflict");
+      const back = await s.run("file.revert_saved", {});
+      expect(back).toMatchObject({ already_there: false, shares_history: "whole" });
+      expect(back["set_aside"].length).toBeGreaterThan(0);
+      expect(await s.bodies()).toEqual(["Bar"]);
+      expect(Object.keys((await s.assets()) as object)).toEqual([]);
+      await s.run(back["recover"].id, back["recover"].params);
+      expect(await s.bodies()).toEqual(["Bar", "Two"]);
+    });
+  }
+
+  it("says when a bare log cannot hold results, and refuses a file outside its folder", async () => {
+    const dir = folder(), s = await server(dir);
+    await s.run(...box("Bar", 40));
+    const saved = await s.save({ path: "part.jsonl", results: "measures" });
+    expect(saved["warnings"].join()).toMatch(/bare log holds no results/);
+    const out = await s.change("execute", { id: "file.revert_saved", params: { design: "../other.nuocad" } });
+    expect(out["error"]).toMatchObject({ code: "BadParams", context: { pointer: "/params/design" } });
+  });
+});

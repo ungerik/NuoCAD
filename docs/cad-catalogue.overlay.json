@@ -2728,12 +2728,390 @@
       "namespace": "body",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "solids and surface bodies, with their material and looks",
+        "the copy's faces and edges as references for later steps",
+        "the step's `provenance`, which the file keeps"
+      ],
+      "rejectedModes": [
+        "a mesh body: its triangles have no history to remove",
+        "upstream's replacement of the body in place: the parametric original is kept; timeline.delete or solid.remove takes it out when that is meant"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the body, by name"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the copy's name; default the body's with \" copy\""
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component the copy goes into, by id, or \"root\"; default the body's own. It keeps its coordinates there"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step or entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "body": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the copy's name"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "measures": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "volume_mm3": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "null: a surface body, which encloses none"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "null for a surface body"
+              },
+              "bbox": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  },
+                  "max": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "x-kind": "object",
+                "description": "its box, in its component's coordinates"
+              },
+              "faces": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "edges": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "volume_mm3",
+              "area_mm2",
+              "center_of_mass",
+              "bbox",
+              "faces",
+              "edges"
+            ],
+            "x-kind": "object"
+          },
+          "deviation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "volume_mm3": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "null for a surface body"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number"
+              }
+            },
+            "required": [
+              "volume_mm3",
+              "area_mm2"
+            ],
+            "x-kind": "object",
+            "description": "how far the copy's measures are from the original's"
+          },
+          "provenance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "maker": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the step that made the original"
+              },
+              "step": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the step that last built it"
+              },
+              "revision": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "the revision it was copied at"
+              }
+            },
+            "required": [
+              "body",
+              "maker",
+              "step",
+              "revision"
+            ],
+            "x-kind": "object"
+          },
+          "no_longer_reads": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "feature": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name in the timeline"
+                    }
+                  },
+                  "required": [
+                    "feature",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the features the original is built by"
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the parameters their values read"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "the files they read, by asset"
+              },
+              "other_steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "command": {
+                      "type": "string",
+                      "x-kind": "text"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "command"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "other steps they build on"
+              }
+            },
+            "required": [
+              "features",
+              "parameters",
+              "files",
+              "other_steps"
+            ],
+            "x-kind": "object",
+            "description": "what changes the original and no longer the copy"
+          },
+          "stays_with_original": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "feature": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name in the timeline"
+                    }
+                  },
+                  "required": [
+                    "feature",
+                    "name"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array"
+              }
+            },
+            "required": [
+              "features",
+              "requirements"
+            ],
+            "x-kind": "object",
+            "description": "what builds on or checks the original, and goes on doing so"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "body",
+          "component",
+          "measures",
+          "deviation",
+          "provenance",
+          "no_longer_reads",
+          "stays_with_original"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "body.rename": {
       "canonicalId": "body.rename",
@@ -19673,6 +20051,47 @@
             },
             "x-kind": "array"
           },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id, as timeline.move_to_group takes it"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "features": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its features, by step id, in their order"
+                },
+                "contiguous": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "whether nothing else stands between them"
+                }
+              },
+              "required": [
+                "group",
+                "name",
+                "features",
+                "contiguous"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with the timeline: its named groups; absent when it has none"
+          },
           "timeline_total": {
             "type": "integer",
             "x-kind": "integer"
@@ -22867,14 +23286,869 @@
       "toolName": "file_revert_saved",
       "method": "ops.file.revertSaved",
       "namespace": "file",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "edit.try with the same params: what it would set aside, without doing it",
+        "a file another program changed since",
+        "a stale revision, refused",
+        "undo and redo"
+      ],
+      "rejectedModes": [
+        "changes of the view and of the section on show, which are no part of the design"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "design": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "the design file to go back to; default the open design's own file, unless `revision` is given alone"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "the revision to go back to: of this design, or with `design` of that file"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after it: going back is a change too"
+          },
+          "at": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "design": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "revision": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "the revision it is now as"
+              }
+            },
+            "required": [
+              "revision"
+            ],
+            "x-kind": "object"
+          },
+          "already_there": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: it was so already, and nothing changed"
+          },
+          "shares_history": {
+            "enum": [
+              "whole",
+              "part",
+              "none"
+            ],
+            "x-kind": "one-of",
+            "description": "how much of the file's history this design has: part where both went on from the same steps, none for a design of another origin"
+          },
+          "set_aside": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the revision it made"
+                },
+                "change": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the command, or the amend, retract or resolution of one"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "revision",
+                "change",
+                "intent"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the changes the design no longer has, earliest first"
+          },
+          "set_aside_count": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "brought_back": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the revision it made"
+                },
+                "change": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the command, or the amend, retract or resolution of one"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "revision",
+                "change",
+                "intent"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the changes it has again, or from the file"
+          },
+          "brought_back_count": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name; after the change where that has it, else before"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made it: its identity, which a rename keeps"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in, by id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it was not there"
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it is gone"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "maker",
+                    "component",
+                    "change",
+                    "before",
+                    "after"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the bodies created, removed, or built as another shape"
+              },
+              "bodies_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more bodies there are than listed"
+              },
+              "bodies_unchanged": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many bodies stay as they are"
+              },
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that are in the design before and not after"
+                  },
+                  "breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "why it is not built"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that work before and fail after"
+                  },
+                  "mended": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that fail before and work after"
+                  },
+                  "other_steps_breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "command": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "command",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "steps that are no feature (a look, a placement, a canvas) and fail only after"
+                  }
+                },
+                "required": [
+                  "added",
+                  "removed",
+                  "breaking",
+                  "mended",
+                  "other_steps_breaking"
+                ],
+                "x-kind": "object"
+              },
+              "conflicts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "opened": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "conflict_key": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what resolve takes"
+                        },
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step whose reference is lost"
+                        },
+                        "reference": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what it named"
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array",
+                          "description": "the names that step offers now"
+                        }
+                      },
+                      "required": [
+                        "conflict_key",
+                        "step",
+                        "reference",
+                        "candidates"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "ended": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "conflict keys that no longer stand"
+                  }
+                },
+                "required": [
+                  "opened",
+                  "ended"
+                ],
+                "x-kind": "object"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is gone"
+                    }
+                  },
+                  "required": [
+                    "step"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the requirements whose verdict changes"
+              },
+              "sketches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "free_before": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "its degrees of freedom; null where it was not there or does not solve"
+                    },
+                    "free_after": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "points_moved": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many of its points stand elsewhere"
+                    },
+                    "largest_move_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the one that moves most goes, in the sketch's plane"
+                    }
+                  },
+                  "required": [
+                    "sketch",
+                    "change",
+                    "free_before",
+                    "free_after",
+                    "points_moved",
+                    "largest_move_mm"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the sketches that change"
+              },
+              "sketches_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more sketches there are than listed"
+              },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the placement's id"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "moved",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "moved_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far its origin goes, within what it is placed in"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "component",
+                    "change"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the placements that change"
+              },
+              "placements_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more placements there are than listed"
+              }
+            },
+            "required": [
+              "bodies",
+              "bodies_unchanged",
+              "features",
+              "conflicts",
+              "requirements",
+              "sketches",
+              "placements"
+            ],
+            "x-kind": "object"
+          },
+          "recover": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "tool": {
+                "const": "execute",
+                "x-kind": "literal"
+              },
+              "id": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "params": {
+                "type": "object",
+                "x-kind": "object",
+                "description": ""
+              }
+            },
+            "required": [
+              "tool",
+              "id",
+              "params"
+            ],
+            "x-kind": "object",
+            "description": "the call that brings back what was set aside, now or after further changes"
+          }
+        },
+        "required": [
+          "revision",
+          "at",
+          "already_there",
+          "shares_history",
+          "set_aside",
+          "set_aside_count",
+          "brought_back",
+          "brought_back_count",
+          "impact"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.save": {
       "canonicalId": "file.save",
@@ -22887,6 +24161,7 @@
         "path (default the design's own file or directory)",
         "format: zip|directory",
         "overwrite (upstream #5467; here it is also needed to replace another design)",
+        "results: measures|shapes, in results.json",
         "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"
       ],
       "rejectedModes": [
@@ -22920,6 +24195,15 @@
             "type": "boolean",
             "x-kind": "flag",
             "description": "replace what is at path even though it is another design, or another program changed it since this one was opened or saved there; without it that save is refused with Conflict and nothing is written (default false)"
+          },
+          "results": {
+            "enum": [
+              "none",
+              "measures",
+              "shapes"
+            ],
+            "x-kind": "one-of",
+            "description": "keep in the file what the bodies came out as: \"measures\" for timeline.compare_saved, \"shapes\" with their exact shapes too, which timeline.use_rebuilt can take back; \"none\" drops them. Default: as the design's file already has it, none in a new one"
           },
           "also_export": {
             "anyOf": [
@@ -22974,6 +24258,14 @@
             ],
             "x-kind": "one-of",
             "description": "the encoding written"
+          },
+          "results": {
+            "enum": [
+              "measures",
+              "shapes"
+            ],
+            "x-kind": "one-of",
+            "description": "what the file holds of the bodies as they are built at this revision; absent: nothing"
           },
           "also_exported": {
             "type": "array",
@@ -79452,12 +80744,883 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "features by step id or name; a sketch with its edits, an import with its bodies",
+        "edit.try with the same params says what it does without doing it",
+        "one undo brings all of it back"
+      ],
+      "rejectedModes": [
+        "upstream's delete of the selection",
+        "groups: name the features of one (document.inspect lists them)",
+        "a step that is no feature: retract takes it out",
+        "a requirement left failing: it is listed in `impact`, and retract with a reason takes it out"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a feature of the timeline, by its step id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the features to delete"
+          },
+          "dependents": {
+            "enum": [
+              "refuse",
+              "delete",
+              "keep_failing"
+            ],
+            "x-kind": "one-of",
+            "description": "what becomes of features that fail without them. \"refuse\" (default): nothing is deleted, and the refusal holds the whole impact; \"delete\": they go too, one after the other until nothing fails; \"keep_failing\": they stay, unbuilt, for an amend or resolve"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step or entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                }
+              },
+              "required": [
+                "feature",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features asked for"
+          },
+          "also_deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "because": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "because"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "those that went with them, each with why"
+          },
+          "also_deleted_steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "command": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "because": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "step",
+                "command",
+                "because"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "steps that are no feature (a look, a canvas) and went too"
+          },
+          "survivors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "used": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "what it used that is gone"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "used"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "features that used something deleted and are built all the same: look at whether that is meant"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name; after the change where that has it, else before"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made it: its identity, which a rename keeps"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in, by id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it was not there"
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it is gone"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "maker",
+                    "component",
+                    "change",
+                    "before",
+                    "after"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the bodies created, removed, or built as another shape"
+              },
+              "bodies_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more bodies there are than listed"
+              },
+              "bodies_unchanged": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many bodies stay as they are"
+              },
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that are in the design before and not after"
+                  },
+                  "breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "why it is not built"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that work before and fail after"
+                  },
+                  "mended": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that fail before and work after"
+                  },
+                  "other_steps_breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "command": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "command",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "steps that are no feature (a look, a placement, a canvas) and fail only after"
+                  }
+                },
+                "required": [
+                  "added",
+                  "removed",
+                  "breaking",
+                  "mended",
+                  "other_steps_breaking"
+                ],
+                "x-kind": "object"
+              },
+              "conflicts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "opened": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "conflict_key": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what resolve takes"
+                        },
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step whose reference is lost"
+                        },
+                        "reference": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what it named"
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array",
+                          "description": "the names that step offers now"
+                        }
+                      },
+                      "required": [
+                        "conflict_key",
+                        "step",
+                        "reference",
+                        "candidates"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "ended": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "conflict keys that no longer stand"
+                  }
+                },
+                "required": [
+                  "opened",
+                  "ended"
+                ],
+                "x-kind": "object"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is gone"
+                    }
+                  },
+                  "required": [
+                    "step"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the requirements whose verdict changes"
+              },
+              "sketches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "free_before": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "its degrees of freedom; null where it was not there or does not solve"
+                    },
+                    "free_after": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "points_moved": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many of its points stand elsewhere"
+                    },
+                    "largest_move_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the one that moves most goes, in the sketch's plane"
+                    }
+                  },
+                  "required": [
+                    "sketch",
+                    "change",
+                    "free_before",
+                    "free_after",
+                    "points_moved",
+                    "largest_move_mm"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the sketches that change"
+              },
+              "sketches_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more sketches there are than listed"
+              },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the placement's id"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "moved",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "moved_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far its origin goes, within what it is placed in"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "component",
+                    "change"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the placements that change"
+              },
+              "placements_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more placements there are than listed"
+              }
+            },
+            "required": [
+              "bodies",
+              "bodies_unchanged",
+              "features",
+              "conflicts",
+              "requirements",
+              "sketches",
+              "placements"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "deleted",
+          "also_deleted",
+          "also_deleted_steps",
+          "survivors",
+          "impact"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.dependents": {
       "canonicalId": "timeline.dependents",
@@ -79656,12 +81819,852 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a new group, one there is, or none (null)",
+        "a group's new name",
+        "a group in document.inspect, with its features"
+      ],
+      "rejectedModes": [
+        "groups inside groups",
+        "a group as a thing to suppress or delete: name its features"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a feature of the timeline, by its step id or its name"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the features"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "a group by its id, or by its name"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "absent: a new one, called `name`; null: takes the features out of their groups"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the new group's name, or the group's new name"
+          },
+          "order": {
+            "enum": [
+              "refuse",
+              "reorder",
+              "keep"
+            ],
+            "x-kind": "one-of",
+            "description": "where other features stand between the group's: \"refuse\" (default) changes nothing and says what a reorder would move and do; \"reorder\" moves them together where nothing breaks; \"keep\" groups them where they are"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step or entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the group's id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the group's features in the order they are built, by step id"
+          },
+          "contiguous": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether nothing else stands between them"
+          },
+          "evaluation_order": {
+            "enum": [
+              "unchanged",
+              "changed"
+            ],
+            "x-kind": "one-of",
+            "description": "whether the design is now built in another order"
+          },
+          "moved": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "x-kind": "array"
+              },
+              "from": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "the place in the timeline of the group's first feature before"
+              },
+              "to": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "the place the moved ones start at now"
+              }
+            },
+            "required": [
+              "features",
+              "from",
+              "to"
+            ],
+            "x-kind": "object"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name; after the change where that has it, else before"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made it: its identity, which a rename keeps"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in, by id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it was not there"
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it is gone"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "maker",
+                    "component",
+                    "change",
+                    "before",
+                    "after"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the bodies created, removed, or built as another shape"
+              },
+              "bodies_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more bodies there are than listed"
+              },
+              "bodies_unchanged": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many bodies stay as they are"
+              },
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that are in the design before and not after"
+                  },
+                  "breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "why it is not built"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that work before and fail after"
+                  },
+                  "mended": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that fail before and work after"
+                  },
+                  "other_steps_breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "command": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "command",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "steps that are no feature (a look, a placement, a canvas) and fail only after"
+                  }
+                },
+                "required": [
+                  "added",
+                  "removed",
+                  "breaking",
+                  "mended",
+                  "other_steps_breaking"
+                ],
+                "x-kind": "object"
+              },
+              "conflicts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "opened": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "conflict_key": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what resolve takes"
+                        },
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step whose reference is lost"
+                        },
+                        "reference": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what it named"
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array",
+                          "description": "the names that step offers now"
+                        }
+                      },
+                      "required": [
+                        "conflict_key",
+                        "step",
+                        "reference",
+                        "candidates"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "ended": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "conflict keys that no longer stand"
+                  }
+                },
+                "required": [
+                  "opened",
+                  "ended"
+                ],
+                "x-kind": "object"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is gone"
+                    }
+                  },
+                  "required": [
+                    "step"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the requirements whose verdict changes"
+              },
+              "sketches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "free_before": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "its degrees of freedom; null where it was not there or does not solve"
+                    },
+                    "free_after": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "points_moved": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many of its points stand elsewhere"
+                    },
+                    "largest_move_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the one that moves most goes, in the sketch's plane"
+                    }
+                  },
+                  "required": [
+                    "sketch",
+                    "change",
+                    "free_before",
+                    "free_after",
+                    "points_moved",
+                    "largest_move_mm"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the sketches that change"
+              },
+              "sketches_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more sketches there are than listed"
+              },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the placement's id"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "moved",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "moved_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far its origin goes, within what it is placed in"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "component",
+                    "change"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the placements that change"
+              },
+              "placements_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more placements there are than listed"
+              }
+            },
+            "required": [
+              "bodies",
+              "bodies_unchanged",
+              "features",
+              "conflicts",
+              "requirements",
+              "sketches",
+              "placements"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "group",
+          "members",
+          "evaluation_order"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.paste": {
       "canonicalId": "timeline.paste",
@@ -79948,14 +82951,464 @@
       "toolName": "timeline_roll_to",
       "method": "ops.timeline.rollTo",
       "namespace": "timeline",
-      "effects": "mutating",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "after, before, position or first_failure",
+        "suppressed features, which count as places and stay left out",
+        "parameters with the values they have now, wherever the history sets them"
+      ],
+      "rejectedModes": [
+        "a marker that stays in the history: nothing is rolled back for the others who work on the design",
+        "a feature in the middle of a sketch's edits: a sketch counts as it is now"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "build up to and with this feature"
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "build up to this feature, without it"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "build this many features (0: none)"
+          },
+          "first_failure": {
+            "const": true,
+            "x-kind": "literal",
+            "description": "build up to the first feature that fails, without it"
+          },
+          "read": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "a read-only command"
+              },
+              "params": {
+                "type": "object",
+                "x-kind": "object",
+                "description": "its params"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "x-kind": "object",
+            "description": "a read to answer there, as the read tool takes it"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which stays"
+          },
+          "head": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where its history stands, which stays"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features are built, in the timeline's order"
+          },
+          "features": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many the timeline has"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "feature": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its step id"
+                  },
+                  "name": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its name in the timeline"
+                  }
+                },
+                "required": [
+                  "feature",
+                  "name"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the last feature built; null: none"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "feature": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its step id"
+                  },
+                  "name": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its name in the timeline"
+                  }
+                },
+                "required": [
+                  "feature",
+                  "name"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the first not built; null: it is built whole"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name there"
+                },
+                "maker": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the step that made it"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "last_changed_by": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the step that last built it"
+                },
+                "measures": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "volume_mm3": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "null: a surface body, which encloses none"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "area_mm2": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "center_of_mass": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null for a surface body"
+                    },
+                    "bbox": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        "max": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "x-kind": "object",
+                      "description": "its box, in its component's coordinates"
+                    },
+                    "faces": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "edges": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  },
+                  "required": [
+                    "volume_mm3",
+                    "area_mm2",
+                    "center_of_mass",
+                    "bbox",
+                    "faces",
+                    "edges"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "body",
+                "maker",
+                "component",
+                "last_changed_by",
+                "measures"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features up to there that are not built"
+          },
+          "first_failure": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "feature": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "name": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "position": {
+                    "type": "integer",
+                    "x-kind": "integer",
+                    "description": "its place in the timeline"
+                  },
+                  "error": {
+                    "type": "string",
+                    "x-kind": "text"
+                  }
+                },
+                "required": [
+                  "feature",
+                  "name",
+                  "position",
+                  "error"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the first feature of the whole timeline that is not built; null: every one is"
+          },
+          "read": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "ok": {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              "value": {
+                "type": "object",
+                "x-kind": "object",
+                "description": "its answer"
+              },
+              "error": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "what": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "why it is refused"
+                  },
+                  "recovery": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "what would do"
+                  },
+                  "context": {
+                    "type": "object",
+                    "x-kind": "object",
+                    "description": "what the refusal names, a `pointer` into the params among it"
+                  }
+                },
+                "required": [
+                  "code",
+                  "what",
+                  "recovery",
+                  "context"
+                ],
+                "x-kind": "object"
+              }
+            },
+            "required": [
+              "id",
+              "ok"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "head",
+          "position",
+          "features",
+          "last",
+          "next",
+          "bodies",
+          "failed",
+          "first_failure"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.roll_to_end": {
       "canonicalId": "timeline.roll_to_end",
@@ -80222,12 +83675,829 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a body the history no longer builds, brought back from the save",
+        "going back to the history's body",
+        "only results of exactly this state of the design"
+      ],
+      "rejectedModes": [
+        "a choice for all without a look at each: `bodies` names them",
+        "references to faces of a body replaced by its saved shape: they stay with the history's body, and `impact` lists those left open",
+        "a mesh body"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "use": {
+            "enum": [
+              "rebuilt",
+              "saved"
+            ],
+            "x-kind": "one-of",
+            "description": "\"rebuilt\": the history's own bodies, in place of any taken from a save before; \"saved\": the shapes of the save, kept as imports that say where they came from"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a body, by name or by the step that made it"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "which; needed with saved, default with rebuilt every one taken from a save"
+          },
+          "design": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "with saved: the design file, saved with `results: \"shapes\"`; default the open design's own file"
+          }
+        },
+        "required": [
+          "use"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step or entry the change is known by"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "use": {
+            "enum": [
+              "rebuilt",
+              "saved"
+            ],
+            "x-kind": "one-of"
+          },
+          "adopted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name now"
+                },
+                "maker": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the step that made the history's body"
+                },
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "with saved: the step that holds the saved shape"
+                },
+                "was": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "with saved: how the two differed"
+                }
+              },
+              "required": [
+                "body",
+                "maker"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "rebuilt_already": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with rebuilt: the named bodies that were the history's own"
+          },
+          "not_carried": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "with saved: a material or look that could not be given to the saved shape"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name; after the change where that has it, else before"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made it: its identity, which a rename keeps"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component it is in, by id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it was not there"
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "volume_mm3": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "x-kind": "number",
+                                  "description": "null: a surface body, which encloses none"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "area_mm2": {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            "center_of_mass": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null for a surface body"
+                            },
+                            "bbox": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "min": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                },
+                                "max": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "items": false,
+                                  "x-kind": "point3"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "x-kind": "object",
+                              "description": "its box, in its component's coordinates"
+                            },
+                            "faces": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            "edges": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "volume_mm3",
+                            "area_mm2",
+                            "center_of_mass",
+                            "bbox",
+                            "faces",
+                            "edges"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null: it is gone"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "maker",
+                    "component",
+                    "change",
+                    "before",
+                    "after"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the bodies created, removed, or built as another shape"
+              },
+              "bodies_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more bodies there are than listed"
+              },
+              "bodies_unchanged": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many bodies stay as they are"
+              },
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that are in the design before and not after"
+                  },
+                  "breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "why it is not built"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that work before and fail after"
+                  },
+                  "mended": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its step id"
+                        },
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name in the timeline"
+                        }
+                      },
+                      "required": [
+                        "feature",
+                        "name"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "features that fail before and work after"
+                  },
+                  "other_steps_breaking": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "command": {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        "error": {
+                          "type": "string",
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "command",
+                        "error"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array",
+                    "description": "steps that are no feature (a look, a placement, a canvas) and fail only after"
+                  }
+                },
+                "required": [
+                  "added",
+                  "removed",
+                  "breaking",
+                  "mended",
+                  "other_steps_breaking"
+                ],
+                "x-kind": "object"
+              },
+              "conflicts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "opened": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "conflict_key": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what resolve takes"
+                        },
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step whose reference is lost"
+                        },
+                        "reference": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "what it named"
+                        },
+                        "candidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array",
+                          "description": "the names that step offers now"
+                        }
+                      },
+                      "required": [
+                        "conflict_key",
+                        "step",
+                        "reference",
+                        "candidates"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "x-kind": "array"
+                  },
+                  "ended": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array",
+                    "description": "conflict keys that no longer stand"
+                  }
+                },
+                "required": [
+                  "opened",
+                  "ended"
+                ],
+                "x-kind": "object"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "before": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is new"
+                    },
+                    "after": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "absent: it is gone"
+                    }
+                  },
+                  "required": [
+                    "step"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the requirements whose verdict changes"
+              },
+              "sketches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its step id"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "changed",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "free_before": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "its degrees of freedom; null where it was not there or does not solve"
+                    },
+                    "free_after": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "points_moved": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "how many of its points stand elsewhere"
+                    },
+                    "largest_move_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the one that moves most goes, in the sketch's plane"
+                    }
+                  },
+                  "required": [
+                    "sketch",
+                    "change",
+                    "free_before",
+                    "free_after",
+                    "points_moved",
+                    "largest_move_mm"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the sketches that change"
+              },
+              "sketches_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more sketches there are than listed"
+              },
+              "placements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "occurrence": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the placement's id"
+                    },
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "change": {
+                      "enum": [
+                        "created",
+                        "moved",
+                        "removed"
+                      ],
+                      "x-kind": "one-of"
+                    },
+                    "moved_mm": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far its origin goes, within what it is placed in"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "component",
+                    "change"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "the placements that change"
+              },
+              "placements_omitted": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "how many more placements there are than listed"
+              }
+            },
+            "required": [
+              "bodies",
+              "bodies_unchanged",
+              "features",
+              "conflicts",
+              "requirements",
+              "sketches",
+              "placements"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "warnings",
+          "use",
+          "adopted",
+          "rebuilt_already",
+          "not_carried",
+          "impact"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "view.ambient_occlusion": {
       "canonicalId": "view.ambient_occlusion",

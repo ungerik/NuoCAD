@@ -43,7 +43,12 @@ import type { DxfExport } from "../sketch/dxf.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
-import { conflictKey, DocumentLog, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
+import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } from "./agent/saved.js";
+import { provenanceError } from "./agent/provenance.js";
+import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
+import type { AgentHost, DesignCopy } from "./agent/host.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -1213,7 +1218,7 @@ const KEYS = {
   "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "target_features", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
-  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors"],
+  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors", "provenance"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   // NuoCAD's own: one body of a linked design, the step component.insert_design generates per body.
@@ -3070,6 +3075,7 @@ export class DesignOps implements CadOps {
         if (params["up"] !== undefined) p["up"] = params["up"];
         if (params["frame"] !== undefined) p["frame"] = params["frame"];
         if (factors) p["complex_unit_factors"] = true;
+        if (params["provenance"] !== undefined) p["provenance"] = params["provenance"];
         return this.appendOp(id, p, meta, this.mintStep());
       }),
     insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
@@ -6312,7 +6318,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6382,6 +6388,88 @@ export class DesignOps implements CadOps {
       const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
       return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };
     });
+  }
+
+  /** ReadContext.aside: a document of its own made from this one's log, with this one's session and a store of its own for
+   *  the files it takes in. What it builds shares the replayer's results, and nothing of it is kept there. */
+  private asideCopy<T>(run: (copy: DesignCopy) => T): T {
+    return this.replayer.aside(() => {
+      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets.copy() });
+      copy._activeComponent = this._activeComponent;
+      copy._activePath = this._activePath;
+      let n = 0;
+      const next = (intent = "tried on a copy"): Meta => ({ intent, expected_revision: copy.log.revision, operationId: `~aside-${copy.log.revision}-${++n}` });
+      return run({
+        now: () => ({ state: copy.state, folded: copy.folded }),
+        call: (c) => {
+          switch (c.tool) {
+            case "execute": {
+              const bad = this.batchStepError({ command: c.id, params: c.params }, 0);
+              return bad ? fail({ ...bad, context: { ...bad.context, pointer: String(bad.context["pointer"] ?? "").replace(/^\/steps\/0\/command$/, "/id").replace(/^\/steps\/0/, "") } }) : copy.execute(c.id, structuredClone(c.params), next());
+            }
+            case "batch": return copy.batch(structuredClone(c.steps) as BatchStep[], next());
+            case "amend": return copy.amend(c.step_id, structuredClone(c.params), next(), c.current_names ? { current_names: true } : {});
+            case "retract": return copy.retract(c.step_id, next(), c.weaken);
+            case "resolve": return copy.resolve(c.conflict_key, structuredClone(c.choice) as ResolutionChoice, next());
+          }
+        },
+        leaveOut: (steps) => {
+          const r = copy.appendOp(SUPPRESS_COMMAND, { steps: [...steps], suppressed: true }, next(), copy.mintStep(), undefined, ROOT_COMPONENT);
+          if (!r.ok) throw new Error(r.error.what);
+        },
+        read: (id, params) => copy.read(id, params),
+      });
+    });
+  }
+
+  /** What the commands of src/ops/agent/ work with. */
+  private agentHost(): AgentHost {
+    return {
+      now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
+      stored: () => this.rawFolded ?? this.folded,
+      head: () => this.log.head,
+      revision: () => this.log.revision,
+      entries: () => this.log.all(),
+      path: () => this.log.path(),
+      logAt: (source, pointer, label) => logAt(this.designContext("file.revert_saved"), source, pointer, label),
+      designBytes: (asset) => this.assets.designBytes(asset),
+      read: (id, params) => this.read(id, params),
+      addStep: (bytes) => {
+        const r = this.assets.add(bytes, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
+        if (!r.ok) return r;
+        // Held by the step that names it, or by nothing.
+        this.assets.release(r.value.asset);
+        return ok(r.value.asset);
+      },
+      addFiles: (files) => {
+        const had = new Set(this.assets.names());
+        this.assets.load(Object.entries(files));
+        return () => {
+          for (const name of this.assets.names()) if (!had.has(name)) this.assets.drop(name);
+        };
+      },
+      landEntries: (entries) => this.landEntries(entries),
+      moveHead: (to, meta) => {
+        const from = this.log.head;
+        const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
+        if (r.ok && !this.draft && this.unit === null) this.section.logUndone(from, to, this.log.unitAt(from));
+        return r;
+      },
+      activeComponent: () => this._activeComponent,
+      measure: (body) => this.replayer.measure(body),
+      replayer: () => this.replayer,
+      assets: this.assets,
+      unit: (meta, run) => this.unitOrPreview(meta, run),
+      execute: (id, params, meta) => this.execute(id, params, meta),
+      amend: (stepId, params, meta) => this.amend(stepId, params, meta),
+      retract: (stepId, meta) => this.retract(stepId, meta),
+      appendOp: (command, params, meta, stepId, component, decided) => this.appendOp(command, params, meta, stepId, decided as Decided | undefined, component),
+      appendEntry: (entry, meta, feature) => this.appendEntry(entry, meta, feature),
+      mintStep: () => this.mintStep(),
+      stamp: () => this.stamp(),
+      unchanged: (meta) => this.sectionResult(meta),
+      reply: (meta, before, feature) => this.unitReply(meta, before, feature),
+    };
   }
 
   /** ReadContext.designAt for one read by the command `id`. */
@@ -6600,6 +6688,11 @@ export class DesignOps implements CadOps {
         case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
         case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
         case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
+        case "timeline.delete": return deleteFeatures(this.agentHost(), params as unknown as DeleteParams, meta);
+        case "file.revert_saved": return revertSaved(this.agentHost(), params as unknown as RevertParams, meta);
+        case "timeline.use_rebuilt": return useRebuilt(this.agentHost(), params as unknown as UseRebuiltParams, meta);
+        case "body.remove_history": return removeHistory(this.agentHost(), params as unknown as RemoveHistoryParams, meta);
+        case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
         case "occurrence.align": return this.alignOccurrences(params, meta);
@@ -8954,6 +9047,10 @@ export class DesignOps implements CadOps {
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
+    for (const [group, g] of raw.groups ?? []) {
+      const held = g.steps.filter((s) => there.has(s));
+      if (held.length) entries.push({ kind: "op", stepId: this.mintStep(), command: GROUP_COMMAND, params: { steps: held, group, name: g.name }, ...at("The timeline's groups") });
+    }
     if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
     return { entries, files: this.assets, whole };
   }
@@ -14719,7 +14816,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         oneOf(id, p, "up", ["z", "y"]) ??
         oneOf(id, p, "frame", ["file", "part"]) ??
         (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null) ??
-        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"]))
+        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"])) ??
+        provenanceError(id, p["provenance"])
       );
     case "mesh.convert":
       return (

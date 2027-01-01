@@ -6,6 +6,7 @@ import { documentInspect, documentRevision, documentUnits } from "./document.ins
 import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
 import { BODY_STEP_COMMANDS } from "./bodySteps.js";
 import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomType } from "./placing.js";
+import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
@@ -136,6 +137,15 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   timelineReorderMany,
   timelineDependents,
   timelineComputeAll,
+  editTry,
+  timelineDelete,
+  timelineRollTo,
+  timelineMoveToGroup,
+  timelineResults,
+  timelineCompareSaved,
+  timelineUseRebuilt,
+  fileRevertSaved,
+  bodyRemoveHistory,
   modelFaces,
   modelEdges,
   modelSelect,
