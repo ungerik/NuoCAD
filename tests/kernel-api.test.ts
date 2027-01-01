@@ -1,5 +1,5 @@
 // The kernel module's interface as it is written down: the types in src/kernel/generated/, made from the Rust crate
-// kernel/api, which src/kernel/types.ts takes over, and one call of every method against both the types and the JSON
+// kernel/api, which src/kernel/types.ts takes over, and one request of every operation against both the types and the JSON
 // Schemas. None of it needs the module; what the module makes of the same requests is checked in its own lane
 // (tests/kernel-module/forms.check.ts).
 
@@ -10,11 +10,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { WHOLE, bodiesIn, withBuffers, written } from "../src/kernel/client/jsonBuffers.js";
 import type * as wire from "../src/kernel/generated/api.js";
 import { FAMILIES } from "../src/kernel/generated/api.js";
-import { REQUESTS } from "../src/kernel/requests.js";
-import type { Body } from "../src/kernel/types.js";
+import { OPS } from "../src/kernel/operations.js";
 import { everyCall, type Call } from "./kernel-gate/every.js";
-import { METHODS } from "./kernel-gate/methods.js";
-import { answerOf, numbered, requestOf, resultOf } from "./kernel-gate/wire.js";
+import { answerOf, requestOf, wired } from "./kernel-gate/wire.js";
 import { answerTo, misfitOf } from "./kernel-module/conforms.js";
 import { kernel } from "./support.js";
 
@@ -46,11 +44,10 @@ describe("the generated types", () => {
     expect(byHand.map(([name]) => name).sort()).toEqual(["StepBody", "StepProduct", "StepRead", "StepShape", "Tessellation"]);
   });
 
-  it("have every method as an operation, in one family each", () => {
+  it("have every operation the app knows, in one family each", () => {
     const { session, ...families } = FAMILIES, ops = Object.values(families).flat();
     expect(new Set(ops).size).toBe(ops.length);
-    expect([...ops].sort()).toEqual([...METHODS].sort());
-    expect(Object.keys(REQUESTS).sort()).toEqual([...ops].sort());
+    expect([...ops].sort()).toEqual([...OPS].sort());
     expect(session).toEqual(["writeBodies", "readBodies", "fail"]);
   });
 });
@@ -70,36 +67,33 @@ describe("the generated schemas", () => {
   });
 });
 
-describe("one call of every method", () => {
-  it("is there", () => expect(new Set(steps.map((s) => s.method))).toEqual(new Set(METHODS)));
+describe("one request of every operation", () => {
+  it("is there", () => expect(new Set(steps.map((s) => s.request.op))).toEqual(new Set(OPS)));
 
   it("is a request of the generated types and schemas", () => {
-    const b = numbered();
+    const b = wired();
     for (const s of steps) {
       const request = requestOf(b, s);
-      expect(misfitOf(request, "Request"), s.method).toBeNull();
-      expect(unfit(json(request), "Request"), s.method).toBeNull();
+      expect(misfitOf(request, "Request"), s.request.op).toBeNull();
+      expect(unfit(json(request), "Request"), s.request.op).toBeNull();
       // A field with something else in it is noticed, so the two lines above say something of each.
       for (const k of Object.keys(request)) {
         const broken = { ...request, [k]: { wrong: true } };
-        expect(misfitOf(broken, "Request"), `${s.method}, ${k}`).not.toBeNull();
-        expect(unfit(json(broken), "Request"), `${s.method}, ${k}`).not.toBeNull();
+        expect(misfitOf(broken, "Request"), `${s.request.op}, ${k}`).not.toBeNull();
+        expect(unfit(json(broken), "Request"), `${s.request.op}, ${k}`).not.toBeNull();
       }
     }
   });
 
-  it("has an answer of the generated types and schemas, which says all the caller gets", () => {
-    const b = numbered();
+  it("has an answer of the generated types and schemas", () => {
+    const b = wired();
     for (const s of steps) {
       const answer = answerOf(b, s);
-      expect(misfitOf(answer, answerTo(s.method)), s.method).toBeNull();
-      expect(unfit(json(answer), `answered.Answers/properties/${s.method}`), s.method).toBeNull();
-      const got = resultOf(b, s.method, answer);
-      expect(json(answerOf(b, { ...s, result: got })), s.method).toEqual(json(answer));
-      expect(typeof got, s.method).toBe(typeof s.result);
+      expect(misfitOf(answer, answerTo(s.request.op)), s.request.op).toBeNull();
+      expect(unfit(json(answer), `answered.Answers/properties/${s.request.op}`), s.request.op).toBeNull();
       const wrong = { wrong: true };
-      expect(misfitOf(wrong, answerTo(s.method)), s.method).not.toBeNull();
-      expect(unfit(wrong, `answered.Answers/properties/${s.method}`), s.method).not.toBeNull();
+      expect(misfitOf(wrong, answerTo(s.request.op)), s.request.op).not.toBeNull();
+      expect(unfit(wrong, `answered.Answers/properties/${s.request.op}`), s.request.op).not.toBeNull();
     }
   });
 });
@@ -188,14 +182,6 @@ describe("what JSON cannot carry", () => {
     expect((JSON.parse(w.text) as { bodies: unknown[] }).bodies[0]).toEqual({ name: "", body: { positions: { buffer: 0 }, indices: { buffer: 1 } } });
     expect(w.buffers.map((b) => b.length)).toEqual([24, 12]);
     expect(withBuffers({ a: [{ buffer: 1 }], b: { buffer: 0 } }, [all, mesh.indices])).toEqual({ a: [mesh.indices], b: all });
-  });
-
-  it("what the module notices at a chamfer reaches the caller, and is left out where there is nothing", () => {
-    const body = { __brand: "Body" } as Body, notice: wire.Notice = { code: "cornerFlat", detail: "a corner stays flat" };
-    const bodies = { id: () => ({ session: 1, serial: 1 }), body: () => body, mesh: () => null, meshBody: () => body };
-    const value = { body: { session: 1, serial: 2 }, topology: { faces: [], edges: [] } };
-    expect(REQUESTS.chamfer.answer(bodies, value, [notice])).toEqual({ body, topology: value.topology, notices: [notice] });
-    expect(REQUESTS.chamfer.answer(bodies, value, [])).toEqual({ body, topology: value.topology });
   });
 
   it("the bodies of a request are found in every place, each once", () => {

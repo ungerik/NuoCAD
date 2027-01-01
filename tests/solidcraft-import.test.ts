@@ -40,7 +40,7 @@ describe("a design solidcraft saved", () => {
     const { ops } = await converted(bracket());
     const r = ops.execute("parameters.change", { name: "width", expression: "80 mm" }, { intent: "wider", expected_revision: ops.revision, operationId: "wider" });
     expect(r.ok).toBe(true);
-    const at = kernel.measure(ops.displayBodies().find((b) => b.name === "Bracket")!.body).bbox;
+    const at = kernel.take({ op: "measure", body: ops.displayBodies().find((b) => b.name === "Bracket")!.body }).bbox;
     // The extrude is the width, the flange's thickness a tenth of it.
     expect(at.min[1]).toBeCloseTo(-80, 6);
     expect(ops.displayBodies()).toHaveLength(2);
@@ -99,7 +99,7 @@ describe("bodies are solidcraft's", () => {
     // Read off solidcraft-cli at 0b976da3: a bar of 70 mm cut at 10, 30 and 50 mm.
     const slots = [10, 30, 50].map((x, i) => box(2 + i, `T${i}`, [x, -1, -1], [10, 12, 12]));
     const { ops, report } = await converted(documentOf([box(1, "Bar", [0, 0, 0], [70, 10, 10]), ...slots, { id: 5, type: "combine", name: "Cut", target: "Bar", tools: ["T0", "T1", "T2"], operation: "cut" }]));
-    expect(ops.displayBodies().map((b) => [b.name, Math.round(kernel.measure(b.body).bbox.min[0])])).toEqual([["Bar", 20], ["Bar (1)", 0], ["Bar (2)", 40], ["Bar (3)", 60]]);
+    expect(ops.displayBodies().map((b) => [b.name, Math.round(kernel.take({ op: "measure", body: b.body }).bbox.min[0])])).toEqual([["Bar", 20], ["Bar (1)", 0], ["Bar (2)", 40], ["Bar (3)", 60]]);
     expect(report).toMatchObject({ left_out: [], changed: [] });
   });
 

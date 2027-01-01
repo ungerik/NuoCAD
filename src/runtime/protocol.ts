@@ -51,6 +51,14 @@ export interface Mutation {
   /** The caller's id for this mutation, so a retry after a lost answer is answered with the committed result; the runtime
    *  mints one when absent (the UI's). */
   readonly operationId?: string;
+  /** As Limited has it. */
+  readonly limitMs?: number;
+}
+
+/** A call that stops when it takes longer than `limitMs`: it is refused as `Stopped`, and nothing of it lands. The kernel
+ *  looks at the clock only at some points, so an answer can come later than the limit. Absent, it runs to its end. */
+interface Limited {
+  readonly limitMs?: number;
 }
 
 /** What a viewport pick on face or edge `k` of a body's mesh refers to, as a fillet or a later command takes it. */
@@ -204,13 +212,13 @@ export type Request =
   /** A mutation answered with its result and the revision after it, without a snapshot: for a client that draws nothing
    *  (an agent's tools), so no body is meshed or sent for it. */
   | { readonly kind: "apply"; readonly mutation: Mutation }
-  | { readonly kind: "preview"; readonly call: OpCall }
+  | ({ readonly kind: "preview"; readonly call: OpCall } & Limited)
   | { readonly kind: "measure"; readonly body?: string }
   /** sketch.inspect of a sketch (default: the open one), for the Sketch Report window. */
   | { readonly kind: "sketch.inspect"; readonly sketch?: string }
   /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure, file.save_mesh,
    *  sketch.export_dxf) by id; during the client's own replay it answers for the prefix shown. */
-  | { readonly kind: "read"; readonly id: string; readonly params: unknown }
+  | ({ readonly kind: "read"; readonly id: string; readonly params: unknown } & Limited)
   /** The document's log as a file (src/log/file.ts), for Save, with the assets its entries name (a project file keeps
    *  them beside the log); `assets: false` leaves them out (a reader of the log alone, which need not copy a STEP file
    *  at each revision). */

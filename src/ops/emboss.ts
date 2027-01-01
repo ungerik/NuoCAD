@@ -153,7 +153,7 @@ export function tangentWalls(surfaces: readonly FaceSurface[], frame: Frame, poi
 
 // ---- The cylinder wrap (upstream emboss.rs infer_cylinder_emboss, emboss_impl) and the lay of a sketch off a wall
 // (emboss_project_pieces' cylinder branch), as rules: which wall, what is refused, and where each profile goes. The
-// solids are the kernel's (GeometryKernel.wrap, extrude, boolean).
+// solids are the kernel's (the kernel's wrap, extrude, boolean).
 
 /** A cylinder face of a body, by its index there. */
 export type WallFace = Extract<FaceSurface, { kind: "cylinder" }> & { readonly index: number };

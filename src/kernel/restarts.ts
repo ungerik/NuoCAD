@@ -3,7 +3,7 @@
 // made, is untouched. So whoever keeps a design starts the kernel again and builds the design anew
 // (src/runtime/runtime.ts CadRuntime.request, DesignOps.rebuild).
 
-/** What a kernel offers beside GeometryKernel when it can start again. */
+/** What a kernel offers beside Kernel (kernel.ts) when it can start again. */
 export interface Restarts {
   /** How it crashed; null while it runs. Until it has started again it refuses every call. */
   readonly crashed: string | null;
@@ -27,6 +27,7 @@ const TRIES = 2;
  *  holds it could never be opened. */
 export class Crashes {
   private readonly counts = new Map<string, number>();
+  private readonly how = new Map<string, string>();
   private running: (() => string) | null = null;
   /** Whether the crash that ended the kernel is counted already. */
   private counted = false;
@@ -60,13 +61,19 @@ export class Crashes {
     return this.counts.size > 0 && (this.counts.get(key()) ?? 0) >= TRIES;
   }
 
+  /** How what `key` names crashed the kernel the last time. */
+  said(key: () => string): string | null {
+    return this.how.get(key()) ?? null;
+  }
+
   private settle(): void {
-    const crashed = crashOf(this.kernel) !== null;
+    const crash = crashOf(this.kernel), crashed = crash !== null;
     const count = crashed && !this.counted;
     this.counted = crashed;
     if (!count || !this.running) return;
     const key = this.running();
     this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+    this.how.set(key, crash!);
     this.blamed++;
   }
 }

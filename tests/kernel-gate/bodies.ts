@@ -1,4 +1,4 @@
-// Bodies in what a GeometryKernel method takes and gives: found wherever they stand and exchanged for others, which the
+// Bodies in a kernel's requests and answers: found wherever they stand and exchanged for others, which the
 // pairs of tests/kernel-gate/pair.ts and an adapter with bodies of its own need.
 
 import type { Body } from "../../src/kernel/types.js";

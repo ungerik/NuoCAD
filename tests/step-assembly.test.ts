@@ -38,8 +38,8 @@ const quoted = (line: string, k: number) => [...line.matchAll(/'((?:[^']|'')*)'/
 
 /** The bounding boxes of the shapes a STEP text holds where the file places them, sorted. */
 function placedBoxes(text: string): string[] {
-  const read = kernel.readStep(new TextEncoder().encode(text), "z");
-  return read.shapes.map((s) => JSON.stringify(kernel.measure(s.body).bbox, (_, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v))).sort();
+  const read = kernel.take({ op: "readStep", file: new TextEncoder().encode(text), up: "z", frame: "file" });
+  return read.shapes.map((s) => JSON.stringify(kernel.take({ op: "measure", body: s.body }).bbox, (_, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v))).sort();
 }
 
 describe("file.export_step of a design with components (STEP assemblies)", () => {
@@ -47,7 +47,7 @@ describe("file.export_step of a design with components (STEP assemblies)", () =>
   // its bodies once in its own frame, a NEXT_ASSEMBLY_USAGE_OCCURRENCE per placement named `<component>:<n>`, and every
   // body back where the design shows it when the file is read; fails_when=a placed part is written once per placement
   // (no product reuse), placements are lost or applied twice, or the names drop their suffix; why_new=A1 makes
-  // placements, and the export was flat; seam=file.export_step, GeometryKernel.writeStepAssembly; no_claim=OCCT's
+  // placements, and the export was flat; seam=file.export_step, the kernel's writeStepAssembly; no_claim=OCCT's
   // own reading of the names, posed occurrences.
   it("writes a product per component and a placement per occurrence, each body where the design shows it", () => {
     const ops = assembly();

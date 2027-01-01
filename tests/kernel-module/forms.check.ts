@@ -2,14 +2,14 @@
 
 import { describe, expect, it } from "vitest";
 import { everyCall } from "../kernel-gate/every.js";
-import { numbered, requestOf } from "../kernel-gate/wire.js";
+import { requestOf, wired } from "../kernel-gate/wire.js";
 import { kernel as ships } from "../support.js";
 import { answerTo, misfitOf } from "./conforms.js";
 import { everyOperation, FLAT } from "./exercise.js";
 import { failureOf, holedPlates, MODULE_FOLDER, moduleFiles, openModule, stepFile } from "./module.js";
 import { KernelInstance } from "../../src/kernel/client/instance.js";
 import { FAMILIES, type Failure } from "../../src/kernel/generated/api.js";
-import { METHODS } from "../../src/kernel/requests.js";
+import { OPS } from "../../src/kernel/operations.js";
 
 const kernel = await openModule();
 
@@ -25,21 +25,21 @@ describe("the module's interface", () => {
       const { ok: _, ...done } = result;
       expect(misfitOf(done, `Done<${answerTo(op)}>`), op).toBeNull();
     }
-    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...METHODS, ...FAMILIES.session]));
+    expect(new Set([...steps.map((s) => s.op), "fail"])).toEqual(new Set([...OPS, ...FAMILIES.session]));
   });
 
-  it("has every method, and its request can be read", () => {
-    expect(new Set<string>(METHODS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
-    const b = numbered();
+  it("has every operation, and its request can be read", () => {
+    expect(new Set<string>(OPS)).toEqual(new Set(Object.entries(FAMILIES).flatMap(([family, methods]) => (family === "session" ? [] : methods))));
+    const b = wired();
     // On numbers of bodies it has not: one it can't read is refused as such, for its types would not be the client's.
     for (const c of everyCall(ships, stepFile())) {
       const answer = kernel.request(requestOf(b, c));
-      if (!answer.ok) expect(answer.failure.kind.type, c.method).not.toBe("request");
+      if (!answer.ok) expect(answer.failure.kind.type, c.request.op).not.toBe("request");
     }
   });
 
   it("takes a picked point that is no number for a place where no edge is", () => {
-    const { body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT), nowhere = failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: [[1e9, 0, 0]], radius: 1 });
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT }), nowhere = failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: [[1e9, 0, 0]], radius: 1 });
     const none = failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: [[NaN, 0, 0]], radius: 1 });
     expect(none.kind).toEqual(nowhere.kind);
     expect(failureOf(kernel, { op: "fillet", body: kernel.idOf(body), edges: "all", radius: Infinity })).toMatchObject({ kind: { type: "refused", refusal: "input" }, detail: "every number must be finite, and radius is not" });
@@ -85,35 +85,35 @@ describe("the module's interface", () => {
   });
 
   it("gives buffers that outlive the module's memory", () => {
-    const { body } = kernel.primitive({ kind: "cylinder", radius: 5, height: 20 }, FLAT);
-    const mesh = kernel.tessellate(body, "display", 0.01);
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "cylinder", radius: 5, height: 20 }, frame: FLAT });
+    const mesh = kernel.take({ op: "tessellate", body, purpose: "display", tolerance: 0.01 });
     const before = [[...mesh.positions], [...mesh.normals], [...mesh.indices], [...mesh.lines]];
     const bytes = kernel.instance.memoryBytes, free = kernel.instance.reserve(bytes + 1e6);
     expect(kernel.instance.memoryBytes).toBeGreaterThan(bytes);
     free();
     expect([[...mesh.positions], [...mesh.normals], [...mesh.indices], [...mesh.lines]]).toEqual(before);
     // And the module goes on in its larger memory.
-    expect([...kernel.tessellate(body, "display", 0.01).positions]).toEqual(before[0]);
+    expect([...kernel.take({ op: "tessellate", body, purpose: "display", tolerance: 0.01 }).positions]).toEqual(before[0]);
   });
 
   // Not with a sanitizer, which needs a part of the memory for itself.
   it.skipIf(/-(asan|ubsan)$/.test(MODULE_FOLDER))("works in memory past 2 GB, where addresses are negative numbers to JavaScript", async () => {
     const high = await openModule(), taken = [0, 1, 2].map(() => high.instance.reserve(0.75e9));
     expect(high.instance.memoryTaken).toBeGreaterThan(2 ** 31);
-    const { body } = high.primitive({ kind: "cylinder", radius: 5, height: 20 }, FLAT);
-    expect(high.tessellate(body, "display", 0.01)).toEqual(kernel.tessellate(kernel.primitive({ kind: "cylinder", radius: 5, height: 20 }, FLAT).body, "display", 0.01));
+    const { body } = high.take({ op: "primitive", solid: { kind: "cylinder", radius: 5, height: 20 }, frame: FLAT });
+    expect(high.take({ op: "tessellate", body, purpose: "display", tolerance: 0.01 })).toEqual(kernel.take({ op: "tessellate", body: kernel.take({ op: "primitive", solid: { kind: "cylinder", radius: 5, height: 20 }, frame: FLAT }).body, purpose: "display", tolerance: 0.01 }));
     expect(high.instance.crash).toBeNull();
     for (const free of taken) free();
   });
 
   it("refuses what is not of its session", () => {
     const other = kernel.instance.open();
-    const { body } = kernel.primitive({ kind: "box", size: [1, 1, 1] }, FLAT);
+    const { body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [1, 1, 1] }, frame: FLAT });
     const r = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(r.ok ? null : r.failure.detail).toBe("the kernel holds no such body");
     // Nor does it free one.
     other.release(kernel.idOf(body));
-    expect(kernel.measure(body).volume_mm3).toBeCloseTo(1, 9);
+    expect(kernel.take({ op: "measure", body }).volume_mm3).toBeCloseTo(1, 9);
     other.close();
     const closed = other.run({ op: "measure", body: kernel.idOf(body) });
     expect(closed.ok ? null : closed.failure.detail).toBe("the session is closed");

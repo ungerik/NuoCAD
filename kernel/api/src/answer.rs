@@ -60,6 +60,8 @@ pub enum Response {
     Distances(Vec<PointToSkin>),
     FaceSet(FaceSetAnswer),
     Count(u32),
+    Flaws(SweepFlaws),
+    Said(Option<String>),
     /// For the test of an answer that JSON cannot carry.
     Number(f64),
 }

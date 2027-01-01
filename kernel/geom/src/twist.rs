@@ -1,6 +1,6 @@
 //! A sweep whose profile turns about its path: the motion that carries the section, as B-splines, the control nets of
-//! its walls, and the checks that no wrong solid comes out. The app has the motion and the checks of the path in
-//! TypeScript as well (src/kernel/twist.ts).
+//! its walls, and the checks that no wrong solid comes out. How many walls
+//! OCCT's booleans take is the app's to check, before it asks (src/ops/sweptWalls.ts).
 //!
 //! The laws are solidcraft's, crates/kernel-solidcore/src/sweep_path.rs (controlled_stations) and smlib_sweeps.rs
 //! (sweep_controlled, at_path_start) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0): the twist grows with
@@ -24,31 +24,6 @@ use std::rc::Rc;
 
 /// Most twist of a sweep, in degrees: four turns (upstream SweepOptions::MAX_TWIST).
 pub const MAX_TWIST_DEG: f64 = 1440.0;
-/// Most walls times turns of a twisted sweep that goes through a boolean (with a body, for its holes, or to join its
-/// profiles): as many as a coil's, since OCCT's boolean takes about 45 ms for each. One loop swept to a body of its own may
-/// have twice as many.
-const MAX_TOOL_WALLS: f64 = 400.0;
-
-/// Why profiles of these loops (the curves of each) cannot be swept with this twist along `pieces` pieces of path, or none.
-pub fn twist_walls_error(loops: &[usize], pieces: usize, twist_deg: f64, operation: &str) -> Option<String> {
-    if twist_deg == 0.0 {
-        return None;
-    }
-    let alone = operation == "new" && loops.len() == 1;
-    let curves: usize = loops.iter().sum();
-    let turns = (twist_deg.abs() / 360.0).most(1.0);
-    let most = if alone { 2.0 * MAX_TOOL_WALLS } else { MAX_TOOL_WALLS };
-    let walls = curves * pieces;
-    if walls as f64 * turns <= most {
-        return None;
-    }
-    let over = if turns > 1.0 { format!(" over {} turns", rounded(turns, 2)) } else { String::new() };
-    let what = if alone { "" } else { " for one with holes, of several profiles, or joined to, cut from or intersected with a body" };
-    Some(format!(
-        "a twisted sweep of {curves} profile curves along {pieces} path curves has {walls} walls{over}, more than the kernel can work with in reasonable time ({} walls times turns{what}): use a simpler profile, fewer path curves or less twist",
-        number(most)
-    ))
-}
 
 /// Spans a turn of the section starts with, of the path's bends and the twist together.
 const SPANS_PER_TURN: f64 = 12.0;

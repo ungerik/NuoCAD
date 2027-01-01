@@ -4,6 +4,49 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.24.0 (2027-01-01): why the geometry kernel failed, and time limits
+
+This is no port iteration, so it names no solidcraft commit. Designs come out as in the version before, but for the two changes named
+under "Changed".
+
+### Added
+
+- **Kernel failures say more, and can be saved as a file.** When the geometry kernel can't build a step, Help › Kernel Failure
+  Report… (also in the menu of a failed step) shows what it tried, what it checked and which faces or edges are at fault.
+  The saved file repeats the failure by itself, or after a crash holds the design and the call that crashed, which makes it the best thing to attach to a bug report. It contains your geometry, and NuoCAD
+  sends it nowhere. Agents get the same from `inspect.failure_report`, and every error of the kernel carries the kind of
+  failure and the parts at fault in `context.kernel`.
+- **Agents can limit how long a call may take:** `limit_s` on `execute`, `batch`, `amend`, `retract`, `resolve` and `read`. A call
+  that runs past it is refused with the new error code `Stopped` and changes nothing. The kernel can't be stopped in the middle of a fillet, a sweep or a
+  loft, so an answer can come later than the limit.
+- **A preview in a dialog stops after 30 seconds** and says so, instead of blocking the app. OK still builds the change, without a
+  limit.
+
+### Changed
+
+- **The geometry kernel is built from OpenCascade 8.0.2** (8.0.1 before), for its bug fixes. Of NuoCAD's recorded designs one comes
+  out differently: a smooth surface patch that is tangent to its neighbours and crowned lies up to 0.13 mm elsewhere, and is more
+  symmetric.
+- **Faces and edges that share a name are numbered by where they lie, never by rounding.** Of two faces that mirror each other,
+  `side` and `side#2` can swap. In a design saved earlier, a step that picked one of such a pair can then find the other: look
+  at it and pick again if so.
+
+### Changed for programs that embed NuoCAD
+
+- **The interface `GeometryKernel` is gone.** `Kernel` takes its place: `run(request)` answers the value or the failure as data,
+  and `take(request)` answers the value or throws a `KernelFailure`. The requests are those of `nuocad/kernel`
+  (`docs/kernel-api.md`).
+
+### For developers of NuoCAD
+
+- **`scripts/occt-bump.sh`** moves the kernel to another release of OpenCascade: it builds the module, compares it with the one
+  before, runs the checks and reports what moved.
+- **Geometry of sweeps, coils and tapers is no longer kept twice.** The app asks the kernel (`checkSweep`, `checkTaper`), and
+  `twist.ts`, `mitre.ts`, `sectionCurves.ts` and `taperclose.ts` are gone.
+
+The kernel module and the sketch solver's file are published again, as their sources changed. A checkout needs
+`scripts/kernel/fetch.sh` and `scripts/kernel/sketch-file.sh` again.
+
 ## v0.23.0 (2027-01-01): constraints between splines, ellipses and other curves
 
 This is no port iteration, so it names no solidcraft commit: it offers more of what the sketch solver at solidcraft

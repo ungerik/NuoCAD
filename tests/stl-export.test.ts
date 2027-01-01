@@ -7,14 +7,14 @@
 
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { KernelFailure, type Body, type GeometryKernel } from "../src/kernel/types.js";
+import { KernelFailure, type PrintTessellation } from "../src/kernel/types.js";
 import { DesignOps } from "../src/ops/cadops.js";
 import { chordFor, type SavedMesh } from "../src/ops/commands/file.save_mesh.js";
 import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, toBase64 } from "../src/ops/stl.js";
 import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
 import { cleanNote, cleanText } from "../src/ops/unicode.js";
 import { svgElements } from "../src/sketch/svg.js";
-import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
 
@@ -276,18 +276,10 @@ describe("file.save_mesh", () => {
   // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print mesh fails the closed check
   // (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
   it("refuses a body whose mesh is not closed, with upstream's reason", () => {
-    const withPrint = (tessellate: GeometryKernel["tessellate"]): GeometryKernel => ({
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => kernel.fillet(...a),
-      measure: (b) => kernel.measure(b),
-      topology: (b) => kernel.topology(b),
-      tessellate,
-    });
-    const open = new DesignOps(withPrint(((b: Body, p: "display" | "print", t?: number) => {
-      if (p === "print") throw new KernelFailure("tessellate", "the print mesh is not closed: 4 open edges, 0 edges run twice the same way", "print");
-      return kernel.tessellate(b, p, t);
-    }) as GeometryKernel["tessellate"]), solver);
+    const open = new DesignOps(standIn({ tessellate: (request) => {
+      if (request.purpose === "print") throw new KernelFailure("tessellate", "the print mesh is not closed: 4 open edges, 0 edges run twice the same way", "print");
+      return kernel.take(request);
+    } }), solver);
     box(open);
     const r = refused(open.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
@@ -312,15 +304,8 @@ describe("file.save_mesh", () => {
   // why_new=the existing kernel stand-in reaches only the not-closed refusal; seam=a kernel whose print tessellation is
   // degenerate or throws (no real body meshes to zero facets); no_claim=which real bodies collapse at f32 (none found).
   it("refuses an export that writes no triangles, and names the body the kernel cannot mesh", () => {
-    let print: (b: Body, t?: number) => ReturnType<GeometryKernel["tessellate"]> = () => ({ purpose: "print", positions: new Float32Array([5, 5, 5, 5, 5, 5, 5, 5, 5]), indices: new Uint32Array([0, 1, 2]), faces: [] }) as never;
-    const stand: GeometryKernel = {
-      ...kernelReads(kernel),
-      extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => kernel.fillet(...a),
-      measure: (b) => kernel.measure(b),
-      topology: (b) => kernel.topology(b),
-      tessellate: ((b: Body, p: "display" | "print", t?: number) => (p === "print" ? print(b, t) : kernel.tessellate(b, p, t))) as GeometryKernel["tessellate"],
-    };
+    let print: () => PrintTessellation = () => ({ purpose: "print", positions: new Float32Array([5, 5, 5, 5, 5, 5, 5, 5, 5]), indices: new Uint32Array([0, 1, 2]), faces: [] }) as never;
+    const stand = standIn({ tessellate: (request) => (request.purpose === "print" ? print() : kernel.take(request)) });
     const ops = new DesignOps(stand, solver);
     box(ops);
     for (const params of [{}, { ascii: true }]) {

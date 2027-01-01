@@ -1,5 +1,5 @@
 // The params of solid.coil and the section, axis and motion they ask for (no kernel calls): a spring or a worm's thread, a
-// round, square or triangular section, or a sketch's profile, wound about an axis (GeometryKernel.screwSweep builds it).
+// round, square or triangular section, or a sketch's profile, wound about an axis (the kernel's screwSweep builds it).
 //
 // Adapted from solidcraft crates/doc/src/eval.rs (the Coil arm of the feature evaluator) and
 // crates/engine/src/cmd/features_more.rs (coil_body, overall_height) at b01cd9515700fedc2f2bc2051b472dc93859d65e
@@ -196,7 +196,7 @@ export function coilMotion(p: Readonly<Record<string, unknown>>): { axis: { orig
   return { axis: { origin, direction: scale(coilAxis(p["axis"])!, left ? -along : along) }, pitch: left ? -rise : rise, turns };
 }
 
-/** What GeometryKernel.screwSweep takes for a coil of a section given by numbers, whose params passed coilParamsError. */
+/** What the kernel's screwSweep takes for a coil of a section given by numbers, whose params passed coilParamsError. */
 export function coilSweep(p: Readonly<Record<string, unknown>>): { section: ProfileLoop; frame: Frame; axis: { origin: Vec3; direction: Vec3 }; pitch: number; turns: number } {
   const section = (p["section"] ?? "circular") as CoilSection, size = p["section_size"] as number;
   const depth = depthOf(section, size), r = (p["diameter"] as number) / 2 + (positionOf(p) * depth) / 2;

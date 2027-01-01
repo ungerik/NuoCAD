@@ -10,10 +10,10 @@ import { DETERMINED_MAX, FREEDOM_PROBES, hash, Replayer } from "../src/ops/repla
 import { canonical } from "../src/util/json.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
-import type { GeometryKernel, Tessellation, TessellationFor, TessellationPurpose } from "../src/kernel/types.js";
+import type { Tessellation } from "../src/kernel/types.js";
 import { addCircle, addConstraint, addEllipse, addPoint, emptySketch, isDimension, rectangleTwoPoint, type SketchModel } from "../src/sketch/model.js";
 import { SolverRestarting, type SketchSolver } from "../src/sketch/solver.js";
-import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 const expectArea = (a: number, e: number) => expect(Math.abs(a - e) / e).toBeLessThan(5e-3); // a circle traced as a 0.01 mm polyline
 const status = (ops: DesignOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
@@ -420,10 +420,10 @@ describe("replay rules at the Replayer seam", () => {
 
   // Value: protects=replay passes each referenced edge to the kernel once, whatever a log holds; fails_when=the
   // midpoint dedupe is removed (OCCT scanned 40,000 copies of one edge for 11 s); why_new=Claude adversarial review;
-  // seam=a GeometryKernel that records what fillet receives; no_claim=the API refusal (tests/cadops-edges.test.ts).
+  // seam=a Kernel that records what fillet receives; no_claim=the API refusal (tests/cadops-edges.test.ts).
   it("passes each edge to the kernel once", () => {
     let received = 0;
-    const recording: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, p, t) => kernel.tessellate(b, p, t), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
+    const recording = standIn({ fillet: (request) => ((received = request.edges === "all" ? -1 : request.edges.length), kernel.take(request)) });
     const corner = statusOf(run(plate("a", [0, 0, 0], "A")), "ae").topology!.edges.find((e) => e.role === CORNER)!.index;
     const twice = { edges: [{ step: "ae", role: CORNER }, { step: "ae", role: CORNER }, { step: "ae", index: corner }, { step: "ae", role: "side:l3|side:l4" }], radius: 2 };
     const s = new Replayer(recording, solver).replay({ steps: [...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", twice)], retracted: new Set(), resolutions: new Map() });
@@ -449,11 +449,11 @@ describe("memo keys and bound", () => {
   // cached; the bound evicts only entries the last replay did not use, so a path longer than 200 memoised steps still
   // hits; fails_when=the document-wide resolution set returns to the key, the memo goes back to one entry per step,
   // or eviction ignores use; why_new=performance reviews (passes 1 and 2) measured each; seam=a counting
-  // GeometryKernel and a stub kernel, both the seam's own contract; no_claim=memory freed inside OCCT
+  // Kernel and a stub kernel, both the seam's own contract; no_claim=memory freed inside OCCT
   // (tests/kernel-module/apart.check.ts counts its objects).
   const counting = () => {
     const calls = { extrude: 0, fillet: 0 };
-    const k: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, p, t) => kernel.tessellate(b, p, t) };
+    const k = standIn({ extrude: (request) => (calls.extrude++, kernel.take(request)), fillet: (request) => (calls.fillet++, kernel.take(request)) });
     return { k, calls };
   };
 
@@ -646,7 +646,7 @@ describe("memo keys and bound", () => {
 
   // Value: protects=a step that failed to build is memoised like one that built, so it does not run again on every
   // later replay; fails_when=buildBody stops caching failures (a deterministically trapping fillet re-ran ~400 times
-  // and corrupted the OCCT heap); why_new=pass-3 security review; seam=a counting GeometryKernel; no_claim=none.
+  // and corrupted the OCCT heap); why_new=pass-3 security review; seam=a counting Kernel; no_claim=none.
   it("caches a failed build", () => {
     const { k, calls } = counting();
     const ops = new DesignOps(k, solver);
@@ -662,15 +662,14 @@ describe("memo keys and bound", () => {
   it("keeps what a long path uses and trims what it no longer uses", () => {
     let extrudes = 0;
     const empty: Tessellation = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
-    const stub: GeometryKernel = {
-      ...kernelReads(kernel),
+    const stub = standIn({
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
-      fillet: (b) => ({ body: b, topology: { faces: [], edges: [] } }),
+      fillet: ({ body }) => ({ body, topology: { faces: [], edges: [] } }),
       measure: () => ({ closed: true, volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
       // Only display meshes are asked for here (the runtime draws them), so the stub gives one for any purpose.
-      tessellate: <P extends TessellationPurpose>() => empty as TessellationFor<P>,
-    };
+      tessellate: () => empty,
+    });
     const replayer = new Replayer(stub, solver);
     const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });
     const sketch = [step("s", "sketch.create", { plane: "XY" }), step("r", "sketch.rectangle.two_point", { sketch: "s", p0: [0, 0], p1: [1, 1] }), step("f", "sketch.finish", { sketch: "s" })];

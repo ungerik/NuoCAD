@@ -7,7 +7,7 @@
 import { framePoint, IDENTITY_FRAME } from "../geom/frame.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, rigidPlacement, type Mat34 } from "../geom/placement.js";
 import type { Frame, Vec3 } from "../geom/types.js";
-import type { GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
 import { MAX_INTENT_CHARS } from "../log/document.js";
 import { unitInfo } from "../ops/expr.js";
 import { builtDesign, type DesignOps, type OpResult } from "../ops/cadops.js";
@@ -109,7 +109,7 @@ export class Context {
   /** The feature being converted. */
   current: Json = {};
 
-  constructor(readonly file: SolidcraftFile, readonly ops: DesignOps, readonly kernel: GeometryKernel) {
+  constructor(readonly file: SolidcraftFile, readonly ops: DesignOps, readonly kernel: Kernel) {
     this.document = file.document;
     this.features = objects(file.document["features"]).map((f) => this.reads.watch(f));
     const unit = text(file.document["units"])?.trim() ?? "mm";
@@ -328,7 +328,7 @@ export class Context {
    *  end of the conversion only. */
   private solidsOf(component: string): string[] {
     const moved = this.movedBodies();
-    return [...builtDesign(this.ops).bodies].filter(([n, b]) => (moved.get(n) ?? b.component) === component && this.kernel.openEdges(b.body) === 0).map(([n]) => n);
+    return [...builtDesign(this.ops).bodies].filter(([n, b]) => (moved.get(n) ?? b.component) === component && this.kernel.take({ op: "openEdges", body: b.body }) === 0).map(([n]) => n);
   }
   /** The bodies that belong to a component other than by their feature's, by NuoCAD's names, and that component: as a
    *  feature put them, else as the file records it. */

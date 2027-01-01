@@ -73,8 +73,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -198,6 +198,7 @@ never thrown across the interface or the MCP boundary:
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23), or the kernel crashed on the call twice: it was started again and the design is as it was (2026-12-30) | none | `id`, optional `cause`, `crash` for how it crashed (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
 | `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
+| `Stopped` | the call ran into the time limit its caller gave it (`limit_s`, §2), so it has not failed: with more time it may land (2027-01-01) | none | `id`, `limit_s`; the same call again gets further, because what was built before the limit is kept |
 | `Internal` | anything else | unknown (or `none` for read/pre-commit MCP failures) | usually `detail` plus top-level `traceId` (`src/ops/errors.ts`; some MCP-layer failures omit them); reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20), `view.highlight` timed out waiting for the tab or was superseded, or `user.ask`/`user.withdraw` hit another open request, a replay, a starting runtime, another design opening, or a Done already landing (2026-12-27) | none | recovery: call again in a moment; `pending` for the call still running |
 | `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
@@ -248,7 +249,7 @@ An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groo
 the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
 (`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
 spline).
-A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` with a single revolved tool per hole
+A hole (`solid.hole`, 2026-12-18) cuts through the kernel's `boolean("cut")` with a single revolved tool per hole
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
@@ -545,6 +546,15 @@ upstream at `b01cd951`):
   (`readReproduction` in `src/kernel/client/sketch.ts` reads it). The refusal of the edit that crashed it names this command, and
   the `file` tool writes it to a `path` (`.json`; no export record, as it is no export of the design). Help › Save Sketch Solver
   Report… is the app's. NuoCAD sends it nowhere.
+- `inspect.failure_report` (2027-01-01; NuoCAD's own registry read, no upstream id): `{ failures, step, again, file }`, what the
+  geometry kernel says of the change or read it refused last and of the design's failed steps, and the report file of one of
+  them (`step`; by default the refused change). The error of each says the same in `context.kernel`: the kind (`refused`,
+  `notBuilt`, `crashed` and so on, [kernel-api.md](kernel-api.md), "Failures"), the parts of the bodies at fault, and what was
+  tried and checked; `get_state` gives the kind in a failed step's `kernel`. With `again` the file is one request to the kernel
+  with its bodies, which fails again by itself ("Reproduction files" there). After a crash the bodies are gone, and the file
+  (`nuocad-failure-report`) holds the design's log and files, the call that was tried and how the kernel crashed. The `file`
+  tool writes it to a `path` (`.json`; no export record). In the app it is Help › Kernel Failure Report… and the same entry in
+  the menu of a failed step. NuoCAD sends it nowhere.
 - `agent_cursor`: not built (a later round of the plan).
 - `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
   `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a
@@ -553,6 +563,10 @@ upstream at `b01cd951`):
   `double: true`. A left-button `ui.drag` from empty space draws a selection box. The tool is off unless development
   mode or the user's "Let the agent use the mouse and keyboard" is on (`Disabled` otherwise), and `Unavailable`
   without a tab. Differs: no `ui.move`, `ui.scroll` or chord yet. `ui.intent` takes a command by name.
+- `limit_s` (built 2027-01-01; NuoCAD's own): `execute`, `batch`, `amend`, `retract`, `resolve` and `read` take
+  a time limit in seconds. A call past it is refused as `Stopped` and changes nothing. The kernel looks at the clock before
+  each request and at some points inside one, never in a fillet, a sweep or a loft, so the answer can come later than the
+  limit. Without it a call runs to its end. In the app a preview stops after 30 s, and OK still builds the change, without a limit.
 - `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
@@ -652,7 +666,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel` (`src/kernel/types.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
+- `Kernel` (`src/kernel/kernel.ts`; its operations in `src/kernel/operations.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
   offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
   tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
@@ -675,7 +689,7 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and f
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
 chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
 loftSheet (`loft` and `draft` remain in draft `spec/cad-api.ts` only). Lengths are in mm; the command API
-  takes angles in degrees, while internal `GeometryKernel` methods take radians or degrees as typed in `src/kernel/types.ts`
+  takes angles in degrees, while requests to the kernel take radians or degrees as typed in `kernel/api`
   and adapters convert. Names an operation gives are rules as data (`NameRule`: a text before the replaced name and one
   after it), never functions, and what a user should hear of a result is a `Notice` in its `notices` (2026-12-28).
   Implementation: `ModuleKernel` (`src/kernel/module.ts`), where every method is a request to NuoCAD's own kernel module
@@ -733,7 +747,7 @@ per step, and `"$0"` / `"$3"` references; driving a size by a named parameter in
 ## 9. What the pilot settled and what is still draft
 
 Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts` and `tests/replay.test.ts`: the `Meta` triad, results as values, the error codes with their
-`sideEffects` (originally six of eight in the pilot, now all 11 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+`sideEffects` (originally six of eight in the pilot, now all 12 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
 0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; a command implemented by hand keeps its own
 checks, which the overlay's `paramsSchema` describes, §1), `amend` checked against the merged params (a

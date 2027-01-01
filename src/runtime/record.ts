@@ -24,7 +24,8 @@
 // person's click, drag, key or typed text, as the `ui` tool sends it (src/mcp/ui.ts): it needs the app, so a calls file
 // with one replays in the browser lane (tests/browser-input.test.ts, its files in tests/sessions/browser/), not here.
 
-import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { DisplayTessellation } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { serializeLog } from "../log/file.js";
@@ -144,7 +145,7 @@ export type Recorded =
 /** Sends the calls through a fresh runtime and answers the log they wrote, or the first call that did not do what the
  *  file says (refused when it should land, landed when it should be refused, or built a failed step), or what makes a
  *  demo unfit (demoProblem). */
-export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: CallsFile): Recorded {
+export function recordCalls(kernel: Kernel, solver: SketchSolver, file: CallsFile): Recorded {
   const unfit = isDemo(file) ? demoProblem(file) : null;
   if (unfit) return { ok: false, what: unfit };
   const input = file.calls.findIndex((c) => "input" in c);

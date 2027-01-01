@@ -67,6 +67,9 @@ requests! {
     /// Closed profiles on a frame made solid along its normal, joined where they touch. Faces: `top`, `bottom` and
     /// `side:<curve id>`.
     Extrude(Extrude) = "extrude" in Solids -> Built;
+    /// Where a taper closes its profile before the extrude ends, as a sentence; null where it does not. `extrude` can build on
+    /// past there.
+    CheckTaper(CheckTaper) = "checkTaper" in Solids -> Option<String>;
     /// Bodies joined, cut or intersected. Every operand is a closed solid.
     Boolean(Boolean) = "boolean" in Solids -> BooleanResult;
     /// The separate solids of a body, each a body of its own. None for a surface body.
@@ -148,6 +151,8 @@ requests! {
     Sweep(Sweep) = "sweep" in Sweeps -> Built;
     /// A region swept along a path in space.
     SweepPath(SweepPath) = "sweepPath" in Sweeps -> Built;
+    /// Whether a region swept along a path in space folds or runs into itself.
+    CheckSweep(CheckSweep) = "checkSweep" in Sweeps -> SweepFlaws;
     /// A closed section carried by a screw motion.
     ScrewSweep(ScrewSweep) = "screwSweep" in Sweeps -> Built;
     /// A closed section turned about an axis in its plane.

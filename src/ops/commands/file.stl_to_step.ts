@@ -85,7 +85,7 @@ export const fileStlToStep = defineCommand({
       written = doc.replayer.stepText(name, bodies);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      return fail(kernelFailed(ID, `the meshes did not convert to solids: ${e.detail}`, "import the STL with file.insert_mesh and look at it, or try a larger tolerance", e.message));
+      return fail(kernelFailed(ID, `the meshes did not convert to solids: ${e.detail}`, "import the STL with file.insert_mesh and look at it, or try a larger tolerance", e));
     }
     const data = withStepHeader(written, { fileName: `${name}.step` });
     return ok({ input: p.input, format: "Step" as const, name, encoding: "text" as const, data, bytes: data.length, converted_bodies: names, warnings });

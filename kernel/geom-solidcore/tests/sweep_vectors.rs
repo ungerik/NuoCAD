@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The arithmetic of sweeps, coils and tapers: `sweep_vectors.json` has the inputs and the answers, those the app's
-//! TypeScript has as well written and checked by tests/kernel-sweep-vectors.test.ts, which says how to write them
-//! again.
+//! The arithmetic of sweeps, coils and tapers: `sweep_vectors.json` has the inputs and the answers. Those of the pieces of a path
+//! (`piece`) the app's TypeScript has as well: tests/kernel-sweep-vectors.test.ts checks them and says how to write them
+//! again. The others were written by the TypeScript this was translated from, which is gone since 2027-01-01: an answer
+//! that is meant to change is changed in the file.
 
 use nuocad_kernel_api::{Axis, Degrees, Extent, Frame, Profile, ProfileLoop, SpacePiece, SweepOrientation, Vec2, Vec3};
 use nuocad_kernel_geom::frame::in_space;
 use nuocad_kernel_geom::helix::{screw_check, screw_frame, screw_walls, section_curves, section_polygon};
 use nuocad_kernel_geom::mitre::{RunEnd, has_corner, mitre_cut, mitred_path, mitres_hold};
 use nuocad_kernel_geom::twist::{
-    End, at_path_start, centre_of, outline_points, runs_into_itself, section_reach, turns_onto_itself, twist_crosses, twist_motion, twist_walls_error,
-    twisted_loop,
+    End, at_path_start, centre_of, outline_points, runs_into_itself, section_reach, turns_onto_itself, twist_crosses, twist_motion, twisted_loop,
 };
 use nuocad_kernel_geom_solidcore::bend::folding_bend;
 use nuocad_kernel_geom_solidcore::space_path::{READS, piece_end, piece_length, piece_numbers, piece_point, piece_start, piece_tangent, split_piece};
@@ -186,10 +186,6 @@ fn the_arithmetic_gives_the_answers_in_the_file() {
             "piece" => piece(a),
             "path" => path(a),
             "twist" => twist(a),
-            "twistWalls" => {
-                let loops: Vec<usize> = from_value(a["loops"].clone()).unwrap();
-                json!(twist_walls_error(&loops, from_value(a["pieces"].clone()).unwrap(), a["twist"].as_f64().unwrap(), "solid.sweep"))
-            }
             "screw" => screw(a),
             "taper" => taper(a),
             other => panic!("no call {other}"),
@@ -199,4 +195,20 @@ fn the_arithmetic_gives_the_answers_in_the_file() {
     assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
     // Degrees stay plain numbers in both.
     assert_eq!(json!(Degrees(30.0)), json!(30.0));
+}
+
+/// A small curve far from the origin: as many spans as near it, and the same turned frame.
+#[test]
+fn a_twist_moves_with_its_path() {
+    let at = |z: f64| {
+        let piece = json!({ "kind": "bezier", "points": [[0.0, 0.0, z], [0.0, 0.0, z + 0.1], [0.2, 0.0, z + 0.1]], "weights": [1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0], "curveId": "p" });
+        twist_motion(&READS, &[from_value(piece).unwrap()], &from_value(json!("perpendicular")).unwrap(), 90.0, 0.01).unwrap()
+    };
+    let (here, there) = (at(0.0), at(900_000.0));
+    assert_eq!(here.pieces[0].spans, there.pieces[0].spans);
+    for (a, b) in here.pieces[0].states.iter().zip(&there.pieces[0].states) {
+        for (x, y) in a.e.iter().zip(&b.e) {
+            assert!(x[0].iter().zip(&y[0]).all(|(x, y)| (x - y).abs() < 1e-8));
+        }
+    }
 }

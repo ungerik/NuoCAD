@@ -1,5 +1,5 @@
 // The reads a UI runtime uses (src/ops/cadops.ts displayBodies, sketches, preview) and the kernel's display mesh
-// (GeometryKernel.tessellate): what the viewport draws and picks must be the design the log describes.
+// (the kernel's tessellate): what the viewport draws and picks must be the design the log describes.
 
 import { describe, expect, it } from "vitest";
 import { DesignOps } from "../src/ops/cadops.js";
@@ -17,8 +17,8 @@ describe("tessellate", () => {
     box(ops, { distance: 20 });
     must(ops.solid.fillet({ edges: { all: ops.getState().steps.at(-1)!.stepId }, radius: 2 }, meta(ops, "round it")));
     for (const b of ops.displayBodies()) {
-      const mesh = kernel.tessellate(b.body, "display");
-      const topo = kernel.topology(b.body);
+      const mesh = kernel.take({ op: "tessellate", body: b.body, purpose: "display", tolerance: 0.01 });
+      const topo = kernel.take({ op: "topology", body: b.body });
       expect(mesh.faces).toHaveLength(topo.faces.length);
       expect(mesh.edges).toHaveLength(topo.edges.length);
       mesh.faces.forEach((f, k) => {
@@ -79,7 +79,7 @@ describe("preview", () => {
     const p = must(ops.preview((m) => ops.solid.extrude({ distance: 5 }, m)));
     expect(p.result.created_bodies).toHaveLength(1);
     const drafted = p.bodies.find((b) => b.name === p.result.created_bodies[0]);
-    expectClose(kernel.measure(drafted!.body).bbox.max, [40, 30, 5]);
+    expectClose(kernel.take({ op: "measure", body: drafted!.body }).bbox.max, [40, 30, 5]);
     expect(ops.entries()).toHaveLength(entries);
     expect(ops.getState().revision).toBe(before.revision);
     expect(ops.getState().bodies).toEqual(before.bodies);
@@ -88,7 +88,7 @@ describe("preview", () => {
 
     // An amend previewed: the extrude at 7 mm, symmetric.
     const a = must(ops.preview((m) => ops.amend(extrude.feature, { distance: 7, extent: "symmetric" }, m)));
-    expectClose(kernel.measure(a.bodies[0]!.body).bbox.min, [0, 0, -3.5]);
+    expectClose(kernel.take({ op: "measure", body: a.bodies[0]!.body }).bbox.min, [0, 0, -3.5]);
     expectClose(ops.getState().bodies[0]!.measures.bbox.max, [40, 30, 20]);
 
     // A refused draft is the same refusal as the call.

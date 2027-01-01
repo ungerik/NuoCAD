@@ -4,6 +4,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { initKernel } from "../src/kernel/load-module.js";
+import type { Budget } from "../src/kernel/generated/api.js";
+import type { KernelRequest, Op, RequestOf } from "../src/kernel/kernel.js";
 import type { ModuleKernel } from "../src/kernel/module.js";
 import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -21,22 +23,18 @@ import { documentOf, extrude, outlines, square, XY } from "./solidcraft-support.
 import { useStore } from "../src/ui/store.js";
 import { solver } from "./support.js";
 
-type Method = "primitive" | "tessellate" | "distance" | "extrude" | "faceSurfaces" | "transform" | "edgesAt" | "edgeTopology";
-
-/** A kernel that runs into a trap in `method` as often as `times` says, on the calls that `when` picks. `trapped` counts. */
-async function crashing(method: Method, times: number, when: (...args: never[]) => boolean = () => true) {
-  const kernel = await initKernel(), real = (kernel[method] as (...a: unknown[]) => unknown).bind(kernel);
+/** A kernel that runs into a trap on requests for `op` as often as `times` says, on those that `when` picks. `trapped` counts. */
+async function crashing<O extends Op>(op: O, times: number, when: (request: RequestOf<O>) => boolean = () => true) {
+  const kernel = await initKernel(), run = kernel.run.bind(kernel);
   const trap = { kernel, left: times, trapped: 0 };
-  Object.assign(kernel, {
-    [method]: (...args: never[]) => {
-      if (trap.left > 0 && kernel.crashed === null && when(...args)) {
-        trap.left--;
-        trap.trapped++;
-        kernel.request({ op: "fail", how: "trap" });
-      }
-      return real(...args);
-    },
-  });
+  kernel.run = ((request: KernelRequest, budget?: Budget) => {
+    if (request.op === op && trap.left > 0 && kernel.crashed === null && when(request as RequestOf<O>)) {
+      trap.left--;
+      trap.trapped++;
+      kernel.request({ op: "fail", how: "trap" });
+    }
+    return run(request, budget);
+  }) as typeof kernel.run;
   return trap;
 }
 
@@ -60,26 +58,26 @@ const sound = (rt: CadRuntime, kernel: ModuleKernel) => {
   expect(held.size).toBeGreaterThan(0);
   for (const b of held) expect(() => kernel.idOf(b)).not.toThrow();
 };
-const radius = (r: number) => (solid: { kind: string; radius?: number }) => solid.kind === "cylinder" && solid.radius === r;
+const radius = (r: number) => ({ solid }: RequestOf<"primitive">) => solid.kind === "cylinder" && solid.radius === r;
 
 describe("a kernel", () => {
   it("starts again after a crash, without the bodies it had, beside the others on its instance", async () => {
     const [a, b] = [await initKernel(), await initKernel()];
     const flat = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
-    const old = a.primitive({ kind: "box", size: [1, 1, 1] }, flat).body, first = a.instance;
+    const old = a.take({ op: "primitive", solid: { kind: "box", size: [1, 1, 1] }, frame: flat }).body, first = a.instance;
     const ledger = a.ledger();
-    a.madeFor(ledger, () => a.primitive({ kind: "box", size: [1, 1, 1] }, flat));
+    a.madeFor(ledger, () => a.take({ op: "primitive", solid: { kind: "box", size: [1, 1, 1] }, frame: flat }));
     a.request({ op: "fail", how: "trap" });
     expect([a.crashed, b.crashed]).toEqual([expect.any(String), expect.any(String)]);
     await Promise.all([a.restart(), a.restart(), b.restart()]);
     expect([a.restarted, b.restarted, a.crashed]).toEqual([1, 1, null]);
     expect(a.instance).not.toBe(first);
     expect(b.instance).toBe(a.instance);
-    expect(() => a.measure(old)).toThrow("not of this kernel");
+    expect(() => a.take({ op: "measure", body: old })).toThrow("not of this kernel");
     // A ledger from before says nothing of the bodies made since.
-    const now = [1, 2, 3].map((n) => a.primitive({ kind: "box", size: [n, 1, 1] }, flat).body);
+    const now = [1, 2, 3].map((n) => a.take({ op: "primitive", solid: { kind: "box", size: [n, 1, 1] }, frame: flat }).body);
     a.letGo(ledger, new Set());
-    expect(now.map((x) => a.measure(x).volume_mm3)).toEqual([1, 2, 3].map((n) => expect.closeTo(n, 9)));
+    expect(now.map((x) => a.take({ op: "measure", body: x }).volume_mm3)).toEqual([1, 2, 3].map((n) => expect.closeTo(n, 9)));
     await a.restart();
     expect(a.restarted).toBe(1);
   });
@@ -299,7 +297,7 @@ describe("a design", () => {
   });
 
   it("draws a body that cannot be meshed as nothing, and the others as they are", async () => {
-    const trap = await crashing("tessellate", Infinity, (body) => trap.kernel.measure(body).volume_mm3! > 1000), rt = new CadRuntime(trap.kernel, solver);
+    const trap = await crashing("tessellate", Infinity, ({ body }): boolean => trap.kernel.take({ op: "measure", body }).volume_mm3! > 1000), rt = new CadRuntime(trap.kernel, solver);
     await landed(rt, cylinder(1, "One"));
     const s = await landed(rt, cylinder(20, "Large", 60));
     expect(trap.trapped).toBe(2);
@@ -359,8 +357,7 @@ describe("a design", () => {
   });
 
   it("measures a requirement again on other bodies than those it crashed on", async () => {
-    const wide = (body: unknown) => trap.kernel.measure(body as never).volume_mm3! > 100;
-    const trap = await crashing("distance", Infinity, wide as never), rt = new CadRuntime(trap.kernel, solver);
+    const trap = await crashing("distance", Infinity, ({ a }): boolean => trap.kernel.take({ op: "measure", body: a }).volume_mm3! > 100), rt = new CadRuntime(trap.kernel, solver);
     await landed(rt, cylinder(1, "One"));
     await landed(rt, cylinder(1, "Two", 20));
     await landed(rt, { op: "execute", id: "requirement.clearance", params: { a: "One", b: "Two", min_mm: 1, prose: "apart" } });
@@ -391,7 +388,7 @@ describe("a design", () => {
   it("does not take a change where it could not be built anew, and opens again as it was", async () => {
     const trap = await crashing("transform", 0), rt = new CadRuntime(trap.kernel, solver);
     await landed(rt, cylinder(1, "One"));
-    const { transform } = trap.kernel, rebuild = rt.ops.rebuild.bind(rt.ops);
+    const rebuild = rt.ops.rebuild.bind(rt.ops);
     rt.ops.rebuild = () => {
       throw new Error("not built");
     };
@@ -400,7 +397,6 @@ describe("a design", () => {
     expect(await rt.request({ kind: "apply", mutation: { call: cylinder(2, "Two", 20), intent: "test", expectedRevision: 1 } })).toMatchObject({ kind: "applied", ok: false, revision: 1 });
     const log = await rt.request({ kind: "log" });
     expect(log).toMatchObject({ kind: "log", revision: 1 });
-    Object.assign(trap.kernel, { transform });
     rt.ops.rebuild = rebuild;
     const again = await rt.request({ kind: "open", log: log.kind === "log" ? log.log : never() });
     expect(again.kind === "opened" && again.ok && names(again.snapshot)).toEqual(["One"]);
@@ -680,8 +676,8 @@ describe("whoever asks the runtime", () => {
   });
 
   it("to convert a solidcraft file gets it although the design could not be built anew at once", async () => {
-    const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
-    const trap = await crashing("extrude", 1, depth(7) as never), ops = new DesignOps(trap.kernel, solver);
+    const depth = (d: number) => ({ extent }: RequestOf<"extrude">) => JSON.stringify(extent).includes(String(d));
+    const trap = await crashing("extrude", 1, depth(7)), ops = new DesignOps(trap.kernel, solver);
     const rebuild = ops.rebuild.bind(ops);
     let threw = 0;
     ops.rebuild = () => {
@@ -713,7 +709,7 @@ describe("whoever asks the runtime", () => {
   });
 
   it("to convert a damaged solidcraft file gets what was built before the kernel was gone", async () => {
-    const trap = await crashing("extrude", 1, ((_p: unknown, _f: unknown, extent: unknown) => JSON.stringify(extent).includes("7")) as never), ops = new DesignOps(trap.kernel, solver);
+    const trap = await crashing("extrude", 1, ({ extent }) => JSON.stringify(extent).includes("7")), ops = new DesignOps(trap.kernel, solver);
     trap.kernel.restart = () => Promise.reject(new Error("no new instance"));
     const read = readSolidcraftFile(documentOf([5, 7].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]), {
       components: [{ id: { toString: 0 } }, { id: 1, name: "Arm", parent: 0 }],
@@ -726,8 +722,8 @@ describe("whoever asks the runtime", () => {
   });
 
   it("to convert a solidcraft file gets it without the feature that crashes", async () => {
-    const depth = (d: number) => (_p: unknown, _f: unknown, extent: { type?: string }) => JSON.stringify(extent).includes(String(d));
-    const trap = await crashing("extrude", Infinity, depth(7) as never), ops = new DesignOps(trap.kernel, solver);
+    const depth = (d: number) => ({ extent }: RequestOf<"extrude">) => JSON.stringify(extent).includes(String(d));
+    const trap = await crashing("extrude", Infinity, depth(7)), ops = new DesignOps(trap.kernel, solver);
     const features = [5, 7, 9].flatMap((d, i) => [outlines(2 * i + 1, XY, square(30 * i, 0, 10)), extrude(2 * i + 2, 2 * i + 1, { distance: String(d) }, `Body${d}`)]);
     const read = readSolidcraftFile(documentOf(features));
     if (!read.ok) throw new Error(read.what);
@@ -735,7 +731,7 @@ describe("whoever asks the runtime", () => {
     expect(trap.trapped).toBe(2);
     expect(report.left_out).toEqual([expect.objectContaining({ why: "OpenCascade crashed on it" })]);
     expect(ops.displayBodies().map((b) => b.name)).toEqual(["Body5", "Body9"]);
-    expect(ops.displayBodies().map((b) => trap.kernel.measure(b.body).volume_mm3)).toEqual([expect.closeTo(500, 6), expect.closeTo(900, 6)]);
+    expect(ops.displayBodies().map((b) => trap.kernel.take({ op: "measure", body: b.body }).volume_mm3)).toEqual([expect.closeTo(500, 6), expect.closeTo(900, 6)]);
   });
 });
 

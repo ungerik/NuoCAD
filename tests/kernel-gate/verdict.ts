@@ -3,8 +3,9 @@
 // stands in a file that did not start; nor is one that passed without the harness round its kernel.
 
 import path from "node:path";
+import type { Moved } from "./compare.js";
 import type { FrozenSet } from "./frozen.js";
-import { newMethodTally, type MethodTally } from "./pair.js";
+import { newOpTally, type OpTally } from "./pair.js";
 import type { GateReport } from "./switch.js";
 
 /** Vitest's own result file, as far as it is read here. */
@@ -22,7 +23,7 @@ export interface Verdict {
   readonly ok: boolean;
   readonly passed: number;
   readonly failed: readonly { readonly file: string; readonly name: string; readonly why: string }[];
-  readonly differing: readonly { readonly file: string; readonly name: string; readonly differs: string }[];
+  readonly differing: readonly { readonly file: string; readonly name: string; readonly differs: string; readonly moved: Moved }[];
   /** Members of the set that did not run, as `file: title`. */
   readonly notRun: readonly string[];
   /** Members that passed and that no report of the harness names, as `file: title`: nothing of them was compared. */
@@ -31,7 +32,7 @@ export interface Verdict {
   readonly noMember: readonly string[];
   /** Test files that did not start: vitest skips their tests and fails none. */
   readonly filesFailed: readonly { readonly file: string; readonly message: string }[];
-  readonly methods: Readonly<Partial<Record<string, MethodTally>>>;
+  readonly methods: Readonly<Partial<Record<string, OpTally>>>;
 }
 
 /** Vitest's result file joins the parts of a title with a space. */
@@ -41,7 +42,7 @@ const plain = (title: string): string => title.replaceAll(" > ", " ");
  *  for the whole set. `exit`: how vitest's process ended. */
 export function verdictOf(set: FrozenSet | null, result: VitestResult, reports: readonly GateReport[], files: readonly string[], root: string, exit: number | null): Verdict {
   const all = result.testResults.flatMap((f) => f.assertionResults.map((t) => ({ file: path.relative(root, f.name), ...t })));
-  const differing = reports.flatMap((r) => r.tests.filter((t) => t.differs).map((t) => ({ file: r.file, name: t.name, differs: t.differs! })));
+  const differing = reports.flatMap((r) => r.tests.filter((t) => t.differs).map((t) => ({ file: r.file, name: t.name, differs: t.differs!, moved: t.moved ?? "geometry" })));
   const failed = all.filter((t) => t.status === "failed").map((t) => ({
     file: t.file,
     name: t.fullName,
@@ -64,11 +65,11 @@ export function verdictOf(set: FrozenSet | null, result: VitestResult, reports: 
   const reported = new Set(reports.flatMap((r) => r.tests.map((t) => `${r.file}: ${t.name}`))), passed = new Set(all.filter((t) => t.status === "passed").map((t) => `${t.file}: ${plain(t.fullName)}`));
   const notCompared = wanted.filter(([file, name]) => passed.has(`${file}: ${plain(name)}`) && !reported.has(`${file}: ${name}`)).map(([file, name]) => `${file}: ${name}`);
 
-  const methods: Partial<Record<string, MethodTally>> = {};
+  const methods: Partial<Record<string, OpTally>> = {};
   for (const r of reports) {
     for (const [m, t] of Object.entries(r.tallies)) {
-      const sum = (methods[m] ??= newMethodTally());
-      for (const k of Object.keys(sum) as (keyof MethodTally)[]) sum[k] = k === "worst" ? Math.max(sum[k], t[k]) : sum[k] + t[k];
+      const sum = (methods[m] ??= newOpTally());
+      for (const k of Object.keys(sum) as (keyof OpTally)[]) sum[k] = k === "worst" ? Math.max(sum[k], t[k]) : sum[k] + t[k];
     }
   }
   const compared = Object.values(methods).some((t) => t!.calls > 0);

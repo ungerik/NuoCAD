@@ -25,7 +25,7 @@ const signed = (ops: DesignOps, body: string, points: readonly (readonly number[
 /** The surface of the face a result names, on the body as it stands. */
 function surfaceOf(ops: DesignOps, body: string, face: { step: string; role: string } | null) {
   const b = ops.displayBodies().find((x) => x.name === body)!;
-  return kernel.faceSurfaces(b.body)[b.topology!.faces.findIndex((f) => f.role === face?.role)];
+  return kernel.take({ op: "faceSurfaces", body: b.body })[b.topology!.faces.findIndex((f) => f.role === face?.role)];
 }
 
 /** Upstream's block: a 20 mm cube with an 8 mm bore through its middle. */
@@ -110,7 +110,7 @@ describe("inspect.distance_to_body: upstream's cases", () => {
   it("refuses a mesh body and an open surface body", () => {
     const ops = fresh();
     run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "Block" });
-    const mesh = kernel.tessellate(ops.displayBodies()[0]!.body, "display");
+    const mesh = kernel.take({ op: "tessellate", body: ops.displayBodies()[0]!.body, purpose: "display", tolerance: 0.01 });
     const asset = must(ops.addAsset(stlBinary([mesh as never], "Scan").bytes)).asset;
     run(ops, "file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 });
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sheet's sketch")));

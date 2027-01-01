@@ -24,6 +24,7 @@ import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, ty
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch.picture.js";
+import type { FailureReport } from "./commands/inspect.failure_report.js";
 import type { SolverReport } from "./commands/sketch.solver_report.js";
 import type { ParameterSweepParams, ParameterSweepResult, ParameterVariantsParams, ParameterVariantsResult } from "./commands/inspect.parameter_sweep.js";
 import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
@@ -38,9 +39,13 @@ import type { CenterOfMassParams, CenterOfMassResult } from "./commands/inspect.
 import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
+import { reportsOf } from "../kernel/reports.js";
+import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
+import { limitsOf } from "../kernel/limits.js";
 import { restartsOf } from "../kernel/restarts.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -56,7 +61,7 @@ import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, name
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
 import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
-import { MAX_TWIST_DEG } from "../kernel/twist.js";
+import { MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
@@ -66,7 +71,7 @@ import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type 
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { DesignStates } from "./designState.js";
-import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, faultBehind, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
@@ -390,7 +395,8 @@ export interface PointView {
 export interface State {
   readonly revision: number;
   readonly head: number;
-  readonly steps: readonly (StepResult & { readonly intent: string; readonly component?: string })[];
+  /** `kernel`: what the kernel said of a step it did not build; inspect.failure_report has the rest. */
+  readonly steps: readonly (Omit<StepResult, "fault"> & { readonly intent: string; readonly component?: string; readonly kernel?: KernelRecord["kind"] })[];
   readonly bodies: readonly { readonly name: string; readonly step: string; readonly measures: Measures; readonly component?: string }[];
   readonly conflicts: readonly Conflict[];
   readonly activeSketch: string | null;
@@ -894,6 +900,8 @@ export interface CadOps {
     compare(params?: CompareParams): Result<CompareResult>;
     /** inspect.compare_designs, a read (src/ops/commands/inspect.compare_designs.ts): which bodies two designs, or two states of one, differ in. */
     compareDesigns(params: CompareDesignsParams): Result<CompareDesignsResult>;
+    /** NuoCAD's own inspect.failure_report, a read (src/ops/commands/inspect.failure_report.ts): what the kernel says of what it did not build, and a file to report it with. */
+    failureReport(params?: { step?: string | null; path?: null }): Result<FailureReport>;
     /** inspect.parameter_sweep, a read (src/ops/commands/inspect.parameter_sweep.ts): the design rebuilt in a copy at each value. */
     parameterSweep(params: ParameterSweepParams): Result<ParameterSweepResult>;
     /** inspect.parameter_variants, a read (the same file): named sets of parameter values side by side. */
@@ -1483,6 +1491,10 @@ export class DesignOps implements CadOps {
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. `log`: the copy
    *  itself, while one call lands several entries that build on each other (chained). */
+  /** What the kernel said of the last step it did not build, in a trial too, since the change under way began. */
+  private fault: Fault | null = null;
+  /** The change, preview or read that the kernel refused last. Nothing of it is in the log; kept until the next one. */
+  private refused: { readonly command: string; readonly params: unknown; readonly what: string; readonly fault: Fault; readonly design: { readonly entries: readonly LogEntry[]; readonly assets: ReadonlyMap<string, Uint8Array> } } | null = null;
   private draft: { state: ReplayState; log?: DocumentLog; start?: TrialStart } | null = null;
   /** The expression texts of the call being run (expressed): the entry it appends records them in place of the numbers
    *  they came to. `stepId`: an amend's step; absent, the op the call appends. */
@@ -1529,7 +1541,7 @@ export class DesignOps implements CadOps {
   /** Other states of the design and design files, built for a read (inspect.compare_designs). */
   private readonly designs = new DesignStates();
 
-  constructor(private readonly kernel: GeometryKernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
+  constructor(private readonly kernel: Kernel, private readonly solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
     this.builtOn = this.kernelStarts;
     this.replayer.valueCheck ??= loadedParamsError;
@@ -1545,7 +1557,7 @@ export class DesignOps implements CadOps {
    * landed) and replayed once. The entries are trusted to be well formed: a file goes through `parseLog`
    * (src/log/file.ts) first. A `head` entry that names no earlier entry throws.
    */
-  static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): DesignOps {
+  static fromEntries(kernel: Kernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): DesignOps {
     const ops = new DesignOps(kernel, solver, options);
     for (const e of entries) ops.log.append(e);
     ops.folded = ops.log.fold();
@@ -2121,7 +2133,7 @@ export class DesignOps implements CadOps {
      * (`position`, or `from_position: true` with `direction`) or at points of a sketch (`sketch` + optional `points`,
      * `flip`, `single`). Supports ISO 273 clearance sizing (`clearance`, `fit`, `head`, `head_gap`) and cosmetic tapped
      * threads (`thread`, `series`, `hand`, `thread_class`, `thread_depth`; cosmetic, or cut with `modeled: true`). Goes through
-     * GeometryKernel.boolean("cut") with stable face roles.
+     * the kernel's boolean("cut") with stable face roles.
      */
     hole: (params: HoleParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.hole", params, meta, () => this.expressed("solid.hole", params, meta, (params, meta) => {
@@ -2888,6 +2900,7 @@ export class DesignOps implements CadOps {
     silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
     comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
     compare: (params: CompareParams = {}): Result<CompareResult> => this.read("inspect.compare", params) as Result<CompareResult>,
+    failureReport: (params: { step?: string | null; path?: null } = {}): Result<FailureReport> => this.read("inspect.failure_report", params) as Result<FailureReport>,
     compareDesigns: (params: CompareDesignsParams): Result<CompareDesignsResult> => this.read("inspect.compare_designs", params) as Result<CompareDesignsResult>,
     parameterSweep: (params: ParameterSweepParams): Result<ParameterSweepResult> => this.read("inspect.parameter_sweep", params) as Result<ParameterSweepResult>,
     parameterVariants: (params: ParameterVariantsParams): Result<ParameterVariantsResult> => this.read("inspect.parameter_variants", params) as Result<ParameterVariantsResult>,
@@ -2917,7 +2930,7 @@ export class DesignOps implements CadOps {
         // A body an import makes reads its file as the import records it.
         const factors = this.owning ? params["complex_unit_factors"] === true : this.readsFactors(path, params["complex_unit_factors"]);
         const read = this.replayer.stepFile(path, up, frame, factors);
-        if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
+        if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path, read.failure));
         const solid = params["solid"] as number;
         if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
         const name = (params["name"] as string | undefined) ?? this.freshBodyName();
@@ -5887,13 +5900,15 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), solverCrash: this.solver.crash ?? null, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     const r = def.read!(resolved.value, doc);
+    const fault = r.ok ? null : faultBehind(r.error);
+    if (!r.ok && fault) this.keepRefused(id, params, r.error.what, fault);
     if (!r.ok || !id.startsWith("appearance.")) return r;
     // The looks a read answers with are the design's own objects: the caller gets copies, so changing one changes nothing.
     const value = structuredClone(r.value);
@@ -6851,9 +6866,9 @@ export class DesignOps implements CadOps {
       revision: this.log.revision,
       head: this.log.head,
       // Copies: a caller that edits what it read must not reach the memo's topology or the log.
-      steps: this.state.steps.map((s) => {
+      steps: this.state.steps.map(({ fault, ...s }) => {
         const comp = this.state.stepComponent.get(s.stepId);
-        return { ...structuredClone(s), intent: intents.get(s.stepId) ?? "", ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}) };
+        return { ...structuredClone(s), ...(fault ? { kernel: "crash" in fault ? ("crashed" as const) : fault.failure.kind.type } : {}), intent: intents.get(s.stepId) ?? "", ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}) };
       }),
       bodies: [...this.state.bodies].map(([name, b]) => ({
         name,
@@ -7215,7 +7230,7 @@ export class DesignOps implements CadOps {
       const e = r.value.evaluation;
       const cause = e.error?.context["cause"];
       if (e.status === "failed") {
-        const refused = sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined);
+        const refused = sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined, e.error?.context["kernel"]);
         // An over-constraining edit names the constraints it conflicts with as rows, as sketch.inspect shows them.
         const named = this.draft.state.steps.find((s) => s.stepId === stepId)?.conflicting;
         const sk = sketch === undefined ? undefined : this.draft.state.sketches.get(sketch);
@@ -7405,7 +7420,7 @@ export class DesignOps implements CadOps {
   private stepFileInfo(asset: string, up: StepUp, factors: boolean, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
     if (!STEP_ASSET.test(asset)) return { error: badParams("file.insert_step", "/path", "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
     const read = this.replayer.stepFile(asset, up, "file", factors);
-    if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
+    if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset, read.failure) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
     return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
@@ -8449,7 +8464,9 @@ export class DesignOps implements CadOps {
     // What a crash of the kernel left of a change is no change: nothing of it lands.
     const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
     const back = kernel && kernel.crashed === null ? this.wayBack() : null;
+    const limits = limitsOf(this.kernel);
     if (outermost) {
+      this.fault = null;
       this.rawFolded = this.folded;
       this.folded = this.evaluatedView(this.folded);
     }
@@ -8467,7 +8484,15 @@ export class DesignOps implements CadOps {
     const crash = back && kernel?.crashed;
     if (crash) {
       back();
-      return fail(kernelCrashed(id, crash));
+      const error = kernelCrashed(id, crash);
+      // The fault kept can be of another step, which came to nothing before the one that crashed.
+      this.keepRefused(id, request, error.what, this.fault && isCrash(this.fault) ? this.fault : { crash });
+      return fail(error);
+    }
+    if (limits?.stopped) {
+      // Whatever it came to, it came to it without all it asked for.
+      back?.();
+      limits.stopWhenOver();
     }
     if (threw) {
       // Its entry can be in the log already.
@@ -8475,11 +8500,44 @@ export class DesignOps implements CadOps {
       throw threw.e;
     }
     r = r!;
+    // A preview shows a step that failed; a change that lands with one has it in the log.
+    const unbuilt = r.ok ? (this.draft ? r.value.evaluation.error : undefined) : r.error;
+    const fault = unbuilt?.context["kernel"] ? (faultBehind(unbuilt) ?? this.fault) : null;
+    if (outermost && fault) this.keepRefused(id, request, unbuilt!.what, fault);
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
     }
     return r;
+  }
+
+  /** Keeps what the kernel refused for its report, with the design as it is now: it goes on changing, and the files that
+   *  only the refused call names are let go. */
+  private keepRefused(command: string, params: unknown, what: string, fault: Fault): void {
+    const named = new Set(this.assetNames()), look = (x: unknown): void => {
+      if (typeof x === "string") named.add(x);
+      else if (typeof x === "object" && x !== null) Object.values(x).forEach(look);
+    };
+    look(params);
+    this.refused = { command, params: structuredClone(params), what, fault, design: { entries: [...this.log.all()], assets: this.assets.hold(named) } };
+  }
+
+  /** What inspect.failure_report reads (ReadContext.failures). */
+  private get failures(): ReadContext["failures"] {
+    const found = () => [
+      ...(this.refused ? [{ step: null, ...this.refused }] : []),
+      ...this.state.steps.flatMap((s) => (s.status === "failed" && s.fault ? [{ step: s.stepId, command: s.command, params: this.folded.steps.find((f) => f.stepId === s.stepId)?.params, what: s.error ?? "", fault: s.fault }] : [])),
+    ];
+    return {
+      list: () => found().map(({ step, command, what, fault }) => ({ step, command, what, kernel: recordOf(fault) })),
+      report: (step) => {
+        const { command, params, what, fault } = found().find((f) => f.step === step)!, kernel = reportsOf(this.kernel);
+        const { entries, assets } = step === null ? this.refused!.design : { entries: this.log.all(), assets: this.assets.hold(this.assetNames()) };
+        const again = "failure" in fault && fault.request ? (kernel?.reproduction(fault.request, fault.failure) ?? null) : null;
+        const design = () => ({ log: serializeLog(entries, this.stamp()), assets, step, call: { command, params }, what });
+        return { again: again !== null, text: reportText(fault, again, kernel?.build ?? null, design) };
+      },
+    };
   }
 
   /** The sketch a sketch op edits: the open sketch, named or implied. */
@@ -11518,13 +11576,14 @@ export class DesignOps implements CadOps {
       if (!this.activatable(this._activeComponent)) this._activeComponent = ROOT_COMPONENT;
     }
     const step = state.steps.find((s) => s.stepId === feature);
+    if (step?.fault) this.fault = step.fault;
     const bodies = [...bodyChanges(prior, state)];
     const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
     const created_bodies = named("created"), changed_bodies = named("changed"), removed_bodies = named("removed");
     const evaluation: OpResult["evaluation"] = step
       ? {
           status: step.status,
-          ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error, step.cause) } : {}),
+          ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error, step.cause, step.fault) } : {}),
           ...((step.status === "skipped" || step.status === "conflict") && step.error ? { reason: step.error } : {}),
           ...(step.conflict ? { conflict: structuredClone(step.conflict) } : {}),
           ...(step.sketch?.report ? { sketch: structuredClone(step.sketch.report) } : {}),

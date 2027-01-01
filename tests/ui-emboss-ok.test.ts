@@ -5,6 +5,7 @@
 // NuoCAD's preview is that build (cadops AHEAD_COMMANDS; tests/emboss.test.ts pins the core). With a body hidden, the
 // dialog's call names the shown bodies as its targets (upstream scope_targets; tests/ui-emboss.test.ts pins embossCall).
 
+import type { Kernel, KernelRequest } from "../src/kernel/kernel.js";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,8 +59,11 @@ async function open(): Promise<{ host: HTMLElement; booleans: Record<string, num
       running = "";
     }
   };
-  const real = kernel.boolean.bind(kernel);
-  vi.spyOn(kernel, "boolean").mockImplementation((...a: Parameters<typeof kernel.boolean>) => ((booleans[running] = (booleans[running] ?? 0) + 1), real(...a)));
+  const real = kernel.run.bind(kernel);
+  vi.spyOn(kernel, "run").mockImplementation(((request: KernelRequest) => {
+    if (request.op === "boolean") booleans[running] = (booleans[running] ?? 0) + 1;
+    return real(request);
+  }) as Kernel["run"]);
   return { host, booleans };
 }
 

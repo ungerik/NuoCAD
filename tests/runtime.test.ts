@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DETERMINED_MAX } from "../src/ops/replay.js";
 import type { Mutation, OpCall, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime, onPolyline } from "../src/runtime/runtime.js";
-import { kernel, solver, kernelReads } from "./support.js";
+import { kernel, solver, requestsFor, standIn } from "./support.js";
 
 const CORNER = "side:l1|side:l2";
 
@@ -62,10 +62,10 @@ describe("CadRuntime", () => {
     expect(triangles(typed.preview, "Ball")).toBeLessThan(80_000);
     expect(triangles(run("solid.sphere", { diameter: "1000 m", center: [0, 0, 900_000], name: "Moon" }), "Moon")).toBeLessThan(80_000);
     // The outline an agent compares with a picture is drawn from the same triangles.
-    const meshed = vi.spyOn(kernel, "tessellate");
+    const meshed = requestsFor("tessellate");
     expect(rt.ops.read("inspect.silhouette", { view: "top", rows: 20 }).ok).toBe(true);
-    expect(meshed.mock.calls.map((c) => c[2])).toEqual([expect.closeTo((1_000_000 * Math.sqrt(3)) / 20_000, 0)]);
-    meshed.mockRestore();
+    expect(meshed.requests.map((r) => r.tolerance)).toEqual([expect.closeTo((1_000_000 * Math.sqrt(3)) / 20_000, 0)]);
+    meshed.end();
     // Below 200 mm the mesh is what it was.
     expect(triangles(run("solid.cylinder", { diameter: 100, height: 1, name: "Small" }), "Small")).toBeGreaterThan(400);
     // Edges a chamfer left are found on the coarser mesh, a tenth of a millimetre beside its own ones.
@@ -219,7 +219,7 @@ describe("CadRuntime", () => {
   // unknown request kind and a snapshot that throws come back as `failed` (the client's promise resolves), and a body
   // the kernel cannot mesh is listed with an empty mesh; fails_when=an unknown op returns undefined and `r.ok` throws
   // in the worker, or a snapshot error escapes the guard and the UI waits forever; why_new=pre-landing review;
-  // seam=the protocol and a GeometryKernel whose tessellate throws; no_claim=the worker's own postMessage guard.
+  // seam=the protocol and a Kernel whose tessellate throws; no_claim=the worker's own postMessage guard.
   it("answers malformed requests and runtime defects with values", () => {
     const rt = new CadRuntime(kernel, solver);
     const bogus = mutate(rt, { op: "bogus" } as unknown as OpCall, "an op the runtime does not carry");
@@ -231,7 +231,7 @@ describe("CadRuntime", () => {
       throw new Error("snapshot defect");
     };
     expect(broken.handle({ kind: "snapshot" })).toMatchObject({ kind: "failed", error: { code: "Internal" } });
-    const meshless = new CadRuntime({ ...kernelReads(kernel), extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), measure: kernel.measure.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: () => { throw new Error("no mesh"); } }, solver);
+    const meshless = new CadRuntime(standIn({ tessellate: () => { throw new Error("no mesh"); } }), solver);
     const s = plate(meshless);
     expect(s.bodies).toHaveLength(1);
     expect(s.meshes[s.bodies[0]!.meshId]!.positions).toHaveLength(0);

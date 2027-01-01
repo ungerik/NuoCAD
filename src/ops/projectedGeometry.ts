@@ -7,7 +7,8 @@
 // was, and a role that is gone is a conflict on replay (§7), answered by a resolution entry. The kernel reads edges, faces,
 // sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
 
-import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
+import type { Body, EdgeCurve, Frame, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
 import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, isConstructCommand } from "./construct.js";
@@ -345,7 +346,7 @@ export class NotPorted extends RangeError {}
 
 /** What a reference reads from the design as replay has built it up to the step. */
 export interface LinkWorld {
-  readonly kernel: GeometryKernel;
+  readonly kernel: Kernel;
   /** The plane of the sketch the geometry goes into. */
   readonly frame: Frame;
   /** The sketch.create step of that sketch. */
@@ -604,7 +605,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         // Read from the body as it stands, as an edge or a face is: a corner a later step removed (a fillet) has no edge
         // through it any more.
         const now = w.current(b.name) ?? b.body;
-        if (now !== b.body && !w.kernel.edgeCurve(now, v.point)) throw gone(r.ref, "vertex", v.role, b.name, () => (b.topology.vertices ?? []).filter((x) => x !== v && w.kernel.edgeCurve(now, x.point)));
+        if (now !== b.body && !w.kernel.take({ op: "edgeCurve", body: now, at: v.point })) throw gone(r.ref, "vertex", v.role, b.name, () => (b.topology.vertices ?? []).filter((x) => x !== v && w.kernel.take({ op: "edgeCurve", body: now, at: x.point })));
         return [{ kind: "point", p: toLocal(f, v.point) }];
       }
       case "edge": {
@@ -614,7 +615,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
         // it was on.
         const curve = standingEdges(w.kernel, b.body, now, e.midpoint)[0]?.curve;
-        if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.edgeCurve(now, x.midpoint)));
+        if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.take({ op: "edgeCurve", body: now, at: x.midpoint })));
         if (kind === "intersect") return crossings(f, curve);
         if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
         return projectCurve(f, curve, what);
@@ -623,18 +624,18 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const b = producer(w, r.ref, "face");
         const face = role(b.topology.faces, r.ref, "face");
         const now = w.current(b.name) ?? b.body;
-        const inside = w.kernel.faceInside(b.body, face.index - b.faceOffset) ?? face.center;
+        const inside = w.kernel.take({ op: "faceInside", body: b.body, face: face.index - b.faceOffset }) ?? face.center;
         // Read from the body as it stands, for Intersect too: a face a later step removed is gone, not a face that misses
         // the plane.
-        const g = w.kernel.faceGeometry(now, inside);
-        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.faceGeometry(now, w.kernel.faceInside(b.body, x.index - b.faceOffset) ?? x.center)));
-        if (kind === "intersect") return w.kernel.section(now, f, inside).flatMap((c) => projectCurve(f, c, what));
+        const g = w.kernel.take({ op: "faceGeometry", body: now, at: inside });
+        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.take({ op: "faceGeometry", body: now, at: w.kernel.take({ op: "faceInside", body: b.body, face: x.index - b.faceOffset }) ?? x.center })));
+        if (kind === "intersect") return w.kernel.take({ op: "section", body: now, frame: f, faceAt: inside }).flatMap((c) => projectCurve(f, c, what));
         return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
       }
       case "body": {
         const b = producer(w, r.ref, "body");
         const now = w.current(b.name) ?? b.body;
-        const curves = kind === "intersect" ? w.kernel.section(now, f) : w.kernel.silhouette(now, f);
+        const curves = kind === "intersect" ? w.kernel.take({ op: "section", body: now, frame: f }) : w.kernel.take({ op: "silhouette", body: now, frame: f });
         return curves.flatMap((c) => projectCurve(f, c, `outline of ${b.name}`));
       }
       case "sketch": {

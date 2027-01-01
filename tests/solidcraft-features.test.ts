@@ -176,7 +176,7 @@ describe("lengths in the design's own unit", () => {
     const { ops, measures } = await converted(documentOf([rod(1, "w")], { units: "in", params: PARAMS }));
     expect(measures["B1"]!.bbox.max[2]).toBeCloseTo(50.8, 6);
     expect(ops.execute("parameters.change", { name: "w", expression: "3 in" }, { intent: "taller", expected_revision: ops.revision, operationId: "taller" }).ok).toBe(true);
-    expect(kernel.measure(ops.displayBodies()[0]!.body).bbox.max[2]).toBeCloseTo(76.2, 6);
+    expect(kernel.take({ op: "measure", body: ops.displayBodies()[0]!.body }).bbox.max[2]).toBeCloseTo(76.2, 6);
   });
 
   it("refuses parameters that write themselves out without end", async () => {
@@ -408,7 +408,7 @@ describe("where things stand", () => {
     expect(steps("construct.plane.offset")).toHaveLength(1);
     expect(measures["B"]!.bbox.min[2]).toBeCloseTo(7, 9);
     expect(ops.execute("parameters.change", { name: "lift", expression: "9" }, { intent: "higher", expected_revision: ops.revision, operationId: "higher" }).ok).toBe(true);
-    expect(kernel.measure(ops.displayBodies()[0]!.body).bbox.min[2]).toBeCloseTo(9, 9);
+    expect(kernel.take({ op: "measure", body: ops.displayBodies()[0]!.body }).bbox.min[2]).toBeCloseTo(9, 9);
   });
 
   it("turns bodies about their own centre where the file says so", async () => {

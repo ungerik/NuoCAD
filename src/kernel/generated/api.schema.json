@@ -382,6 +382,45 @@
       ],
       "type": "object"
     },
+    "CheckSweep": {
+      "description": "A sweep to look at before it is built.",
+      "properties": {
+        "orientation": {
+          "$ref": "#/$defs/SweepOrientation"
+        },
+        "path": {
+          "$ref": "#/$defs/SpacePath"
+        },
+        "section": {
+          "$ref": "#/$defs/SweepSection"
+        }
+      },
+      "required": [
+        "section",
+        "path",
+        "orientation"
+      ],
+      "type": "object"
+    },
+    "CheckTaper": {
+      "description": "A tapered extrude to look at without building it.",
+      "properties": {
+        "extent": {
+          "$ref": "#/$defs/Extent"
+        },
+        "profiles": {
+          "items": {
+            "$ref": "#/$defs/Profile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "profiles",
+        "extent"
+      ],
+      "type": "object"
+    },
     "CornerShape": {
       "oneOf": [
         {
@@ -2553,6 +2592,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/CheckTaper",
+          "description": "Where a taper closes its profile before the extrude ends, as a sentence; null where it does not. `extrude` can build on\npast there.",
+          "properties": {
+            "op": {
+              "const": "checkTaper",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/Boolean",
           "description": "Bodies joined, cut or intersected. Every operand is a closed solid.",
           "properties": {
@@ -3103,6 +3156,20 @@
           "properties": {
             "op": {
               "const": "sweepPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/CheckSweep",
+          "description": "Whether a region swept along a path in space folds or runs into itself.",
+          "properties": {
+            "op": {
+              "const": "checkSweep",
               "type": "string"
             }
           },
@@ -5314,6 +5381,15 @@
         "chamfer": {
           "$ref": "#/$defs/answered.Built"
         },
+        "checkSweep": {
+          "$ref": "#/$defs/answered.SweepFlaws"
+        },
+        "checkTaper": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "distance": {
           "$ref": "#/$defs/answered.BodyDistance"
         },
@@ -5637,6 +5713,7 @@
       "required": [
         "primitive",
         "extrude",
+        "checkTaper",
         "boolean",
         "lumps",
         "transform",
@@ -5677,6 +5754,7 @@
         "thicken",
         "sweep",
         "sweepPath",
+        "checkSweep",
         "screwSweep",
         "revolve",
         "revolveProfiles",
@@ -8186,6 +8264,31 @@
       ],
       "type": "string"
     },
+    "answered.SweepFlaws": {
+      "description": "What a sweep does to itself. Of a path with corners each run between them is looked at by itself: runs that meet or\ncross are joined.",
+      "properties": {
+        "bend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.TightBend"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the path bends too tightly for the section, which folds back through itself there: the worst place."
+        },
+        "intoItself": {
+          "description": "Whether its walls cross where the path comes back past them. Not looked at where it folds.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bend",
+        "intoItself"
+      ],
+      "type": "object"
+    },
     "answered.Tessellation": {
       "description": "A body's triangles.",
       "oneOf": [
@@ -8264,6 +8367,41 @@
           "type": "object"
         }
       ]
+    },
+    "answered.TightBend": {
+      "properties": {
+        "allowed": {
+          "description": "The most it may reach: `radius` for a section square to the path, less for a tilted one.",
+          "format": "double",
+          "type": "number"
+        },
+        "at": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "radius": {
+          "description": "The path's radius of curvature there.",
+          "format": "double",
+          "type": "number"
+        },
+        "reach": {
+          "description": "How far the section reaches towards the inside of the bend, square to the path.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "radius",
+        "reach",
+        "allowed"
+      ],
+      "type": "object"
     },
     "answered.Topology": {
       "description": "The named parts of a body, each list in the order the API defines: faces as the body holds them, edges and corners by\nname.",

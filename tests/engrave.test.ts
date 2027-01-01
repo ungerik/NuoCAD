@@ -51,7 +51,7 @@ describe("solid.engrave", () => {
   // Value: protects=the V groove's volume along a straight line: triangle (w·d) × length plus a cone split over the two
   // ends, the reply's width 2·d·tan(a/2), and face roles named by curve and section piece; fails_when=the section is
   // swept on the wrong side of the face, the end caps are missing or doubled, or the width is wrong; why_new=new command;
-  // seam=GeometryKernel.sweep/revolve, replay engrave, applyTool; no_claim=curved paths (later tests).
+  // seam=the kernel's sweep/revolve, replay engrave, applyTool; no_claim=curved paths (later tests).
   it("cuts a straight V groove with conical ends", () => {
     const { ops, block, path } = blockPath((o) => line(o, [[5, 15], [35, 15]]));
     const r = must(engrave(ops, { sketch: path.feature, tool: V90 }));
@@ -72,7 +72,7 @@ describe("solid.engrave", () => {
   // on a cylinder) and a flat end mill (a rectangle and cylinder ends), each against its closed form, and the reply's
   // width; fails_when=a tool's section is drawn with the wrong arc, the ball's centre is off, the straight walls above the
   // ball are missing, or an end cap is not the section turned about the axis; why_new=new command; seam=engrave.ts
-  // toolSection/grooveWidth, GeometryKernel.revolve; no_claim=curved paths.
+  // toolSection/grooveWidth, the kernel's revolve; no_claim=curved paths.
   it("cuts V, ball and flat grooves to their closed forms", () => {
     const L = 30;
     const cases: [Record<string, unknown>, number, number][] = [
@@ -95,7 +95,7 @@ describe("solid.engrave", () => {
   // Value: protects=closed paths: a circle groove has no end caps (Pappus: area × 2πR, the V's centroid on the path), a
   // closed rectangle has a cone quarter outside each corner less the prisms' overlap inside it, and an open arc is area ×
   // arc length plus the end cone; fails_when=a closed chain gets end caps, a corner is left notched or counted twice, or
-  // an arc is swept with the section turning off the normal; why_new=new command; seam=GeometryKernel.sweep
+  // an arc is swept with the section turning off the normal; why_new=new command; seam=the kernel's sweep
   // (binormal mode), engrave.ts toolStops; no_claim=free-form paths (next test).
   it("cuts circles, closed corners and arcs to their closed forms", () => {
     const circle = blockPath((o) => must(o.sketch.circleCenter({ center: [20, 15], radius: 8 }, meta(o, "a ring"))));
@@ -319,12 +319,12 @@ describe("NuoCAD's own commands", () => {
   });
 });
 
-describe("GeometryKernel sweep and revolve", () => {
+describe("Kernel sweep and revolve", () => {
   // Value: protects=the generic seams later solid.sweep and solid.revolve build on: a square swept along an arc keeps its
   // up on the binormal (volume = area × arc length, Pappus), a quarter disc turned 360° about the axis is a hemisphere and
   // 90° a quarter of one with start and end caps, faces named side:<curve>, a section crossing the axis and a path bending
   // tighter than the section are KernelFailures; fails_when=the section is placed in the wrong frame, the mode frees the
-  // binormal, or a self-crossing solid is returned; why_new=new kernel seams; seam=GeometryKernel.sweep/revolve;
+  // binormal, or a self-crossing solid is returned; why_new=new kernel seams; seam=the kernel's sweep/revolve;
   // no_claim=paths of several pieces with corners (the caller unites pieces).
   it("sweeps a section along a path and turns one about an axis", () => {
     const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
@@ -335,12 +335,12 @@ describe("GeometryKernel sweep and revolve", () => {
       { kind: "line" as const, from: [-1, 0] as [number, number], to: [-1, -2] as [number, number], curveId: "left" },
     ] };
     const arc = { kind: "arc" as const, from: [10, 0] as [number, number], to: [-10, 0] as [number, number], center: [0, 0] as [number, number], mid: [0, 10] as [number, number], ccw: true, curveId: "a1" };
-    const swept = kernel.sweep(square, { frame, segments: [arc] }, [0, 0, 1]);
-    close(kernel.measure(swept.body).volume_mm3!, 4 * 10 * Math.PI);
-    expect(kernel.measure(swept.body).bbox.min[2]).toBeCloseTo(-2, 9);
+    const swept = kernel.take({ op: "sweep", section: square, path: { frame, segments: [arc] }, binormal: [0, 0, 1] });
+    close(kernel.take({ op: "measure", body: swept.body }).volume_mm3!, 4 * 10 * Math.PI);
+    expect(kernel.take({ op: "measure", body: swept.body }).bbox.min[2]).toBeCloseTo(-2, 9);
     expect(swept.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:floor", "side:left", "side:right", "side:top", "start"]);
     const tight = { ...arc, from: [0.5, 0] as [number, number], to: [-0.5, 0] as [number, number], mid: [0, 0.5] as [number, number] };
-    expect(() => kernel.sweep(square, { frame, segments: [tight] }, [0, 0, 1])).toThrow(/crosses itself/);
+    expect(() => kernel.take({ op: "sweep", section: square, path: { frame, segments: [tight] }, binormal: [0, 0, 1] })).toThrow(/crosses itself/);
 
     const quarter = { segments: [
       { kind: "line" as const, from: [0, 0] as [number, number], to: [3, 0] as [number, number], curveId: "base" },
@@ -348,11 +348,11 @@ describe("GeometryKernel sweep and revolve", () => {
       { kind: "line" as const, from: [0, 3] as [number, number], to: [0, 0] as [number, number], curveId: "axis" },
     ] };
     const axis = { origin: [0, 0] as [number, number], direction: [0, 1] as [number, number] };
-    const whole = kernel.revolve(quarter, frame, axis, 360);
-    close(kernel.measure(whole.body).volume_mm3!, (2 / 3) * Math.PI * 27);
+    const whole = kernel.take({ op: "revolve", section: quarter, frame, axis, angle: 360 });
+    close(kernel.take({ op: "measure", body: whole.body }).volume_mm3!, (2 / 3) * Math.PI * 27);
     expect(whole.topology.faces.map((f) => f.role).sort()).toEqual(["side:base", "side:round"]);
-    const part = kernel.revolve(quarter, frame, axis, 90);
-    close(kernel.measure(part.body).volume_mm3!, (2 / 3) * Math.PI * 27 / 4);
+    const part = kernel.take({ op: "revolve", section: quarter, frame, axis, angle: 90 });
+    close(kernel.take({ op: "measure", body: part.body }).volume_mm3!, (2 / 3) * Math.PI * 27 / 4);
     expect(part.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:base", "side:round", "start"]);
     const across = { segments: [
       { kind: "line" as const, from: [-1, 0] as [number, number], to: [1, 0] as [number, number], curveId: "a" },
@@ -360,7 +360,7 @@ describe("GeometryKernel sweep and revolve", () => {
       { kind: "line" as const, from: [1, 1] as [number, number], to: [-1, 1] as [number, number], curveId: "c" },
       { kind: "line" as const, from: [-1, 1] as [number, number], to: [-1, 0] as [number, number], curveId: "d" },
     ] };
-    expect(() => kernel.revolve(across, frame, axis, 360)).toThrow(/crosses the axis/);
+    expect(() => kernel.take({ op: "revolve", section: across, frame, axis, angle: 360 })).toThrow(/crosses the axis/);
   });
 });
 

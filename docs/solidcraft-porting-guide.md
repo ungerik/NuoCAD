@@ -259,7 +259,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 |---|---|---|---|
 | `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); the solver is upstream's own crate, compiled to WebAssembly (`kernel/sketch`), behind the `SketchSolver` seam (§8) |
-| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
+| `kernel` (B-rep over truck) | 85k | `Kernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1289 at ca999a7d) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
@@ -388,7 +388,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
   `side:l1|side:l2|top` (`Topology.vertices`); a fillet's and a boolean's corners are named the same way from their
   faces' roles (below).
-- **Roles a surface extrude and a thicken expose** (2026-12-07, `GeometryKernel.extrudeSheet` and `thicken` in
+- **Roles a surface extrude and a thicken expose** (2026-12-07, the kernel's `extrudeSheet` and `thicken` in
   `src/kernel/types.ts`): a surface extrude's walls are `side:<curveId>`, an edge two walls share `<roleA>|<roleB>`, a
   closed wall's seam `seam:<role>`, and an open edge its wall's role with `bottom` (the start plane), `top` (the far plane)
   or `end` (a chain's end), sorted and joined with `|`; `#2`, `#3`… in position order where a role repeats (an
@@ -428,7 +428,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   checked and tried as `sketch.redefine` is (the face on a body built before the sketch, every step of the sketch that
   built still building there).
 - **Roles a boolean exposes** (2026-12-13; `solid.combine` and an extrude's join, cut or intersect;
-  `GeometryKernel.boolean`): each result face keeps the role of the operand face it came from (OCCT's face history after
+  the kernel's `boolean`): each result face keeps the role of the operand face it came from (OCCT's face history after
   `SimplifyResult`), as upstream's `F<feature>:<role>` keeps a face's first name through later booleans. Replay
   qualifies an operand's roles with its body's maker step, `<makerStep>:<role>` (a role already qualified stays: one
   that starts with a step id of the log and a colon, so a log written by hand with short ids works too), and names an
@@ -445,7 +445,7 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   away drops it. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
   it; name the edges of the boolean's step instead. Faces, edges and corners of a `solid.combine` step are references
   as an extrude's are.
-- **Roles a fillet exposes** (2026-12-13; `GeometryKernel.fillet` with `FilletNames`, from OCCT's
+- **Roles a fillet exposes** (2026-12-13; the kernel's `fillet` with `FilletNames`, from OCCT's
   `BRepFilletAPI_MakeFillet` history): a face the fillet trims or leaves keeps its role, a round is
   `<filletStep>:blend(<edgeRole>)` after the edge it replaced (upstream `F<feature>:blend(<edge>)`), and a corner patch
   where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
@@ -457,18 +457,18 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   would lose a boss or run a round through something else fails, naming the edge. What is left of a round on top of an
   island in a pocket, and each piece of a pocket's face the round cuts in several, adds the faces it ends at to its name,
   `<role>@<faceRole>+<faceRole>`; where several pieces end at the same faces it is `<role>@face:<k>`, which references
-  refuse (2026-12-24). **A split** (2026-12-25; `GeometryKernel.split`)
+  refuse (2026-12-24). **A split** (2026-12-25; the kernel's `split`)
   names a face along its cut `<splitStep>:cut`: `cut(2)` by the second of several planes, `cut(<role>)` by that face of a
   body, `cut(<curveId>)` by a curve; every other face keeps its role, on whichever piece it is. The body split keeps its
   maker and is the split's body; every further piece is the body of a `solid.split_piece` step (NuoCAD's own), which is
   its maker and names its faces: a role there that already holds a step gets the piece's in front, as a copy's does, so
   the cut is `<pieceStep>:<splitStep>:cut`. The split records its pieces (`decided.pieces`) and finds them again in
-  replay by their faces, their side of the cuts and their place. **A full round** (2026-12-25; `GeometryKernel.fullRound`) names its half round
+  replay by their faces, their side of the cuts and their place. **A full round** (2026-12-25; the kernel's `fullRound`) names its half round
   `<filletStep>:blend(<endRole>)` after the end it took the place of; every other face keeps its role. **A chamfer** (2026-12-22;
-  `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way (since
+  the kernel's `chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way (since
   2026-12-25 three bevels at a corner run to a point by default and leave no patch; `corner: chamfer` cuts one), and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. **A shell** (2026-12-23;
-  `GeometryKernel.shell`) names the inner side of a wall `<shellStep>:inner(<role>)` after its outer face (upstream
+  the kernel's `shell`) names the inner side of a wall `<shellStep>:inner(<role>)` after its outer face (upstream
   `inner:<face>`), and the rim round an opening keeps the opened face's role, `#2`, `#3` where it falls into parts. Where the
   opened face runs smoothly into a wall, the strip that ends the wall is `<shellStep>:opening(<role>)`.
 - **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
@@ -653,7 +653,7 @@ the generated table** `generated/solidcraft-features.md` (D8; 116 variants and 1
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, mapped to
-the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the ledger's
+the `Kernel` seam), and the NuoCAD op entry it becomes. Keys equal the ledger's
 `featureKinds`; `scripts/check-port-docs.sh` checks that (`E_FEATUREKINDS`).
 
 | Variant | Created by (commands; upstream file) | Kernel calls (seam method) | NuoCAD op entry |

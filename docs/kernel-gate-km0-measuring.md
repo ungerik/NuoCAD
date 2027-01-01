@@ -223,7 +223,8 @@ What the adapter has to do:
   files belong inside it, for example under `node_modules/.cache/`.
 
 Every method has its rule since step KM1, in one file for each family (`tests/kernel-gate/families/`), and its request in
-`src/kernel/requests.ts`. A method without one fails the type check. To take bodies over, an adapter has a `carrying`
+`kernel/api`. An operation without one fails the type check (since step KM7, the app on the new API, a method here is an
+operation, and a call a request to `Kernel` in `src/kernel/kernel.ts`). To take bodies over, an adapter has a `carrying`
 (`tests/kernel-gate/adapter.ts`).
 
 ### What is compared

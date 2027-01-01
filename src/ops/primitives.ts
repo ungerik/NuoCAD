@@ -1,5 +1,5 @@
 // The params of the basic solids (solid.box, solid.cylinder, solid.sphere, solid.torus) and the solid and place they ask
-// for (no kernel calls; GeometryKernel.primitive builds it). Another basic solid (upstream's cone and wedge) joins by its
+// for (no kernel calls; the kernel's primitive builds it). Another basic solid (upstream's cone and wedge) joins by its
 // keys in PRIMITIVE_KEYS, its sizes in primitiveParamsError and its case in primitiveSolid.
 //
 // Adapted from solidcraft crates/engine/src/cmd/features.rs (box, cylinder, sphere, torus), crates/doc/src/eval.rs (their

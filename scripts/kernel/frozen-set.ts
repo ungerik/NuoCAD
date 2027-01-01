@@ -8,7 +8,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { METHODS, SLICE, type Method } from "../../tests/kernel-gate/methods.js";
+import type { Op } from "../../src/kernel/kernel.js";
+import { OPS } from "../../src/kernel/operations.js";
+import { SLICE } from "../../tests/kernel-gate/slice.js";
 import type { FileCalls } from "../../tests/kernel-gate/recorder.js";
 import { FROZEN_FILE, frozenSet, recordingOf, type FrozenSet } from "../../tests/kernel-gate/frozen.js";
 import { LEFT_OUT } from "../../tests/kernel-gate/left-out.js";
@@ -42,24 +44,24 @@ if (!from) {
   }
 }
 
-const slice = new Set<Method>(SLICE);
-const ordered = (ms: Iterable<Method>): Method[] => METHODS.filter((m) => new Set(ms).has(m));
+const slice = new Set<Op>(SLICE);
+const ordered = (ms: Iterable<Op>): Op[] => OPS.filter((m) => new Set(ms).has(m));
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as FileCalls);
 if (!from) fs.rmSync(dir, { recursive: true, force: true });
 
 interface Found {
   readonly file: string;
   readonly name: string;
-  readonly methods: readonly Method[];
+  readonly methods: readonly Op[];
   /** It calls none itself: they are its file's, made in a hook that builds what the tests read. */
   readonly byHook: boolean;
 }
 const tests: Found[] = [];
-const sessions = new Map<string, Set<Method>>(), checks = new Map<string, Record<string, string[]>>();
+const sessions = new Map<string, Set<Op>>(), checks = new Map<string, Record<string, string[]>>();
 let all = 0;
 for (const f of files) {
   for (const t of f.tests) {
-    const methods = ordered([...Object.keys(f.hooks), ...Object.keys(t.calls)] as Method[]);
+    const methods = ordered([...Object.keys(f.hooks), ...Object.keys(t.calls)] as Op[]);
     const recording = recordingOf(f.file, t.name);
     if (recording) {
       if (!sessions.has(recording)) sessions.set(recording, new Set());
@@ -73,12 +75,12 @@ for (const f of files) {
   }
 }
 const calling = [...sessions].filter(([, ms]) => ms.size).map(([name, ms]) => ({ name, methods: ordered(ms) }));
-const within = (ms: readonly Method[], s: ReadonlySet<Method>) => ms.every((m) => s.has(m));
-const count = (s: ReadonlySet<Method>): [number, number] => [tests.filter((t) => within(t.methods, s)).length, calling.filter((t) => within(t.methods, s)).length];
+const within = (ms: readonly Op[], s: ReadonlySet<Op>) => ms.every((m) => s.has(m));
+const count = (s: ReadonlySet<Op>): [number, number] => [tests.filter((t) => within(t.methods, s)).length, calling.filter((t) => within(t.methods, s)).length];
 
 console.log(`${all} tests share the kernel of tests/support.ts, ${tests.length} of them call it; ${sessions.size} recordings, ${calling.length} of them call it.\n`);
 console.log("methods added in turn                    tests  sessions");
-let grown = new Set<Method>(SLICE.slice(0, 7));
+let grown = new Set<Op>(SLICE.slice(0, 7));
 const line = (what: string, [t, s]: [number, number]) => console.log(`${what.padEnd(40)} ${String(t).padStart(5)}  ${String(s).padStart(8)}`);
 line("the plan's seven", count(grown));
 for (const m of SLICE.slice(7)) line(`+ ${m}`, count((grown = new Set([...grown, m]))));
@@ -106,7 +108,7 @@ const set: FrozenSet = {
 console.log(`\nthe set: ${taken.length} tests in ${Object.keys(byFile).length} files and ${Object.keys(set.sessions).length} sessions; ${left.length} tests left out`);
 console.log(`${taken.filter((t) => t.byHook).length} of the tests call nothing themselves and are counted for what their file's hooks call\n`);
 console.log("method         tests  sessions");
-const calls = (s: string, m: Method) => s.split(" ").includes(m);
+const calls = (s: string, m: Op) => s.split(" ").includes(m);
 let uncovered = 0;
 for (const m of SLICE) {
   const t = taken.filter((x) => x.methods.includes(m)).length, s = Object.values(set.sessions).filter((x) => calls(x, m)).length;

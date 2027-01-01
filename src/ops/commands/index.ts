@@ -41,6 +41,7 @@ import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
+import { inspectFailureReport } from "./inspect.failure_report.js";
 import { sketchSolverReport } from "./sketch.solver_report.js";
 import { sketchPicture } from "./sketch.picture.js";
 import { sketchSweep } from "./sketch.sweep.js";
@@ -48,6 +49,7 @@ import { sketchSweep } from "./sketch.sweep.js";
 export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchInspect,
   sketchSolve,
+  inspectFailureReport,
   sketchSolverReport,
   sketchSweep,
   inspectMeasure,

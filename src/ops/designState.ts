@@ -86,7 +86,7 @@ export class DesignStates {
         state = fork.replay(folded, []);
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
-        return fail(kernelFailed(ctx.id, `version ${label} cannot be built: ${e.detail}`, "open that design to see what fails"));
+        return fail(kernelFailed(ctx.id, `version ${label} cannot be built: ${e.detail}`, "open that design to see what fails", e));
       }
       const made: DesignState = { state, folded, entries: log.all(), revision: log.revision, warnings };
       this.kept.set(key, made);

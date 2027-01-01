@@ -8,7 +8,7 @@ import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
-import { MAX_TWIST_DEG } from "../../kernel/twist";
+import { MAX_TWIST_DEG } from "../../kernel/types";
 import { stepParams, type StepPick } from "./stepPicks";
 import { unported } from "../unported";
 

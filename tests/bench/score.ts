@@ -12,7 +12,8 @@
 //                surface touches counted as solid. It forgives position and size and flatters or punishes thin walls, so
 //                no test passes on it; it is what BenchCAD's records and leaderboards hold.
 
-import type { Body, GeometryKernel, Measures, Vec3 } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
+import type { Body, Measures, Vec3 } from "../../src/kernel/types.js";
 
 /** A STEP file's closed solid, or its separate solids as one body. */
 export interface Reference {
@@ -22,14 +23,14 @@ export interface Reference {
 
 /** Reads a BenchCAD STEP file: exactly one closed solid with a volume, or an error saying what it holds. A part that is
  *  `pieces` solids apart from each other (a part copied beside itself) is read as one body, as NuoCAD's join leaves it. */
-export function readReference(kernel: GeometryKernel, bytes: Uint8Array, pieces = 1): Reference {
-  const { shapes, leftOut } = kernel.readStep(bytes, "z");
+export function readReference(kernel: Kernel, bytes: Uint8Array, pieces = 1): Reference {
+  const { shapes, leftOut } = kernel.take({ op: "readStep", file: bytes, up: "z", frame: "file" });
   if (shapes.length !== pieces || leftOut) throw new Error(`the file holds ${shapes.length} bodies and ${leftOut} loose faces and edges, not ${pieces === 1 ? "one solid" : `${pieces} solids`}`);
   const [first, ...rest] = shapes.map((s) => ({ body: s.body, faceRoles: [] }));
-  const joined = rest.length ? kernel.boolean("join", first!, rest) : null;
+  const joined = rest.length ? kernel.take({ op: "boolean", operation: "join", target: first!, tools: rest }) : null;
   if (joined && joined.pieces !== pieces) throw new Error(`the file's ${pieces} solids join to ${joined.pieces}`);
   const body = joined ? joined.body! : first!.body;
-  const measures = kernel.measure(body);
+  const measures = kernel.take({ op: "measure", body });
   if (!measures.closed || !(measures.volume_mm3! > 0)) throw new Error("the file's body is no closed solid with a volume");
   return { body, measures };
 }
@@ -59,15 +60,15 @@ const QUICK_ERROR = 1e-3;
 /** The exact IoU of `a` and `b` by the kernel's booleans, or an error when they fail or contradict each other or the
  *  sample points. An answer of one shape (SAME_IOU) is held to a coarse grid of sample points only: an intersection that
  *  hands back one of its operands says the same of two parts of equal volume. */
-export function exactIou(kernel: GeometryKernel, a: Body, b: Body): Iou {
-  const va = kernel.measure(a).volume_mm3!, vb = kernel.measure(b).volume_mm3!;
+export function exactIou(kernel: Kernel, a: Body, b: Body): Iou {
+  const va = kernel.take({ op: "measure", body: a }).volume_mm3!, vb = kernel.take({ op: "measure", body: b }).volume_mm3!;
   const slack = 1e-6 * Math.max(va, vb);
-  const roled = (body: Body) => ({ body, faceRoles: kernel.topology(body).faces.map((f) => f.role) });
+  const roled = (body: Body) => ({ body, faceRoles: kernel.take({ op: "topology", body }).faces.map((f) => f.role) });
   /** The volume two bodies leave by a boolean, or null where the kernel fails. */
   const left = (operation: "intersect" | "cut", x: Body, y: Body): number | null => {
     try {
-      const { body } = kernel.boolean(operation, roled(x), [roled(y)]);
-      return body ? kernel.measure(body).volume_mm3 : 0;
+      const { body } = kernel.take({ op: "boolean", operation, target: roled(x), tools: [roled(y)] });
+      return body ? kernel.take({ op: "measure", body }).volume_mm3 : 0;
     } catch {
       return null;
     }
@@ -94,7 +95,7 @@ interface Mesh {
 
 /** The deviation BenchCAD tessellates with, in mm. */
 const TESSELLATION_MM = 0.05;
-const meshOf = (kernel: GeometryKernel, body: Body): Mesh => kernel.tessellate(body, "display", TESSELLATION_MM);
+const meshOf = (kernel: Kernel, body: Body): Mesh => kernel.take({ op: "tessellate", body, purpose: "display", tolerance: TESSELLATION_MM });
 
 function boxOf(positions: ArrayLike<number>): { min: Vec3; max: Vec3 } {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -107,7 +108,7 @@ function boxOf(positions: ArrayLike<number>): { min: Vec3; max: Vec3 } {
 
 /** The IoU of two bodies where they stand, by sample points: `n` × `n` lines along Z over the box round both, the length
  *  of each inside a part read from where it crosses the part's triangles. */
-export function gridIou(kernel: GeometryKernel, a: Body, b: Body, n = 200): number {
+export function gridIou(kernel: Kernel, a: Body, b: Body, n = 200): number {
   const meshes = [meshOf(kernel, a), meshOf(kernel, b)];
   const boxes = meshes.map((m) => boxOf(m.positions));
   const lo = [0, 1].map((i) => Math.min(boxes[0]!.min[i]!, boxes[1]!.min[i]!));
@@ -155,7 +156,7 @@ export function gridIou(kernel: GeometryKernel, a: Body, b: Body, n = 200): numb
  *  re-implemented from reading, with trimesh's voxelisation by subdivision): each part is moved and scaled so its own
  *  bounding box is centred and its longest side is 1, a voxel of 1/64 is solid where the surface touches it or closes it
  *  in, and the two grids are laid centre on centre. */
-export function benchcadIou(kernel: GeometryKernel, a: Body, b: Body): number {
+export function benchcadIou(kernel: Kernel, a: Body, b: Body): number {
   const [x, y] = [voxels(meshOf(kernel, a)), voxels(meshOf(kernel, b))];
   let common = 0, either = 0;
   for (let i = 0; i < x.length; i++) {

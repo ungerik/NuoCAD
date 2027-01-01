@@ -69,7 +69,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   own: `scripts/test.sh --kernel` runs every executable `scripts/kernel/lane-*.sh`, and each runs by itself too. The kernel
   module's, `lane-occt.sh`, needs Docker and, once, the network. Run it for a change to `kernel/` (but `sketch/`,
   `sketch-curves/` and `wasm-sketch/`), `src/kernel/client/`, `src/kernel/generated/`, `src/kernel/keeps.ts`,
-  `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/requests.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
+  `src/kernel/kernel.ts`, `src/kernel/operations.ts`,
+  `src/kernel/meshbody.ts`, `src/kernel/module.ts`, `src/kernel/types.ts`, `scripts/kernel/` (but `scripts/kernel/sketch/`, `lane-sketch.sh`, `sketch-build.sh`,
   `sketch-file.sh`, `newest.sh`, `fetch.sh` and `solver-source.sh`), `licenses/sources.txt`, `tests/kernel-gate/` or
   `tests/kernel-module/`. CI runs it in `.github/workflows/kernel-occt.yml`; `.github/workflows/kernel-newest.yml` reports
   weekly on OCCT's newest release, and `.github/workflows/kernel-source.yml` builds the module from its source archive.
@@ -83,9 +84,8 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
   access on the first run. For all of these but the last, and for changes to `scripts/kernel/lane-sketch.sh`,
   `scripts/kernel/solver-source.sh`, `scripts/kernel/sketch-build.sh`, `scripts/kernel/sketch/` or the workflow, CI runs it in
   `.github/workflows/kernel-sketch.yml`.
-- `src/kernel/twist.ts`, `mitre.ts`, `spacePath.ts`, `sectionCurves.ts` and `taperclose.ts` have a Rust copy in `kernel/geom/` or
-  `kernel/geom-solidcore/`, held to them by shared vectors. When one of them gives another answer, change its copy too, then
-  rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
+- `src/kernel/spacePath.ts` has a Rust copy in `kernel/geom-solidcore/`, held to it by shared vectors. When it gives another
+  answer, change its copy too, then rewrite the vectors with `WRITE_KERNEL_VECTORS=1 bunx vitest run tests/kernel-sweep-vectors.test.ts`.
 - `src/kernel/generated/` is written from `kernel/api`: after a change there run `cargo run -p xtask -- types` in
   `kernel/` and commit both.
 - CI (`.github/workflows/checks.yml`) runs `--all` as seven jobs: six shares of vitest
@@ -98,7 +98,7 @@ Reference screenshots and clips of upstream's real app, for a feature ported or 
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `DesignOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
 - Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.
-- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new method of `GeometryKernel` gets its request in `kernel/api` and
-  `src/kernel/requests.ts` (whose table defines `METHODS`), its method in `src/kernel/module.ts`, its rule in
-  `tests/kernel-gate/families/` and its call in `tests/kernel-gate/every.ts`, or `bun run check` or
-  `tests/kernel-api.test.ts` fails. The same pull request also writes the method in Rust.
+- Kernel gate (`docs/kernel-gate-km0-measuring.md`): a new operation of the kernel gets its request and answer in `kernel/api`, its entry in
+  `src/kernel/operations.ts` (what it promises, its refusals, what a mesh body answers), its rule in
+  `tests/kernel-gate/families/` and its request in `tests/kernel-gate/every.ts`, or `bun run check` or
+  `tests/kernel-api.test.ts` fails. The same pull request also writes the operation in Rust.

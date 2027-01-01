@@ -10,7 +10,7 @@ and `cargo run -p xtask -- types` (run in `kernel/`) writes the TypeScript types
 It is step KM1 (the API) of [the kernel plan](plans/2026-12-27-occt-kernel-module.md). Since step KM3 (the switch,
 [kernel-km3-switch.md](kernel-km3-switch.md)), the app, the desktop app, the MCP server, the package and the tests run on the
 module, and step KM4 (removing replicad) took out the kernel before it. The types cover every operation, and since step KM2
-(moving the operations) the module has all 75 methods (`METHODS` in [`src/kernel/requests.ts`](../src/kernel/requests.ts))
+(moving the operations) the module has all of the app's operations ([`src/kernel/operations.ts`](../src/kernel/operations.ts))
 and the session's three. They were moved family by family, each with a report: [solids and reads](kernel-km2-solids.md),
 [rounds and walls](kernel-km2-rounds.md), [exchange and sections](kernel-km2-exchange-sections.md),
 [sweeps](kernel-km2-sweeps.md), [surfaces](kernel-km2-surfaces.md). Where "built" and "planned" differ below, "planned" is
@@ -22,7 +22,8 @@ Contents: [Requests](#requests) · [Bodies](#bodies-who-holds-one-and-when-it-go
 [Reproduction files](#reproduction-files) · [Changes to `GeometryKernel`](#what-changed-in-geometrykernel-and-what-did-not) ·
 [The generated files](#the-generated-files) · [Where KM1 differs from the plan](#where-km1-differs-from-the-plan) ·
 [One name for a module](#one-name-for-a-module) · [Publishing](#publishing-a-module) ·
-[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release)
+[The build for tests](#the-build-for-tests) · [OCCT's newest release](#occts-newest-release) ·
+[Moving to another release of OCCT](#moving-to-another-release-of-occt)
 
 ## Requests
 
@@ -42,28 +43,29 @@ envelope:
 - `spent` is the time by stage, and with a deadline `spent.asked` is how often the kernel looked at it (`0` where it could
   not have stopped). How long a stopped request ran is `afterMs` of the failure kind `stopped`.
 
-There are 78 operations. 75 are the methods of `GeometryKernel` (`src/kernel/types.ts`; its 76th, `memoryBytes`, the client
-answers itself), under the same names, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
+There are 80 operations. 77 are what the app asks for, and three are the session's own. `FAMILIES` in the generated file lists them. Each of
 the six operation families is one file in `kernel/api/src`, one in `kernel/ops/src/family` and one in
 `tests/kernel-gate/families`, so that two of them can be moved in step KM2 at the same time without meeting in a file;
 `session` has only `kernel/ops/src/family/session.rs`, and its request types live in `kernel/api/src/request.rs`.
 
 | Family | Operations | What it holds |
 |---|---|---|
-| `solids` | 33 | solids from sizes and profiles, booleans, and everything that is read off a body |
+| `solids` | 34 | solids from sizes and profiles, booleans, and everything that is read off a body |
 | `rounds` | 7 | fillets, chamfers, shells, drafts and offsets |
-| `sweeps` | 7 | revolves, lofts, sweeps and coils of closed sections |
+| `sweeps` | 8 | revolves, lofts, sweeps and coils of closed sections |
 | `surfaces` | 21 | surface bodies: made, joined, trimmed, extended, blended, matched |
 | `exchange` | 4 | STEP files, and solids from meshes |
 | `sections` | 3 | sections, their regions and silhouettes |
 | `session` | 3 | `writeBodies` and `readBodies` (bodies as bytes), `fail` (a failure on request, for tests) |
 
-`src/kernel/requests.ts` has one entry per method: the request it is, and what it returns of the answer. Nothing else in
-TypeScript knows both sides. An operation or input the module does not support yet is refused
+The app asks through `Kernel` ([`src/kernel/kernel.ts`](../src/kernel/kernel.ts)): `run(request, budget?)` answers the envelope
+above, and `take(request)` the value alone, or throws a `KernelFailure` with the failure and the request in it. A request there
+is the module's own with a `Body` in place of a body's id. [`src/kernel/operations.ts`](../src/kernel/operations.ts) has one
+entry per operation: what it promises, the name a user reads, what is refused before the module is asked, and what a mesh body
+answers. Nothing between the two rewrites a request by hand. An operation or input the module does not support yet is refused
 with the kind `refused` and the refusal `unsupported`.
 
-**Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`: they stay as today's
-methods have them, because the methods keep their signatures until step KM7, and the type says which one it is. Faces, edges
+**Rules that hold for all of them.** Lengths are millimetres. An angle's type is `Degrees` or `Radians`, and the type says which one it is. Faces, edges
 and corners come in an order the API defines — faces in the order in which OCCT's explorer first meets each one, and the
 edges and corners of a body with names in the order of their roles (`by_role` in `kernel/ops/src/names.rs`) — never in the
 order of a map keyed by addresses. A body is never changed: what an operation needs to change it does on a copy. No name of
@@ -74,7 +76,14 @@ booleans, meshing, offsets, sewing (`nk_sewn` in `sheets.cpp`), the plane cuts o
 fillets, chamfers, prisms, sweeps, lofts and revolves; an outline can stop only between its stages. So a stop can come late
 or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a stopped
 request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
-deadline, or what a design builds would hang on how fast the machine is.
+deadline by itself, or what a design builds would hang on how fast the machine is.
+
+**A time limit for a whole call** ([`src/kernel/limits.ts`](../src/kernel/limits.ts)): `within(ms, f)` runs `f`, and every
+request in it gets the time that is left as its deadline. One that is stopped, or would begin too late, throws a
+`KernelStopped`. That is no `KernelFailure`, so the code that gets over a failure lets it through. `within` throws it too where
+`f` got over it some other way, no step's memo is written after it, and a change that met it is taken back as one that crashed
+the kernel is. `CadRuntime` sets a limit only where the request names one (`limitMs`): an agent may, with any call, and the app
+does for a preview.
 
 ## Bodies: who holds one, and when it goes
 
@@ -206,7 +215,10 @@ from a fixed area of the dead instance's memory, where every entry has a check v
 reported as "being written" (`failed` in `src/kernel/client/instance.ts`).
 `bun scripts/kernel/symbols.ts <module folder> < stack.txt` gives a trap's stack its function names and source lines.
 
-Until step KM7, `ModuleKernel` throws a failure as today's `KernelFailure`, which carries the whole failure in `failure`.
+In the app, code that goes on only when a call worked uses `take`, which throws a `KernelFailure` with the failure and the
+request. The step that was being built keeps both (`src/ops/failures.ts`), and so does a change or read that was refused, until
+the next one. An error says the kind, the parts and what was tried in `context.kernel`, without times and memory, so that the
+same failure reads the same every time; `inspect.failure_report` gives the file ([cad-api.md](cad-api.md)).
 
 ## Reproduction files
 
@@ -228,7 +240,8 @@ A file holds the user's geometry. Nothing sends it anywhere.
 
 ## What changed in `GeometryKernel`, and what did not
 
-The owner allowed changes to the interface on 2026-12-27:
+`GeometryKernel` was the TypeScript interface with a method for each operation. Step KM7 (the app on the new API) took it
+away on 2027-01-01. Before that, the owner allowed changes to it on 2026-12-27:
 
 | Was | Is | Why |
 |---|---|---|
@@ -244,9 +257,9 @@ Looked at and left:
 |---|---|
 | Merging the many small reads (`edgesAt`, `faceInside`, `faceNearest`, …) into one | A crossing costs almost nothing (gate KM0 measured it), so it would only make each caller's code longer |
 | `faceNormal` and `faceNearest` as one; `edgeCurve` and `edgePieces`; `revolve` and `revolveProfiles`; solids and sheets | Each pair answers in other forms or refuses other inputs. As one they would be a union every caller takes apart again |
-| Edges by their number instead of by midpoint | The steps of a saved design name edges by role and look them up by place; numbers of one body mean nothing in the next. Looked at again in step KM7 |
+| Edges by their number instead of by midpoint | The steps of a saved design name edges by role and look them up by place; numbers of one body mean nothing in the next. Looked at again in step KM7 (the app on the new API), and left |
 | All angles in one unit | See "Rules that hold for all of them" |
-| Failures as returned values | Step KM7, with `nuocad/kernel` as the interface. Until then the thrown failure carries the value |
+| Failures as returned values | Built in step KM7 (the app on the new API): `run` answers the failure, `take` throws it with the value |
 
 ## The generated files
 
@@ -266,7 +279,7 @@ around STEP, because a body of a file may be a mesh, and the tessellation, becau
 also checks a call of every method against the types and the schemas.
 
 The generated files and the client in `src/kernel/client/` are under the kernel's licence, MIT or Apache-2.0 at your choice,
-and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `requests.ts` and `types.ts` connect them
+and use nothing else of NuoCAD (`tests/licences.test.ts`). `src/kernel/module.ts`, `kernel.ts`, `operations.ts` and `types.ts` connect them
 to NuoCAD and are under its Business Source License.
 
 ## Where KM1 differs from the plan
@@ -302,6 +315,7 @@ its variant (`…-asan`).
 | `scripts/kernel/source-archive.sh` | makes the archive that building the module again takes (needs Docker, exiting 3 without it, and refuses `NUOCAD_KERNEL_OCCT_SOURCE`); with `--rebuild` it always makes the archive anew and proves that |
 | `scripts/kernel/publish.sh` | packs a release and checks it; uploads only when asked twice |
 | `scripts/kernel/newest.sh` | builds at OCCT's newest release and reports (needs Docker, exiting 3 without it) |
+| `scripts/occt-bump.sh` | moves the pin to another release of OCCT, checks everything and reports ("Moving to another release of OCCT" below) |
 
 No build links OCCT libraries that were built with a patch left out unless `NUOCAD_KERNEL_LEAVE_OUT=1` is set.
 
@@ -358,9 +372,33 @@ the module at the pinned release, and writes `kernel/build/newest.md`. The pin d
 left out and named. `.github/workflows/kernel-newest.yml` runs it every Monday and by hand; differences are the report's
 content and fail nothing.
 
-On 2026-12-28 the newest release was 8.0.2 (`83f9abe9`). Every patch fits, the module has 17,626,614 bytes, and its own tests
-pass. Beside the kernel NuoCAD had then (replicad's, on 8.0.1), 2,405 of the frozen set's 2,406 tests agree. In the other one, "joins a thin perforated
-liner to the sleeve round it" (`tests/primitives.test.ts`), the joined body has the same faces in the same places, but like
-faces are numbered in another order: their names (`side`, `side#2` and so on) follow positions that differ by about 10⁻⁹ mm and
-that OCCT's rounding decides. A saved design that refers to one of these faces by its number could then mean its neighbour, so
-a move of the pin has to settle that first.
+## Moving to another release of OCCT
+
+`scripts/occt-bump.sh` moves the pin to OCCT's newest release, or to the tag it is given, and commits nothing. It
+
+1. writes the release's archive and SHA-256 into the `occt` line of `licenses/sources.txt` and builds the module. A patch of
+   `kernel/occt/patches` that does not fit, or a shim that does not compile, puts the old pin and the old module back;
+2. compares the new module with the one before on the frozen set (`scripts/kernel/compare.ts --with <folder>`);
+3. runs the kernel's lane, the recorded sessions and both sets of BenchCAD cases.
+
+Its report, `kernel/build/occt-bump.md`, sorts what moved:
+
+| What moved | What it means | What to do |
+|---|---|---|
+| nothing | every answer is the same, or differs by rounding | accept the release |
+| geometry within the tolerance | the same part, other digits | accept the release |
+| names | the same faces or edges have other names or another order | find the rule that let OCCT's order or rounding decide, and make it decide by the part (below) |
+| geometry beyond the tolerance | another part | the owner sees each case before the release is accepted |
+
+Golden files are recorded again only for a move that was accepted, with the reason in the commit. The module is another one
+afterwards, so it is published from `main` after the merge ("Publishing a module").
+
+A release that needs a patch or the shim changed fails at step 1. Change them, then run the script again with the release's tag.
+Stopped during the build, the script puts the pin and the module back too.
+
+**Places are ordered by steps of 10⁻⁵ mm.** Faces that would share a name are numbered by where they lie (`side`, `side#2` and
+so on). Two releases of OCCT put the same place down with other last digits, about 10⁻⁹ mm apart, and comparing these would
+number the faces differently. So `by_place` (`kernel/geom/src/vec3.rs`) compares the steps the coordinates fall into, first x,
+then y, then z, and the digits only where all three are equal. Before 2027-01-01 it compared digits alone: of two faces that
+mirror each other in y or z, whose x differ by 10⁻¹⁶, rounding chose which was `#2`. The steps are cut off between round numbers, where no drawn
+part lies.

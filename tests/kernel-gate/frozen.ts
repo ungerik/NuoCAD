@@ -4,13 +4,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Method } from "./methods.js";
+import type { Op } from "../../src/kernel/kernel.js";
 import { isRecordedPart } from "../shards.js";
 
 export interface FrozenSet {
   /** The commit of `main` whose tests and sessions were listed. */
   readonly commit: string;
-  readonly slice: readonly Method[];
+  readonly slice: readonly Op[];
   /** What the measuring's branch added so that each method has a test and a session: test files and session names. */
   readonly added: readonly string[];
   /** By test file, each test's title with the methods it calls. */

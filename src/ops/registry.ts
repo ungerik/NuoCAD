@@ -5,6 +5,7 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
+import type { KernelRecord } from "./failures.js";
 import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
 import type { SectionPlanes } from "./sectionCalls.js";
@@ -83,6 +84,12 @@ export interface ReadContext {
     | "placedBody"
     | "sectionRegions"
   >;
+  /** What the kernel did not build (failures.ts): the change or read it refused last, which is no step, then the failed steps
+   *  in order; and the report of one of them. */
+  readonly failures: {
+    list(): readonly { readonly step: string | null; readonly command: string; readonly what: string; readonly kernel: KernelRecord }[];
+    report(step: string | null): { readonly again: boolean; readonly text: string };
+  };
   /** The sketch solver's last crash, or null. */
   readonly solverCrash: SolverCrash | null;
   /** The Section Analysis on show (section.ts): the session's, not the design's. */

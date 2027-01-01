@@ -2,14 +2,13 @@
 // piece of the harness or of the app that looks inside one is found (tests/kernel-gate.test.ts).
 
 import { isMeshBody } from "../../src/kernel/meshbody.js";
-import type { Body, GeometryKernel } from "../../src/kernel/types.js";
-import type { AdapterKernel } from "./adapter.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
+import type { Body } from "../../src/kernel/types.js";
 import { exchangeBodies } from "./bodies.js";
-import { SLICE, type Method } from "./methods.js";
-import { methodOf } from "./wrapped.js";
+import { wrapped } from "./wrapped.js";
 
 /** `kernel` with its bodies behind handles. */
-export function behindHandles(kernel: GeometryKernel, methods: readonly Method[] = SLICE): AdapterKernel {
+export function behindHandles<K extends Kernel>(kernel: K): K {
   const real = new WeakMap<Body, Body>();
   const handle = (body: Body): Body => {
     // A mesh body is plain data that the app reads as such (src/kernel/meshbody.ts).
@@ -23,6 +22,5 @@ export function behindHandles(kernel: GeometryKernel, methods: readonly Method[]
     if (!r) throw new Error("a body this adapter did not make");
     return r;
   };
-  const behind = Object.fromEntries(methods.map((m) => [m, (...args: unknown[]) => exchangeBodies(methodOf(kernel, m)!(...exchangeBodies(args, opened)), handle)]));
-  return { ...behind, memoryBytes: () => kernel.memoryBytes() };
+  return wrapped(kernel, (request, budget) => exchangeBodies(kernel.run(exchangeBodies(request, opened), budget), handle));
 }

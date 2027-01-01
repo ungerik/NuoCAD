@@ -21,7 +21,7 @@ import { MATCH, matchBodies, matchFaces, matchParts, matchUses, type BodyDesc, t
 export interface LinkReader {
   stepFile(asset: string, up: StepUp, frame: StepFrame, factors: boolean): StepFileRead | { readonly error: string };
   measure(body: Body): Measures;
-  faceDescriptors(body: Body): FaceDescriptor[];
+  faceDescriptors(body: Body): readonly FaceDescriptor[];
 }
 
 /** One body of a read as an import_body step reads it: the asset, the solid (1-based), the frame, `up`, and whether its

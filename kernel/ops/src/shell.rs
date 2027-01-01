@@ -22,7 +22,7 @@ use limits::{CROWD, Touching, crowded_holes, is_drilled_tip, pinched_cone, walls
 use nuocad_kernel_api::{FaceInfo, FaceOrigin, History, NameRule, ShellDirection, ShellNames, ShellOptions, Topology, Vec3};
 use nuocad_kernel_geom::js::{number, significant};
 use nuocad_kernel_geom::shell_samples::Side;
-use nuocad_kernel_geom::vec3::along;
+use nuocad_kernel_geom::vec3::{along, cell};
 use nuocad_kernel_occt::{BooleanKind, Kind, Shape, Shapes};
 use source::{Source, every, has_tip, round_radius, solids_meet};
 use std::cell::OnceCell;
@@ -267,9 +267,6 @@ struct PieceOrder(Vec<(usize, f64)>);
 
 impl PieceOrder {
     fn compare(&self, a: &FaceInfo, b: &FaceInfo) -> Ordering {
-        // Cut off between round numbers, where no drawn part has its centre.
-        #[expect(clippy::approx_constant, reason = "any number that is not round")]
-        let cell = |x: f64| (x / 1e-5 + 0.3183).floor();
         let (x, y) = (self.0[a.index as usize], self.0[b.index as usize]);
         let by_place = || a.center.iter().zip(&b.center).map(|(p, q)| cell(*p).total_cmp(&cell(*q))).find(|o| o.is_ne()).unwrap_or(Ordering::Equal);
         x.0.cmp(&y.0).then_with(by_place).then_with(|| cell(y.1).total_cmp(&cell(x.1)))

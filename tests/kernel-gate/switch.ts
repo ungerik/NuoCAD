@@ -7,7 +7,7 @@
 //   KERNEL_SET=frozen          only the tests of the frozen set, the others skipped
 //   KERNEL_DISTURB=1           unrelated memory is allocated before every call
 //   KERNEL_REPORT=<directory>  what was compared, one file per test file
-//   KERNEL_RECORD=<directory>  which methods each test calls, one file per test file (recorder.ts)
+//   KERNEL_RECORD=<directory>  which operations each test asks for, one file per test file (recorder.ts)
 //
 // scripts/kernel/compare.ts sets them.
 
@@ -15,8 +15,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import type { ModuleKernel } from "../../src/kernel/module.js";
-import type { GeometryKernel } from "../../src/kernel/types.js";
+import type { Kernel } from "../../src/kernel/kernel.js";
 import { openSecond } from "./adapter.js";
+import type { Moved } from "./compare.js";
 import { frozenSet, inFrozenSet } from "./frozen.js";
 import { disturbance } from "./module.js";
 import { alone, pair, Watch, type Tallies } from "./pair.js";
@@ -26,14 +27,14 @@ import { CallRecorder, reportName } from "./recorder.js";
 export interface GateReport {
   readonly file: string;
   readonly second: string;
-  readonly tests: readonly { readonly name: string; readonly differs: string | null }[];
+  readonly tests: readonly { readonly name: string; readonly differs: string | null; readonly moved?: Moved | null }[];
   readonly tallies: Tallies;
 }
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const ADAPTERS = ["second", "both"] as const;
 
-export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { kernel(ships: ModuleKernel): Promise<GeometryKernel>; hook(): void } | null {
+export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { kernel(ships: ModuleKernel): Promise<Kernel>; hook(): void } | null {
   const { KERNEL: which, KERNEL_SET: only, KERNEL_REPORT: report, KERNEL_RECORD: record } = env;
   if (which !== undefined && !ADAPTERS.includes(which as never)) throw new Error(`KERNEL is ${ADAPTERS.join(" or ")}, or not set, not ${which}`);
   if (only !== undefined && only !== "frozen") throw new Error(`KERNEL_SET is frozen or not set, not ${only}`);
@@ -45,7 +46,7 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
   if (record && which) throw new Error("KERNEL_RECORD records the calls to one kernel: not together with KERNEL");
   const disturb = env.KERNEL_DISTURB === "1";
   const recorder = record ? new CallRecorder() : null, watch = new Watch(), set = only ? frozenSet() : null;
-  const tests: { name: string; differs: string | null }[] = [];
+  const tests: { name: string; differs: string | null; moved: Moved | null }[] = [];
   let name = "";
   const file = () => path.relative(ROOT, expect.getState().testPath!);
   return {
@@ -71,8 +72,8 @@ export function gateFromEnvironment(env: NodeJS.ProcessEnv = process.env): { ker
         recorder?.end();
         // What differed in a hook before a skipped test is left for the next test or the file's end: a skipped one can't fail.
         if (!which || !runs) return;
-        const differs = watch.take();
-        tests.push({ name: task.fullTestName, differs });
+        const { moved } = watch, differs = watch.take();
+        tests.push({ name: task.fullTestName, differs, moved });
         if (differs) throw new Error(differs);
       });
       afterAll(() => {

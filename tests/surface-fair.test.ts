@@ -55,7 +55,7 @@ describe("surface.fair", () => {
   // Value: protects=a face is faired in place: the body keeps its name, its face and edges and their roles, the energy
   // falls, no control point moves further than the tolerance, and the face's box moves no further either (the convex-hull
   // bound); undo, redo, an amend and a fresh replay follow; fails_when=the poles are written to the source body's shared
-  // surface, the boundary moves, or the tolerance is ignored; why_new=T5 of the surfaces plan; seam=GeometryKernel.fairFaces
+  // surface, the boundary moves, or the tolerance is ignored; why_new=T5 of the surfaces plan; seam=the kernel's fairFaces
   // through DesignOps; no_claim=upstream's energies (OCCT's filling is not SMLib's surface).
   it("fairs a face in place within its tolerance", () => {
     const ops = new DesignOps(kernel, solver);
@@ -112,7 +112,7 @@ describe("surface.fair", () => {
   // Value: protects=a solid's B-spline wall is faired with the solid kept closed and its plane ends untouched, while a
   // plane is refused by its role (upstream: not a B-spline face) and a face whose held rows are its whole net is left as
   // it is (upstream's held_face); fails_when=the seam or the ends lose their edges, or a plane is faired silently;
-  // why_new=T5; seam=GeometryKernel.fairFaces; no_claim=-.
+  // why_new=T5; seam=the kernel's fairFaces; no_claim=-.
   it("fairs a solid's wall and refuses its planes", () => {
     const ops = new DesignOps(kernel, solver);
     const vase = waisted(ops);

@@ -359,7 +359,7 @@ describe("solid.web along curves that bend within the wall's thickness", () => {
     must(ops.execute("sketch.line", { points: [[2, -8], [30, 8]] }, meta(ops, "a line across it")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.execute("solid.web", { sketch, curves: ["s1", "l1"], thickness: 6, direction: "normal", depth: 1 }, meta(ops, "both walls")));
-    const solid = new RibMaterial([{ ...kernel.triangles(ops.displayBodies()[0]!.body, 0.01), closed: true, where: null }]);
+    const solid = new RibMaterial([{ ...kernel.take({ op: "triangles", body: ops.displayBodies()[0]!.body, tolerance: 0.01 }), closed: true, where: null }]);
     let covered = 0;
     const step = 0.1;
     for (let x = -10 + step / 2; x < 45; x += step) for (let y = -20 + step / 2; y < 20; y += step) if (solid.inside([x, y, 0.5])) covered += step * step;

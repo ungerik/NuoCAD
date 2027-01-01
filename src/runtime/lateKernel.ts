@@ -3,23 +3,23 @@
 // the origin planes and on construction planes, parameters, and the reads of both) at once, and keeps the rest waiting
 // until OCCT is there (answer.ts).
 
-import type { GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
 import { isExtensionCommand } from "../ops/registry.js";
 import type { OpCall, Request } from "./protocol.js";
 
 export interface LateKernel {
   /** The kernel to build a runtime on now: every method calls the loaded kernel's, and throws while there is none. */
-  readonly kernel: GeometryKernel;
+  readonly kernel: Kernel;
   /** Whether the kernel loaded. */
   readonly loaded: boolean;
   /** Settles when the load ended: fulfilled with null once it loaded, or with why it did not. It never rejects. */
   readonly settled: Promise<{ readonly error: unknown } | null>;
 }
 
-export function lateKernel(loading: Promise<GeometryKernel>): LateKernel {
-  let real: GeometryKernel | null = null;
+export function lateKernel(loading: Promise<Kernel>): LateKernel {
+  let real: Kernel | null = null;
   const calls = new Map<PropertyKey, unknown>();
-  const kernel = new Proxy({} as GeometryKernel, {
+  const kernel = new Proxy({} as Kernel, {
     get(_, name) {
       if (real) {
         const own = (real as unknown as Record<PropertyKey, unknown>)[name];

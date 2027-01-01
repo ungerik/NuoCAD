@@ -47096,7 +47096,7 @@
         "cosmetic tapped hole (`thread`: ISO metric coarse/fine, UNC/UNF, G/Rp; `series`, `hand`, `thread_class`, `thread_depth`; drills tabulated tap drill and records cosmetic thread metadata without modelling thread geometry)",
         "modeled tapped hole (`thread` with `modeled: true`): drilled at the thread's minor diameter and its groove cut, as solid.thread cuts one",
         "targets: optional list of body names (recorded by maker step; defaults to face-sketch body or all bodies before the step)",
-        "face roles via GeometryKernel.boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes",
+        "face roles via the kernel's boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes",
         "diameter, head_gap, depth, tip_angle, cb_diameter, cb_depth, cs_diameter, cs_angle, head_clearance, thread_depth: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [

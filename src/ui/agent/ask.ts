@@ -314,9 +314,12 @@ async function land(id: string): Promise<string | null> {
     if (!call || !tried) return null;
     // Only what was seen to build lands: a value typed and answered at once has no preview yet.
     const s = store();
-    if (!s.preview || s.previewFor !== previewKey(tried, designNow(design?.state))) {
+    const shown = s.previewFor === previewKey(tried, designNow(design?.state));
+    if (shown && s.previewStopped) {
+      // It took too long to show, which does not say that it can't be built.
+    } else if (!s.preview || !shown) {
       const seen = await s.dryRun(tried);
-      const why = seen?.kind !== "preview" ? "the change could not be tried" : seen.ok ? triedProblem(o, seen.preview) : seen.error.what;
+      const why = seen?.kind !== "preview" ? "the change could not be tried" : seen.ok ? triedProblem(o, seen.preview) : seen.error.code === "Stopped" ? null : seen.error.what;
       if (why !== null) return why;
     } else {
       const why = previewProblem(o, s);

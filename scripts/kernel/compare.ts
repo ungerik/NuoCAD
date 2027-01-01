@@ -9,31 +9,37 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { frozenFiles, frozenSet } from "../../tests/kernel-gate/frozen.js";
-import { METHODS } from "../../tests/kernel-gate/methods.js";
-import moduleIsCurrent from "../../tests/kernel-gate/module-current.js";
+import { OPS } from "../../src/kernel/operations.js";
+import moduleIsCurrent, { isCurrent } from "../../tests/kernel-gate/module-current.js";
 import type { GateReport } from "../../tests/kernel-gate/switch.js";
 import { verdictOf, type VitestResult } from "../../tests/kernel-gate/verdict.js";
 import { isRecordedPart } from "../../tests/shards.js";
 import { readFlags, withoutSwitches } from "./args.js";
 
-const USAGE = `usage: bun scripts/kernel/compare.ts [--second <file>] [--alone] [--every-test] [--disturb] [--json <file>] [<test file>...]
+const USAGE = `usage: bun scripts/kernel/compare.ts [--second <file> | --with <folder>] [--alone] [--every-test] [--disturb] [--json <file>] [<test file>...]
   --second <file>  the second adapter (tests/kernel-gate/adapter.ts); without it the module in the folder that
                    NUOCAD_KERNEL_MODULE names, or the one that ships once more, on an instance of its own
+  --with <folder>  the module in that folder as the second adapter, built from whatever sources
   --alone          the second adapter in the first's place, nothing compared
   --every-test     all tests and not only the set's
   --disturb        unrelated memory allocated before every call
   --json <file>    writes the outcome as data
   <test file>...   only the set's tests in these files`;
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
-const { given, rest: named } = readFlags(USAGE, { "--second": true, "--alone": false, "--every-test": false, "--disturb": false, "--json": true }, true);
-const second = given.get("--second")?.at(-1), json = given.get("--json")?.at(-1), isAlone = given.has("--alone"), disturb = given.has("--disturb"), every = given.has("--every-test");
+const { given, rest: named } = readFlags(USAGE, { "--second": true, "--with": true, "--alone": false, "--every-test": false, "--disturb": false, "--json": true }, true);
+const second = given.get("--second")?.at(-1), other = given.get("--with")?.at(-1), json = given.get("--json")?.at(-1), isAlone = given.has("--alone"), disturb = given.has("--disturb"), every = given.has("--every-test");
 if (every && isAlone) {
   console.error(`--every-test compares two adapters: not together with --alone\n${USAGE}`);
   process.exit(2);
 }
+if (second && other) {
+  console.error(`--second or --with, not both\n${USAGE}`);
+  process.exit(2);
+}
 
 try {
-  moduleIsCurrent();
+  if (other) isCurrent(path.join(ROOT, "kernel/build/module"));
+  else moduleIsCurrent();
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);
@@ -56,7 +62,7 @@ function run(): boolean {
   const vitest = spawnSync("bunx", ["vitest", "run", "--reporter=json", `--outputFile=${resultFile}`, "--testTimeout=300000", "--hookTimeout=300000", ...(named.length || every ? named : frozenFiles(set, parts))], {
     cwd: ROOT,
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...withoutSwitches(), KERNEL: isAlone ? "second" : "both", ...(every ? {} : { KERNEL_SET: "frozen" }), KERNEL_REPORT: reportDir, ...(second ? { KERNEL_SECOND: second } : {}), ...(disturb ? { KERNEL_DISTURB: "1" } : {}) },
+    env: { ...withoutSwitches(), KERNEL: isAlone ? "second" : "both", ...(every ? {} : { KERNEL_SET: "frozen" }), KERNEL_REPORT: reportDir, ...(second ? { KERNEL_SECOND: second } : {}), ...(other ? { NUOCAD_KERNEL_MODULE: path.resolve(other) } : {}), ...(disturb ? { KERNEL_DISTURB: "1" } : {}) },
   });
   if (!fs.existsSync(resultFile)) {
     console.error("vitest wrote no result");
@@ -69,7 +75,7 @@ function run(): boolean {
   console.log(`second adapter: ${reports[0]?.second ?? "?"}${isAlone ? ", alone" : ""}${disturb ? ", memory disturbed before every call" : ""}`);
   console.log(`${v.passed} tests passed, ${v.failed.length} failed, results differ in ${v.differing.length}\n`);
   console.log("method          calls  refused  differ  bodies      numbers  same bits  worst share of tolerance   meshes  same triangles");
-  for (const m of METHODS) {
+  for (const m of OPS) {
     const t = v.methods[m];
     if (t?.calls) console.log(`${m.padEnd(13)} ${String(t.calls).padStart(7)} ${String(t.refused).padStart(8)} ${String(t.different).padStart(7)} ${String(t.bodies).padStart(7)} ${String(t.values).padStart(12)} ${(t.values ? `${((100 * t.identical) / t.values).toFixed(3)}%` : "").padStart(10)} ${(t.values ? t.worst.toExponential(1) : "").padStart(25)} ${String(t.meshes || "").padStart(8)} ${String(t.meshes ? t.sameMeshes : "").padStart(15)}`);
   }

@@ -10,7 +10,7 @@ import type { InterferenceResult } from "../src/ops/commands/inspect.interferenc
 import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
 import { Replayer, type ReplayState } from "../src/ops/replay.js";
 import { MAX_PROSE } from "../src/ops/requirement-params.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver, standIn } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: x 42..60, 2 mm past A. */
 function design() {
@@ -476,13 +476,7 @@ describe("requirements, cost per edit, after review", () => {
   // the whole topology each time; why_new=native review of the branch (N3); seam=Replayer.topologyOf; no_claim=time.
   it("reads a body's topology once across edits that leave it alone", () => {
     let calls = 0;
-    const counting = new Proxy(kernel, {
-      get(target, key) {
-        const v = Reflect.get(target, key) as unknown;
-        if (key === "topology") return (...a: unknown[]) => (calls++, (v as (...x: unknown[]) => unknown).apply(target, a));
-        return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
-      },
-    });
+    const counting = standIn({ topology: (request) => (calls++, kernel.take(request)) });
     const ops = new DesignOps(counting, solver);
     const a = box(ops, { name: "A" });
     box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
@@ -584,25 +578,25 @@ describe("a requirement on one of several faces of one name", () => {
     const cut = must(ops.execute("solid.box", { corner: [-6, -6, 9], length: 12, width: 12, height: 2, operation: "cut", targets: ["C"] }, meta(ops, "cut across"))) as OpResult;
     must(ops.execute("solid.box", { corner: [6, -0.5, 18], length: 1, width: 1, height: 1, name: "P" }, meta(ops, "a probe")));
     const inner = ops as unknown as { state: ReplayState; replayer: Replayer };
-    const wall = (z: number) => inner.replayer.facesNamedAt(inner.state, "C", [0, 5, z])[0]!;
+    const wall = (z: number, y = 5) => inner.replayer.facesNamedAt(inner.state, "C", [0, y, z])[0]!;
     const r = clearanceReq(ops, { a: "C", b: "P", a_faces: [wall(15)], min_mm: 3 });
     expect(verdict(r).status).toBe("fail");
     expectClose(verdict(r).nominal_mm!, 1);
     return { ops, c, cut, r, wall };
   }
 
-  // The two walls differ in X and Y by rounding alone, so some heights give the upper one the lower one's name.
+  // The walls of an upright post are numbered from below; leant back by a hair, the upper one comes first by Y.
   it("stays on the face that was picked when an edit makes the faces trade names", () => {
     const { ops, c, r, wall } = split();
     const was = wall(15).role;
     let traded = 0;
-    for (const height of [23, 26, 31, 40]) {
-      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
-      traded += Number(wall(15).role !== was);
+    for (const [height, lean] of [[23, 0], [26, -0.001], [31, 0.001], [40, -0.002]] as const) {
+      must(ops.amend(c.feature, { height, axis: [0, lean, 1] }, meta(ops, "another height and lean")));
+      traded += Number(wall(15, 5 + 15 * lean).role !== was);
       expect(statusOf(ops, r.feature)).toMatchObject({ status: "fail" });
       expectClose(statusOf(ops, r.feature).nominal_mm!, 1);
     }
-    expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
+    expect(traded, "no lean swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
   // Leant the other way the upper wall comes before the lower one by X, so the names trade, and so would their places in order.
@@ -632,6 +626,7 @@ describe("a requirement on one of several faces of one name", () => {
   // half is not the wall that had the name before.
   it("stays on the face picked when its name was another face's before the step that split it", () => {
     const { ops, wall } = split();
+    const upper = wall(15).role;
     must(ops.execute("solid.box", { corner: [-6, -6, 10], length: 12, width: 12, height: 50, name: "T1" }, meta(ops, "what takes the upper wall")));
     const t2 = must(ops.execute("solid.box", { corner: [-6, -6, 4], length: 12, width: 12, height: 1, name: "T2" }, meta(ops, "what splits the lower one"))) as OpResult;
     must(ops.execute("solid.combine", { target: "C", tools: ["T1", "T2"], operation: "cut" }, meta(ops, "both at once")));
@@ -639,17 +634,14 @@ describe("a requirement on one of several faces of one name", () => {
       must(ops.execute("solid.box", { corner: [6, -0.5, at!], length: 1, width: 1, height: 1, name: `Q${i}` }, meta(ops, "a probe")));
       return clearanceReq(ops, { a: "C", b: `Q${i}`, a_faces: [wall(z!)], min_mm: 1.5 }).feature;
     });
-    const was = wall(8).role;
-    let traded = 0;
+    expect(wall(8).role, "the half has another name: the test shows nothing").toBe(upper);
     for (const height of [1.2, 1.4, 1.8, 2, 2.2]) {
       must(ops.amend(t2.feature, { height }, meta(ops, "a wider groove")));
-      traded += Number(wall(8).role !== was);
       for (const r of reqs) {
         expect(statusOf(ops, r)).toMatchObject({ status: "fail" });
         expectClose(statusOf(ops, r).nominal_mm!, 1);
       }
     }
-    expect(traded, "no height swapped the names: the test shows nothing").toBeGreaterThan(0);
   });
 
   // The centres of a ring and of the disc in it lie beside each other on whichever side the groove between them is off the
@@ -878,10 +870,7 @@ describe("a requirement on one of several faces of one name", () => {
   it("asks why when the traded name is sent again, which moves the requirement to the other face", () => {
     const { ops, c, r, wall } = split();
     const picked = wall(15);
-    for (const height of [23, 26, 31, 40]) {
-      must(ops.amend(c.feature, { height }, meta(ops, "another height")));
-      if (wall(15).role !== picked.role) break;
-    }
+    must(ops.amend(c.feature, { axis: [0, -0.001, 1] }, meta(ops, "a lean that trades the names")));
     expect(refused(ops.amend(r.feature, { a_faces: [picked] }, meta(ops, "the same name")), "BadParams").what).toMatch(/a_faces re-picked: its name is another face's now/);
     must(ops.amend(r.feature, { min_mm: 4 }, meta(ops, "a tighter limit keeps the face")));
     expectClose(statusOf(ops, r.feature).nominal_mm!, 1);

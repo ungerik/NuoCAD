@@ -39,6 +39,7 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   ask({ op: "primitive", solid: { kind: "sphere", radius: 3 }, frame: FLAT });
   ask({ op: "primitive", solid: { kind: "torus", major: 8, minor: 2 }, frame: FLAT });
   ask({ op: "extrude", profiles: [plate(40, 30, [[20, 15, 5]])], frame: FLAT, extent: { type: "distance", distance: 10, direction: "positive" } });
+  ask({ op: "checkTaper", profiles: [plate(40, 30, [[20, 15, 5]])], extent: { type: "span", low: 0, high: 60, taper: [0, -30] } });
   const cut = ask({ op: "boolean", operation: "cut", target: roled(block), tools: [roled(pin)] });
   const body = cut.body!;
   const upright = cut.topology.edges.find((e) => e.role === "+x|+y")!;
@@ -98,6 +99,7 @@ export function everyOperation(kernel: ModuleKernel, stepFile: Uint8Array): Step
   // Round a corner, and twisted.
   ask({ op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([0, 0, 0], [0, 0, 20]), line([0, 0, 20], [20, 0, 20])] }, orientation: "perpendicular" });
   ask({ op: "sweepPath", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([2, 2, 0], [2, 2, 20])] }, orientation: "perpendicular", twist: 90 });
+  ask({ op: "checkSweep", section: { frame: FLAT, outer: square.outer, holes: [] }, path: { pieces: [line([0, 0, 0], [0, 0, 20]), line([0, 0, 20], [20, 0, 20])] }, orientation: "perpendicular" });
   ask({ op: "screwSweep", section: disc(20, 2), frame: across, axis: { origin: [0, 0, 0], direction: [0, 0, 1] }, pitch: 8, turns: 1.5 });
   ask({ op: "revolve", section: disc(20, 2), frame: across, axis, angle: 90 });
   ask({ op: "revolveProfiles", profiles: [{ outer: disc(20, 2), holes: [disc(20, 1)], area: 3 * Math.PI }], frame: across, axis, span: { start: 10, sweep: 120 } });
@@ -172,10 +174,10 @@ export async function exercise(start: StartModule, stepFile: Uint8Array, wasm?: 
     const { value, history } = result;
     return { op, value: op.startsWith("writeStep") ? written(value as Uint8Array) : value, history };
   });
-  const cube: { body: Body } = kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT);
+  const cube: { body: Body } = kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT });
   let said = "";
   try {
-    kernel.fillet(cube.body, "all", 50);
+    kernel.take({ op: "fillet", body: cube.body, edges: "all", radius: 50 });
   } catch (e) {
     said = (e as Error).message;
   }

@@ -65,8 +65,8 @@ describe("File › Export STEP…", () => {
     refuse = false;
     await exportStep();
     expect(saved).not.toBeNull();
-    const [shape] = kernel.readStep(saved!, "z").shapes;
-    expect(Math.round(kernel.measure(shape!.body).volume_mm3!)).toBe(40 * 30 * 25);
+    const [shape] = kernel.take({ op: "readStep", file: saved!, up: "z", frame: "file" }).shapes;
+    expect(Math.round(kernel.take({ op: "measure", body: shape!.body }).volume_mm3!)).toBe(40 * 30 * 25);
   });
 
   // Value: protects=upstream file_menu_exports_only_the_visible_bodies_while_ticked (toolbar.rs at 0b976da3, #34582): off

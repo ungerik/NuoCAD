@@ -80,36 +80,55 @@ pub fn sweep_path(SweepPath { section, path, orientation, twist }: &SweepPath) -
     swept(section, &path.pieces, orientation, twist.map_or(0.0, |t| t.0))
 }
 
-fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrientation, twist: f64) -> Result<(Shape, Topology)> {
-    let frame = &section.frame;
-    let loops: Vec<&ProfileLoop> = std::iter::once(&section.outer).chain(&section.holes).collect();
+/// What a sweep is called in a failure.
+fn summary_of(section: &SweepSection, pieces: &[SpacePiece]) -> String {
     let holes = if section.holes.is_empty() { String::new() } else { format!(" with {} hole(s)", section.holes.len()) };
-    let summary = format!("a {}-piece section{holes} along a {}-piece path", section.outer.segments.len(), pieces.len());
-    let no = |why: String| -> Fault { refused("sweep", why, summary.clone()) };
+    format!("a {}-piece section{holes} along a {}-piece path", section.outer.segments.len(), pieces.len())
+}
+
+/// Whether there is a section, a path and a direction to work with; else why not, and of what.
+pub(super) fn usable(
+    section: &SweepSection,
+    loops: &[&ProfileLoop],
+    pieces: &[SpacePiece],
+    orientation: &SweepOrientation,
+) -> std::result::Result<(), (String, String)> {
+    let frame = &section.frame;
+    let no = |why: String| Err((why, summary_of(section, pieces)));
     if pieces.is_empty() || pieces.len() > MAX_PIECES {
-        return Err(no(format!("the path needs 1…{MAX_PIECES} segments")));
+        return no(format!("the path needs 1…{MAX_PIECES} segments"));
     }
     if loops.iter().any(|l| l.segments.is_empty()) {
-        return Err(no("every loop of the section needs at least one piece".into()));
+        return no("every loop of the section needs at least one piece".into());
     }
     let direction = if let SweepOrientation::Direction(d) = orientation { Some(*d) } else { None };
     let segments = || loops.iter().flat_map(|l| &l.segments);
     let placed = [frame.origin, frame.x_dir, frame.y_dir, frame.normal].into_iter().chain(direction).flatten();
     if !in_range(placed.chain(pieces.iter().flat_map(piece_numbers)).chain(segments().flat_map(profile::numbers))) {
-        return Err(no(format!("the path and the section must be finite and within ±{} mm", number(MODELLING_RANGE_MM))));
+        return no(format!("the path and the section must be finite and within ±{} mm", number(MODELLING_RANGE_MM)));
     }
     if let Some(d) = direction
         && !(length(d) > 1e-9)
     {
-        return Err(refused("sweep", "the sweep orientation direction must be a finite, non-zero vector", json_numbers(&d)));
+        return Err(("the sweep orientation direction must be a finite, non-zero vector".into(), json_numbers(&d)));
     }
     let empty = |p: &SpacePiece| matches!(p, SpacePiece::Bezier { points, .. } if points.is_empty());
     if pieces.iter().any(|p| empty(p) || !(piece_length(p) >= MIN_LENGTH_MM)) {
-        return Err(no("a path segment has no direction".into()));
+        return no("a path segment has no direction".into());
     }
     if let Some(tiny) = too_short(segments()) {
-        return Err(no(format!("piece {} is shorter than {} mm", tiny.curve_id(), number(MIN_LENGTH_MM))));
+        return no(format!("piece {} is shorter than {} mm", tiny.curve_id(), number(MIN_LENGTH_MM)));
     }
+    Ok(())
+}
+
+fn swept(section: &SweepSection, pieces: &[SpacePiece], orientation: &SweepOrientation, twist: f64) -> Result<(Shape, Topology)> {
+    let frame = &section.frame;
+    let loops: Vec<&ProfileLoop> = std::iter::once(&section.outer).chain(&section.holes).collect();
+    let summary = summary_of(section, pieces);
+    let no = |why: String| -> Fault { refused("sweep", why, summary.clone()) };
+    usable(section, &loops, pieces, orientation).map_err(|(why, input)| refused("sweep", why, input))?;
+    let direction = if let SweepOrientation::Direction(d) = orientation { Some(*d) } else { None };
     let n = unit_or_zero(frame.normal);
     let mut tangents: Vec<Vec3> = Vec::new();
     for p in pieces {

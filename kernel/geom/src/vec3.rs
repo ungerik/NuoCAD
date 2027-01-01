@@ -57,8 +57,33 @@ pub fn unit3(a: Vec3) -> Vec3 {
     let l = len3(a);
     if l > 0.0 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0; 3] }
 }
-/// By x, then y, then z.
+/// Which step of 1e-5 mm a length falls into, so that two that differ only by rounding are the same. The steps are cut off
+/// between round numbers, where no drawn part lies.
+pub fn cell(x: f64) -> f64 {
+    #[expect(clippy::approx_constant, reason = "any number that is not round")]
+    (x / 1e-5 + 0.3183).floor()
+}
+/// By x, then y, then z, each equal up to rounding taken as equal: the last digits of a place are the algorithm's and not the
+/// part's, and another release of OCCT gives others. Places that are the same by that go by those digits after all.
 pub fn by_place(a: &Vec3, b: &Vec3) -> std::cmp::Ordering {
-    let of = |k: usize| a[k].partial_cmp(&b[k]).unwrap_or(std::cmp::Ordering::Equal);
-    of(0).then_with(|| of(1)).then_with(|| of(2))
+    use std::cmp::Ordering::Equal;
+    let cells = a.iter().zip(b).map(|(p, q)| cell(*p).partial_cmp(&cell(*q)).unwrap_or(Equal));
+    let digits = a.iter().zip(b).map(|(p, q)| p.partial_cmp(q).unwrap_or(Equal));
+    cells.chain(digits).find(|o| o.is_ne()).unwrap_or(Equal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::by_place;
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    #[test]
+    fn rounding_does_not_order_places() {
+        // The holes of a liner, whose middles have a y of zero but for the last digits.
+        assert_eq!(by_place(&[-49.5, 1e-9, 2.5], &[-49.5, -1e-9, 7.5]), Less);
+        assert_eq!(by_place(&[-49.5, -1e-9, 7.5], &[-49.5, 1e-9, 2.5]), Greater);
+        assert_eq!(by_place(&[1.0, 2.0, 3.0], &[1.0, 2.001, 0.0]), Less);
+        assert_eq!(by_place(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0]), Equal);
+        assert_eq!(by_place(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0 + 1e-9]), Less);
+    }
 }

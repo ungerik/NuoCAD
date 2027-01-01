@@ -14,14 +14,14 @@ const XY: Frame = { origin: [0, 0, 0], xDir: X, yDir: Y, normal: Z };
 const lines = (points: Vec2[], closed = true): ProfileSegment[] => points.slice(0, closed ? undefined : -1).map((from, k) => ({ kind: "line", from, to: points[(k + 1) % points.length]!, curveId: `l${k + 1}` }));
 const circle = (center: Vec2, r: number): ProfileSegment => ({ kind: "circle", center, r, curveId: "c" });
 
-const patch = (outer: ProfileSegment[], frame = XY, holes: ProfileSegment[][] = []): NamedBody => kernel.patchRegions([{ outer: { segments: outer }, holes: holes.map((segments) => ({ segments })), area: 1 }], frame);
+const patch = (outer: ProfileSegment[], frame = XY, holes: ProfileSegment[][] = []): NamedBody => kernel.take({ op: "patchRegions", profiles: [{ outer: { segments: outer }, holes: holes.map((segments) => ({ segments })), area: 1 }], frame });
 /** A `w` × `h` plane face, its corner at `origin`, `w` along `x` and `h` along `y`. */
 const face = (origin: Vec3, x: Vec3, y: Vec3, w: number, h: number) => patch(lines([[0, 0], [w, 0], [w, h], [0, h]]), { origin, xDir: x, yDir: y, normal: cross(x, y) });
-const wall = (chain: ProfileSegment[], z0: number, z1: number) => kernel.extrudeSheet([chain], { ...XY, origin: [0, 0, z0] }, { type: "distance", distance: z1 - z0, direction: "positive" });
+const wall = (chain: ProfileSegment[], z0: number, z1: number) => kernel.take({ op: "extrudeSheet", chains: [chain], frame: { ...XY, origin: [0, 0, z0] }, extent: { type: "distance", distance: z1 - z0, direction: "positive" } });
 /** The 10 × 10 face in XY from (0, 0) that the matches rebuild: its edge x = 10 moves. */
 const floor = () => face([0, 0, 0], X, Y, 10, 10);
 const targetFrom = (x: number) => face([x, 0, 0], X, Y, 30 - x, 10);
-const flipped = (b: NamedBody): NamedBody => kernel.reverseFaces(b, "all");
+const flipped = (b: NamedBody): NamedBody => kernel.take({ op: "reverseFaces", source: b, faces: "all" });
 
 /** `bodies` with roles that tell them apart (`a:`, `b:` …), as a stitch step gives them. */
 const apart = (bodies: NamedBody[]) =>
@@ -29,28 +29,28 @@ const apart = (bodies: NamedBody[]) =>
     const named = (role: string) => role.split("|").map((r) => `${"abcdef"[k]}:${r}`).join("|");
     return { body, topology: { faces: topology.faces.map((f) => ({ ...f, role: named(f.role) })), edges: topology.edges.map((e) => ({ ...e, role: named(e.role) })) } };
   });
-const shared = (b: NamedBody) => kernel.edgeTopology(b.body).edges.filter((e) => e.faces.length === 2).length;
+const shared = (b: NamedBody) => kernel.take({ op: "edgeTopology", body: b.body }).edges.filter((e) => e.faces.length === 2).length;
 function sewn(bodies: NamedBody[], edges: number, tolerance = 1e-6): NamedBody {
-  const out = kernel.stitch(apart(bodies), tolerance, { staysSurface: true });
+  const out = kernel.take({ op: "stitch", parts: apart(bodies), tolerance, countSeams: false, staysSurface: true });
   expect(shared(out)).toBe(edges);
   return out;
 }
 /** `bodies` in one body, none sewn to another. */
-const beside = (bodies: NamedBody[]) => kernel.joinLumps(bodies.map((b) => ({ body: b.body, faceRoles: [...b.topology.faces].sort((p, q) => p.index - q.index).map((f) => f.role) })), { named: bodies.flatMap((b) => b.topology.edges.map((e) => ({ at: e.midpoint, role: e.role }))), within: 1e-6 });
+const beside = (bodies: NamedBody[]) => kernel.take({ op: "joinLumps", lumps: bodies.map((b) => ({ body: b.body, faceRoles: [...b.topology.faces].sort((p, q) => p.index - q.index).map((f) => f.role) })), edges: { named: bodies.flatMap((b) => b.topology.edges.map((e) => ({ at: e.midpoint, role: e.role }))), within: 1e-6 } });
 
 const faceAt = (b: NamedBody, p: Vec3) => {
-  const at = kernel.facesAt(b.body, p, 1e-6);
+  const at = kernel.take({ op: "facesAt", body: b.body, at: p, within: 1e-6 });
   expect(at).toHaveLength(1);
   return at[0]!;
 };
 const roleAt = (b: NamedBody, p: Vec3) => b.topology.faces.find((f) => f.index === faceAt(b, p))!.role;
 const edgeAt = (b: NamedBody, p: Vec3): Vec3 => b.topology.edges.reduce((a, e) => (dist3(e.midpoint, p) < dist3(a.midpoint, p) ? e : a)).midpoint;
-const area = (b: { readonly body: NamedBody["body"] }) => kernel.measure(b.body).area_mm2;
+const area = (b: { readonly body: NamedBody["body"] }) => kernel.take({ op: "measure", body: b.body }).area_mm2;
 const areaOf = (b: NamedBody, role: string) => {
   const k = b.topology.faces.find((f) => f.role === role)!.index;
-  return b.topology.faces.length === 1 ? area(b) : area(kernel.unstitch(b, [k]).taken);
+  return b.topology.faces.length === 1 ? area(b) : area(kernel.take({ op: "unstitch", source: b, faces: [k] }).taken);
 };
-const facing = (b: NamedBody, p: Vec3) => kernel.faceNormal(b.body, faceAt(b, p), p)!;
+const facing = (b: NamedBody, p: Vec3) => kernel.take({ op: "faceNormal", body: b.body, face: faceAt(b, p), at: p })!;
 
 /** `sheet` matched at the face under `pick` to `target`'s edge at `edge`, checked for what holds of every match: each face of
  *  the sheet is a face of the result once, under its name, and every other one keeps its area; the faces joined to the
@@ -63,15 +63,15 @@ function matched(sheet: NamedBody, pick: Vec3, target: NamedBody, edge: Vec3): {
   for (const f of sheet.topology.faces) if (f.role !== role) expectClose(areaOf(out, f.role), areaOf(sheet, f.role), 1e-6);
   const index = (b: NamedBody, r: string) => b.topology.faces.find((f) => f.role === r)!.index;
   const now = index(out, role);
-  const over = [...new Set(kernel.edgeTopology(out.body).edges.filter((e) => e.faces.includes(now)).flatMap((e) => e.faces))].filter((g) => g !== now).map((g) => {
-    const was = index(sheet, out.topology.faces.find((f) => f.index === g)!.role), p = kernel.faceInside(sheet.body, was)!;
-    return dot(kernel.faceNormal(out.body, g, p)!, kernel.faceNormal(sheet.body, was, p)!) < 0;
+  const over = [...new Set(kernel.take({ op: "edgeTopology", body: out.body }).edges.filter((e) => e.faces.includes(now)).flatMap((e) => e.faces))].filter((g) => g !== now).map((g) => {
+    const was = index(sheet, out.topology.faces.find((f) => f.index === g)!.role), p = kernel.take({ op: "faceInside", body: sheet.body, face: was })!;
+    return dot(kernel.take({ op: "faceNormal", body: out.body, face: g, at: p })!, kernel.take({ op: "faceNormal", body: sheet.body, face: was, at: p })!) < 0;
   });
   expect(out.notes.includes(TURNED)).toBe(over.includes(true));
   expect(new Set(over).size).toBeLessThan(2);
   return { out, rebuilt: areaOf(out, role), notes: out.notes.filter((n) => n !== TURNED) };
 }
-const counts = (b: NamedBody) => [kernel.edgeTopology(b.body).edges.length, shared(b)];
+const counts = (b: NamedBody) => [kernel.take({ op: "edgeTopology", body: b.body }).edges.length, shared(b)];
 
 describe("a matched face among the other faces of its sheet", () => {
   const upright = () => face([0, 0, 0], Y, Z, 10, 10);
@@ -152,7 +152,7 @@ describe("a matched face among the other faces of its sheet", () => {
    *  negative), y from 0 to 10. */
   const bent = (x: number, r: number, sweep: number) => {
     const p = (a: number): Vec2 => [x + r * Math.cos(Math.PI + a), r * Math.sin(Math.PI + a)];
-    return kernel.extrudeSheet([[{ kind: "arc", from: p(0), to: p(sweep), center: [x, 0], mid: p(sweep / 2), ccw: false, curveId: "q" }]], { origin: [0, 0, 0], xDir: X, yDir: Z, normal: [0, -1, 0] }, { type: "distance", distance: 10, direction: "negative" });
+    return kernel.take({ op: "extrudeSheet", chains: [[{ kind: "arc", from: p(0), to: p(sweep), center: [x, 0], mid: p(sweep / 2), ccw: false, curveId: "q" }]], frame: { origin: [0, 0, 0], xDir: X, yDir: Z, normal: [0, -1, 0] }, extent: { type: "distance", distance: 10, direction: "negative" } });
   };
 
   it("says that a face it is sewn to crosses it", () => {
@@ -246,7 +246,7 @@ describe("a matched face among the other faces of its sheet", () => {
     // Three by three squares, a corner one rebuilt: the square across the corner touches it.
     const cells = [0, 10, 20].flatMap((x) => [0, 10, 20].map((y) => face([x, y, 0], X, Y, 10, 10)));
     const named = cells.map(({ body, topology }, k): NamedBody => ({ body, topology: { faces: topology.faces.map((f) => ({ ...f, role: `c${k}` })), edges: topology.edges.map((e) => ({ ...e, role: `c${k}:${e.role}` })) } }));
-    const sheet = kernel.stitch(named, 1e-6, { staysSurface: true });
+    const sheet = kernel.take({ op: "stitch", parts: named, tolerance: 1e-6, countSeams: false, staysSurface: true });
     expect(shared(sheet)).toBe(12);
     const { out, rebuilt, notes } = matched(sheet, [25, 5, 0], face([35, 0, 0], X, Y, 10, 10), [35, 5, 0]);
     expect(notes).toEqual([]);
@@ -266,7 +266,7 @@ describe("a matched face among the other faces of its sheet", () => {
     expect(counts(kept.out)).toEqual([6, 2]);
     // The match can't rebuild a disc (nor could it with the whole sheet): upstream's second case is a square patch in a square hole.
     const disc = sheet();
-    expect(() => kernel.matchSurface(disc, faceAt(disc, [10, 10, 0]), target, [edgeAt(target, [25, 10, 0])], "g1")).toThrow(/no edges along the boundary/);
+    expect(() => kernel.take({ op: "matchSurface", source: disc, face: faceAt(disc, [10, 10, 0]), target, edges: [edgeAt(target, [25, 10, 0])], order: "g1" })).toThrow(/no edges along the boundary/);
     const hole = lines([[8, 8], [12, 8], [12, 12], [8, 12]]);
     const filled = sewn([patch(lines([[0, 0], [20, 0], [20, 20], [0, 20]]), XY, [lines([[8, 8], [8, 12], [12, 12], [12, 8]])]), patch(hole)], 4);
     const over = matched(filled, [10, 10, 0], target, [25, 10, 0]);
@@ -289,8 +289,8 @@ describe("a matched face among the other faces of its sheet", () => {
       const { out, notes } = matched(box(), [4, 5, 10], t, [10, 5, 10]);
       expect(notes).toEqual(said);
       expectClose(area(out), 600, 1e-9);
-      expect(kernel.openEdges(out.body)).toBe(0);
-      expect(kernel.measure(out.body).closed).toBe(false);
+      expect(kernel.take({ op: "openEdges", body: out.body })).toBe(0);
+      expect(kernel.take({ op: "measure", body: out.body }).closed).toBe(false);
       expect(facing(out, [5, 5, 10])[2]).toBeGreaterThan(0);
     }
   });

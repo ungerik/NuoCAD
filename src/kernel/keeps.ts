@@ -7,7 +7,7 @@ import type { Body } from "./types.js";
 /** The bodies made for one holder, a runtime's designs, that it has not let go of. */
 export interface BodyLedger { readonly live: Map<number, BodyId> }
 
-/** What a kernel offers beside GeometryKernel when its bodies lie outside JavaScript's memory: a holder that says which it
+/** What a kernel offers beside Kernel (kernel.ts) when its bodies lie outside JavaScript's memory: a holder that says which it
  *  still has. Another holder's bodies, and those made while none was named, are left alone. */
 export interface KeepsBodies {
   ledger(): BodyLedger;

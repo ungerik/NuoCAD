@@ -4,7 +4,7 @@
 // solver and the replayer, not snapping or id assignment. One Replayer serves every prefix, so its memo makes a step
 // forwards or backwards cost one step's work, not the whole path's (the walk itself is still the prefix's length).
 
-import type { GeometryKernel } from "../kernel/types.js";
+import type { Kernel } from "../kernel/kernel.js";
 import type { Entry, LogEntry } from "../log/document.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { AssetStore } from "./assets.js";
@@ -40,7 +40,7 @@ export class LogPlayer {
   /** `assets`: the images the log's canvases name, which every prefix shares (the open document's for its own replay, a
    *  watched file's for that file's); none by default. */
   constructor(
-    private readonly kernel: GeometryKernel,
+    private readonly kernel: Kernel,
     private readonly solver: SketchSolver,
     private readonly assets?: AssetStore,
   ) {
@@ -59,7 +59,7 @@ export class LogPlayer {
 }
 
 /** The design after the first `upTo` entries, on a replayer of its own. */
-export function replayLog(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], upTo = entries.length): DesignOps {
+export function replayLog(kernel: Kernel, solver: SketchSolver, entries: readonly Entry[], upTo = entries.length): DesignOps {
   return new LogPlayer(kernel, solver).at(entries, upTo);
 }
 

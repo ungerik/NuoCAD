@@ -1,5 +1,6 @@
 //! Sections moved through space into solids.
 
+pub mod check;
 pub mod loft;
 pub mod path;
 pub mod pipe;

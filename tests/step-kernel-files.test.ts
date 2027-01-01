@@ -1,5 +1,5 @@
 // STEP files that OCCT wrote by its own calls, not through NuoCAD's kernel, and meshes through the kernel's own writer
-// and back. Everything here goes through GeometryKernel or the commands, so it runs on any kernel.
+// and back. Everything here goes through Kernel or the commands, so it runs on any kernel.
 //
 // Two of the files are what tests wrote by OCCT's own calls on 2026-12-29 (tests/fixtures/step/):
 //   two_parts_placed.step   an assembly "Rig" of two parts, Short and Tall, each placed by a translation
@@ -34,8 +34,8 @@ function meshOf(body: Body): MeshBody {
 }
 /** Bodies as the kernel writes them, and what it reads of that. */
 function throughAFile(...bodies: readonly Body[]) {
-  const text = kernel.writeStep("Part", bodies.map((body, k) => ({ name: `Body ${k + 1}`, body })));
-  return { text, shapes: kernel.readStep(new TextEncoder().encode(text), "z").shapes };
+  const text = kernel.take({ op: "writeStep", product: "Part", bodies: bodies.map((body, k) => ({ name: `Body ${k + 1}`, body })) });
+  return { text, shapes: kernel.take({ op: "readStep", file: new TextEncoder().encode(text), up: "z", frame: "file" }).shapes };
 }
 
 describe("files of other systems", () => {
@@ -47,14 +47,14 @@ describe("files of other systems", () => {
   });
 
   it("reads where an assembly places its parts", () => {
-    const placed = kernel.readStep(fixture("two_parts_placed.step"), "z", "part").shapes.map((s) => s.location?.filter((_, k) => k % 4 === 3));
+    const placed = kernel.take({ op: "readStep", file: fixture("two_parts_placed.step"), up: "z", frame: "part" }).shapes.map((s) => s.location?.filter((_, k) => k % 4 === 3));
     expect(placed).toEqual([[30, 0, 0], [60, 15, 0]]);
   });
 
   // Many programs write every surface of a STEP file as a spline. Integrated by OCCT's fixed order this one had 0.9 % more
   // volume and 0.2 % more area.
   it("measures a cylinder whose wall is a rational spline", () => {
-    const { shapes: [cylinder] } = kernel.readStep(fixture("spline_cylinder.step"), "z"), m = kernel.measure(cylinder!.body);
+    const { shapes: [cylinder] } = kernel.take({ op: "readStep", file: fixture("spline_cylinder.step"), up: "z", frame: "file" }), m = kernel.take({ op: "measure", body: cylinder!.body });
     expect(cylinder!.topology.faces).toHaveLength(3);
     expect(Math.abs(m.volume_mm3! / (6000 * Math.PI) - 1)).toBeLessThan(1e-6);
     expect(Math.abs(m.area_mm2 / (1400 * Math.PI) - 1)).toBeLessThan(1e-6);
@@ -62,10 +62,10 @@ describe("files of other systems", () => {
   });
 
   it("reads triangles without surfaces as a mesh body, beside a solid", () => {
-    const { shapes, leftOut } = kernel.readStep(fixture("mesh_beside_solid.step"), "z");
+    const { shapes, leftOut } = kernel.take({ op: "readStep", file: fixture("mesh_beside_solid.step"), up: "z", frame: "file" });
     expect(leftOut).toBe(0);
     expect(shapes.map((s) => [isMeshBody(s.body), s.solid, s.valid, s.topology.faces.length])).toEqual([[false, true, true, 6], [true, true, true, 0]]);
-    for (const s of shapes) expect(kernel.measure(s.body).volume_mm3).toBeCloseTo(1000, 9);
+    for (const s of shapes) expect(kernel.take({ op: "measure", body: s.body }).volume_mm3).toBeCloseTo(1000, 9);
   });
 });
 
@@ -92,14 +92,14 @@ describe("a mesh through the kernel's STEP writer and reader", () => {
   });
 
   it("is written beside an exact solid, which stays exact", () => {
-    const { text, shapes } = throughAFile(kernel.primitive({ kind: "box", size: [10, 10, 10] }, FLAT).body, meshBody(cube()));
+    const { text, shapes } = throughAFile(kernel.take({ op: "primitive", solid: { kind: "box", size: [10, 10, 10] }, frame: FLAT }).body, meshBody(cube()));
     expect(text).toContain("MANIFOLD_SOLID_BREP('Body 1'");
     expect(shapes.map((s) => isMeshBody(s.body))).toEqual([false, true]);
   });
 
   it("is turned with the file that has Y up", () => {
-    const text = kernel.writeStep("Part", [{ name: "Sheet", body: meshBody(square) }]);
-    const { shapes } = kernel.readStep(new TextEncoder().encode(text), "y");
+    const text = kernel.take({ op: "writeStep", product: "Part", bodies: [{ name: "Sheet", body: meshBody(square) }] });
+    const { shapes } = kernel.take({ op: "readStep", file: new TextEncoder().encode(text), up: "y", frame: "file" });
     expect([...meshOf(shapes[0]!.body).mesh.positions]).toEqual([0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10]);
   });
 });

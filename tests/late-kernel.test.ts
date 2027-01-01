@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { GeometryKernel } from "../src/kernel/types.js";
+import type { Kernel } from "../src/kernel/kernel.js";
 import { serveLoading, type WorkerScope } from "../src/runtime/answer.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import { lateKernel, needsKernel } from "../src/runtime/lateKernel.js";
@@ -16,7 +16,7 @@ import { defineCommand, object } from "../src/lib/sdk.js";
 import { useStore } from "../src/ui/store.js";
 import { kernel, solver } from "./support.js";
 
-const never = new Promise<GeometryKernel>(() => undefined);
+const never = new Promise<Kernel>(() => undefined);
 
 /** A runtime served in process whose kernel comes when `arrive` or `fail` is called. */
 function serve() {
@@ -24,7 +24,7 @@ function serve() {
   const transport: Transport = { postMessage: (data) => queueMicrotask(() => listeners.forEach((l) => l({ data } as MessageEvent))), onmessage: null };
   const scope: WorkerScope = { postMessage: (data) => queueMicrotask(() => transport.onmessage?.({ data })), addEventListener: (_t, l) => void listeners.push(l) };
   let arrive!: () => void, fail!: (e: Error) => void;
-  const coming = new Promise<GeometryKernel>((ok, no) => ((arrive = () => ok(kernel)), (fail = no)));
+  const coming = new Promise<Kernel>((ok, no) => ((arrive = () => ok(kernel)), (fail = no)));
   const client = new RuntimeClient(transport);
   const served = serveLoading({ kernel: coming, solver: Promise.resolve(solver) }, {}, scope);
   return { client, transport, served, arrive, fail };
@@ -403,7 +403,7 @@ describe("what is answered before the kernel came never reaches it", () => {
       for (const c of e.file.calls) ids.add(idOf(c));
       return ids.size > known;
     });
-  let late: GeometryKernel;
+  let late: Kernel;
   beforeAll(() => void (late = lateKernel(never).kernel));
 
   it("covers the sketch and parameter commands", () => {
@@ -442,7 +442,7 @@ describe("what is answered before the kernel came never reaches it", () => {
       "sketch.export_dxf": {},
       "sketch.drawing_bounds": { text: '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0H10V10Z"/></svg>' },
     };
-    const answers = (k: GeometryKernel) => {
+    const answers = (k: Kernel) => {
       let n = 1; // the same ids for both
       const rt = new CadRuntime(k, solver, { now: () => 0, random: () => (n = (n * 16807) % 2147483647) / 2147483647 });
       const width: OpCall = { op: "execute", id: "parameters.add", params: { name: "width", expression: "40 mm" } };

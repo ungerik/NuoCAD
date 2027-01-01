@@ -173,7 +173,7 @@ export function compare(p: CompareParams, doc: ReadContext) {
     return ok(compared(p, doc, world, na, nb));
   } catch (e) {
     if (!(e instanceof KernelFailure)) throw e;
-    return fail(kernelFailed(ID, `${bodies} could not be compared: ${e.detail}`, "compare other bodies, or change the one the kernel cannot measure or mesh", e.message));
+    return fail(kernelFailed(ID, `${bodies} could not be compared: ${e.detail}`, "compare other bodies, or change the one the kernel cannot measure or mesh", e));
   }
 }
 

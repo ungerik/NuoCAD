@@ -4,9 +4,9 @@
 
 /** The operations by family, each by its `op`. */
 export const FAMILIES = {
-  solids: ["primitive", "extrude", "boolean", "lumps", "transform", "faceSetTool", "faceSlab", "measure", "topology", "tessellate", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceSurfaces", "faceDescriptors", "facesAt", "facesAmong", "faceInside", "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "meets", "distance", "signedDistances", "facesShare", "faceStays", "openEdges"],
+  solids: ["primitive", "extrude", "checkTaper", "boolean", "lumps", "transform", "faceSetTool", "faceSlab", "measure", "topology", "tessellate", "triangles", "edgeCurve", "edgePieces", "edgesAt", "edgeEnds", "edgeTopology", "faceGeometry", "faceSurfaces", "faceDescriptors", "facesAt", "facesAmong", "faceInside", "faceNormal", "faceNearest", "smoothFaces", "holds", "where", "meets", "distance", "signedDistances", "facesShare", "faceStays", "openEdges"],
   rounds: ["fillet", "fullRound", "chamfer", "shell", "draftFaces", "offsetFaces", "thicken"],
-  sweeps: ["sweep", "sweepPath", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap"],
+  sweeps: ["sweep", "sweepPath", "checkSweep", "screwSweep", "revolve", "revolveProfiles", "loftProfiles", "wrap"],
   surfaces: ["extrudeSheet", "revolveSheet", "sweepSheet", "loftSheet", "stitch", "unstitch", "reverseFaces", "patchRegions", "patchEdges", "trim", "split", "joinLumps", "untrim", "extend", "ruled", "blend", "boundaryLoop", "boundaryNetwork", "surfaceCorner", "matchSurface", "fairFaces"],
   exchange: ["readStep", "writeStep", "writeStepAssembly", "meshToSolid"],
   sections: ["section", "sectionRegions", "silhouette"],
@@ -35,7 +35,7 @@ export type All = "all";
 /**
  * By `op`, the type of the answer's value. For TypeScript, whose client picks the type by the request.
  */
-export type Answers = { primitive: Built, extrude: Built, boolean: BooleanResult, lumps: ReadonlyArray<BodyId>, transform: BodyId, faceSetTool: FaceSetAnswer, faceSlab: Built, measure: Measures, topology: Topology, tessellate: Tessellation, triangles: ExactTriangles, edgeCurve: EdgeCurve | null, edgePieces: ReadonlyArray<SpacePiece> | null, edgesAt: ReadonlyArray<EdgeAt>, edgeEnds: ReadonlyArray<EdgeEnds>, edgeTopology: EdgeTopology, faceGeometry: FaceGeometry | null, faceSurfaces: ReadonlyArray<FaceSurface>, faceDescriptors: ReadonlyArray<FaceDescriptor>, facesAt: ReadonlyArray<number>, facesAmong: ReadonlyArray<FaceAmong>, faceInside: readonly [number, number, number] | null, faceNormal: readonly [number, number, number] | null, faceNearest: NearestPoint | null, smoothFaces: ReadonlyArray<number>, holds: boolean, where: ReadonlyArray<Place>, meets: boolean, distance: BodyDistance, signedDistances: ReadonlyArray<PointToSkin>, facesShare: Facing | null, faceStays: boolean, openEdges: number, fillet: Built, fullRound: FullRounded, chamfer: Built, shell: Shelled, draftFaces: Built, offsetFaces: Built, thicken: Built, sweep: Built, sweepPath: Built, screwSweep: Built, revolve: Built, revolveProfiles: Built, loftProfiles: Lofted, wrap: Built, extrudeSheet: Built, revolveSheet: Built, sweepSheet: Built, loftSheet: Built, stitch: Stitched, unstitch: Unstitched, reverseFaces: Built, patchRegions: Built, patchEdges: Built, trim: Built, split: SplitLumps, joinLumps: Built, untrim: Built, extend: Extended, ruled: Built, blend: Built, boundaryLoop: Built, boundaryNetwork: NetworkSurface, surfaceCorner: Built, matchSurface: Built, fairFaces: Faired, readStep: StepRead, writeStep: Bytes, writeStepAssembly: Bytes, meshToSolid: Built, section: ReadonlyArray<EdgeCurve>, sectionRegions: ReadonlyArray<SectionRegion>, silhouette: ReadonlyArray<EdgeCurve>, writeBodies: Bytes, readBodies: ReadonlyArray<BodyId>, fail: boolean, };
+export type Answers = { primitive: Built, extrude: Built, checkTaper: string | null, boolean: BooleanResult, lumps: ReadonlyArray<BodyId>, transform: BodyId, faceSetTool: FaceSetAnswer, faceSlab: Built, measure: Measures, topology: Topology, tessellate: Tessellation, triangles: ExactTriangles, edgeCurve: EdgeCurve | null, edgePieces: ReadonlyArray<SpacePiece> | null, edgesAt: ReadonlyArray<EdgeAt>, edgeEnds: ReadonlyArray<EdgeEnds>, edgeTopology: EdgeTopology, faceGeometry: FaceGeometry | null, faceSurfaces: ReadonlyArray<FaceSurface>, faceDescriptors: ReadonlyArray<FaceDescriptor>, facesAt: ReadonlyArray<number>, facesAmong: ReadonlyArray<FaceAmong>, faceInside: readonly [number, number, number] | null, faceNormal: readonly [number, number, number] | null, faceNearest: NearestPoint | null, smoothFaces: ReadonlyArray<number>, holds: boolean, where: ReadonlyArray<Place>, meets: boolean, distance: BodyDistance, signedDistances: ReadonlyArray<PointToSkin>, facesShare: Facing | null, faceStays: boolean, openEdges: number, fillet: Built, fullRound: FullRounded, chamfer: Built, shell: Shelled, draftFaces: Built, offsetFaces: Built, thicken: Built, sweep: Built, sweepPath: Built, checkSweep: SweepFlaws, screwSweep: Built, revolve: Built, revolveProfiles: Built, loftProfiles: Lofted, wrap: Built, extrudeSheet: Built, revolveSheet: Built, sweepSheet: Built, loftSheet: Built, stitch: Stitched, unstitch: Unstitched, reverseFaces: Built, patchRegions: Built, patchEdges: Built, trim: Built, split: SplitLumps, joinLumps: Built, untrim: Built, extend: Extended, ruled: Built, blend: Built, boundaryLoop: Built, boundaryNetwork: NetworkSurface, surfaceCorner: Built, matchSurface: Built, fairFaces: Faired, readStep: StepRead, writeStep: Bytes, writeStepAssembly: Bytes, meshToSolid: Built, section: ReadonlyArray<EdgeCurve>, sectionRegions: ReadonlyArray<SectionRegion>, silhouette: ReadonlyArray<EdgeCurve>, writeBodies: Bytes, readBodies: ReadonlyArray<BodyId>, fail: boolean, };
 
 /**
  * A question about the part of a body at a point.
@@ -166,6 +166,16 @@ flip: boolean,
  * Where all three edges of a corner are chamfered.
  */
 corner: ChamferCorner, };
+
+/**
+ * A sweep to look at before it is built.
+ */
+export type CheckSweep = { section: SweepSection, path: SpacePath, orientation: SweepOrientation, };
+
+/**
+ * A tapered extrude to look at without building it.
+ */
+export type CheckTaper = { profiles: ReadonlyArray<Profile>, extent: Extent, };
 
 export type CornerShape = { "kind": "fillet", radius: number, } | { "kind": "chamfer", distance: number, distance2: number | null, angle: Radians | null, flip: boolean, };
 
@@ -964,7 +974,7 @@ complete: boolean, failure: Failure, };
 /**
  * One operation, told by its `op`.
  */
-export type Request = { "op": "primitive" } & Primitive | { "op": "extrude" } & Extrude | { "op": "boolean" } & Boolean | { "op": "lumps" } & OfBody | { "op": "transform" } & Transform | { "op": "faceSetTool" } & FaceSet | { "op": "faceSlab" } & FaceSlab | { "op": "measure" } & OfBody | { "op": "topology" } & OfBody | { "op": "tessellate" } & Tessellate | { "op": "triangles" } & Triangles | { "op": "edgeCurve" } & AtPoint | { "op": "edgePieces" } & AtPoint | { "op": "edgesAt" } & AtPoint | { "op": "edgeEnds" } & OfBody | { "op": "edgeTopology" } & OfBody | { "op": "faceGeometry" } & AtPoint | { "op": "faceSurfaces" } & OfBody | { "op": "faceDescriptors" } & OfBody | { "op": "facesAt" } & FacesAt | { "op": "facesAmong" } & OfTheseFaces | { "op": "faceInside" } & OfFace | { "op": "faceNormal" } & NearFace | { "op": "faceNearest" } & NearFace | { "op": "smoothFaces" } & OfFace | { "op": "holds" } & AtPoint | { "op": "where" } & AtPoints | { "op": "meets" } & Meets | { "op": "distance" } & Distance | { "op": "signedDistances" } & AtPoints | { "op": "facesShare" } & FacesShare | { "op": "faceStays" } & FaceStays | { "op": "openEdges" } & OfBody | { "op": "fillet" } & Fillet | { "op": "fullRound" } & FullRound | { "op": "chamfer" } & Chamfer | { "op": "shell" } & Shell | { "op": "draftFaces" } & DraftFaces | { "op": "offsetFaces" } & OffsetFaces | { "op": "thicken" } & Thicken | { "op": "sweep" } & Sweep | { "op": "sweepPath" } & SweepPath | { "op": "screwSweep" } & ScrewSweep | { "op": "revolve" } & Revolve | { "op": "revolveProfiles" } & RevolveProfiles | { "op": "loftProfiles" } & LoftProfiles | { "op": "wrap" } & Wrap | { "op": "extrudeSheet" } & ExtrudeSheet | { "op": "revolveSheet" } & RevolveSheet | { "op": "sweepSheet" } & SweepSheet | { "op": "loftSheet" } & LoftSheet | { "op": "stitch" } & Stitch | { "op": "unstitch" } & OfFaces | { "op": "reverseFaces" } & OfFaces | { "op": "patchRegions" } & PatchRegions | { "op": "patchEdges" } & PatchEdges | { "op": "trim" } & Trim | { "op": "split" } & Split | { "op": "joinLumps" } & JoinLumps | { "op": "untrim" } & Untrim | { "op": "extend" } & Extend | { "op": "ruled" } & Ruled | { "op": "blend" } & Blend | { "op": "boundaryLoop" } & BoundaryLoop | { "op": "boundaryNetwork" } & BoundaryNetwork | { "op": "surfaceCorner" } & SurfaceCorner | { "op": "matchSurface" } & MatchSurface | { "op": "fairFaces" } & FairFaces | { "op": "readStep" } & ReadStep | { "op": "writeStep" } & WriteStep | { "op": "writeStepAssembly" } & WriteStepAssembly | { "op": "meshToSolid" } & MeshToSolid | { "op": "section" } & Section | { "op": "sectionRegions" } & SectionRegions | { "op": "silhouette" } & Silhouette | { "op": "writeBodies" } & WriteBodies | { "op": "readBodies" } & ReadBodies | { "op": "fail" } & Fail;
+export type Request = { "op": "primitive" } & Primitive | { "op": "extrude" } & Extrude | { "op": "checkTaper" } & CheckTaper | { "op": "boolean" } & Boolean | { "op": "lumps" } & OfBody | { "op": "transform" } & Transform | { "op": "faceSetTool" } & FaceSet | { "op": "faceSlab" } & FaceSlab | { "op": "measure" } & OfBody | { "op": "topology" } & OfBody | { "op": "tessellate" } & Tessellate | { "op": "triangles" } & Triangles | { "op": "edgeCurve" } & AtPoint | { "op": "edgePieces" } & AtPoint | { "op": "edgesAt" } & AtPoint | { "op": "edgeEnds" } & OfBody | { "op": "edgeTopology" } & OfBody | { "op": "faceGeometry" } & AtPoint | { "op": "faceSurfaces" } & OfBody | { "op": "faceDescriptors" } & OfBody | { "op": "facesAt" } & FacesAt | { "op": "facesAmong" } & OfTheseFaces | { "op": "faceInside" } & OfFace | { "op": "faceNormal" } & NearFace | { "op": "faceNearest" } & NearFace | { "op": "smoothFaces" } & OfFace | { "op": "holds" } & AtPoint | { "op": "where" } & AtPoints | { "op": "meets" } & Meets | { "op": "distance" } & Distance | { "op": "signedDistances" } & AtPoints | { "op": "facesShare" } & FacesShare | { "op": "faceStays" } & FaceStays | { "op": "openEdges" } & OfBody | { "op": "fillet" } & Fillet | { "op": "fullRound" } & FullRound | { "op": "chamfer" } & Chamfer | { "op": "shell" } & Shell | { "op": "draftFaces" } & DraftFaces | { "op": "offsetFaces" } & OffsetFaces | { "op": "thicken" } & Thicken | { "op": "sweep" } & Sweep | { "op": "sweepPath" } & SweepPath | { "op": "checkSweep" } & CheckSweep | { "op": "screwSweep" } & ScrewSweep | { "op": "revolve" } & Revolve | { "op": "revolveProfiles" } & RevolveProfiles | { "op": "loftProfiles" } & LoftProfiles | { "op": "wrap" } & Wrap | { "op": "extrudeSheet" } & ExtrudeSheet | { "op": "revolveSheet" } & RevolveSheet | { "op": "sweepSheet" } & SweepSheet | { "op": "loftSheet" } & LoftSheet | { "op": "stitch" } & Stitch | { "op": "unstitch" } & OfFaces | { "op": "reverseFaces" } & OfFaces | { "op": "patchRegions" } & PatchRegions | { "op": "patchEdges" } & PatchEdges | { "op": "trim" } & Trim | { "op": "split" } & Split | { "op": "joinLumps" } & JoinLumps | { "op": "untrim" } & Untrim | { "op": "extend" } & Extend | { "op": "ruled" } & Ruled | { "op": "blend" } & Blend | { "op": "boundaryLoop" } & BoundaryLoop | { "op": "boundaryNetwork" } & BoundaryNetwork | { "op": "surfaceCorner" } & SurfaceCorner | { "op": "matchSurface" } & MatchSurface | { "op": "fairFaces" } & FairFaces | { "op": "readStep" } & ReadStep | { "op": "writeStep" } & WriteStep | { "op": "writeStepAssembly" } & WriteStepAssembly | { "op": "meshToSolid" } & MeshToSolid | { "op": "section" } & Section | { "op": "sectionRegions" } & SectionRegions | { "op": "silhouette" } & Silhouette | { "op": "writeBodies" } & WriteBodies | { "op": "readBodies" } & ReadBodies | { "op": "fail" } & Fail;
 
 export type Revolve = { section: ProfileLoop, frame: Frame, axis: PlanarAxis, 
 /**
@@ -1277,6 +1287,20 @@ export type Sweep = {
 section: ProfileLoop, path: PlanarPath, binormal: readonly [number, number, number], };
 
 /**
+ * What a sweep does to itself. Of a path with corners each run between them is looked at by itself: runs that meet or
+ * cross are joined.
+ */
+export type SweepFlaws = { 
+/**
+ * Where the path bends too tightly for the section, which folds back through itself there: the worst place.
+ */
+bend: TightBend | null, 
+/**
+ * Whether its walls cross where the path comes back past them. Not looked at where it folds.
+ */
+intoItself: boolean, };
+
+/**
  * How a section turns along its path.
  */
 export type SweepOrientation = "perpendicular" | "parallel" | { "direction": readonly [number, number, number] };
@@ -1344,6 +1368,20 @@ thickness: number,
  * Half to each side.
  */
 symmetric: boolean, };
+
+export type TightBend = { at: readonly [number, number, number], 
+/**
+ * The path's radius of curvature there.
+ */
+radius: number, 
+/**
+ * How far the section reaches towards the inside of the bend, square to the path.
+ */
+reach: number, 
+/**
+ * The most it may reach: `radius` for a section square to the path, less for a tilted one.
+ */
+allowed: number, };
 
 /**
  * The named parts of a body, each list in the order the API defines: faces as the body holds them, edges and corners by

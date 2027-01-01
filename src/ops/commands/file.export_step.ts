@@ -205,7 +205,7 @@ export const fileExportStep = defineCommand({
       if (lookNames.length) written = withColourNames(written, lookNames);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      return fail(kernelFailed(ID, `the STEP writer refused the bodies: ${e.detail}`, "export fewer bodies to find the one it refuses", e.message));
+      return fail(kernelFailed(ID, `the STEP writer refused the bodies: ${e.detail}`, "export fewer bodies to find the one it refuses", e));
     }
     let product = withProductData(withoutNameIds(written), { name, partNumber: text(PART_NUMBER), description: text(DESCRIPTION), revision: text(REVISION) });
     if (assembly) {

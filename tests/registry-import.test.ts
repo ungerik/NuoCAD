@@ -15,6 +15,7 @@ describe("the command definitions", () => {
     expect(DEFINITIONS.map((d) => d.id)).toEqual([
       "sketch.inspect",
       "sketch.solve",
+      "inspect.failure_report",
       "sketch.solver_report",
       "sketch.sweep",
       "inspect.measure",

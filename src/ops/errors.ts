@@ -2,6 +2,10 @@
 // or MCP boundary: every op returns `Result<T>`. ErrorBase carries what happened, the next safe action,
 // and whether anything was committed.
 
+import { clip, SHOW_CHARS } from "../util/clip.js";
+import type { KernelFailure } from "../kernel/types.js";
+import { faultOf, recordOf, type Fault } from "./failures.js";
+
 export type SideEffects = "none" | "committed" | "unknown";
 
 export interface ErrorBase {
@@ -25,6 +29,8 @@ export type ErrorCode =
   | "UnresolvedReference"
   | "KernelFailed"
   | "EvaluationFailed"
+  /** The call ran into the time limit its caller gave it. It has not failed: with more time it may succeed. */
+  | "Stopped"
   | "Internal"
   /** A command registered but run by nothing here (an external or file-io command its host passed no handler for). */
   | "Unavailable"
@@ -40,7 +46,6 @@ export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 
 /** JSON text of a value for an error message, at most SHOW_CHARS long; a value JSON cannot hold (BigInt, a cycle)
  *  is named, never thrown. A refusal never repeats a large input back. */
-const SHOW_CHARS = 200;
 function show(v: unknown): string {
   let text: string;
   try {
@@ -51,9 +56,7 @@ function show(v: unknown): string {
   return clip(text);
 }
 
-export function clip(text: string, most = SHOW_CHARS): string {
-  return text.length > most ? `${text.slice(0, most)}… (${text.length} characters)` : text;
-}
+export { clip };
 
 /** How long the reason of a refused sketch edit may be: it names the curves and constraints in the way. */
 const REASON_CHARS = 600;
@@ -92,16 +95,23 @@ export function disabled(id: string, precondition: string, satisfiedBy: string):
   };
 }
 
+/** What the kernel says of the failure behind an error that kernelFailed made, for the report of it (failures.ts). */
+const faults = new WeakMap<ErrorBase, Fault>();
+export const faultBehind = (e: ErrorBase): Fault | null => faults.get(e) ?? null;
+
 /** The kernel could not do what the command asked of a body (a mesh that does not close, say): `what` says why. */
-export function kernelFailed(id: string, what: string, fix: string, cause?: string): ErrorBase {
-  return {
+export function kernelFailed(id: string, what: string, fix: string, cause?: string | KernelFailure): ErrorBase {
+  const fault = faultOf(cause);
+  const error: ErrorBase = {
     code: "KernelFailed",
     what: `${id}: ${what}`,
     fix,
     recovery: "change the design or the parameters and retry; nothing was changed",
     sideEffects: "none",
-    context: { id, ...(cause !== undefined ? { cause } : {}) },
+    context: { id, ...(cause !== undefined ? { cause: typeof cause === "string" ? cause : cause.message } : {}), ...(fault ? { kernel: recordOf(fault) } : {}) },
   };
+  if (fault) faults.set(error, fault);
+  return error;
 }
 
 /** The kernel crashed on `id`, twice where it was tried again, and `crash` is the engine's word for how. */
@@ -114,6 +124,18 @@ export function kernelCrashed(id: string, crash: string): ErrorBase {
     recovery: "nothing was changed, and the design is as it was before",
     sideEffects: "none",
     context: { id, crash },
+  };
+}
+
+/** `id` ran into its caller's time limit of `ms`. */
+export function stoppedAtLimit(id: string, ms: number): ErrorBase {
+  return {
+    code: "Stopped",
+    what: `${id}: stopped at its time limit of ${ms / 1000} s`,
+    fix: "send it again with a longer limit, or with none",
+    recovery: "nothing was changed; what was built before the limit is kept, so the same call gets further the next time",
+    sideEffects: "none",
+    context: { id, limit_s: ms / 1000 },
   };
 }
 
@@ -130,16 +152,20 @@ export function designNotBuilt(id: string, cause?: string): ErrorBase {
   };
 }
 
-export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
+/** `cause`: the kernel's failure that showed it. */
+export function badParams(id: string, path: string, expected: string, got: unknown, cause?: KernelFailure): ErrorBase {
   const pointer = clip(path); // an unknown key is part of the pointer
-  return {
+  const fault = faultOf(cause);
+  const error: ErrorBase = {
     code: "BadParams",
     what: `${id}: ${pointer} must be ${expected}, got ${show(got)}`,
     fix: `set ${pointer} to ${expected}`,
     recovery: "fix the arguments and retry; nothing was changed",
     sideEffects: "none",
-    context: { id, pointer, expected, got: preview(got) },
+    context: { id, pointer, expected, got: preview(got), ...(fault ? { kernel: recordOf(fault) } : {}) },
   };
+  if (fault) faults.set(error, fault);
+  return error;
 }
 
 /** `changelog` holds the latest entries since expectedRevision; `omitted` counts the older ones left out. */
@@ -174,26 +200,28 @@ export function unresolvedReference(ref: unknown, step: string, candidates: read
 /** Candidates a refusal's `fix` lists itself; past this many it points at `context.candidates`. */
 export const LISTED_CANDIDATES = 5;
 
-export function evaluationFailed(stepId: string, command: string, detail: string, cause?: string): ErrorBase {
-  return {
+export function evaluationFailed(stepId: string, command: string, detail: string, cause?: string, fault?: Fault): ErrorBase {
+  const error: ErrorBase = {
     code: "EvaluationFailed",
     what: `step ${stepId} (${command}) is unbuildable: ${detail}`,
     recovery: "the entry landed; amend the step's parameters or retract the step; downstream steps are skipped until then",
     sideEffects: "committed",
-    context: { stepId, command, detail, ...(cause ? { cause } : {}) },
+    context: { stepId, command, detail, ...(cause ? { cause } : {}), ...(fault ? { kernel: recordOf(fault) } : {}) },
   };
+  if (fault) faults.set(error, fault);
+  return error;
 }
 
 /** A sketch edit the open sketch cannot take (an unknown point, a zero-length line, a constraint that over-constrains
  *  the sketch): refused before it lands, with the evaluator's reason and, where a caller can act on it, its `cause`
  *  ("determined": a dimension the sketch already determines, which may be placed driven instead). */
-export function sketchRefused(id: string, reason: string, cause?: string): ErrorBase {
+export function sketchRefused(id: string, reason: string, cause?: string, kernel?: unknown): ErrorBase {
   return {
     code: "BadParams",
     what: `${id}: ${clip(reason, REASON_CHARS)}`,
     recovery: id.startsWith("construct.") ? "change the request; nothing was changed" : "change the request (sketch.inspect lists the sketch's entities); nothing was changed",
     sideEffects: "none",
-    context: { id, reason: clip(reason, REASON_CHARS), ...(cause ? { cause } : {}) },
+    context: { id, reason: clip(reason, REASON_CHARS), ...(cause ? { cause } : {}), ...(kernel ? { kernel } : {}) },
   };
 }
 

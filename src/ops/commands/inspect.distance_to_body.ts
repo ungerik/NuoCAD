@@ -57,12 +57,12 @@ export const inspectDistanceToBody = defineCommand({
     const b = world.bodies.get(p.body);
     if (!b) return fail({ ...unresolvedReference(p.body, p.body, [...world.bodies.keys()], "bodies"), context: { pointer: "/body", ref: p.body, candidates: [...world.bodies.keys()] } });
     if (isMeshBody(b.body) || !doc.replayer.measure(b.body).closed) return fail(badParams(ID, "/body", "a closed exact body: signed distance requires a closed exact body with faces", p.body));
-    let found: PointToSkin[];
+    let found: readonly PointToSkin[];
     try {
       found = doc.replayer.signedDistances(b.body, p.points);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
-      return fail(kernelFailed(ID, `could not measure an exact distance to ${p.body}: ${e.detail}`, "move the point it names a little, or leave it out"));
+      return fail(kernelFailed(ID, `could not measure an exact distance to ${p.body}: ${e.detail}`, "move the point it names a little, or leave it out", e));
     }
     const names = new Map([...new Set(found.map((f) => f.face))].map((k) => [k, doc.replayer.facesNamed(world, p.body, [k])[0] ?? null]));
     return ok({ body: p.body, results: found.map((f) => ({ distance_mm: f.distance, closest: f.closest, face: names.get(f.face) ?? null })) });

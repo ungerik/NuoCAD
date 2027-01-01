@@ -3,7 +3,7 @@
 use super::not_yet;
 use crate::body::Body;
 use crate::fault::Result;
-use crate::sweeps::{loft, path, planar, revolve, screw, wrap};
+use crate::sweeps::{check, loft, path, planar, revolve, screw, wrap};
 use crate::{Outcome, Session};
 use nuocad_kernel_api::{History, Known, Lofted, Request, Response};
 
@@ -18,6 +18,7 @@ pub fn perform(_: &Session, request: Request) -> Result<Outcome> {
         // By OCCT's own record of what each edge drew, or by the walls as they were sewn.
         Request::Sweep(r) => Outcome::built(planar::sweep(&r)?, drawn(Known::Exact)),
         Request::SweepPath(r) => Outcome::built(path::sweep_path(&r)?, drawn(Known::Exact)),
+        Request::CheckSweep(r) => Outcome::told(Response::Flaws(check::check_sweep(&r)?)),
         Request::ScrewSweep(r) => Outcome::built(screw::screw_sweep(&r)?, drawn(Known::Exact)),
         // By the drawn curve nearest a point of the face.
         Request::Revolve(r) => Outcome::built(revolve::revolve(&r)?, drawn(Known::Inferred)),

@@ -233,10 +233,7 @@ describe("a profile past the revolve axis (upstream #36303)", () => {
   });
 
   it("says a reach too small to show is under the least shown", () => {
-    expect(() => kernel.revolveProfiles(
-      [{ outer: { segments: [[-3e-7, 0], [1, 0], [1, 1], [-3e-7, 1]].map((p, i, all) => ({ kind: "line" as const, from: p as P2, to: all[(i + 1) % 4] as P2, curveId: `l${i}` })) }, holes: [], area: 1 } as never],
-      { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, { origin: [0, 0], direction: [0, 1] }, { start: 0, sweep: 360 },
-    )).toThrow(/it reaches under 0\.000001 mm past it, near \(0, (0|1)\)/);
+    expect(() => kernel.take({ op: "revolveProfiles", profiles: [{ outer: { segments: [[-3e-7, 0], [1, 0], [1, 1], [-3e-7, 1]].map((p, i, all) => ({ kind: "line" as const, from: p as P2, to: all[(i + 1) % 4] as P2, curveId: `l${i}` })) }, holes: [], area: 1 } as never], frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, axis: { origin: [0, 0], direction: [0, 1] }, span: { start: 0, sweep: 360 } })).toThrow(/it reaches under 0\.000001 mm past it, near \(0, (0|1)\)/);
   });
 });
 
