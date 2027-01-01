@@ -80,6 +80,34 @@ describe("history commands through the MCP server", () => {
     expect(r["error"].context.pointer).toBe("/params/read/id");
   });
 
+  it("groups features, keeps a body apart from its history, and deletes the features under it once told what goes along", async () => {
+    const s = await server(folder());
+    const volume = async (name: string) => ((await s.state())["bodies"] as Said[]).find((b) => b["name"] === name)!["measures"].volume_mm3 as number;
+    const base = (await s.run(...box("Bar", 40)))["feature"] as string;
+    const pocket = (await s.run("solid.box", { corner: [5, 2, 0], length: 10, width: 6, height: 5, operation: "cut", targets: ["Bar"] }))["feature"] as string;
+    const grouped = await s.run("timeline.move_to_group", { features: [base, pocket], name: "Bar with its pocket" });
+    expect(grouped).toMatchObject({ members: [base, pocket], contiguous: true, evaluation_order: "unchanged" });
+    expect((await s.read("document.inspect"))["groups"]).toMatchObject([{ group: grouped["group"], features: [base, pocket] }]);
+
+    const frozen = await s.run("body.remove_history", { body: "Bar", name: "Frozen" });
+    expect(frozen).toMatchObject({ body: "Frozen", provenance: { body: "Bar", maker: base, step: pocket } });
+    const before = await s.state();
+    const refused = await s.change("execute", { id: "timeline.delete", params: { features: [base] } });
+    expect(refused["error"].context.impact.features.breaking.map((f: Said) => f["feature"])).toContain(pocket);
+    expect(await s.state()).toEqual(before);
+    const tried = await s.read("edit.try", { id: "timeline.delete", params: { features: [base], dependents: "delete" } });
+    expect(tried["would"]).toBe("land");
+    expect(await s.state()).toEqual(before);
+    const gone = await s.change(tried["apply"].tool, tried["apply"].arguments);
+    expect(gone["error"]).toBeUndefined();
+    expect(gone["also_deleted"].map((f: Said) => f["feature"])).toEqual([pocket]);
+    expect(await s.bodies()).toEqual(["Frozen"]);
+    expect(await volume("Frozen")).toBeCloseTo(40 * 10 * 5 - 10 * 6 * 5, 6);
+    expect((await s.read("document.inspect"))["groups"]).toBeUndefined();
+    await s.run("edit.undo", {});
+    expect(await s.bodies()).toEqual(["Bar", "Frozen"]);
+  });
+
   for (const [what, target] of [["file", { path: "part.nuocad" }], ["folder", { path: "part", format: "directory" }]] as const) {
     it(`compares the design with its own saved ${what}, and takes a saved body back`, async () => {
       const dir = folder(), s = await server(dir);

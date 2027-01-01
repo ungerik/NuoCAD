@@ -85,3 +85,22 @@ it("turns the standard views of pictures, the view tool and Home with the design
   const home = back((await a.view("view.home")).structured["camera"]);
   expect(home.every((v) => v > 0.5)).toBe(true);
 });
+
+it("finds a body by part of its name, and says whether an earlier continuity check still holds for it", async () => {
+  const a = agent();
+  const step = (await a.run("solid.box", { corner: [0, 0, 0], length: 40, width: 20, height: 10, name: "Left bracket" }))["feature"] as string;
+  await a.run("solid.box", { corner: [0, 50, 0], length: 5, width: 5, height: 5, name: "Peg" });
+  const revision = (await a.good("get_state", {}))["revision"] as number;
+  const found = await a.read("browser.find", { text: "brack", kinds: ["body"] });
+  expect(found).toMatchObject({ total: 1, incomplete: false, found: [{ kind: "body", name: "Left bracket", ref: { body: "Left bracket" } }] });
+  // The reference it gives is what the next read takes.
+  const checked = await a.read("inspect.continuity", found["found"][0].ref);
+  const kept = await a.read("view.status_details", found["found"][0].ref);
+  expect(kept["evaluations"]).toMatchObject([{ evaluation: checked["evaluation"], status: "applies", bodies: [{ body: "Left bracket", status: "same", summary: { sharp: checked["summary"].sharp } }] }]);
+  expect((await a.good("get_state", {}))["revision"]).toBe(revision);
+  await a.good("amend", { step_id: step, params: { height: 12 }, intent: "higher", expected_revision: revision });
+  expect((await a.read("view.status_details", { evaluation: checked["evaluation"] }))["evaluations"]).toMatchObject([{ status: "outdated" }]);
+  const unknown = await a.call("read", { id: "view.status_details", params: { evaluation: "continuity-99" } });
+  expect(unknown.structured["error"].context.candidates).toEqual([checked["evaluation"]]);
+  expect((await a.call("read", { id: "browser.find", params: {} })).structured["error"].context.pointer).toMatch(/text$/);
+});

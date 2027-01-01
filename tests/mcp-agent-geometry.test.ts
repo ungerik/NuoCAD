@@ -68,3 +68,19 @@ it("says what a read would take when it can't use what it was given", async () =
   const shown = await a.good("describe_command", { id: "document.certify_geometry" });
   expect(JSON.stringify(shown)).toContain("not_covered");
 });
+
+it("names the body that keeps a tool from a face, and the face is free once that body is moved", async () => {
+  const a = agent();
+  await a.run("solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, name: "Block" });
+  const roof = (await a.run("solid.box", { corner: [-5, 10, 30], length: 50, width: 10, height: 4, name: "Roof" }))["feature"] as string;
+  const top = ((await a.read("model.faces", { body: "Block" }))["faces"] as Said[]).find((f) => f["plane_normal"]?.[2] > 0.9)!["index"];
+  const revision = await a.revision(), look = async () => (await a.read("inspect.accessibility", { bodies: ["Block"], tool: { diameter: 4 } }))["faces"].find((f: Said) => f["index"] === top) as Said;
+  const shut = await look();
+  expect(shut["status"]).toBe("partly");
+  expect(shut["regions"].filter((r: Said) => r["why"] === "blocked").flatMap((r: Said) => r["blockers"].map((b: Said) => b["body"]))).toContain("Roof");
+  await a.good("amend", { step_id: roof, params: { corner: [-5, 60, 30] }, intent: "out of the way", expected_revision: revision });
+  expect(await look()).toMatchObject({ status: "reachable", blocked: 0 });
+  const refused = await a.call("read", { id: "inspect.accessibility", params: { obstacles: ["Nope"] } });
+  expect(refused.structured["error"].code).toBe("UnresolvedReference");
+  expect(await a.revision()).toBe(revision + 1);
+});
