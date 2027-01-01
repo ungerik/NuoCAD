@@ -363,7 +363,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A3b, linked designs,** built 2027-01-01 for agents ("A3b as built" in the plan). Left of it: an Insert Design… dialog, and
     Extract and Replace with Link in the app's component menu (M); the linked design's extensions in `requires` (waits for that
     header); references to faces of a STEP file imported inside a linked design, which become conflicts when that import
-    reads another file (M).
+    reads another file: match them old file against new as step A3a (linked STEP files) does for a design's own imports, by
+    the sources decision 67 keeps (M).
   - **The app's Update Links** leaves out, as smaller than the plan: a picker for a link with no handle inside Update
     (a browser allows one picker per click; Relink… does it), and an in-viewport conflict-picking flow beyond opening
     the conflicting step's editor (`Pick again…` in the report opens it). S each.

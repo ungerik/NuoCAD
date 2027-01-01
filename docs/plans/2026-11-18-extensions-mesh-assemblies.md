@@ -1576,11 +1576,9 @@ below had put off (`component.link_mode`, `.extract`, `.copies`, `.replace_with_
 - **Steps.** `component.insert_design` is one step that generates steps, as a STEP assembly's import does: a
   `file.import_design_body` for each body, and with `structure` a component and its placements for each component of the linked
   design. The bodies come from a replay of the copy, kept by the copy's SHA-256 and the link's values.
-- **Departure from decision 67 (a reference names the link step), open for the owner:** a reference names the body's generated step:
-  `{step: "<generated>", role: "<generated>:<inner step>:<role>"}`, and an inner import's source is kept under
-  `"<generated>/<inner import>"`. As each body is a step, commands that take a body, its faces or its maker work on a linked body as on
-  any other, and the references survive an update as decision 67 wants: the generated step's id stays as long as the linked design has the
-  body. The other way round, one step would own several bodies, which no command of NuoCAD expects.
+- **References** name the body's generated step: `{step: "<generated>", role: "<generated>:<inner step>:<role>"}`, and an inner
+  import's source is kept under `"<generated>/<inner import>"`. Decision 67 first had them name the link step; the owner changed it to
+  this on 2027-01-01.
 - **Update Links, Relink, the badges and `component.apply_link_update`** take both kinds of link. A file whose content is unchanged
   (the log without its header line, `designContent`) is no change. A file that links back to this design is refused in the host, which
   knows the paths (`linkCycle`).
@@ -1650,8 +1648,8 @@ below had put off (`component.link_mode`, `.extract`, `.copies`, `.replace_with_
 - **Update Links, Relink and the badges** work as for a STEP link (decisions 56 and 57). The linked design's step ids
   are its own and stay from version to version, so a reference into it survives an update while its step and role still
   resolve, without any matching; a step gone or a role it no longer has leaves the references into it conflicts, as in
-  any design. The one matching an update runs is A3a's, for a reference into an imported body inside the linked design
-  whose import now reads another file (decision 67's sources record which).
+  any design. The one matching an update is to run is A3a's, for a reference into an imported body inside the linked design
+  whose import now reads another file (decision 67's sources record which). It is not built yet ("A3b as built", Left).
 - **Nested links** are the linked design's own steps, its copies its own assets, so they replay from the copy as it
   was saved. Update Links of the host reads the host's links only; a nested link changes when the linked design's
   author updates it and saves (upstream with linked bodies saved behaves the same). A cycle cannot exist among copies,
@@ -1675,7 +1673,8 @@ below had put off (`component.link_mode`, `.extract`, `.copies`, `.replace_with_
 
 ##### Decisions (owner, 2026-12-20): linked designs (A3b)
 
-Put to the owner as four questions on the A3a branch; three as recommended, decision 65 not.
+Put to the owner as four questions on the A3a branch; three as recommended, decision 65 not. Decision 67 was changed by the owner on
+2027-01-01, after A3b was built.
 
 64. **Break Link copies the linked design's history in,** as upstream: the linked log's steps are copied into the
     component under new step ids (as Paste New copies steps), its user parameters with them (a name the host holds
@@ -1691,11 +1690,18 @@ Put to the owner as four questions on the A3a branch; three as recommended, deci
     that would rebuild that extension's steps keeps them as they are with a warning, as P1 does for an extension not
     installed. After Break Link the copied steps' extensions are the host's own. The `requires` header itself (schema 2,
     "Extension steps in the log") is not built yet: A3b builds the part of it this needs, or waits for it.
-67. **A reference into a linked design names the link step and qualifies the role by the step behind the link,** as a
-    cut's `<import>:f6` already does (`{step: "<link>", role: "<inner step>:f6"}`, with A2's occurrence path where the
-    link is placed twice). Its `decided.sources` key an inner import by the path of steps to it (`"<link>/<inner
-    import>": "<sha256>#<solid>"`), so an update whose inner import reads another file matches that import's faces as
-    A3a does.
+67. **A reference into a linked design names the step the link generates for the body, and qualifies the role by the
+    step behind the link** *(changed by the owner, 2027-01-01)*: `{step: "<generated>", role: "<generated>:<inner
+    step>:f6"}`, with A2's occurrence path where the link is placed twice. Its `decided.sources` key an inner import by
+    the generated step and the import (`"<generated>/<inner import>": "<sha256>#<solid>"`), so that an update whose inner
+    import reads another file can match that import's faces as A3a does (still to build).
+    - **Before:** the reference named the link step itself (`{step: "<link>", role: "<inner step>:f6"}`).
+    - **Why changed:** each linked body is a step of its own, as in an imported STEP assembly, so commands that take a
+      body, its faces or its maker work on it as on any other, and a body the linked design holds twice has two names.
+      One link step owning several bodies would need special handling in those commands. References survive an update
+      either way, as long as the linked design keeps the body, the step and the role.
+    - **Cost accepted:** when the linked design joins a body into another, the absorbed body's generated step goes, and
+      what refers to its faces has to be picked again (read from the code; no test covers it yet).
 
 ### Parameters
 

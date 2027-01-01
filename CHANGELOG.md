@@ -49,7 +49,8 @@ every command with what differs from solidcraft.
   file, and `file.verify_export` tells later whether the design changed since. It checks where the file came from, not its shapes.
 - **Agents can link one design into another.** `component.insert_design` brings in a design file as a component that stays linked to
   it, with values for its parameters that may follow this design's. Update Links and Relink bring in its changes, and what was built on
-  its faces stays there. Break Link brings its features here. `component.set_link_parameters` and `component.link_mode` change a link.
+  its faces stays there while the linked design still has them; faces of a STEP file that was replaced inside the linked design have to
+  be picked again. Break Link brings its features here. `component.set_link_parameters` and `component.link_mode` change a link.
 - **Agents can turn a component into a file of its own** (`component.extract`), find the other components that are the same part
   (`component.copies`) and make them placements of it (`component.replace_with_link`).
 - **One file to send.** `file.package` saves a copy of a design with everything it links inside, with the features or as finished
