@@ -548,6 +548,7 @@ describe("a command's description and what it takes", () => {
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
       "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
+      "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
@@ -577,6 +578,7 @@ describe("a command's description and what it takes", () => {
       run("sketch.create", { plane: "XY", name: "Ground" });
       run("sketch.line", { points: [[0, 0], [9, 0]] });
       run("sketch.finish", {});
+      if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top };
     };

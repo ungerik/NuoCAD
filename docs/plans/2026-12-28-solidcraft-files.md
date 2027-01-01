@@ -107,14 +107,10 @@ bodies with the same volumes as solidcraft's own program builds.
 - **Suppressed features and those after solidcraft's history marker** are left out and listed.
 - **A turn about the middle of the bodies** (Move with that pivot) keeps the point the file's bodies have now. It does not
   follow when a parameter changes them.
-- **Moving bodies between components** that are placed differently: NuoCAD's command refuses it, so it is left out. A body
-  that a Move to Component feature took out of a component placed elsewhere stays where its feature made it, which the
-  report says.
-- **Offsets of imported assembly parts (`body_offsets`).** solidcraft stores an offset for a part of an imported assembly
-  whose component is placed elsewhere, which NuoCAD does not read. If the offset does not cancel out the component's
-  placement (the component was put back at its parent's origin after the import), the body stands at the wrong place
-  without a note; conversely, a part moved out of its placed component can be reported as placed elsewhere although it
-  stands right.
+- **Bodies moved between components** that are placed differently come over when the file's offset for the body
+  (`body_offsets`) keeps it where it stood, which is what solidcraft records when it moves one (since 2027-01-01). A body
+  with another offset, or none, stands elsewhere in the file than it would here: it stays in its feature's component and is
+  listed. So is a part of an imported assembly whose component was placed anew after the import.
 - **solidcraft's part and assembly files** (`.scprt`, `.scasm`) are not in the app's file dialog.
 - **Double-clicking a `.sc` file.** The desktop app is not registered for it. Open it from the File menu.
 - **Storage services.** GitHub, Dropbox, Google Drive, OneDrive and S3 list and open NuoCAD designs only. Open a `.sc` from this

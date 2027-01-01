@@ -97,7 +97,7 @@ import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSo
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placedBomType, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
@@ -1998,7 +1998,7 @@ export class Replayer {
     const transform = mirror ? (ctx.mirrorSeeds.get(step.stepId) ?? IDENTITY_MAT) : placementOf(p);
     if (!transform) return stepFailed(base, "`transform` must be a rigid placement (12 numbers, a rotation and a translation within 1e9 mm)");
     if (mirror) ctx.mirrored.set(step.stepId, mirror);
-    ctx.occurrences.set(step.stepId, { id: step.stepId, component, parent, transform, grounded: p["grounded"] === true, number: nextOccurrenceNumber(ctx.occurrences, component) });
+    ctx.occurrences.set(step.stepId, { id: step.stepId, component, parent, transform, grounded: p["grounded"] === true, number: nextOccurrenceNumber(ctx.occurrences, component), ...bomTypeIn(p) });
     ctx.stepComponent.set(step.stepId, parent);
     return { result: { ...base, status: "ok", memoHit: false } };
   }
@@ -3187,7 +3187,7 @@ export class Replayer {
         if (typeof p["bom_quantity"] === "string" && p["bom_quantity"] !== "") metadata[BOM_QUANTITY] = p["bom_quantity"];
         if (p["virtual"] === true) metadata[VIRTUAL] = true;
         ctx.components.set(step.stepId, { id: step.stepId, name, parent, frame, metadata, properties: {} });
-        ctx.occurrences.set(step.stepId, { id: step.stepId, component: step.stepId, parent, transform, grounded, number: nextOccurrenceNumber(ctx.occurrences, step.stepId) });
+        ctx.occurrences.set(step.stepId, { id: step.stepId, component: step.stepId, parent, transform, grounded, number: nextOccurrenceNumber(ctx.occurrences, step.stepId), ...bomTypeIn(p) });
         ctx.stepComponent.set(step.stepId, parent);
         return { result: { ...base, status: "ok", componentResult: { kind: "create", component: step.stepId, name, parent }, memoHit: false } };
       }
@@ -10577,6 +10577,12 @@ function changesBodies(s: FoldedStep): boolean {
  *  a later step that reads bodies waits for it. Not a mirrored component's bodies: those wait for every step of the
  *  component they mirror, also the later ones, and would take the steps between out of order. */
 const changesModel = (s: FoldedStep): boolean => changesBodies(s) || s.command === "occurrence.copy";
+
+/** The bill of materials type a placing step gives its placement. */
+const bomTypeIn = (p: Readonly<Record<string, unknown>>) => {
+  const bomType = placedBomType(p);
+  return bomType ? { bomType } : {};
+};
 
 /** Whether `step` moves sketches, planes, axes and points to another component, or takes them away with theirs. */
 const regroups = (step: FoldedStep): boolean => step.command === "component.move_features" || step.command === "component.delete";

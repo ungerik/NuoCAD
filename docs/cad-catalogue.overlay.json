@@ -2153,14 +2153,13 @@
         "group_by part_number|definition",
         "group_children",
         "show_purchased_contents",
-        "bom types normal, phantom, reference, purchased, inseparable (component.metadata.set)",
+        "bom types normal, phantom, reference, purchased, inseparable, of a component (component.metadata.set) or of one placement (occurrence.bom_type)",
         "bom_quantity as pieces or a length",
         "mass (what each part and the assembly weigh, in grams)",
         "format csv|json, the file's text answered as `text`"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the text comes back as `text`)",
-        "occurrence bom types (occurrence.bom_type is not ported with A1)"
+        "path (NuoCAD's core writes no files: the text comes back as `text`)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3216,12 +3215,153 @@
       "namespace": "browser",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "all or nothing, and one undo",
+        "placements first, then features, then bodies: what an earlier one took along is left out of the later ones, and so is what is there already"
+      ],
+      "rejectedModes": [
+        "a call that names nothing, or only what is there already",
+        "features of a component that stands elsewhere than the one they go to (component.move_features): move their bodies instead",
+        "a feature without the ones that work on its bodies"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "x-kind": "array",
+                  "description": "the exact placement: occurrence ids from the design down"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a placement to move: its id, its name (`Bracket:2`), or its path of occurrence ids where its parent stands in several places"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the placements to move; each takes along what it holds"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a feature, by step id or name"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the features to move; each takes along the bodies it made"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "body-ref",
+              "description": "a body's name"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the bodies to move, by name; the features that made them stay where they are"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component, by id or name; `root` is the design itself"
+          },
+          "component_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "the placement of that component they go into, where it has several: occurrence ids from the design down"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component they went to"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the placements that moved, by id"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the features that moved, by step id"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies that moved on their own, by name"
+          }
+        },
+        "required": [
+          "revision",
+          "component",
+          "occurrences",
+          "features",
+          "bodies"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "browser.show_all": {
       "canonicalId": "browser.show_all",
@@ -5005,12 +5145,104 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a copy is named after its body, with the next free number: `Cube (2)`",
+        "one undo, all or nothing",
+        "material and looks go along",
+        "a component placed several times shows the copies in every placement"
+      ],
+      "rejectedModes": [
+        "the same body of the same placement twice",
+        "a virtual component"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "x-kind": "text",
+              "description": "a body by name; one in a further placement as the reads name it, `Cube (Part:2)`"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "the bodies to copy"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the component, by id or name; `root` is the design itself"
+          },
+          "component_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "the placement of that component to place the copies by, where it has several: occurrence ids from the design down"
+          }
+        },
+        "required": [
+          "bodies"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the copies, by name, in the order of the bodies"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component they are in"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the step that made each copy"
+          }
+        },
+        "required": [
+          "revision",
+          "bodies",
+          "component",
+          "features"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.create": {
       "canonicalId": "component.create",
@@ -5028,7 +5260,8 @@
         "grounded (optional boolean, default true for the design's first part)",
         "transform (NuoCAD: the first placement in the parent)",
         "bom_quantity (optional text expression: a number of pieces or a length, e.g. \"4\" or \"2.5 m\")",
-        "virtual (optional boolean: a component with no geometry, such as grease or a label; not active)"
+        "virtual (optional boolean: a component with no geometry, such as grease or a label; not active)",
+        "bom_type: how the parts list counts this placement (occurrence.bom_type changes it)"
       ],
       "rejectedModes": [],
       "dependencies": [],
@@ -5186,6 +5419,17 @@
               }
             },
             "description": "what component.mirror records: the placement mirrored, the plane, and the part's own axis it is symmetric across (written by component.mirror, not sent)"
+          },
+          "bom_type": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "phantom",
+              "reference",
+              "purchased",
+              "inseparable"
+            ],
+            "description": "how this placement counts in bills of materials, in place of its component's type (occurrence.bom_type changes it): normal, phantom (its contents count in its place), reference (it counts nowhere, its mass neither), purchased or inseparable"
           }
         }
       },
@@ -6256,11 +6500,11 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "transfers one or more existing bodies into a target component"
+        "transfers one or more existing bodies into a target component, where they stand in the world",
+        "component_path and from_path: which placements, where a component has several"
       ],
       "rejectedModes": [
-        "component_path and from_path (moving geometry with its placement is not ported with A1)",
-        "moving between differently-placed or multi-placed components"
+        "features between components that stand in different places (component.move_features)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -6278,9 +6522,9 @@
             "items": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 200
             },
-            "description": "1..1000 distinct existing body names",
+            "description": "1..1000 distinct existing body names; a further placement's by its world name, `Block (Part:2)`",
             "uniqueItems": true
           },
           "component": {
@@ -6297,12 +6541,26 @@
             "description": "destination component id or name (`\"root\"` or `0` for the design)"
           },
           "component_path": {
-            "not": {},
-            "description": "absent: not ported (which placement of a component the bodies go to or come from)"
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the destination's placement (occurrence ids from the design down) the bodies stay put in; default its first"
           },
           "from_path": {
-            "not": {},
-            "description": "absent: not ported (which placement of a component the bodies go to or come from)"
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the placement of the source component the bodies are at; default its first, or the one a body's world name `Block (Part:2)` says"
           }
         }
       },
@@ -18493,14 +18751,354 @@
       "toolName": "file_export_face_dxf",
       "method": "ops.file.exportFaceDxf",
       "namespace": "file",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "body with point, as upstream; face by reference or index (NuoCAD's)",
+        "lines, circles, arcs and ellipses as themselves, any other curve as the spline the kernel has",
+        "further places of a component's body, by world name",
+        "path through the `file` tool of a host that writes files (nuocad-mcp): a .dxf file inside its directory"
+      ],
+      "rejectedModes": [
+        "a curved face (a sheet metal part's flat pattern is not ported)",
+        "a surface body's face, which has no outside",
+        "a mesh body's face: it has no exact faces"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 18664,
+            "x-kind": "text",
+            "description": "the body, by name; needed with `point`, and with `face` where several bodies have a face of that name"
+          },
+          "point": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "a point inside the flat face, mm (model.faces gives one for each)"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "the step that built the body"
+                  },
+                  "role": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its name on that step"
+                  }
+                },
+                "required": [
+                  "step",
+                  "role"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 18664,
+                    "x-kind": "text"
+                  },
+                  "index": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "body",
+                  "index"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the flat face, instead of `point`"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "proceed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: export although a requirement fails, conflicts or is unknown (ask the user first)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dxf": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the DXF file's text (AutoCAD 2000)"
+          },
+          "entities": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many entities it holds"
+          },
+          "body": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the body"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "the step that built the body"
+                  },
+                  "role": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its name on that step"
+                  }
+                },
+                "required": [
+                  "step",
+                  "role"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the face drawn, by reference; null: no name leads to it alone"
+          },
+          "face_index": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "its place in the body's order of faces"
+          },
+          "holes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many of its borders are holes"
+          },
+          "size": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "number",
+                "x-kind": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "tuple",
+            "description": "how wide and high the drawing is, mm (a spline counted by its poles)"
+          },
+          "plane": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the drawing's 0,0 in the design: the model's origin seen square to the face"
+              },
+              "x": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "its x axis"
+              },
+              "y": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "its y axis"
+              }
+            },
+            "required": [
+              "origin",
+              "x",
+              "y"
+            ],
+            "x-kind": "object"
+          },
+          "requirements_unmet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the requirement's step id"
+                },
+                "prose": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "status": {
+                  "enum": [
+                    "fail",
+                    "conflict",
+                    "unknown"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "margin_mm": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the worst gap is above the minimum (negative: short); null when not measured"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "step",
+                "prose",
+                "status",
+                "why",
+                "margin_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with proceed: the requirements the file went out with unmet"
+          }
+        },
+        "required": [
+          "dxf",
+          "entities",
+          "body",
+          "face",
+          "face_index",
+          "holes",
+          "size",
+          "plane"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.export_obj": {
       "canonicalId": "file.export_obj",
@@ -18547,11 +19145,11 @@
         "a design with components as an assembly (a product per component, a placement per occurrence)",
         "structure: products",
         "instance_suffix",
+        "stamp (what file.verify_export checks)",
         "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"
       ],
       "rejectedModes": [
         "face_names, persistent_face_names (named faces)",
-        "stamp (the provenance stamp waits for file.verify_export)",
         "writer: cadmpeg",
         "pmi",
         "sketch_curves (upstream #40233 at ca999a7d371d)",
@@ -18633,6 +19231,19 @@
                 ],
                 "x-kind": "one-of",
                 "description": "products: one product per body under one assembly, placed where each of its placements puts it (default: a design with components, with no bodies listed, is an assembly of its components; otherwise one flat product)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "stamp": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: the file's header says which design it was made from and that design's content (a fingerprint), so file.verify_export can tell later whether the design changed since (default false)"
               },
               {
                 "type": "null"
@@ -18730,6 +19341,34 @@
               "x-kind": "object"
             },
             "x-kind": "array"
+          },
+          "stamp": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "design": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the design's name"
+              },
+              "design_hash": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "its content, SHA-256 over the steps that lead to it"
+              },
+              "design_revision": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "its revision"
+              }
+            },
+            "required": [
+              "design",
+              "design_hash",
+              "design_revision"
+            ],
+            "x-kind": "object",
+            "description": "with stamp: what the file's header says it was made from"
           },
           "requirements_unmet": {
             "type": "array",
@@ -20786,14 +21425,171 @@
       "toolName": "file_verify_export",
       "method": "ops.file.verifyExport",
       "namespace": "file",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "a STEP file",
+        "design (default the open one)"
+      ],
+      "rejectedModes": [
+        "a drawing's PDF or SVG (NuoCAD has no drawings)",
+        "signatures and the provenance chain (NuoCAD signs nothing)",
+        "whether the file's shapes are the design's: insert it into a design and use inspect.compare for that"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "the exported STEP file: a path the MCP server may read, or an asset of this design, assets/<sha256>.step"
+          },
+          "design": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the design file to check it against (.nuocad or a .jsonl log): a path, or an asset, assets/<sha256>.nuocad; default the open design as it is now, saved or not"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the export checked"
+          },
+          "kind": {
+            "enum": [
+              "step"
+            ],
+            "x-kind": "one-of",
+            "description": "what kind of file it is"
+          },
+          "sha256": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file's own digest, as the record of an export gives it: the same digest is the same file, byte for byte"
+          },
+          "design": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the design it was checked against: its file, or the open design's name"
+          },
+          "status": {
+            "enum": [
+              "match",
+              "changed",
+              "not_stamped"
+            ],
+            "x-kind": "one-of",
+            "description": "match: made from exactly the design's content now; changed: the design changed since, or the file is another design's; not_stamped: it does not say what it was made from"
+          },
+          "stamp": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "design": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the design's name then"
+              },
+              "design_hash": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "its content then, SHA-256"
+              },
+              "design_revision": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "its revision then"
+              }
+            },
+            "required": [
+              "design",
+              "design_hash",
+              "design_revision"
+            ],
+            "x-kind": "object",
+            "description": "what the file says it was made from"
+          },
+          "design_hash": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the design's content now, SHA-256 over the steps that lead to it"
+          },
+          "design_revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "its revision now"
+          },
+          "held_at_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the revision at which this design held exactly what was exported; null: its history has no such content where the stamp says, so the file is of another design or its stamp was changed"
+          },
+          "signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "const": "unsigned",
+                "x-kind": "literal"
+              },
+              "covers_export": {
+                "type": "boolean",
+                "x-kind": "flag"
+              }
+            },
+            "required": [
+              "status",
+              "covers_export"
+            ],
+            "x-kind": "object",
+            "description": "NuoCAD signs no design, so nothing vouches for the stamp itself"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "sha256",
+          "design",
+          "status",
+          "design_hash",
+          "design_revision",
+          "signature"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.accessibility": {
       "canonicalId": "inspect.accessibility",
@@ -35196,12 +35992,1269 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the sides and rules of solid.align, in world coordinates",
+        "it moves once and keeps no tie: align again after a change",
+        "a placement inside another that moves goes along with it",
+        "a motion of nothing changes nothing"
+      ],
+      "rejectedModes": [
+        "a grounded placement without move_grounded",
+        "a mirrored placement, which follows its source",
+        "a target on what moves",
+        "two placements of one shared child",
+        "capture: false and joint origins: NuoCAD has no moves that wait and no joints"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the placement to move, by id or name (`Bracket:2`)"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "the placement to move: occurrence ids from the design down"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a placement to move, by id or name (`Bracket:2`)"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "several placements, moved as one"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              "minItems": 1,
+              "maxItems": 64,
+              "x-kind": "array",
+              "description": "a placement to move: occurrence ids from the design down"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "several placements by their paths, moved as one"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a point in the world, mm"
+              },
+              {
+                "const": "origin",
+                "x-kind": "literal"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "vertex": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that names it"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1600,
+                        "x-kind": "text",
+                        "description": "the corner's role there"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  }
+                },
+                "required": [
+                  "vertex"
+                ],
+                "x-kind": "object",
+                "description": "a corner"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "edge": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step that names it"
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1600,
+                            "x-kind": "text",
+                            "description": "the edge's role there"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "body": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400,
+                            "x-kind": "text",
+                            "description": "the body, as the reads name it"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count",
+                            "description": "the edge's number on it"
+                          }
+                        },
+                        "required": [
+                          "body",
+                          "index"
+                        ],
+                        "x-kind": "object"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a edge, as model.edges names it"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "edge"
+                ],
+                "x-kind": "object",
+                "description": "the middle of a straight edge, which faces no way; or the centre of a round one, which faces along its axis out of its body"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "face": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step that names it"
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1600,
+                            "x-kind": "text",
+                            "description": "the face's role there"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "body": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400,
+                            "x-kind": "text",
+                            "description": "the body, as the reads name it"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count",
+                            "description": "the face's number on it"
+                          }
+                        },
+                        "required": [
+                          "body",
+                          "index"
+                        ],
+                        "x-kind": "object"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a face, as model.faces names it"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  },
+                  "middle": {
+                    "type": "boolean",
+                    "x-kind": "flag",
+                    "description": "the middle of the face as a point; default false: its whole plane"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "face"
+                ],
+                "x-kind": "object",
+                "description": "a flat face, facing out of its body; with `coaxial` a cylinder's or a cone's, for its axis"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "plane": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+                      },
+                      {
+                        "type": "object",
+                        "x-kind": "object",
+                        "description": "{origin, normal} or {origin, x_dir, y_dir}, in the world"
+                      }
+                    ],
+                    "x-kind": "union"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement it is seen in; default its component's first: occurrence ids from the design down"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "plane"
+                ],
+                "x-kind": "object",
+                "description": "a plane, facing along its normal; XY, XZ and YZ are the design's, or with `path` that placement's"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a sketch, its step id or its name"
+                  },
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a point of it"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a circle, an arc or an ellipse of it, for its centre"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement it is seen in; default its component's first: occurrence ids from the design down"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "sketch"
+                ],
+                "x-kind": "object",
+                "description": "a place in a sketch, by `point` or by `curve`, facing along the sketch's normal"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "frame": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "origin": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "its origin; default [0, 0, 0]"
+                      },
+                      "z": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "x"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "y"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "z"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple",
+                        "description": "the way it faces"
+                      },
+                      "x": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "x"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "y"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "z"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple",
+                        "description": "its x direction"
+                      }
+                    },
+                    "required": [
+                      "z"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement whose own coordinates the numbers are in; default the world's: occurrence ids from the design down"
+                  }
+                },
+                "required": [
+                  "frame"
+                ],
+                "x-kind": "object",
+                "description": "a frame by its numbers"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the side that moves, in the world"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a point in the world, mm"
+              },
+              {
+                "const": "origin",
+                "x-kind": "literal"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "vertex": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that names it"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1600,
+                        "x-kind": "text",
+                        "description": "the corner's role there"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  }
+                },
+                "required": [
+                  "vertex"
+                ],
+                "x-kind": "object",
+                "description": "a corner"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "edge": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step that names it"
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1600,
+                            "x-kind": "text",
+                            "description": "the edge's role there"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "body": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400,
+                            "x-kind": "text",
+                            "description": "the body, as the reads name it"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count",
+                            "description": "the edge's number on it"
+                          }
+                        },
+                        "required": [
+                          "body",
+                          "index"
+                        ],
+                        "x-kind": "object"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a edge, as model.edges names it"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "edge"
+                ],
+                "x-kind": "object",
+                "description": "the middle of a straight edge, which faces no way; or the centre of a round one, which faces along its axis out of its body"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "face": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the step that names it"
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1600,
+                            "x-kind": "text",
+                            "description": "the face's role there"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "body": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400,
+                            "x-kind": "text",
+                            "description": "the body, as the reads name it"
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count",
+                            "description": "the face's number on it"
+                          }
+                        },
+                        "required": [
+                          "body",
+                          "index"
+                        ],
+                        "x-kind": "object"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a face, as model.faces names it"
+                  },
+                  "on": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "x-kind": "text",
+                    "description": "the body it is on, as the reads name it (`Cube (Part:2)`); default, of the placed bodies that have it, the first that moves for `from` and the first that stays for `to`"
+                  },
+                  "middle": {
+                    "type": "boolean",
+                    "x-kind": "flag",
+                    "description": "the middle of the face as a point; default false: its whole plane"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "face"
+                ],
+                "x-kind": "object",
+                "description": "a flat face, facing out of its body; with `coaxial` a cylinder's or a cone's, for its axis"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "plane": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by its step id or name"
+                      },
+                      {
+                        "type": "object",
+                        "x-kind": "object",
+                        "description": "{origin, normal} or {origin, x_dir, y_dir}, in the world"
+                      }
+                    ],
+                    "x-kind": "union"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement it is seen in; default its component's first: occurrence ids from the design down"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "plane"
+                ],
+                "x-kind": "object",
+                "description": "a plane, facing along its normal; XY, XZ and YZ are the design's, or with `path` that placement's"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a sketch, its step id or its name"
+                  },
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a point of it"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a circle, an arc or an ellipse of it, for its centre"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement it is seen in; default its component's first: occurrence ids from the design down"
+                  },
+                  "x": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "x"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "y"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real",
+                        "description": "z"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple",
+                    "description": "the frame's x direction in the world, for match_axes"
+                  }
+                },
+                "required": [
+                  "sketch"
+                ],
+                "x-kind": "object",
+                "description": "a place in a sketch, by `point` or by `curve`, facing along the sketch's normal"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "frame": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "origin": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "its origin; default [0, 0, 0]"
+                      },
+                      "z": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "x"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "y"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "z"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple",
+                        "description": "the way it faces"
+                      },
+                      "x": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "x"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "y"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "real",
+                            "description": "z"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple",
+                        "description": "its x direction"
+                      }
+                    },
+                    "required": [
+                      "z"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "x-kind": "array",
+                    "description": "the placement whose own coordinates the numbers are in; default the world's: occurrence ids from the design down"
+                  }
+                },
+                "required": [
+                  "frame"
+                ],
+                "x-kind": "object",
+                "description": "a frame by its numbers"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the side it goes to, in the world, on what stays"
+          },
+          "flip": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: two sides that face a way point the same way instead of meeting; where one faces none, the part turns over. Default false"
+          },
+          "angle": {
+            "type": "number",
+            "x-kind": "angle",
+            "description": "a further turn about the way the target faces, degrees"
+          },
+          "coaxial": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: two round sides share their axis; the part turns the least way and keeps its place along it. Default false"
+          },
+          "axes": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "along x"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "along y"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "along z"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "tuple",
+            "description": "of two bare points: the directions of the world it moves in; default all three"
+          },
+          "match_axes": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a move along the from frame's x"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a move along its y"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a move along its z"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a turn about its x"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a turn about its y"
+              },
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "a turn about its z"
+              }
+            ],
+            "minItems": 6,
+            "maxItems": 6,
+            "items": false,
+            "x-kind": "tuple",
+            "description": "match whole frames, x directions too, by these moves and turns alone: [tx, ty, tz, rx, ry, rz] along and about the from frame's own directions"
+          },
+          "move_grounded": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: move a grounded placement too; default false"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the placements moved, by id"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "x-kind": "array"
+            },
+            "x-kind": "array",
+            "description": "where each stands: occurrence ids from the design down"
+          },
+          "world_transform": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "x-kind": "number"
+            },
+            "minItems": 12,
+            "maxItems": 12,
+            "x-kind": "array",
+            "description": "the motion in the world, a row-major 3×4"
+          },
+          "pending": {
+            "const": false,
+            "x-kind": "literal"
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "x-kind": "array"
+            },
+            "x-kind": "array",
+            "description": "the placements inside a component placed more than once: each moved in every placement of it"
+          }
+        },
+        "required": [
+          "revision",
+          "occurrences",
+          "paths",
+          "world_transform",
+          "pending"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "occurrence.bom_type": {
       "canonicalId": "occurrence.bom_type",
@@ -35210,12 +37263,100 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "a placement inside a subassembly counts so wherever the subassembly is placed",
+        "assembly.bom, component.properties and occurrence.properties read it",
+        "the same type again changes nothing"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the placement, by id or name (`Bracket:2`)"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "the exact placement, which is checked: occurrence ids from the design down"
+          },
+          "bom_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "phantom",
+                  "reference",
+                  "purchased",
+                  "inseparable",
+                  "same_as_component"
+                ],
+                "x-kind": "one-of",
+                "description": "normal, phantom (its contents count in its place), reference (it counts nowhere, its mass neither), purchased, inseparable, or same_as_component"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "null: as its component again"
+          }
+        },
+        "required": [
+          "occurrence",
+          "bom_type"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "occurrence": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the placement's id"
+          },
+          "bom_type": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "its own type, or same_as_component"
+          },
+          "effective": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the type it counts as"
+          }
+        },
+        "required": [
+          "revision",
+          "occurrence",
+          "bom_type",
+          "effective"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "occurrence.copy": {
       "canonicalId": "occurrence.copy",
@@ -35231,7 +37372,8 @@
         "translate [x,y,z] mm",
         "in_place: where the selected placement is in the world, translate in world axes",
         "transform (NuoCAD: the copy's placement in its parent outright)",
-        "grounded"
+        "grounded",
+        "bom_type: how the parts list counts this placement (occurrence.bom_type changes it)"
       ],
       "rejectedModes": [
         "mirror (component.mirror writes it)"
@@ -35425,6 +37567,17 @@
               }
             },
             "description": "what component.mirror records: the placement mirrored, the plane, and the part's own axis it is symmetric across (written by component.mirror, not sent)"
+          },
+          "bom_type": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "phantom",
+              "reference",
+              "purchased",
+              "inseparable"
+            ],
+            "description": "how this placement counts in bills of materials, in place of its component's type (occurrence.bom_type changes it): normal, phantom (its contents count in its place), reference (it counts nowhere, its mass neither), purchased or inseparable"
           }
         },
         "anyOf": [

@@ -5,6 +5,7 @@
 import { documentInspect, documentRevision, documentUnits } from "./document.inspect.js";
 import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
 import { BODY_STEP_COMMANDS } from "./bodySteps.js";
+import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomType } from "./placing.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
@@ -25,7 +26,9 @@ import { fileSaveMesh } from "./file.save_mesh.js";
 import { fileExportStep } from "./file.export_step.js";
 import { fileInsertStep } from "./file.insert_step.js";
 import { fileInsertMesh } from "./file.insert_mesh.js";
+import { fileExportFaceDxf } from "./file.export_face_dxf.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
+import { fileVerifyExport } from "./file.verify_export.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
 import { inspectEdges } from "./inspect.edges.js";
@@ -147,6 +150,12 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectFreeOccurrences,
   inspectSweepClearance,
   ...BODY_STEP_COMMANDS,
+  browserReparent,
+  componentCopyBodies,
+  occurrenceAlign,
+  occurrenceBomType,
+  fileExportFaceDxf,
+  fileVerifyExport,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

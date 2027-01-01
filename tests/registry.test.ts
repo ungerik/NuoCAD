@@ -196,6 +196,8 @@ describe("read(id, params)", () => {
         "inspect.parameter_variants",
         "sketch.sweep",
         "file.stl_to_step",
+        "file.export_face_dxf",
+        "file.verify_export",
         "component.metadata",
         "occurrence.properties",
         "parameters.users",

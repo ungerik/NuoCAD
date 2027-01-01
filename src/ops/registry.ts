@@ -22,7 +22,7 @@ import type { StepText } from "./step.js";
 import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
 import type { MeshKind } from "../mesh/trimesh.js";
 import type { AssetStore } from "./assets.js";
-import type { DesignStates } from "./designState.js";
+import type { DesignLog, DesignSource, DesignStates } from "./designState.js";
 import type { SolverCrash } from "../sketch/solver.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
@@ -60,6 +60,10 @@ export interface ReadContext {
   /** Another state of the design, or a design file's, built beside this one (inspect.compare_designs): `pointer` is the
    *  param that names it, `label` what refusals call it. */
   readonly designAt: ReturnType<DesignStates["reader"]>;
+  /** That state's history alone, nothing built (file.verify_export). */
+  readonly logAt: (source: DesignSource, pointer: string, label: string) => Result<DesignLog>;
+  /** A STEP asset's bytes, by asset name: what a read of a STEP file looks into. */
+  readonly stepBytes: (name: string) => Uint8Array | undefined;
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<
@@ -142,9 +146,10 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
   /** NuoCAD's own mutating commands without a `build`, which cadops.ts runs (runs.ts): `step` lands a step of this
    *  command, which the replay builds and an amend changes, its values checked by `params` and `check` and free to hold
-   *  expressions; `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `session`
-   *  changes what the session remembers and lands nothing. */
-  readonly runs?: "step" | "entry" | "session";
+   *  expressions; `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `others`
+   *  lands steps of other commands, or amends them, so a log never names it; `session` changes what the session remembers
+   *  and lands nothing. */
+  readonly runs?: "step" | "entry" | "others" | "session";
   /** The values an `entry` command's op holds in the log, where they are not the call's. */
   readonly logged?: ObjectSchema<unknown>;
   /** Whether an extension step (mutating) builds in a component of its own (`"own"`) or in the active component

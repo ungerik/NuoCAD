@@ -67,14 +67,13 @@ export const assemblyBom = defineCommand({
     "group_by part_number|definition",
     "group_children",
     "show_purchased_contents",
-    "bom types normal, phantom, reference, purchased, inseparable (component.metadata.set)",
+    "bom types normal, phantom, reference, purchased, inseparable, of a component (component.metadata.set) or of one placement (occurrence.bom_type)",
     "bom_quantity as pieces or a length",
     "mass (what each part and the assembly weigh, in grams)",
     "format csv|json, the file's text answered as `text`",
   ],
   rejected: [
     "path (NuoCAD's core writes no files: the text comes back as `text`)",
-    "occurrence bom types (occurrence.bom_type is not ported with A1)",
   ],
   read: (p, doc) => {
     let source: string = ROOT_COMPONENT;

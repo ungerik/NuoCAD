@@ -445,6 +445,12 @@ describe("execute as the generic entry", () => {
       "solid.bounding_solid",
       "solid.boundary_fill",
       "solid.solid_sweep",
+      "browser.reparent",
+      "component.copy_bodies",
+      "occurrence.align",
+      "occurrence.bom_type",
+      "file.export_face_dxf",
+      "file.verify_export",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

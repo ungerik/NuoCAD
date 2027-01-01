@@ -38,7 +38,17 @@ every command with what differs from solidcraft.
   what a cup holds.
 - **Agents can repeat bodies and features along a path** (`solid.pattern.path`): a sketch's curves, a 3D route or a body's edges, by a
   spacing or spread evenly, turning with the path or not.
-- **Two demos:** Changing a finished part, and Grooves and rows along a path.
+- **Agents can fit parts together without working out distances.** `occurrence.align` sets a bolt's head on the rim of its hole, or any
+  face, edge, corner or plane of a placed part onto one of another. `occurrence.bom_type` says how one placement counts in the parts
+  list, and `assembly.bom` follows it.
+- **Agents can rearrange an assembly in one change.** `browser.reparent` moves placed parts, features and bodies into a component, and
+  `component.copy_bodies` copies bodies into one, each where it stands. `component.move_bodies` now also works between components that
+  stand in different places.
+- **A flat face as a DXF drawing** for a laser, water jet or router, without drawing a sketch first (`file.export_face_dxf`).
+- **A STEP file can say which design it came from.** With `stamp: true`, `file.export_step` writes a fingerprint of the design into the
+  file, and `file.verify_export` tells later whether the design changed since. It checks where the file came from, not its shapes.
+- **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
+- **Three demos:** Changing a finished part, Grooves and rows along a path, and Fitting parts together.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

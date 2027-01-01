@@ -870,9 +870,11 @@ Built 2026-12-20 at upstream `b01cd9515700` (`src/ops/occurrences.ts`, `src/geom
   `component.mirror.body` step per body (`{source, axis, name}`), which reflects the body in its
   component's origin plane and waits for every step of the source's component. Every mirror
   follows its source: `follow: false` is refused.
-- **Moving geometry between components** (`component.move_bodies`, `.move_features`) is refused
-  when the two stand in different places or one is placed more than once: geometry is built in its
-  component's frame, and moving it with its placement is not ported.
+- **Moving geometry between components:** features (`component.move_features`) are refused when the
+  two components stand in different places or one is placed more than once: geometry is built in its
+  component's frame, and moving it with its placement is not ported. Bodies (`component.move_bodies`)
+  move there since 2027-01-01, in two steps of one change: a move in the component they leave, which
+  puts them where they have to be in the other's frame, and the transfer.
 - **The active placement** (`component.activate` with `occurrence` or `path`) is session state,
   like the active component: the placement a sketch is drawn at and `in_place` works against.
   `component.list` gives it as `active_path`.
@@ -887,8 +889,9 @@ Built 2026-12-20 at upstream `b01cd9515700` (`src/ops/occurrences.ts`, `src/geom
   outside it stays, with what it holds, and moves up to where the deleted one sat; only its placements inside go
   (upstream `component_removal.rs` `components_kept_by_outside_placements`).
 - **Not in A1:** 3D points picked on a placement away from the design's origin reach commands in
-  world coordinates (`TODOS.md`); joints, `occurrence.align`, `.drag`, `.enable`, `.bom_type` and
-  `component.copy_bodies` stay `not_started`.
+  world coordinates (`TODOS.md`); joints, `occurrence.drag` and `.enable` stay
+  `not_started`. `occurrence.align`, `.bom_type` and `component.copy_bodies` came 2027-01-01
+  (`docs/plans/2027-01-01-agent-cad-commands.md`).
 
 ### STEP assemblies (after A1)
 

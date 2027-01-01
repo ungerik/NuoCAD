@@ -9,8 +9,8 @@
 //
 // Where NuoCAD differs from upstream (each also in the CHANGELOG and the port ledger's notes):
 // - A placement is an occurrence (step A1): a part placed four times counts four, as upstream's. A design given without
-//   its occurrences (a unit test's) has each component once in its parent. Occurrence bom types (occurrence.bom_type,
-//   not ported with A1), patterns copying a part's bodies (`copied_parts`) and linked designs (A3) wait.
+//   its occurrences (a unit test's) has each component once in its parent. Patterns copying a part's bodies
+//   (`copied_parts`) and linked designs (A3) wait.
 // - A row's mass is null for whatever reason it isn't known (some body encloses no volume, there is nothing to weigh, or
 //   the row's definitions differ), as upstream's reply gives it; the reason is not kept.
 // - No configurations switch a part off, so `show_suppressed_parts` changes nothing; item numbers are positional (the
@@ -103,7 +103,7 @@ export interface BomDesign {
   readonly rootName: string;
   /** Each placement (step A1): the component placed and the component it is placed in. Without it, each component sits
    *  once in its parent. */
-  readonly occurrences?: ReadonlyMap<string, { readonly component: string; readonly parent: string }>;
+  readonly occurrences?: ReadonlyMap<string, { readonly component: string; readonly parent: string; readonly bomType?: BomType }>;
 }
 
 /** A component's bill of materials type: normal when missing or a word this build doesn't know (upstream bom_type). */
@@ -125,12 +125,12 @@ class Tree {
   private readonly weighed = new Map<string, Weighed>();
   readonly amounts = new Map<string, Amount | null>();
   constructor(readonly design: BomDesign) {
-    const placements = design.occurrences ? [...design.occurrences.values()] : [...design.components.values()].map((c) => ({ component: c.id, parent: c.parent }));
+    const placements: readonly { readonly component: string; readonly parent: string; readonly bomType?: BomType }[] = design.occurrences ? [...design.occurrences.values()] : [...design.components.values()].map((c) => ({ component: c.id, parent: c.parent }));
     for (const o of placements) {
       const c = design.components.get(o.component);
       if (!c) continue;
       const list = this.children.get(o.parent) ?? [];
-      list.push({ component: c.id, bomType: bomTypeOf(c.metadata) });
+      list.push({ component: c.id, bomType: o.bomType ?? bomTypeOf(c.metadata) });
       this.children.set(o.parent, list);
     }
     for (const c of design.components.values()) {

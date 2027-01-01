@@ -70,13 +70,13 @@ import { keptPieces, recordedPieces, SPLIT_BODY_KEYS, SPLIT_PIECE_KEYS, SPLIT_RE
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
-import { DesignStates } from "./designState.js";
+import { DesignStates, logAt, type DesignStateContext } from "./designState.js";
 import { badParams, clip, conflict, designNotBuilt, disabled, evaluationFailed, fail, faultBehind, internal, kernelCrashed, kernelFailed, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./projectedGeometry.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { BODY_STEPS, bodyStepBodies, bodyStepCount, givenBodyNames, bodyStepMakers, bodyStepMakes, bodyStepRefs, bodyStepSketches, PLANE_WORDS, withBodyStepRef, withValueAt } from "./bodySteps.js";
-import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum } from "./bodyMotion.js";
+import { bodyDatum, changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, suffixedName, uniqueBodyName, withBodyDatum, copyName } from "./bodyMotion.js";
 import { featureRefusal, isSolidPattern, namesByPlace, patternFaces, patternFeatures, patternGrid, renamesCopies, PATTERN_LEFT_OUT, patternNamesError, patternSketch, patternSketchId, skipAsPlaces, solidPatternError, SOLID_PATTERN_KEYS, SOLID_PATTERNS, sourceNumbers, type PatternCircularParams, type PatternPathParams, type PatternRectangularParams, type SolidPatternCommand, withNamedAxis } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, POSITIONAL_ROLE, roleParts } from "./roles.js";
 import { extentOf, isPlaneCommand, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefOf, sketchAxis, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
@@ -101,6 +101,12 @@ import { noticesOf, type Notice } from "./notices.js";
 import { copiedFeatureFailed, copyRefusal } from "./copycheck.js";
 import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSketchKey, rebasedProfileFrame, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, withRebinds, type BodyChange, type Brought, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
+import { alignMotion, type AlignHow } from "./align.js";
+import { bomTypeOf } from "./bom.js";
+import { measured } from "./entities.js";
+import { worldBodies } from "./worldBodies.js";
+import { chosenPlacements, worldSide } from "./occurrenceAlign.js";
+import { SAME_AS_COMPONENT } from "./commands/placing.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import type { DistanceToBodyParams, DistanceToBodyResult } from "./commands/inspect.distance_to_body.js";
 import type { EdgesParams, EdgesResult } from "./commands/inspect.edges.js";
@@ -121,7 +127,7 @@ import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
-import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
+import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand, BOM_TYPES } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, takesTexts, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
@@ -324,6 +330,15 @@ export interface OpResult extends ParameterReply {
   readonly occurrence_name?: string;
   readonly transform?: readonly number[];
   readonly grounded?: boolean;
+  /** occurrence.align and browser.reparent: the placements moved. occurrence.align also: where each stands, the motion in
+   *  the world (row-major 3×4), and those that moved in every placement of the component they are in. */
+  readonly occurrences?: readonly string[];
+  readonly paths?: readonly (readonly string[])[];
+  readonly world_transform?: readonly number[];
+  readonly shared?: readonly (readonly string[])[];
+  /** occurrence.bom_type: the placement's own type, or `same_as_component`, and the type it counts as. */
+  readonly bom_type?: string;
+  readonly effective?: string;
   readonly pending?: boolean;
   readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
   /** component.apply_link_update (step A3a): per import, what the matching kept, added and lost (decision 56), and the
@@ -3472,6 +3487,12 @@ export class DesignOps implements CadOps {
     return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId });
   }
 
+  /** `said` of the reply a change that changes nothing gives: no entry, no undo. */
+  private nothingChanged(meta: Meta, said: (r: OpResult) => OpResult): Result<OpResult> {
+    const r = this.sectionResult(meta);
+    return r.ok ? ok(said(r.value)) : r;
+  }
+
   /** The construction planes a section can cut on (sectionCalls.ts planeNamed), where the view draws them. */
   private sectionPlanes(): SectionPlanes {
     return {
@@ -4251,6 +4272,84 @@ export class DesignOps implements CadOps {
     const { occ } = picked.value;
     const grounded = typeof params["grounded"] === "boolean" ? params["grounded"] : !occ.grounded;
     return this.amendPlacement(id, occ.id, { grounded }, meta);
+  }
+
+  /** occurrence.bom_type (upstream bom.rs occurrence_type): kept on the entry that made the placement. */
+  private typeOccurrence(params: { occurrence: string; path?: string[]; bom_type: string | null }, meta: Meta): Result<OpResult> {
+    const id = "occurrence.bom_type";
+    const picked = this.pickPlacement(id, params, false);
+    if (!picked.ok) return picked;
+    const { occ } = picked.value, own = BOM_TYPES.find((t) => t === params.bom_type);
+    const said = (r: Result<OpResult>, changed: boolean): Result<OpResult> =>
+      r.ok ? ok({ ...this.placementReply(r.value, occ.id), ...(changed ? {} : { feature: occ.id }), bom_type: own ?? SAME_AS_COMPONENT, effective: own ?? bomTypeOf(this.state.components.get(occ.component)?.metadata) }) : r;
+    if (own === occ.bomType) return said(this.sectionResult(meta), false);
+    return said(this.amendPlacement(id, occ.id, { bom_type: own ?? null }, meta), true);
+  }
+
+  /** occurrence.align (upstream component_align.rs): one rigid move in the world for every placement chosen, each kept as
+   *  its new place in its parent. */
+  private alignOccurrences(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "occurrence.align";
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const given: { occ: Readonly<OccurrenceState>; instance: Instance }[] = [];
+    const paths = (params["paths"] ?? (params["path"] !== undefined && params["occurrence"] === undefined ? [params["path"]] : undefined)) as string[][] | undefined;
+    const picks = paths ? paths.map((path) => ({ occurrence: path.at(-1), path })) : params["occurrences"] !== undefined ? (params["occurrences"] as string[]).map((occurrence) => ({ occurrence })) : [{ occurrence: params["occurrence"], ...(params["path"] !== undefined ? { path: params["path"] } : {}) }];
+    const list = params["paths"] !== undefined ? "paths" : params["occurrences"] !== undefined ? "occurrences" : null;
+    for (const [i, pick] of picks.entries()) {
+      const r = this.pickPlacement(id, pick, false, true);
+      if (!r.ok) return list ? fail({ ...r.error, context: { ...r.error.context, pointer: `/${list}/${i}` } }) : r;
+      given.push(r.value);
+    }
+    const chosen = chosenPlacements(given.map((g) => g.instance.path));
+    if (!chosen) return fail(occurrenceRefused(id, `/${list ?? "occurrence"}`, "two placements of one shared child can't be aligned at once: align the components they are in"));
+    const moving = chosen.map((path) => given.find((g) => g.instance.path === path)!);
+    for (const { occ } of moving) {
+      const name = occurrenceName(this.componentNameOf(occ.component), occ.number);
+      if (mirrorSpecOf(this.folded.steps.find((s) => s.stepId === occ.id)!.params)) return fail(disabled(id, `${name} is a mirror and follows its source`, "a move of the occurrence it mirrors"));
+      if (occ.grounded && params["move_grounded"] !== true) return fail(disabled(id, `${name} is grounded`, "move_grounded: true, or occurrence.ground with grounded: false first"));
+    }
+    const places = this.instancesOf(this.state);
+    const shared = moving.filter(({ occ }) => (places.get(occ.component) ?? []).filter((i) => i.path.at(-1) === occ.id).length > 1).map((m) => m.instance.path);
+    if (params["match_axes"] !== undefined && shared.length) return fail(occurrenceRefused(id, "/match_axes", "matching frames would also move another copy of this shared child: align the component it is in instead"));
+    const doc = { state: this.state, folded: this.folded, replayer: this.replayer, activeComponent: this._activeComponent };
+    const side = (key: "from" | "to") => measured(id, () => {
+      const s = worldSide(doc, id, key, params[key], chosen, params["coaxial"] === true);
+      return "error" in s ? fail(s.error) : ok(s);
+    });
+    const from = side("from");
+    if (!from.ok) return from;
+    const to = side("to");
+    if (!to.ok) return to;
+    const motion = alignMotion(from.value, to.value, params as AlignHow);
+    if (typeof motion === "string") return fail(badParams(id, "/", motion, { from: params["from"], to: params["to"] }));
+    const reply = (r: OpResult): OpResult => {
+      const { occurrence: _o, occurrence_name: _n, component: _c, parent: _p, transform: _t, grounded: _g, ...rest } = r;
+      void _o, void _n, void _c, void _p, void _t, void _g;
+      return { ...rest, occurrences: moving.map((m) => m.occ.id), paths: chosen, world_transform: [...motion], pending: false, ...(shared.length ? { shared } : {}) };
+    };
+    if (isIdentityMat(motion, 1e-9)) return this.nothingChanged(meta, reply);
+    const next = moving.map(({ occ, instance }) => {
+      const parent = mulMat(instance.world, invertRigid(occ.transform));
+      return tidyMat(orthonormalised(mulMat(invertRigid(parent), mulMat(motion, instance.world))));
+    });
+    if (next.some((m) => !isPlacement(m))) return fail(occurrenceRefused(id, "/to", "it would be placed out of range (within 1e9 mm)", params["to"]));
+    const land = (k: number, m: Meta) => this.amendPlacement(id, moving[k]!.occ.id, { transform: isIdentityMat(next[k]!) ? null : next[k] }, m);
+    if (moving.length === 1) {
+      const r = land(0, meta);
+      return r.ok ? ok(reply(r.value)) : r;
+    }
+    return this.unitOrPreview(meta, (m) => {
+      const before = this.state;
+      let last: Result<OpResult> = fail(internal("nothing moved"));
+      for (const k of moving.keys()) {
+        last = land(k, m());
+        if (!last.ok) return last;
+      }
+      if (!last.ok) return last;
+      const { changed: _changed, notices: _notices, ...rest } = last.value;
+      void _changed, void _notices;
+      return ok(reply({ ...rest, ...this.changeReport(before, this.state, this.log.all().at(-1)!.entry), operationId: meta.operationId }));
+    });
   }
 
   private reparentOccurrence(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -5169,16 +5268,185 @@ export class DesignOps implements CadOps {
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
     const filled = this.virtualRefusal(id, resolved.id, "/component", params["component"]);
     if (filled) return fail(filled);
-    const names = params["bodies"] as string[];
-    const makers: string[] = [];
-    for (const [i, name] of names.entries()) {
-      const b = this.state.bodies.get(name);
-      if (!b) return fail(componentRefused(id, `/bodies/${i}`, `no body \`${clip(name)}\``, name));
-      const placed = this.placementsDiffer(b.component, resolved.id);
-      if (placed) return fail(componentRefused(id, `/bodies/${i}`, placed, name));
-      makers.push(b.maker);
+    const picks = this.placedBodiesNamed(id, params["bodies"] as string[]);
+    if (!picks.ok) return picks;
+    const twice = picks.value.findIndex((b, i) => picks.value.findIndex((x) => x.name === b.name) < i);
+    if (twice >= 0) return fail(componentRefused(id, `/bodies/${twice}`, `\`${clip(picks.value[twice]!.name)}\` is listed twice, in two placements of its component: list it once`, (params["bodies"] as string[])[twice]));
+    const into = this.standsIn(id, resolved.id, params["component_path"], "/component_path");
+    if (!into.ok) return into;
+    let from: { component: string; world: Mat34 } | null = null;
+    if (params["from_path"] !== undefined) {
+      const path = params["from_path"] as string[], component = path.length ? this.state.occurrences.get(path.at(-1)!)?.component : ROOT_COMPONENT;
+      const at = component === undefined ? null : path.length ? pathWorld(this.state.occurrences, component, path) : { world: IDENTITY_MAT };
+      if (!at || "error" in at) return fail(componentRefused(id, "/from_path", at ? at.error : "`from_path` is no placement", path));
+      from = { component: component!, world: at.world };
     }
-    return this.appendOp(id, { bodies: [...names], component: resolved.id }, meta, this.mintStep(), { bodies: makers }, resolved.id);
+    // How each body's coordinates change so that it stays where it is: none where both components stand alike.
+    const moves = new Map<string, { component: string; matrix: Mat34; bodies: string[] }>(), warnings: string[] = [];
+    for (const b of picks.value) {
+      if (b.component === resolved.id) continue;
+      const first = worldOf(this.state.occurrences, b.component);
+      const at = from?.component === b.component ? from.world : (b.world ?? first);
+      const places = b.component === ROOT_COMPONENT ? 1 : (this.instancesOf(this.state).get(b.component) ?? []).length;
+      if (places > 1) warnings.push(`${b.name} leaves all ${places} placements of ${this.componentNameOf(b.component)}: it goes on from ${at === first ? "the first" : "the one named"}`);
+      const change = tidyMat(orthonormalised(mulMat(invertRigid(into.value), at)));
+      if (isIdentityMat(change, 1e-9)) continue;
+      // The same in the world's coordinates, as a move takes it, where the body's component stands first.
+      const matrix = mulMat(first, mulMat(change, invertRigid(first)));
+      if (!isPlacement(change) || !isPlacement(matrix)) return fail(componentRefused(id, "/bodies", "the move would place it out of range (within 1e9 mm)", b.name));
+      const key = canonical([b.component, matrix]);
+      moves.set(key, { component: b.component, matrix, bodies: [...(moves.get(key)?.bodies ?? []), b.name] });
+    }
+    const names = picks.value.map((b) => b.name);
+    const transfer = (m: Meta) => this.appendOp(id, { bodies: names, component: resolved.id }, m, this.mintStep(), { bodies: picks.value.map((b) => b.maker) }, resolved.id);
+    const said = (r: Result<OpResult>): Result<OpResult> => (r.ok && warnings.length ? ok({ ...r.value, warnings: [...warnings, ...r.value.warnings] }) : r);
+    if (!moves.size) return said(transfer(meta));
+    return said(this.unitOrPreview(meta, (next) => {
+      const before = this.state;
+      for (const m of moves.values()) {
+        const p = { bodies: m.bodies, matrix: m.matrix };
+        const r = this.appendOp("solid.move", p, next(`${id}: ${m.bodies.map((b) => clip(b, 40)).join(", ")} keeps its place`), this.mintStep(), this.motionDecision("solid.move", p, m.component), m.component);
+        if (!r.ok) return r;
+        if (r.value.evaluation.status !== "ok") return fail(componentRefused(id, "/bodies", `it can't be moved there: ${r.value.evaluation.error?.what ?? r.value.evaluation.reason ?? "the move does not build"}`, m.bodies));
+      }
+      const r = transfer(next());
+      if (!r.ok) return r;
+      const { changed: _changed, notices: _notices, ...rest } = r.value;
+      void _changed, void _notices;
+      return ok({ ...rest, ...this.changeReport(before, this.state, this.log.all().at(-1)!.entry), operationId: meta.operationId });
+    }));
+  }
+
+  /** Bodies named as the reads show them: by their own names, or as a further placement of their component shows them
+   *  (`Cube (Part:2)`), with where that placement puts them (`world`; null for a body by its own name). */
+  private placedBodiesNamed(id: string, names: readonly string[]): Result<{ name: string; maker: string; component: string; world: Mat34 | null; path: readonly string[] | null }[]> {
+    let placed: ReturnType<typeof worldBodies> | undefined;
+    const out = [];
+    for (const [i, name] of names.entries()) {
+      const own = this.state.bodies.get(name);
+      const shown = own ? undefined : (placed ??= worldBodies(this.state, this.replayer)).get(name);
+      if (!own && !shown) return fail(componentRefused(id, `/bodies/${i}`, `no body \`${clip(name)}\``, name));
+      out.push(own ? { name, maker: own.maker, component: own.component, world: null, path: null } : { name: shown!.source, maker: shown!.maker, component: shown!.component, world: shown!.world, path: shown!.path });
+    }
+    return ok(out);
+  }
+
+  /** Where a component that gets bodies stands: at the placement `path` names, else its only one, else the active one. */
+  private standsIn(id: string, component: string, path: unknown, pointer: string): Result<Mat34> {
+    if (component === ROOT_COMPONENT) return path === undefined || (Array.isArray(path) && !path.length) ? ok(IDENTITY_MAT) : fail(componentRefused(id, pointer, "the design is placed nowhere: a path belongs to another component", path));
+    if (path !== undefined) {
+      const at = instanceAt(this.instancesOf(this.state), component, path);
+      return "error" in at ? fail(componentRefused(id, pointer, at.error, path)) : ok(at.instance.world);
+    }
+    const places = this.instancesOf(this.state).get(component) ?? [];
+    const hit = places.length > 1 ? places.find((i) => component === this._activeComponent && samePath(i.path, this.activePath)) : places[0];
+    if (hit) return ok(hit.world);
+    // A component placed nowhere stands where it was built.
+    return places.length ? fail(componentRefused(id, pointer, `${this.componentNameOf(component)} is placed ${places.length} times: give the placement the bodies are placed by (${places.slice(0, 5).map((i) => JSON.stringify(i.path)).join(", ")})`, path)) : ok(IDENTITY_MAT);
+  }
+
+  /** component.copy_bodies (upstream component.rs copy_bodies): each body copied by a step of its own in the component they
+   *  go to, where its placement shows it. */
+  private copyBodiesInto(params: { bodies: string[]; component?: string; component_path?: string[] }, meta: Meta): Result<OpResult> {
+    const id = "component.copy_bodies";
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const resolved = params.component === undefined ? { id: this._activeComponent } : resolveComponent(this.state, params.component, "component");
+    if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params.component));
+    const dest = resolved.id, filled = this.virtualRefusal(id, dest, "/component", params.component ?? dest);
+    if (filled) return fail(filled);
+    const picks = this.placedBodiesNamed(id, params.bodies);
+    if (!picks.ok) return picks;
+    const key = (b: (typeof picks.value)[number]) => canonical([b.name, b.path]);
+    const twice = picks.value.findIndex((b, i) => picks.value.findIndex((x) => key(x) === key(b)) < i);
+    if (twice >= 0) return fail(componentRefused(id, `/bodies/${twice}`, `body \`${clip(params.bodies[twice]!)}\` was listed more than once`, params.bodies[twice]));
+    const into = this.standsIn(id, dest, params.component_path, "/component_path");
+    if (!into.ok) return into;
+    const taken = this.namesHeld(), home = worldOf(this.state.occurrences, dest);
+    const copies = picks.value.map((b) => {
+      const first = worldOf(this.state.occurrences, b.component);
+      // A copy of a step in `dest` lands where the first placements of both components put it: what is left to where the
+      // placements named put it is the move, in the world's coordinates where the body's component stands first.
+      const seen = b.component === dest ? IDENTITY_MAT : mulMat(invertRigid(home), first), want = mulMat(invertRigid(into.value), b.world ?? first);
+      const rest = tidyMat(orthonormalised(mulMat(first, mulMat(mulMat(invertRigid(seen), want), invertRigid(first)))));
+      const name = copyName(b.name, (n) => taken.has(n));
+      taken.add(name);
+      const p = { bodies: [b.name], ...(isIdentityMat(rest, 1e-9) ? { translate: [0, 0, 0] } : { matrix: rest }), copy: true, name };
+      return { p, name, decided: this.motionDecision("solid.move", p, dest) };
+    });
+    return this.unitOrPreview(meta, (next) => {
+      const before = this.state, steps: string[] = [], warnings: string[] = [];
+      let last: OpResult | undefined;
+      for (const c of copies) {
+        const stepId = this.mintStep();
+        const r = this.appendOp("solid.move", c.p, next(`${meta.intent} (${c.name})`), stepId, c.decided, dest);
+        if (!r.ok) return r;
+        if (r.value.evaluation.status !== "ok") return fail(componentRefused(id, `/bodies/${steps.length}`, `it can't be copied: ${r.value.evaluation.error?.what ?? r.value.evaluation.reason ?? "the copy does not build"}`, c.p.bodies[0]));
+        steps.push(stepId), warnings.push(...r.value.warnings);
+        last = r.value;
+      }
+      const { changed: _changed, notices: _notices, ...rest } = last!;
+      void _changed, void _notices;
+      const names = copies.map((c) => c.name);
+      return ok({ ...rest, ...this.changeReport(before, this.state, this.log.all().at(-1)!.entry), operationId: meta.operationId, component: dest, bodies: names, created_bodies: names, features: steps, warnings: [...new Set(warnings)] });
+    });
+  }
+
+  /** browser.reparent (upstream component_reparent_items.rs): placements, then features, then bodies moved into one
+   *  component by their own commands, what an earlier one took along left out of the later; all or nothing. */
+  private reparentItems(params: { occurrences?: (string | string[])[]; features?: string[]; bodies?: string[]; component?: string; component_path?: string[] }, meta: Meta): Result<OpResult> {
+    const id = "browser.reparent";
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const resolved = params.component === undefined ? { id: this._activeComponent } : resolveComponent(this.state, params.component, "component");
+    if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params.component));
+    const dest = resolved.id, path = params.component_path;
+    const placements = new Map<string, string[] | undefined>();
+    for (const [i, entry] of (params.occurrences ?? []).entries()) {
+      const r = resolveOccurrence(this.state.occurrences, (c) => this.componentNameOf(c), Array.isArray(entry) ? entry.at(-1) : entry);
+      if ("error" in r) return fail(occurrenceRefused(id, `/occurrences/${i}`, r.error, entry));
+      if (!placements.has(r.id)) placements.set(r.id, Array.isArray(entry) ? entry : undefined);
+    }
+    const off = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const live = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !off.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+    const find = this.featureFinder(live, featureNamesOf(this.folded, this.state.deletedSteps, off));
+    const features: string[] = [];
+    for (const [i, raw] of (params.features ?? []).entries()) {
+      const matches = find(raw);
+      if (matches.length !== 1) return fail(componentRefused(id, `/features/${i}`, matches.length ? `ambiguous feature \`${clip(raw)}\`; use its step id` : `no feature \`${clip(raw)}\``, raw));
+      if (!features.includes(matches[0]!.stepId)) features.push(matches[0]!.stepId);
+    }
+    const bodies = [...new Set(params.bodies ?? [])], unknown = bodies.findIndex((b) => !this.state.bodies.has(b));
+    if (unknown >= 0) return fail(componentRefused(id, `/bodies/${unknown}`, `no body \`${clip(bodies[unknown]!)}\``, bodies[unknown]));
+    const at = <T extends OpResult>(r: Result<T>, key: string): Result<T> => (r.ok ? r : fail({ ...r.error, context: { ...r.error.context, pointer: `/${key}` } }));
+    return this.unitOrPreview(meta, (next) => {
+      const before = this.state, moved = { occurrences: [] as string[], features: [] as string[], bodies: [] as string[] }, holders: string[] = [], warnings: string[] = [];
+      let last: OpResult | undefined;
+      const done = (r: OpResult) => void ((last = r), warnings.push(...r.warnings));
+      for (const [occ, from] of placements) {
+        const o = this.state.occurrences.get(occ);
+        if (!o || o.parent === dest) continue;
+        const r = at(this.reparentOccurrence({ occurrence: occ, parent: dest, ...(from ? { path: from } : {}), ...(path ? { parent_path: path } : {}) }, next()), "occurrences");
+        if (!r.ok) return r;
+        done(r.value), moved.occurrences.push(occ), holders.push(o.component);
+      }
+      // What a moved component holds travels with it.
+      const stays = (c: string) => c !== dest && !holders.some((h) => wouldContainItself(this.state.occurrences, h, c));
+      const own = features.filter((f) => stays(this.stepComponentOf(f)));
+      if (own.length) {
+        const r = at(this.moveFeaturesComponent({ features: own, component: dest }, next()), "features");
+        if (!r.ok) return r;
+        done(r.value), moved.features.push(...own);
+      }
+      const left = bodies.filter((b) => stays(this.state.bodies.get(b)?.component ?? dest));
+      if (left.length) {
+        const r = at(this.moveBodiesComponent({ bodies: left, component: dest, ...(path ? { component_path: path } : {}) }, next()), "bodies");
+        if (!r.ok) return r;
+        done(r.value), moved.bodies.push(...left);
+      }
+      if (!last) return fail(componentRefused(id, "/", "already in that component"));
+      const { changed: _changed, notices: _notices, occurrence: _o, occurrence_name: _n, transform: _t, grounded: _g, parent: _p, ...rest } = last;
+      void _changed, void _notices, void _o, void _n, void _t, void _g, void _p;
+      return ok({ ...rest, ...this.changeReport(before, this.state, this.log.all().at(-1)!.entry), operationId: meta.operationId, component: dest, ...moved, warnings: [...new Set(warnings)] });
+    });
   }
 
   private fromBodiesComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -5932,7 +6200,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), documentId: this.documentId, undoable: () => this.undoable(), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), documentId: this.documentId, undoable: () => this.undoable(), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6005,8 +6273,11 @@ export class DesignOps implements CadOps {
 
   /** ReadContext.designAt for one read by the command `id`. */
   private designReader(id: string): ReadContext["designAt"] {
+    return this.designs.reader(this.designContext(id));
+  }
+  private designContext(id: string): DesignStateContext {
     const now = { state: this.state, folded: this.folded, entries: this.log.all(), revision: this.log.revision, warnings: [] };
-    return this.designs.reader({ id, now, replayer: this.replayer, asset: (name) => this.assets.designBytes(name) ?? this.assets.stepBytes(name) ?? this.assets.meshBytes(name), commands: loadableCommands(), paramsError: loadedParamsError });
+    return { id, now, replayer: this.replayer, asset: (name) => this.assets.designBytes(name) ?? this.assets.stepBytes(name) ?? this.assets.meshBytes(name), commands: loadableCommands(), paramsError: loadedParamsError };
   }
 
   /** When the design was made and last changed (metadata.ts LogDates): the `at` of the log's first entry and of the
@@ -6214,6 +6485,10 @@ export class DesignOps implements CadOps {
         case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
         case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
         case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
+        case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
+        case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
+        case "occurrence.align": return this.alignOccurrences(params, meta);
+        case "occurrence.bom_type": return this.typeOccurrence(params as Parameters<DesignOps["typeOccurrence"]>[0], meta);
         default: return BODY_STEPS.has(def.id) ? this.bodyStep(def.id, params, meta) : fail(unknownCommand(def.id, null));
       }
     }));

@@ -3,6 +3,7 @@
 // yet is left out and reported, and so is whatever comes out different.
 
 import { framePoint } from "../geom/frame.js";
+import { IDENTITY_MAT, invertRigid, mulMat } from "../geom/placement.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
 import { crashOf, restartsOf } from "../kernel/restarts.js";
@@ -265,10 +266,21 @@ function addComponents(c: Context, part: Part): void {
   }
 }
 
-/** Puts the bodies in other components than their feature's, as the file has them. */
+/** Puts the bodies in other components than their feature's, as the file has them. component.move_bodies keeps a body
+ *  where it stands in the design: one the file has elsewhere then is left out. */
 function moveBodies(c: Context, part: Part): void {
   const groups = new Map<string, string[]>();
-  for (const [body, to] of c.movedBodies()) if (builtDesign(c.ops).bodies.get(body)!.component !== to) groups.set(to, [...(groups.get(to) ?? []), body]);
+  const { first } = c.ops.displayPlacements(), at = (id: string) => first.get(id) ?? IDENTITY_MAT;
+  for (const [body, to] of c.movedBodies()) {
+    const from = builtDesign(c.ops).bodies.get(body)!.component;
+    if (from === to) continue;
+    const offset = c.offsetOf(body), kept = mulMat(invertRigid(at(to)), at(from));
+    if (offset === null || (offset !== "no placement" && offset.every((v, k) => Math.abs(v - kept[k]!) <= 1e-6))) groups.set(to, [...(groups.get(to) ?? []), body]);
+    else
+      part(body, "component", () => {
+        throw new LeftOut("its component is placed differently from the one it was made in, and the file has it stand elsewhere than it would here");
+      });
+  }
   for (const [component, bodies] of groups) part(bodies.join(", "), "component", () => void c.run("component.move_bodies", { bodies, component }));
 }
 

@@ -115,6 +115,16 @@ export function uniqueBodyName(base: string, taken: (name: string) => boolean): 
   }
 }
 
+/** The name of a pasted copy of body `name` (upstream copy_name, crates/doc/src/names.rs): the name and the next free
+ *  number, `Cube (2)`, `Cube (3)`; after a name that ends in brackets without a space, `Cube (2)(2)`. */
+export function copyName(name: string, taken: (name: string) => boolean): string {
+  const base = name.trim(), gap = base.endsWith(")") ? "" : " ";
+  for (let k = 2; ; k++) {
+    const next = suffixedName(base, `${gap}(${k})`);
+    if (!taken(next)) return next;
+  }
+}
+
 /** `base` with `suffix` after it, `base` cut short where the two are longer than MAX_ID_CHARS. */
 export function suffixedName(base: string, suffix: string): string {
   let kept = base.slice(0, MAX_ID_CHARS - suffix.length);

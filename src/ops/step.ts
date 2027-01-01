@@ -69,6 +69,8 @@ export interface StepHeaderFields {
   readonly author?: string | undefined;
   readonly organization?: string | undefined;
   readonly description?: string | undefined;
+  /** More strings of FILE_DESCRIPTION's list, after the description: an export's stamp (exportStamp.ts). */
+  readonly stamp?: readonly string[] | undefined;
 }
 
 /** OCCT's STEP text with NuoCAD's header in place of OCCT's FILE_DESCRIPTION and FILE_NAME, and every character past ASCII
@@ -79,7 +81,7 @@ export function withStepHeader(text: string, h: StepHeaderFields): string {
   if (start < 0 || schema < start) throw new Error("the kernel's STEP text has no header");
   const description = headerLine(h.description) || "NuoCAD model";
   const header =
-    `HEADER;\nFILE_DESCRIPTION((${stepString(description)}),'2;1');\n` +
+    `HEADER;\nFILE_DESCRIPTION((${[description, ...(h.stamp ?? [])].map(stepString).join(",")}),'2;1');\n` +
     `FILE_NAME(${stepString(headerLine(h.fileName))},${stepString(headerLine(h.timeStamp))},(${stepString(headerLine(h.author))}),(${stepString(headerLine(h.organization))}),'NuoCAD','NuoCAD','');\n`;
   return text.slice(0, start) + header + escapeWide(text.slice(schema));
 }
@@ -389,6 +391,22 @@ function eachInstance(text: string, visit: (start: number, end: number, strings:
     } else if (c > 0x20) begun = true;
     i++;
   }
+}
+
+/** The most of a STEP file's start that is read for its header (upstream STEP_HEADER_BYTES, a stamp's reader). */
+const HEADER_BYTES = 64 * 1024;
+
+/** The header's instances, each with its type and its strings (their text between the quotes, unread). */
+export function headerInstances(bytes: Uint8Array): { readonly type: string; readonly strings: readonly string[] }[] {
+  const text = new TextDecoder().decode(bytes.subarray(0, HEADER_BYTES));
+  const out: { type: string; strings: readonly string[] }[] = [];
+  let over = false;
+  eachInstance(text, (start, end, strings) => {
+    const type = HEAD.exec(text.slice(start, Math.min(start + 200, end)))?.[2];
+    if (/^\s*(ENDSEC|DATA)\s*$/u.test(text.slice(start, Math.min(start + 200, end)))) over = true;
+    if (!over && type) out.push({ type: type.toUpperCase(), strings });
+  });
+  return out;
 }
 
 /** An instance's head: its number (absent for a header entity) and its type. */

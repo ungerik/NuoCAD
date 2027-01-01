@@ -345,6 +345,16 @@ export class Context {
     }
     return moved;
   }
+  /** Where the file has a body that its record alone puts in another component (movedBodies): from the coordinates it was
+   *  made in to those of that component (upstream's `body_offsets`; without one, the same). Null where a feature put it
+   *  there, which keeps it where it stands, as component.move_bodies does; a word where the offset is not a placement. */
+  offsetOf(body: string): Mat34 | null | "no placement" {
+    const maker = builtDesign(this.ops).bodies.get(body)?.maker;
+    if (maker === undefined || this.putIn.has(maker)) return null;
+    const offsets = this.document["body_offsets"];
+    const name = Object.keys(isObject(offsets) ? offsets : {}).find((n) => this.makers.get(n) === maker);
+    return name === undefined ? IDENTITY_MAT : (matrixOf((offsets as Json)[name]) ?? "no placement");
+  }
   /** The component a feature put a body in, by the step that made the body: it wins over the file's record. */
   private readonly putIn = new Map<string, string>();
   put(bodies: readonly string[], component: string): void {

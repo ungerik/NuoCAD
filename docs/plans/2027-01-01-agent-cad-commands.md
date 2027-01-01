@@ -101,16 +101,16 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `solid.solid_sweep` | built | `solid.solid_sweep`: what a solid passes through along a path, slid, turned or screwed. Without a whole ring carried across its axis. |
 | `solid.split_face` | built | `solid.split_face`: faces cut by a plane, a face's surface, a sketch's curves or 3D curves. The shape stays. |
 | `solid.transform_face` | built | `solid.transform_face`: one face turned, then moved. |
-| `browser.reparent` | todo | |
+| `browser.reparent` | built | `browser.reparent`: placements, features and bodies into a component in one change, each where it is in the world. Features only between components that stand in the same place. |
 | `component.copies` | todo | |
-| `component.copy_bodies` | todo | |
+| `component.copy_bodies` | built | `component.copy_bodies`: copies of bodies in another component, where the bodies stand, each following its body. |
 | `component.extract` | todo | |
 | `component.insert_design` | todo | |
 | `component.link_mode` | todo | |
 | `component.replace_with_link` | todo | |
 | `component.set_link_parameters` | todo | |
-| `occurrence.align` | todo | |
-| `occurrence.bom_type` | todo | |
-| `file.export_face_dxf` | todo | |
+| `occurrence.align` | built | `occurrence.align`: placed components moved so that a face, edge, corner, plane or frame of one meets one of what stays. |
+| `occurrence.bom_type` | built | `occurrence.bom_type`: how one placement counts in bills of materials. |
+| `file.export_face_dxf` | built | `file.export_face_dxf`: a flat face's outline and holes as a DXF at 1:1, with arcs, ellipses and splines as themselves; written to a file through the MCP server's `file` tool. |
 | `file.package` | todo | |
-| `file.verify_export` | todo | |
+| `file.verify_export` | built | `file.verify_export`, and `stamp: true` of `file.export_step`: whether a STEP file was made from the design as it is now, or at which revision it was. It checks where the file came from, not its shapes. |

@@ -1,0 +1,27 @@
+{
+  "title": "Fitting parts together",
+  "group": "Components",
+  "order": 8.25,
+  "description": "Two bolts set into the holes of a base plate by the edges that meet, a foot of the plate copied into another part, and bolts, cover and cap moved into one assembly in one go, where one bolt counts as bought. At the end the whole assembly is lifted off.",
+  "calls": [
+    {"intent": "the base", "say": "New Component: a base for the assembly. The first part of a design stays where it is.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Base"}}},
+    {"intent": "its plate", "say": "Box makes a plate of 100 by 60 mm, 10 mm thick.", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 100, "width": 60, "height": 10, "name": "Plate"}}},
+    {"intent": "a hole", "say": "Cylinder cuts a hole of 10 mm.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 10, "height": 10, "base": [25, 30, 0], "operation": "cut", "targets": ["Plate"]}}},
+    {"intent": "another hole", "say": "And a second one, 50 mm further along.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 10, "height": 10, "base": [75, 30, 0], "operation": "cut", "targets": ["Plate"]}}},
+    {"intent": "a rubber foot", "say": "A foot under one end, as a second body of the base.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 14, "height": 6, "base": [12, 12, -6], "name": "Foot"}}},
+    {"intent": "a bolt", "say": "New Component for a bolt, beside the base and not inside it.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Bolt", "parent": "root"}}},
+    {"intent": "its shank", "say": "The shank, 10 mm wide, made wherever there is room.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 10, "height": 18, "base": [140, 0, 0], "name": "Bolt"}}},
+    {"intent": "its head", "say": "The head joined on top of it.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 18, "height": 7, "base": [140, 0, 18], "operation": "join", "targets": ["Bolt"]}}},
+    {"intent": "back to the design", "say": "Activate the design itself, as the parts get placed in it.", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "the bolt into its hole", "say": "Align moves the bolt. The edge under its head meets the upper edge of the hole, so the head sits on the plate and the shank is in the hole. No distance has to be known.", "call": {"op": "execute", "id": "occurrence.align", "params": {"occurrence": "Bolt:1", "from": {"edge": {"step": "$7", "role": "$6:$7:bottom|$6:side"}}, "to": {"edge": {"step": "$3", "role": "$1:+z|$1:$2:side"}}}}},
+    {"intent": "a second bolt", "say": "Copy Instance places the same bolt again.", "call": {"op": "execute", "id": "occurrence.copy", "params": {"component": "Bolt", "translate": [40, -50, 20]}}},
+    {"intent": "into the other hole", "say": "Align puts it into the second hole in the same way.", "call": {"op": "execute", "id": "occurrence.align", "params": {"occurrence": "Bolt:2", "from": {"edge": {"step": "$7", "role": "$6:$7:bottom|$6:side"}, "on": "Bolt (Bolt:2)"}, "to": {"edge": {"step": "$3", "role": "$1:+z|$1:$3:side"}}}}},
+    {"intent": "a part for the top", "say": "New Component for a cover, without making it the active one.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Cover", "activate": false}}},
+    {"intent": "a cap drawn in the design", "say": "A cap over the first bolt, made in the design by mistake.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 24, "height": 9, "base": [25, 30, 30], "name": "Cap"}}},
+    {"intent": "the same foot in the cover", "say": "Copy Bodies puts a copy of the foot into the cover, where the foot is. It follows the foot when that changes.", "call": {"op": "execute", "id": "component.copy_bodies", "params": {"bodies": ["Foot"], "component": "Cover"}}},
+    {"intent": "an assembly", "say": "New Component that is to hold everything.", "call": {"op": "execute", "id": "component.create", "params": {"name": "Assembly", "activate": false}}},
+    {"intent": "everything into it", "say": "Dragged in the browser in one go: both bolts, the cover and the cap go into the assembly. Each keeps its place.", "call": {"op": "execute", "id": "browser.reparent", "params": {"occurrences": ["Bolt:1", "Bolt:2", "Cover:1"], "bodies": ["Cap"], "component": "Assembly"}}},
+    {"intent": "one bolt is bought", "say": "Bill of Materials Type says how one placement counts in the parts list: this bolt is bought.", "call": {"op": "execute", "id": "occurrence.bom_type", "params": {"occurrence": "Bolt:1", "bom_type": "purchased"}}},
+    {"intent": "lift the assembly off", "say": "Align moves the whole assembly 25 mm up, from one point to another. What it holds goes along.", "call": {"op": "execute", "id": "occurrence.align", "params": {"occurrence": "Assembly:1", "from": [0, 0, 0], "to": [0, 0, 25]}}}
+  ]
+}

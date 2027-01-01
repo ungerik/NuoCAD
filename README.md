@@ -136,7 +136,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
-  components as an assembly, a product per component and a placement per occurrence) and STEP import
+  components as an assembly, a product per component and a placement per occurrence; on request with a stamp of the design it
+  was made from, which `file.verify_export` checks), a flat face as a DXF drawing (`file.export_face_dxf`), and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
   description and revision, an assembly as nested components with a part placed several times kept as one component,
   the file kept as a design asset, its faces and edges usable by later steps; imports may stay linked to their STEP
@@ -167,7 +168,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
-  `.ground`, `.reparent`), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
+  `.ground`, `.reparent`), set onto another part by their faces, edges or corners (`occurrence.align`, for agents), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
   checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
 - **Appearances** (`src/ops/appearance.ts`, `appearance.*`, "Appearances" in
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): plain

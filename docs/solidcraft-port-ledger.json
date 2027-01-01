@@ -703,11 +703,11 @@
       "id": "browser.reparent",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:314",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#browser.reparent",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: occurrences, then features, then bodies, one unit; features between components that stand apart stay refused, as component.move_features refuses them"
     },
     {
       "id": "browser.show_all",
@@ -943,11 +943,11 @@
       "id": "component.copy_bodies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:269",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#component.copy_bodies",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one solid.move with copy per body, in the component the copies go to"
     },
     {
       "id": "component.create",
@@ -1793,11 +1793,11 @@
       "id": "file.export_face_dxf",
       "kind": "command",
       "source": "crates/engine/src/cmd/face_dxf.rs:18",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/file.export_face_dxf.ts#file.export_face_dxf",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; the kernel's own curves, AutoCAD 2000; also by face reference"
     },
     {
       "id": "file.export_obj",
@@ -1973,11 +1973,11 @@
       "id": "file.verify_export",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/file.verify_export.ts#file.verify_export",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: STEP only (no drawings); fingerprint over the log's path; no signatures; held_at_revision and sha256 are NuoCAD's"
     },
     {
       "id": "inspect.accessibility",
@@ -2683,21 +2683,21 @@
       "id": "occurrence.align",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:360",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#occurrence.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the sides and rules of solid.align in world coordinates, by reference; always captured, no joint origins (no joints)"
     },
     {
       "id": "occurrence.bom_type",
       "kind": "command",
       "source": "crates/engine/src/cmd/bom.rs:70",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#occurrence.bom_type",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kept on the placement's entry (component.create, occurrence.copy), read by assembly.bom, component.properties and occurrence.properties"
     },
     {
       "id": "occurrence.copy",

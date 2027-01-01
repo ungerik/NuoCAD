@@ -114,6 +114,12 @@ describe("the command definitions", () => {
       "solid.bounding_solid",
       "solid.boundary_fill",
       "solid.solid_sweep",
+      "browser.reparent",
+      "component.copy_bodies",
+      "occurrence.align",
+      "occurrence.bom_type",
+      "file.export_face_dxf",
+      "file.verify_export",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
