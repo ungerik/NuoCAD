@@ -18,7 +18,7 @@
 #
 # The first run compiles OCCT for each variant (assert uses the release's), minutes on many cores. It is kept in the Docker
 # volume that scripts/kernel/container.sh names. What is built lies in kernel/build and is never uploaded anywhere.
-# Exit 0 ok · 2 usage · 3 the module that ships is not there, for a checked build · any other: a check or a build failed.
+# Exit 0 ok · 2 usage · any other: a check or a build failed, or something it needs is missing (3, where it can tell).
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
