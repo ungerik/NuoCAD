@@ -988,11 +988,11 @@
       "id": "component.edit_in_place",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:156",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#component.edit_in_place",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a revision-checked edit of a linked design from one of its instances, with the destination named (here or its file)"
     },
     {
       "id": "component.extract",
@@ -1148,11 +1148,11 @@
       "id": "component.paste_from_design",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:275",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#component.paste_from_design",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: named objects of a named source revision, with their steps or as finished shapes, at a place that is said"
     },
     {
       "id": "component.paste_new",
@@ -2438,11 +2438,11 @@
       "id": "inspect.where_used",
       "kind": "command",
       "source": "crates/engine/src/cmd/where_used.rs:46",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#inspect.where_used",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: every design in a folder that uses this one, with instance paths, revisions, cycles and what could not be read"
     },
     {
       "id": "inspect.zebra",

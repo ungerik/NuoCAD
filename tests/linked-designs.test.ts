@@ -169,7 +169,7 @@ describe("component.insert_design", () => {
     no(ops, "component.insert_design", { path, parent: wheel.id }, "Disabled");
     const flexible = run(ops, "component.insert_design", { path, flexible: true, name: "Other" });
     expect(flexible.subcomponents).toHaveLength(1);
-    expect(flexible.warnings.join()).toContain("no joints");
+    expect(flexible.warnings.join()).toContain("stay in its file");
   });
 
   it("builds what the design links itself, and refuses designs linked too deep", () => {
@@ -236,7 +236,7 @@ describe("component.set_link_parameters and component.link_mode", () => {
     expect(on).toMatchObject({ component: r.component, structure: true, flexible: [], joints: 0 });
     expect(on.subcomponents).toHaveLength(1);
     expect(Object.keys(boxes(ops))).toEqual(["Deck", "Rim", "Rim@2"]);
-    expect(run(ops, "component.link_mode", { component: "Cart", flexible: true }).warnings.join()).toContain("no joints");
+    expect(run(ops, "component.link_mode", { component: "Cart", flexible: true }).warnings.join()).toContain("stay in its file");
     run(ops, "component.link_mode", { component: "Cart", structure: false });
     expect(boxes(ops)).toEqual(flat);
     no(ops, "component.link_mode", { component: "Cart" });

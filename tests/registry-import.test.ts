@@ -187,6 +187,9 @@ describe("the command definitions", () => {
       "component.apply_position",
       "component.delete_position",
       "component.positions",
+      "component.edit_in_place",
+      "component.paste_from_design",
+      "inspect.where_used",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

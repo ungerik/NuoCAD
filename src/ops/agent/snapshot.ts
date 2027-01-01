@@ -2,6 +2,7 @@
 // reads nothing of the steps that built it. The shape goes into the design's files as STEP, as an import's does, and the
 // step says where it came from (`provenance`).
 
+import { applyPoint, IDENTITY_MAT, type Mat34 } from "../../geom/placement.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
 import type { Body, Measures } from "../../kernel/types.js";
@@ -32,7 +33,7 @@ export const stepOf = (h: Pick<AgentHost, "replayer">, name: string, body: Body)
 /** Lands the STEP file `bytes`, which holds one body, as the body `name` of `component`, and checks that it measures as
  *  `want`. */
 export function landShape(h: AgentHost, id: string, o: { readonly bytes: Uint8Array; readonly name: string; readonly component: string; readonly provenance: Provenance; readonly want: Measures }, meta: Meta): Result<{ step: string; measures: Measures; deviation: ReturnType<typeof deviation> }> {
-  const asset = h.addStep(o.bytes);
+  const asset = h.addFile(o.bytes);
   if (!asset.ok) return asset;
   const step = h.mintStep();
   const r = h.appendOp("file.import_body", { path: asset.value, solid: 1, name: o.name, provenance: o.provenance }, meta, step, o.component);
@@ -44,8 +45,9 @@ export function landShape(h: AgentHost, id: string, o: { readonly bytes: Uint8Ar
   return ok({ step, measures, deviation: deviation(measures, o.want) });
 }
 
-/** Gives the body `to` the material and the looks the body `from` had in `side`; what could not be given is named. */
-export function carryLooks(h: AgentHost, side: ReturnType<AgentHost["now"]>, from: string, to: string, next: (intent?: string) => Meta): string[] {
+/** Gives the body `to` the material and the looks the body `from` had in `side`; what could not be given is named. `at`: how
+ *  `to` stands to `from`, where it was moved. */
+export function carryLooks(h: AgentHost, side: ReturnType<AgentHost["now"]>, from: string, to: string, next: (intent?: string) => Meta, at: Mat34 = IDENTITY_MAT): string[] {
   const b = side.state.bodies.get(from);
   if (!b) return [];
   const lost: string[] = [], give = (id: string, params: Record<string, unknown>, what: string) => {
@@ -58,7 +60,7 @@ export function carryLooks(h: AgentHost, side: ReturnType<AgentHost["now"]>, fro
   if (looks?.body && looks.source !== "material") give("appearance.assign", { bodies: [to], ...of(looks.body) }, `appearance ${looks.body.name}`);
   for (const [k, look] of looks?.faces ?? []) {
     const point = h.replayer().pointInFace(b.body, k);
-    if (point) give("appearance.assign", { faces: [{ body: to, point }], ...of(look) }, `a face's appearance ${look.name}`);
+    if (point) give("appearance.assign", { faces: [{ body: to, point: applyPoint(at, point) }], ...of(look) }, `a face's appearance ${look.name}`);
   }
   return lost;
 }

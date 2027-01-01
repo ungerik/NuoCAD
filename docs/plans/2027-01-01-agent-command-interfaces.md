@@ -12,7 +12,9 @@ Ported at the ledger's pin, solidcraft `ca999a7d371d45aae4e5380d6d927442a1d949fd
 
 This branch (`feat/agent-command-interfaces`) began at `b31f3fb1cef0e0510cd81605273af55b0d9a6039`, the tip of
 `feat/agent-cad-commands` then. Commits up to that one are inherited. When the other branch moves or is squashed, only the commits
-after it are carried over.
+after it are carried over. What was taken in since, each time by putting this branch's commits on top:
+
+- `bd4ebb26d6d187d08d3e9a9197615b5af940530a`, with the other branch's 27 sketch commands.
 
 ## Rules for all of them
 
@@ -67,6 +69,18 @@ Open decision for the owner:
   part that way and can undo it on its own, but a person who only edits has to ask for the solve. Recommended: as built, with a
   Solve Joints button in the app once joints have a place there.
 
+## Work across design files
+
+A linked design is a copy that this design holds (`assets/<sha256>.nuocad`) and the file it was read from. A revision of it is named by
+the hash of what its history says (`content` in `component.links`), which is the same for the copy, the file and a log of the same steps.
+
+- **An edit from here** runs in the copy, replaces it here for the components that `update` names, and only then goes to the file, which
+  must still say what the edit was decided on. Undo takes it back here; the file keeps it, and `component.links` then says the file is
+  newer. Joints, poses and values that the link gives stay as they are, and the trial says what the edit would do to them.
+- **What is brought over** is this design's own afterwards and bound by step ids, new ones here. Nothing links it to where it came from,
+  but it says so (`source`, revision and content).
+- **What the search reads** is files as they are on disk. It builds no design. A design whose file moved is still found by its history.
+
 ## Order
 
 1. `edit.try`, history and document.
@@ -98,9 +112,9 @@ Status: `todo`, `built` (with tests), `partly` (what is missing is named), `bloc
 | `inspect.accessibility` | built | A read per face: which places a straight tool reaches from up to 16 directions, with a tool's width (`ball` or `flat`) or none; what is out of reach is `no_room`, `blocked` (with the bodies and faces in the way) or `facing_away`, in regions. It is a measure at places: density, what was not reached and the assumptions (a straight shank as wide as the tip, no holder, machine or path) are in the answer. Same tests |
 | `solid.loft.handles` | built | A read of a loft in the design or of sections not lofted yet: lines that join a place of each section to the next, by curve and fraction, the turn between sections, the direction the walls leave the ends in, in the design's space. Read off the walls the kernel makes. NuoCAD's loft takes no connectors or end conditions yet, so there are none to read: the answer and the description say so. `tests/loft-handles.test.ts`, the same MCP test and session |
 | `document.certify_geometry` | built | A read, where upstream's is a switch of its kernel: what fillets, shells, thickened and offset sheets, patches and surface blends promise, or claims of the call's own, each `proven`, `disproven`, `sampled` or `indeterminate` with its bounds, method, place, tolerance and what stayed open. Proofs stand on interval bounds over the kernel's exact patches, or on the surfaces' formulas; samples never prove. `not_covered` names what the features promise and the call did not check. The section below says what a proof assumes. `tests/certify-geometry.test.ts`, `tests/bounds.test.ts`, the same MCP test and session |
-| `component.edit_in_place` | todo | |
-| `component.paste_from_design` | todo | |
-| `inspect.where_used` | todo | |
+| `component.edit_in_place` | built | Commands, amends and retracts run as one change in the linked design, decided on the content hash of what it says (`expected_definition`; another copy or another file is a Conflict). `{"$point"}`, `{"$direction"}` and `{"$sketch_point"}` take a place from the design that shows it, as seen from one placement. `destination` is the file, a new file or this design alone, `update` which components here follow; the answer lists both, every placement, and the impact there and here. `breaking: refuse` is the default. The change lands here first and the file is written after it: a write that fails takes the change back, a resend finishes one that was cut off. Upstream opens the component in a tab. Left: a design linked inside the linked one is edited from the design that links it. `tests/other-designs.test.ts`, `tests/mcp-other-designs.test.ts`, session `work-across-designs`, demo `edited-where-it-is-used` |
+| `component.paste_from_design` | built | Chosen components (with every place, or one) and bodies of another design at its saved or a named revision. `history: steps` brings the steps with their parameters, looks, joints and poses and answers their ids there to those here; `result` brings exact shapes with where they came from. `placement: source` keeps the place in the world, `origin` puts it on `into`'s. What reaches outside the chosen component is refused by name; `notices` says what stayed behind. Upstream pastes what was copied in another window. Left: mesh bodies as a result. Same tests |
+| `inspect.where_used` | built | A read over every design file below a folder that the server may read: each design that links this one, itself or through others, with the steps, components and placements, the revision of it each copy holds (`current`, `earlier`, `later`, `diverged`), cycles, the order to update in, and with `earlier` the copies its history once read. `coverage` counts the files, and names those unreadable, links not followed, links that lead nowhere and limits reached. Left: the browser app reads no folder, so its agents are refused with the reason. Same tests but the session, which has no files |
 | `occurrence.drag` | built | Takes the part toward a point, by a translation or by a turn, in the world, as far as its joints, limits and the grounded parts let it. Answers whether it got there, what every part of its chain did, what is left in mm and degrees, and the joints, limits and parts that hold it; `exact: true` refuses anything less. Lands as one change with one undo, where upstream's moves a picture until Capture Position. `occurrence.move`, `.align` and `.reparent` refuse what would open a joint. Left: collisions are not looked at. Needed the joint model of the section below, with `joint.create`, `.rigid_group`, `.delete`, `.list`, `.solve`. `tests/joints.test.ts`, `tests/joint-solver.test.ts`, `tests/mcp-agent-joints.test.ts`, session `parts-by-their-joints`, demo `parts-that-move` |
 | `component.capture_position` | built | Keeps a named pose of a component's placements: as they stand, from transforms given, or worked out from joint values. What the joints don't allow is refused with the joints it opens. It is a step of the design, so a reopened design has it; `component.positions` (read, own) says whether each still fits and why not, `component.apply_position` and `component.delete_position` are own ids too. Upstream's keeps what a drag left. Same tests |
 | `component.unlock` | built | Releases rigid joints named by id, or those at the placements given, or all of a component; the parts stay and the other joints are kept. Answers what was released, the groups that are left, each part's freedom before and after, and every place the component stands in. Same tests |

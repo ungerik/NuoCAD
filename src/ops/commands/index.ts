@@ -33,6 +33,7 @@ import { fileInsertMesh } from "./file.insert_mesh.js";
 import { fileExportFaceDxf } from "./file.export_face_dxf.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
 import { fileVerifyExport } from "./file.verify_export.js";
+import { componentEditInPlace, componentPasteFromDesign, inspectWhereUsed } from "./otherDesigns.js";
 import { componentCopies, componentExtract, componentInsertDesign, componentLinkMode, componentReplaceWithLink, componentSetLinkParameters, filePackage } from "./linked.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
@@ -233,6 +234,9 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   componentApplyPosition,
   componentDeletePosition,
   componentPositions,
+  componentEditInPlace,
+  componentPasteFromDesign,
+  inspectWhereUsed,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

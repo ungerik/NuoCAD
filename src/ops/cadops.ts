@@ -52,8 +52,10 @@ import type { ViewFrame } from "../geom/types.js";
 import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } from "./agent/saved.js";
 import { provenanceError } from "./agent/provenance.js";
 import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
-import type { AgentHost, DesignCopy } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { EDIT_IN_PLACE, editInPlace, type EditInPlaceParams } from "./agent/definition.js";
+import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
+import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -142,10 +144,12 @@ import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/f
 import { DESIGN_ASSET, meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../project/container.js";
 import { placesIn, withoutPaths } from "../project/content.js";
+import { RESULTS_FILE } from "../project/tree.js";
 import { designFingerprint } from "./exportStamp.js";
 import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody, localOfComponent, localOfPlacement, placeInDesign, TOO_DEEP, type DesignFileRead, type LinkedDesign, type LinkValues } from "./linkedDesign.js";
 import { linkedDesignOf } from "./linkedRead.js";
 import { copiedStep, firstNamed, narrowedSaying, rolesChanged, type CopyMap } from "./historyCopy.js";
+import { carriedJoints, renamedSides, type Carried } from "./joints/carry.js";
 import { designSteps, MAX_LINK_PARAMETERS, type InsertDesignParams, type Packaged, type PackageParams } from "./commands/linked.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
@@ -6456,7 +6460,7 @@ export class DesignOps implements CadOps {
       logAt: (source, pointer, label) => logAt(this.designContext("file.revert_saved"), source, pointer, label),
       designBytes: (asset) => this.assets.designBytes(asset),
       read: (id, params) => this.read(id, params),
-      addStep: (bytes) => {
+      addFile: (bytes) => {
         const r = this.assets.add(bytes, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
         if (!r.ok) return r;
         // Held by the step that names it, or by nothing.
@@ -6470,6 +6474,10 @@ export class DesignOps implements CadOps {
           for (const name of this.assets.names()) if (!had.has(name)) this.assets.drop(name);
         };
       },
+      openDesign: (bytes, revision) => this.otherDesign(bytes, revision),
+      linkOf: (component) => this.linkOf(component),
+      linkUpdate: (id, updates, meta) => this.linkUpdate(id, updates, meta, true),
+      bringIn: (asset, o, next) => this.bringIn(asset, o, next),
       landEntries: (entries) => this.landEntries(entries),
       moveHead: (to, meta) => {
         const from = this.log.head;
@@ -6493,6 +6501,81 @@ export class DesignOps implements CadOps {
       unchanged: (meta) => this.sectionResult(meta),
       reply: (meta, before, feature) => this.unitReply(meta, before, feature),
     };
+  }
+
+  /** AgentHost.linkOf: the link that gives component `c` its bodies, its own or the one of the component it is part of. */
+  private linkOf(c: string): DesignLink | null {
+    const own = this.designLinkOf(c), top = own ? c : this.linkHolding(c), step = own ?? (top === null ? undefined : this.designLinkOf(top));
+    if (!step || top === null) return null;
+    const local = own ? null : (this.folded.steps.find((s) => s.stepId === c)?.local ?? null);
+    return { step, component: top, inner: local === null ? null : componentOfLocal(local) };
+  }
+
+  /** AgentHost.openDesign: a design file in a document of its own over this one's kernel, with its whole history; what is
+   *  done to it stays there until `bytes` writes it. */
+  private otherDesign(bytes: Uint8Array, revision?: number): { readonly design: OtherDesign } | { readonly error: string; readonly pointer?: "revision" } {
+    const read = readDesignFile(bytes);
+    if (!read.ok) return { error: `a design file that opens: ${read.what}` };
+    const log = parseLog(read.project.log, loadableCommands(), loadedParamsError);
+    if (!log.ok) return { error: `a design file that opens: ${log.error.what}` };
+    const all = log.log.entries.map((e) => e.entry), upTo = revision ?? all.length;
+    if (upTo > all.length) return { error: `a revision of that design, 0 to ${all.length}`, pointer: "revision" };
+    const unit = (e: Entry | undefined) => (e as { unit?: string } | undefined)?.unit;
+    if (upTo > 0 && unit(all[upTo]) !== undefined && unit(all[upTo - 1]) === unit(all[upTo])) {
+      const from = all.findIndex((e) => unit(e) === unit(all[upTo]));
+      return { error: `a revision between two changes of that design: ${upTo} lies inside the one from ${from} to ${all.length - [...all].reverse().findIndex((e) => unit(e) === unit(all[upTo]))}`, pointer: "revision" };
+    }
+    const assets = new AssetStore();
+    assets.load(Object.entries(assetsOf(read.project)));
+    let ops: DesignOps;
+    try {
+      ops = DesignOps.fromEntries(this.kernel, this.solver, all.slice(0, upTo), { replayer: this.replayer.within(), assets, now: this.now, random: this.random });
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return { error: `a design the kernel builds: ${e.detail}` };
+    }
+    return {
+      design: {
+        host: ops.agentHost(),
+        check: (step, i) => ops.batchStepError(step, i),
+        notBuilt: (command, r) => ops.notBuilt(command, r),
+        activate: (c) => void (ops._activeComponent = c),
+        part: (id, c, pointer, key) => {
+          const history = ops.historyOf(id, c, pointer, key);
+          if (!history.ok) return history;
+          const { inside, steps } = history.value;
+          const part = ops.partDesign(id, c, inside, steps, key);
+          return part.ok ? ok({ ...part.value, structure: inside.size > 1 }) : part;
+        },
+        bytes: () => {
+          const files = new Map([...read.project.files].filter(([name]) => name !== RESULTS_FILE && !ASSET_NAMES_AT.test(name)));
+          for (const [name, file] of ops.assets.pick(ops.assetNames())) files.set(name, file);
+          return writeProject({ ...read.project, log: serializeLog(ops.entries(), this.stamp()), files });
+        },
+      },
+    };
+  }
+
+  /** AgentHost.bringIn: a design asset put in as a component with its own history, in the unit at hand. */
+  private bringIn(asset: string, o: { readonly name: string; readonly parent: string; readonly transform: Mat34; readonly structure: boolean }, next: (intent?: string) => Meta): Result<BroughtHistory & { readonly component: string }> {
+    const r = this.execute(INSERT_DESIGN, { path: asset, name: o.name, parent: o.parent, matrix: [...o.transform], ...(o.structure ? { structure: true } : {}) }, next());
+    if (!r.ok) return r;
+    const component = r.value.component!, link = this.designLinkOf(component);
+    if (!link) return fail(internal("the design that was put in has no link"));
+    const h = this.landLinkedHistory(link, next);
+    return h.ok ? ok({ ...h.value, component }) : h;
+  }
+
+  /** The joints and poses of this design that go with the components `inside` to where `ids` leads, under ids and names of
+   *  their own in `into`. */
+  private jointsGoing(inside: ReadonlySet<string>, ids: ReadonlyMap<string, string>, root: string, into: DesignOps | null): Carried {
+    const taken = new Set([...(into?.folded.joints?.values() ?? [])].map((j) => j.name));
+    return carriedJoints(this.rawFolded ?? this.folded, inside, ids, root, (id) => (into ? into.mintStep() : id), (name) => {
+      let free = name;
+      for (let k = 2; taken.has(free); k++) free = `${name} (${k})`;
+      taken.add(free);
+      return free;
+    });
   }
 
   /** ReadContext.designAt for one read by the command `id`. */
@@ -6702,7 +6785,10 @@ export class DesignOps implements CadOps {
 
   /** A registry command that lands no builder's steps (CommandDef.runs): its values checked by its definition, then run. */
   private runOwn(def: AnyCommandDef, sent: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    return this.mutate(def.id, sent, meta, () => this.expressed(def.id, sent ?? {}, meta, (params, meta) => {
+    // What the host found of a file changes with the file the first call wrote: no part of what a retry asks again.
+    const { host: _host, ...asked } = sent ?? {};
+    void _host;
+    return this.mutate(def.id, def.id === EDIT_IN_PLACE ? asked : sent, meta, () => this.expressed(def.id, sent ?? {}, meta, (params, meta) => {
       const bad = validate(def.id, def.params, params) ?? def.check?.(params);
       if (bad) return fail(bad);
       switch (def.id) {
@@ -6727,6 +6813,8 @@ export class DesignOps implements CadOps {
         case "component.apply_position": return applyPosition(this.agentHost(), params as { name: string; component?: string }, meta);
         case POSITION_DELETE_COMMAND: return deletePosition(this.agentHost(), params as { name: string; component?: string }, meta);
         case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
+        case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
+        case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
@@ -8588,8 +8676,8 @@ export class DesignOps implements CadOps {
     });
   }
 
-  /** The reply of a link's insert or change with what its design says: its warnings, the components it kept, and that a
-   *  design has no joints to be flexible by. */
+  /** The reply of a link's insert or change with what its design says: its warnings, the components it kept, and that its
+   *  joints make nothing flexible here. */
   private withLinkSaid(r: OpResult, v: Pick<InsertDesignParams, "path" | "parameters" | "flexible">): OpResult {
     const d = this.replayer.designFile(v.path, v.parameters ?? {});
     const warnings = [...("error" in d ? [] : d.warnings.map((w) => `the linked design: ${w}`)), ...(v.flexible ? [NO_JOINTS] : [])];
@@ -8889,6 +8977,10 @@ export class DesignOps implements CadOps {
         if (was !== null) placements.set(was, now);
       }
       entries.push(...this.letGoOf(new Set(makers.keys()), new Set([...inside].filter((x) => x !== c.id)), next));
+      // Its joints and poses went along into its design (partDesign).
+      const held = [...(this.folded.joints?.values() ?? [])].filter((j) => inside.has(j.component)).map((j) => j.id);
+      if (held.length) op(JOINT_DELETE_COMMAND, { joints: held }, "Its joints go to its own design", ROOT_COMPONENT);
+      for (const q of this.folded.positions?.values() ?? []) if (inside.has(q.component)) op(POSITION_DELETE_COMMAND, { name: q.name, component: q.component }, "Its poses go to its own design", ROOT_COMPONENT);
       for (const stepId of gone) entries.push({ kind: "retract", stepId, ...this.entryMeta(next(`${name} goes to its own design`)) });
       const landed = this.landEntries(entries);
       if (!landed.ok) return landed;
@@ -8981,6 +9073,10 @@ export class DesignOps implements CadOps {
       for (const d of table.driven) if (k.step.stepId === d.sketch && wanted.has(d.name)) driven.push(d);
     }
     for (const d of driven) op("parameters.name_driven", { sketch: d.sketch, constraint: d.constraint, name: here(d.name) }, `Parameter ${here(d.name)}`);
+    const going = this.jointsGoing(inside, ids, ROOT_COMPONENT, null);
+    if (going.joints.length) op(JOINT_CREATE_COMMAND, { joints: going.joints }, "Its joints");
+    for (const q of going.positions) op(POSITION_CAPTURE_COMMAND, q as unknown as Record<string, unknown>, `Pose ${q.name}`);
+    for (const l of going.left) notices.push(`joint ${l.name} does not come along: ${l.why}`);
     const assets = new AssetStore();
     assets.load([...this.assets.hold(JSON.stringify(entries).match(ASSET_NAMES) ?? [])]);
     let part: DesignOps;
@@ -9358,7 +9454,20 @@ export class DesignOps implements CadOps {
       const r = this.landEntries([this.withPicked(this.withSources(entry))]);
       if (!r.ok) return r;
     }
-    return ok(undefined);
+    // The joints that stand on those bodies, or hold placements that are others now.
+    const held = [...(this.folded.joints?.values() ?? [])].filter((j) => firstNamed([j.a, j.b], named) !== undefined), rejoined: StoredJoint[] = [];
+    for (const j of held) {
+      let wrong: string | null = null;
+      const now = renamedSides(j, (ref) => {
+        const p = rebindRefs(ref, rebinding);
+        if ("error" in p) wrong = p.error;
+        return whole("error" in p ? ref : p.value, new Map()) as Record<string, unknown>;
+      }, (x) => whole(x, new Map()) as string);
+      const left = firstNamed([now.a, now.b], named, o.came);
+      if (wrong !== null || left !== undefined) return fail(disabled("component.replace_with_link", `joint ${j.name} cannot go on: ${wrong ?? `it stands on ${labelOf(left!)}, which goes`}`, "joint.delete of that joint"));
+      rejoined.push(now);
+    }
+    return rejoined.length ? this.landEntries([{ kind: "op", stepId: this.mintStep(), command: JOINT_CREATE_COMMAND, params: json({ joints: rejoined }) as Record<string, unknown>, ...this.entryMeta(next("The joints go on")) }]) : ok(undefined);
   }
 
   /** What is otherwise than before (`prior`) in the steps and bodies that were to stay as they are, or null: a step that
@@ -9533,7 +9642,16 @@ export class DesignOps implements CadOps {
       const set = this.landEntries([op(COMPONENT_METADATA_SET, r.recorded, "The linked design's part properties")]);
       if (!set.ok) return set;
     }
+    const going = src.jointsGoing(new Set([ROOT_COMPONENT, ...src.state.components.keys()]), ids, component, this);
+    if (going.joints.length || going.positions.length) {
+      const set = this.landEntries([
+        ...(going.joints.length ? [op(JOINT_CREATE_COMMAND, { joints: going.joints }, "The linked design's joints")] : []),
+        ...going.positions.map((q) => op(POSITION_CAPTURE_COMMAND, q as unknown as Record<string, unknown>, `Pose ${q.name}`)),
+      ]);
+      if (!set.ok) return set;
+    }
     const notices = [
+      ...going.left.map((l) => `the linked design's joint ${l.name} stays in its file: ${l.why}`),
       ...(src.folded.requirements?.some((r) => !src.folded.retracted.has(r.stepId)) ? ["the linked design's requirements stay in its file"] : []),
       ...(src.state.savedSections.length ? ["the linked design's saved sections stay in its file"] : []),
       ...(table.groups.length ? ["the linked design's parameter groups stay in its file; its parameters came in"] : []),
@@ -9545,6 +9663,9 @@ export class DesignOps implements CadOps {
       renamed: [...renamed].map(([from, to]) => ({ from, to })),
       links: steps.filter((s) => !src.state.deletedSteps.has(s.stepId) && (LINKING.has(s.command) && s.params["link"] !== undefined && typeof s.params["link"] !== "boolean" || s.command === INSERT_DESIGN)).map((s) => ids.get(s.stepId)!),
       notices,
+      ids,
+      joints: going.joints.map((j) => ({ joint: j.id, name: j.name })),
+      poses: going.positions.map((q) => q.name),
     });
   }
 
@@ -14136,6 +14257,8 @@ function withLocals(def: AnyCommandDef, g: GeneratedStep, generated: Readonly<Re
   return params ? { ...g, params } : g;
 }
 
+/** An asset's name by itself. */
+const ASSET_NAMES_AT = /^assets\/[0-9a-f]{64}\./;
 /** The assets a step names. */
 const ASSET_NAMES = /assets\/[0-9a-f]{64}\.[a-z0-9]+/g;
 /** The steps that hold a link to a file besides component.insert_design. */
@@ -14154,10 +14277,15 @@ interface BroughtHistory {
   /** The steps among them that link files themselves. */
   readonly links: readonly string[];
   readonly notices: readonly string[];
+  /** What its steps, components and placements are called here, by their ids there. */
+  readonly ids: ReadonlyMap<string, string>;
+  /** Its joints and poses, as they are called here. */
+  readonly joints: readonly { readonly joint: string; readonly name: string }[];
+  readonly poses: readonly string[];
 }
 
-/** What a flexible link answers in a design without joints, which is every one (upstream says it of such a design). */
-const NO_JOINTS = "the linked design has no joints, so its placement stays rigid: its components move with it";
+/** What a flexible link answers: the joints of a linked design move nothing here. */
+const NO_JOINTS = "the linked design's joints stay in its file, so its placement stays rigid: its components move with it";
 
 /** One linked design an update reads another copy of (DesignOps.linkUpdate): the file as it was, and as it is now. */
 interface DesignUpdate {

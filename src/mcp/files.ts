@@ -17,7 +17,7 @@ import { designContent, linkCycle } from "../project/content.js";
 import type { LinkEntry, LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
-import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { assetsOf, MAX_PART_BYTES, newProject, PREVIEW_FILE, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
 import { isSolidcraftFile } from "../solidcraftImport/file.js";
 import { projectOf, toldOf } from "../solidcraftImport/report.js";
 import { encodeMaxPng } from "../project/png.js";
@@ -44,6 +44,7 @@ import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
 import { badParams } from "../ops/errors.js";
+import type { DesignWriter } from "./definition.js";
 import type { CommandHandler, DesignTarget, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
@@ -940,6 +941,48 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       write: (bytes) => putNew(stage(target, bytes), target),
     };
   };
+}
+
+/** Writes the files of linked designs for component.edit_in_place (nuocadTools' `designWriter`), confined to `root`: one that
+ *  is there and not read-only, whole or not at all. */
+export function nodeDesignWriter(options: { readonly root: string }): DesignWriter {
+  const root = fs.realpathSync(options.root);
+  return {
+    refuses: (file) => (readOnlyOnDisk(file) ? "the file is read-only on disk" : null),
+    replace(file, { before, after, design }) {
+      const r = readConfined(root, file, MAX_PART_BYTES);
+      if ("refused" in r) throw new Error(r.refused);
+      const content = designContent(r.bytes);
+      if (content === after) return true;
+      if (content !== before) return false;
+      const bytes = withHistory(r.bytes, design);
+      if (readOnlyOnDisk(r.real)) throw new Error("the file is read-only on disk");
+      const tmp = stage(r.real, bytes);
+      // Written by another program while this was staged: that one's is not replaced.
+      const again = readConfined(root, file, MAX_PART_BYTES);
+      if (!("bytes" in again) || digestOf(again.bytes) !== digestOf(r.bytes)) {
+        fs.rmSync(tmp, { force: true });
+        throw new Error("it was changed while it was written");
+      }
+      putInPlace(tmp, r.real);
+      return true;
+    },
+  };
+}
+
+/** The project at `now` with the history of `edited`: its other parts stay, but for the results and the picture taken of
+ *  the history it had. A bare log stays one, unless the history names files. */
+function withHistory(now: Uint8Array, edited: Uint8Array): Uint8Array {
+  const was = readDesignFile(now), is = readDesignFile(edited);
+  if (!was.ok || !is.ok) throw new Error("it is no design file");
+  const assets = [...is.project.files].filter(([name]) => name.startsWith("assets/"));
+  if (!was.zip) {
+    if (assets.length) throw new Error("it is a bare log, which can't hold the files the linked design now reads: save it as a project (.nuocad) and relink it");
+    return new TextEncoder().encode(is.project.log);
+  }
+  const stale = new Set([RESULTS_FILE, ...(screenshotsOf(was.project).preview.mode === "auto" ? [PREVIEW_FILE] : [])]);
+  const project: Project = { manifest: was.project.manifest, log: is.project.log, files: new Map([...[...was.project.files].filter(([name]) => !stale.has(name)), ...assets]) };
+  return writeProject(project);
 }
 
 /** Reads a design file (.nuocad, a .jsonl log, or a project's folder) for a command that looks at it, as

@@ -164,9 +164,13 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **Joints have no place in the app.** Joining, dragging by joints, Solve Joints and the saved positions are for agents; the app shows the
   parts where they stand, and its Move refuses what would open a joint. Whether an edit should solve joints by itself is open (the plan).
 - **What joints don't do yet:** links between joints (gear, screw, rack, cam), upstream's relations (parallel, tangent, point on line),
-  offsets and expressions as values. `component.paste_new`, `component.extract`, inserted designs and solidcraft files leave joints out.
+  offsets and expressions as values. `component.paste_new` and solidcraft files leave joints out; those of an inserted design stay in its file and can't be moved here.
   `inspect.sweep_clearance` slides along a line alone, `inspect.parameter_variants` does not say which joints a value opens (`edit.try` does),
   `occurrence.drag` does not look at collisions, and at most 64 parts or rigid groups move at once.
+- **Linked designs for agents in the browser app.** It reads no folders and writes no file but its own, so `component.edit_in_place` takes
+  only `destination: "here"` there and `inspect.where_used` is refused. The app has no button for either; its person opens the linked design.
+- **What work across designs does not do yet:** edit a design linked inside the linked one in one go, bring mesh bodies over as a result,
+  or read solidcraft's own files in `inspect.where_used`.
 - **`solid.loft` takes no connectors, end angles or strengths**, so `solid.loft.handles` has none to report.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
@@ -1688,9 +1692,9 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group` | 3 | — | — |
 | Checkpoints, repeat | `edit.repeat` | 1 | — | — |
 | **Components and assemblies** | | | | |
-| Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history` | 4 | — | — |
+| Edit a component in place | `component.finish_edit`, `component.show_history`, `component.hide_history` | 3 | — | — |
 | Positions | `CapturePosition` (feature), `component.revert_position` | 2 | — | — |
-| Links and other designs | `component.paste_from_design`, `component.save_part` | 2 | — | — |
+| Links and other designs | `component.save_part` | 1 | — | — |
 | Restructure components | `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 4 | — | — |
 | Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |
 | Occurrence on/off, name and BOM type | `occurrence.enable`, `occurrence.rename` | 2 | — | — |
@@ -1698,7 +1702,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Surface quality | `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types` | 7 | — | — |
 | Manufacturability | `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.undercuts` | 4 | — | — |
 | Point queries and analysis | `inspect.analysis`, `inspect.terminals`, `inspect.value_at`, `inspect.check_body` | 4 | — | — |
-| Assembly checks | `inspect.where_used`, `inspect.colored_components` | 2 | — | — |
+| Assembly checks | `inspect.colored_components` | 1 | — | — |
 | Measurements kept in the design | `measurement.add`, `measurement.edit`, `measurement.delete`, `measurement.list` | 4 | — | — |
 | Contact between materials | `material.contact` | 1 | — | — |
 | Model queries | `model.control_net` | 1 | — | — |

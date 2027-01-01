@@ -6,6 +6,7 @@
 // crates/engine/src/cmd/component_extract.rs (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 
 import { ROOT_COMPONENT, type Decided, type FoldedStep } from "../log/document.js";
+import { isRecord } from "../util/json.js";
 import { STEP_IDS_IN } from "./pastenew.js";
 
 /** What a copied step's names become. */
@@ -110,6 +111,13 @@ export function copiedStep(s: FoldedStep, component: string, m: CopyMap): { step
     const parent = typeof params["parent"] === "string" ? params["parent"] : m.root;
     if (parent === ROOT_COMPONENT) delete params["parent"];
     else params["parent"] = parent;
+  }
+  // Where a linked file lies from the folder of the design the step comes from says nothing in another design.
+  const link = params["link"];
+  if (isRecord(link) && link["relative"] !== undefined) {
+    const { relative: _relative, ...rest } = link;
+    void _relative;
+    params["link"] = rest;
   }
   const into = component === ROOT_COMPONENT ? m.root : (m.ids.get(component) ?? component);
   return {

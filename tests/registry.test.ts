@@ -182,6 +182,7 @@ describe("read(id, params)", () => {
         "file.export_step",
         "inspect.gap",
         "inspect.edges",
+        "inspect.where_used",
         "inspect.distance_to_body",
         "timeline.dependents",
         "model.faces",

@@ -519,6 +519,9 @@ describe("execute as the generic entry", () => {
       "component.apply_position",
       "component.delete_position",
       "component.positions",
+      "component.edit_in_place",
+      "component.paste_from_design",
+      "inspect.where_used",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

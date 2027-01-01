@@ -3,12 +3,13 @@
 // the change itself run the very same code.
 
 import type { Mat34 } from "../../geom/placement.js";
-import type { Entry, Folded, LogEntry } from "../../log/document.js";
+import type { Entry, Folded, FoldedStep, LogEntry } from "../../log/document.js";
 import type { ErrorBase, Result } from "../errors.js";
 import type { Meta, OpResult } from "../cadops.js";
 import type { Replayer, ReplayState } from "../replay.js";
 import type { AssetStore } from "../assets.js";
 import type { DesignLog, DesignSource } from "../designState.js";
+import type { LinkRecord } from "../commands/file.insert_step.js";
 import type { Side } from "./impact.js";
 
 export interface AgentHost {
@@ -29,8 +30,16 @@ export interface AgentHost {
   readonly logAt: (source: DesignSource, pointer: string, label: string) => Result<DesignLog>;
   readonly designBytes: (asset: string) => Uint8Array | undefined;
   readonly read: (id: string, params: unknown) => Result<unknown>;
-  /** Puts a STEP file's bytes in with the design's files: the asset's name. */
-  readonly addStep: (bytes: Uint8Array) => Result<string>;
+  /** Puts a file's bytes in with the design's files (a STEP file, a design): the asset's name. */
+  readonly addFile: (bytes: Uint8Array) => Result<string>;
+  /** A design file opened on its own, as it stands or at one of its revisions; or what it should be. */
+  readonly openDesign: (bytes: Uint8Array, revision?: number) => { readonly design: OtherDesign } | { readonly error: string; readonly pointer?: "revision" };
+  /** The linked design a component's bodies come from, or null. */
+  readonly linkOf: (component: string) => DesignLink | null;
+  /** Has links read other copies, as one change (component.apply_link_update). */
+  readonly linkUpdate: (id: string, updates: readonly { readonly step: string; readonly path: string; readonly link?: LinkRecord | null }[], meta: Meta) => Result<OpResult>;
+  /** Puts a design asset in as a component of `parent` with its own steps, in the unit at hand. */
+  readonly bringIn: (asset: string, o: { readonly name: string; readonly parent: string; readonly transform: Mat34; readonly structure: boolean }, next: (intent?: string) => Meta) => Result<Brought>;
   /** Puts files of another design in, by their asset names; the call that is given back lets those go that were new. */
   readonly addFiles: (files: Readonly<Record<string, Uint8Array>>) => () => void;
   /** Lands entries as they are, in the unit at hand (DesignOps.landEntries). */
@@ -52,6 +61,44 @@ export interface AgentHost {
   readonly unchanged: (meta: Meta) => Result<OpResult>;
   /** The reply of a unit that began at `before`, for the step `feature`. */
   readonly reply: (meta: Meta, before: ReplayState, feature: string) => OpResult;
+}
+
+/** A linked design and the component that shows it. */
+export interface DesignLink {
+  /** The component.insert_design step. */
+  readonly step: FoldedStep;
+  readonly component: string;
+  /** Asked of a component inside it: what that is in the linked design. Null: the design itself. */
+  readonly inner: string | null;
+}
+
+/** What came in with a design's steps (AgentHost.bringIn). */
+export interface Brought {
+  readonly component: string;
+  readonly features: readonly string[];
+  readonly parameters: readonly string[];
+  readonly renamed: readonly { readonly from: string; readonly to: string }[];
+  /** The steps among them that link files themselves. */
+  readonly links: readonly string[];
+  readonly notices: readonly string[];
+  /** Step ids, components and placements: there to here. */
+  readonly ids: ReadonlyMap<string, string>;
+  readonly joints: readonly { readonly joint: string; readonly name: string }[];
+  readonly poses: readonly string[];
+}
+
+/** A design file open beside this one. What its host changes reaches no file and no other design. */
+export interface OtherDesign {
+  readonly host: AgentHost;
+  /** What is wrong with a call before it runs, as batch checks its steps. */
+  readonly check: (step: { readonly command: string; readonly params?: Record<string, unknown>; readonly intent?: string }, index: number) => ErrorBase | null;
+  /** Why a change that landed builds nothing, or null. */
+  readonly notBuilt: (command: string, r: OpResult) => ErrorBase | null;
+  readonly activate: (component: string) => void;
+  /** One component as a design of its own (component.extract), for a command that names it by `key` at `pointer`. */
+  readonly part: (id: string, component: string, pointer: string, key: unknown) => Result<{ readonly bytes: Uint8Array; readonly notices: readonly string[]; readonly structure: boolean }>;
+  /** The file with its history as it is now, all else it held kept but saved results. */
+  readonly bytes: () => Uint8Array;
 }
 
 /** A change tried on a copy of the design. */

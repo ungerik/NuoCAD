@@ -39,6 +39,13 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   a joint would open is refused.
 - **Positions of an assembly are kept by name** (`component.capture_position`, `component.apply_position`), such as shut and open.
   `component.unlock` lets parts go that were held together.
+- **A linked part can be changed where it is used** (`component.edit_in_place`): drilled along a rod that only this design has, for
+  example. The agent says whether the part's file changes, a new file is made or only this design, and sees every place it would change.
+- **Parts of another design can be brought over** (`component.paste_from_design`), with their steps or as finished shapes, also as they
+  were at an earlier revision.
+- **Which designs use a part** (`inspect.where_used`): every design in a folder that links it, itself or through others, which revision
+  each one holds, and which files could not be read.
+- **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.
 - **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
