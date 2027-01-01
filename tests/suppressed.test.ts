@@ -204,7 +204,8 @@ describe("a suppressed feature in a component that is deleted", () => {
   /** The design, and a package of it: each comes back with `feature` to bodies of these volumes. */
   const comesBack = (ops: DesignOps, feature: string, now: number[], then: number[]) => {
     expect(volumes(ops)).toEqual(now);
-    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    const packed = read(ops, "file.package"), p = opened(fromBase64(packed.nuocad)!);
+    expect(packed.notices).toEqual([]);
     // A body's move waits for the body, as it does in the design.
     const waiting = (d: DesignOps) => d.getState().steps.filter((s) => s.status === "failed").map((s) => s.command);
     expect(waiting(p)).toEqual(waiting(ops));
@@ -213,7 +214,9 @@ describe("a suppressed feature in a component that is deleted", () => {
       expect(on(d, feature).failing).toEqual([]);
       expect(volumes(d).sort((x, y) => x - y)).toEqual(then);
     }
+    expect(boxes(p)).toEqual(boxes(ops));
   };
+  const boxes = (ops: DesignOps) => ops.getState().bodies.map((b) => b.measures.bbox);
   const part = (ops: DesignOps) => run(ops, "component.create", { name: "Part", activate: true }).component as string;
   const leave = (ops: DesignOps) => run(ops, "component.activate", { component: "root" });
 
@@ -285,6 +288,124 @@ describe("a suppressed feature in a component that is deleted", () => {
     expect(read(ops, "component.links").links).toMatchObject([{ step: link, suppressed: true }]);
     expect(on(ops, link).failing).toEqual([]);
     expect(volumes(ops)).toEqual([2500]);
+    // It is linked as before, and can be suppressed and broken.
+    expect(read(ops, "component.links").links).toMatchObject([{ step: link, component }]);
+    off(ops, link);
+    on(ops, link);
+    expect(run(ops, "component.break_link", { component }).break_link).toMatchObject({ history: true, notices: [] });
+    expect(volumes(ops)).toEqual([2500]);
+  });
+
+  /** A design, linked into another one whose link is then broken, with the features named `names` built again. */
+  const broken = (ops: DesignOps, commands: string[]) => {
+    const host = design(), r = run(host, "component.insert_design", { path: must(host.addAsset(fileOf(ops))).asset });
+    expect(run(host, "component.break_link", { component: r.component }).break_link).toMatchObject({ history: true, notices: [] });
+    for (const c of commands) expect(on(host, host.foldedSteps().find((s) => s.command === c && s.suppressed)!.stepId).failing).toEqual([]);
+    return host;
+  };
+
+  it("has what was cut into it in the deleted component when it comes back, in a copy too", () => {
+    const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]), c = part(ops);
+    hole(ops, [5, 5, 10], 2, "A");
+    leave(ops);
+    box(ops, "Other", [50, 0, 0], [5, 5, 5]);
+    off(ops, a);
+    run(ops, "component.delete", { component: c });
+    const cut = Math.round((1000 - BORE(2, 10)) * 1e3) / 1e3;
+    const host = broken(ops, ["solid.box"]);
+    expect(volumes(host).sort((x, y) => x - y)).toEqual([125, cut]);
+    comesBack(ops, a, [125], [125, cut]);
+  });
+
+  it("can be suppressed after the component it was made in is gone, and comes back", () => {
+    const ops = design();
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const c = part(ops), h = hole(ops, [5, 5, 10], 2, "A");
+    leave(ops);
+    run(ops, "component.delete", { component: c });
+    off(ops, h);
+    comesBack(ops, h, [1000], [Math.round((1000 - BORE(2, 10)) * 1e3) / 1e3]);
+  });
+
+  it("comes back where its body was moved to, out of a component that stood elsewhere", () => {
+    const ops = design(), c = part(ops), a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    leave(ops);
+    run(ops, "occurrence.move", { occurrence: c, translate: [40, 0, 0], move_grounded: true });
+    run(ops, "component.move_bodies", { bodies: ["A"], component: "root" });
+    const at = boxes(ops);
+    off(ops, a);
+    run(ops, "component.delete", { component: c });
+    comesBack(ops, a, [], [1000]);
+    expect(boxes(ops)).toEqual(at);
+  });
+
+  it("keeps what was drawn in a suppressed sketch that one outside uses", () => {
+    const ops = design(), c = part(ops);
+    run(ops, "parameters.add", { name: "span", expression: "40 mm" });
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature!;
+    run(ops, "sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] });
+    run(ops, "sketch.dimension", { entities: ["l1"], value: "span" });
+    run(ops, "sketch.finish", {});
+    leave(ops);
+    const plate = run(ops, "solid.extrude", { sketch, distance: 10, name: "Plate" }).feature!;
+    box(ops, "Other", [50, 0, 0], [5, 5, 5]);
+    off(ops, plate);
+    off(ops, sketch);
+    run(ops, "component.delete", { component: c });
+    expect(no(ops, "parameters.delete", { name: "span" })).toContain("span");
+    const host = broken(ops, ["sketch.create", "solid.extrude"]);
+    expect(volumes(host).sort((x, y) => x - y)).toEqual([125, 12000]);
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    for (const d of [ops, p]) {
+      on(d, sketch);
+      expect(on(d, plate).failing).toEqual([]);
+      expect(volumes(d).sort((x, y) => x - y)).toEqual([125, 12000]);
+    }
+  });
+
+  it("stays away where it was moved into a deleted component with a body that is gone too", () => {
+    const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const c = run(ops, "component.create", { name: "C" }).component as string, d = run(ops, "component.create", { name: "D", parent: "root", activate: true }).component as string;
+    box(ops, "B", [20, 0, 0], [5, 5, 5]);
+    leave(ops);
+    run(ops, "component.move_bodies", { bodies: ["A", "B"], component: c });
+    box(ops, "Other", [50, 0, 0], [2, 2, 2]);
+    off(ops, a);
+    run(ops, "component.delete", { component: c });
+    run(ops, "component.delete", { component: d });
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    for (const x of [ops, p]) {
+      if (x.foldedSteps().some((s) => s.stepId === a && s.suppressed)) x.execute("timeline.suppress", { feature: a, suppressed: false }, meta(x, "back"));
+      expect(volumes(x)).toEqual([8]);
+    }
+  });
+
+  it("comes back in a component that was made in the deleted one and is placed outside", () => {
+    for (const asleep of [true, false]) {
+      const ops = design(), c = run(ops, "component.create", { name: "C" }).component as string, b = run(ops, "component.create", { name: "B", parent: "root", activate: true }).component as string;
+      const a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+      leave(ops);
+      run(ops, "occurrence.reparent", { occurrence: b, parent: c });
+      run(ops, "occurrence.copy", { component: b, parent: "root", translate: [0, 50, 0] });
+      if (asleep) off(ops, a);
+      run(ops, "component.delete", { component: c });
+      if (asleep) comesBack(ops, a, [], [1000]);
+      else expect(volumes(opened(fromBase64(read(ops, "file.package").nuocad)!))).toEqual([1000]);
+    }
+  });
+
+  it("stays used up by what the deleted component made of it", () => {
+    for (const asleep of [true, false]) {
+      const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]), c = part(ops);
+      box(ops, "B", [5, 0, 0], [10, 10, 10]);
+      run(ops, "solid.combine", { target: "B", tools: ["A"], operation: "join" });
+      leave(ops);
+      box(ops, "Other", [50, 0, 0], [5, 5, 5]);
+      if (asleep) off(ops, a);
+      run(ops, "component.delete", { component: c });
+      if (asleep) comesBack(ops, a, [125], [125]);
+      else expect(volumes(opened(fromBase64(read(ops, "file.package").nuocad)!))).toEqual([125]);
+    }
   });
 
   it("does not stand in the way of a delete that leaves its component", () => {

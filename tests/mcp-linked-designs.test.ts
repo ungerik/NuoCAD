@@ -259,6 +259,31 @@ describe("the MCP server's linked designs", () => {
     expect(designContent(fs.readFileSync(file))).toBe(designContent(newer));
   });
 
+  it("does not take another design's extract for one sent again", async () => {
+    const dir = folder(), other = await server(dir), s = await server(dir);
+    const extract = async (from: typeof s, component: unknown) => from.call("execute", { intent: "apart", expected_revision: await from.revision(), operationId: "x", id: "component.extract", params: { component, path: "arm.nuocad" } });
+    const made = async (from: typeof s, name: string) => {
+      const c = (await from.run("component.create", { name, activate: true }))["component"];
+      await from.run(...box(`${name} body`, 30));
+      await from.run("component.activate", { component: "root" });
+      return c;
+    };
+    const leg = await made(other, "Leg");
+    await other.run(...box("Later", 5, { corner: [0, 50, 0] }));
+    await other.run("edit.undo", {});
+    await other.file("file.save", { path: "other.nuocad" });
+    expect((await extract(s, await made(s, "Arm"))).error).toBeUndefined();
+    await s.file("file.save", { path: "whole.nuocad" });
+    await s.file("doc.open", { path: "other.nuocad" });
+    await s.run(...box("Later", 5, { corner: [0, 50, 0] }));
+    await s.run("edit.undo", {});
+    const at = await s.revision();
+    expect((await extract(s, leg)).error!.what).toContain("there already");
+    expect(await s.revision()).toBe(at);
+    await s.run("edit.redo", {});
+    expect(await s.bodies()).toEqual(["Leg body", "Later"]);
+  });
+
   it("does not write an extracted component over a file made meanwhile", () => {
     const dir = folder(), target = nodeDesignTarget({ root: dir });
     const [one, two] = [target("new.nuocad"), target("new.nuocad")] as { write(b: Uint8Array): void }[];

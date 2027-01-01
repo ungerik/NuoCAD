@@ -382,8 +382,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   // One extract after the other: two calls with the same operationId would both take the change for their own, and one that
   // failed to write would undo it for the other.
   let extracting: Promise<unknown> = Promise.resolve();
-  /** The operationIds of the extracts whose file was written. */
-  const written = new Set<string>();
+  /** The extracts whose file was written, by their operationIds: the step that links the component to it. */
+  const written = new Map<string, unknown>();
   const extracted = (...call: Parameters<typeof extractedNow>): Promise<ToolResult> => {
     const r = extracting.then(() => extractedNow(...call));
     extracting = r.catch(() => undefined);
@@ -392,8 +392,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   /** component.extract where the host writes files: the component linked to the file it then writes, both or neither. */
   const extractedNow = async (ctx: ToolContext, params: Record<string, unknown>, meta: ToolMeta, at: ReturnType<DesignTarget>): Promise<ToolResult> => {
     if ("error" in at) return refusal({ ...at.error, context: { ...at.error.context, pointer: "/params/path" } });
-    // There is such a file: only an extract sent again, whose own it is, goes on.
-    if (at.taken && !written.has(meta.operationId)) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
+    // There is such a file: only an extract sent again, whose own it is in the design that is open, goes on.
+    const linked = at.taken && written.has(meta.operationId) ? await ctx.read("component.links", {}) : null;
+    if (linked && !linked.ok) return refusal(linked.error);
+    const step = written.get(meta.operationId), mine = ((linked?.value.value as { links?: { step?: unknown }[] } | undefined)?.links ?? []).some((l) => l.step === step);
+    if (at.taken && !mine) return refusal({ ...at.taken, context: { ...at.taken.context, pointer: "/params/path" } });
     const before = await ctx.state();
     if (!before.ok) return refusal(before.error);
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: { ...params, link: { file: at.file, ...(at.relative ? { relative: at.relative } : {}) } } }, meta);
@@ -420,7 +423,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       const back = await ctx.mutate({ op: "undo" }, ctx.meta(`${EXTRACT}: the file could not be written`, r.value.revision));
       return refusal({ code: "Internal", what: `${EXTRACT}: ${String(params["path"])} could not be written: ${errorText(e)}`, recovery: back.ok ? "give another path; the design is as it was before" : "undo the extract (the component is linked to a file that is not there), then give another path", sideEffects: back.ok ? "none" : "unknown", context: { id: EXTRACT, pointer: "/params/path" } });
     }
-    written.add(meta.operationId);
+    written.set(meta.operationId, r.value.feature);
     return answer({ ...r.value, operationId: meta.operationId });
   };
   /** A step's command, when the pick holds it: amend and retract change a step of that command. */

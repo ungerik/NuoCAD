@@ -448,6 +448,26 @@ describe("sketch.equation_curve", () => {
     expect(ops.getState().steps.filter((x) => x.status !== "ok")).toEqual([]);
   });
 
+  it("does not take a point of one sketch's curve for one of another's with the same id", () => {
+    const ops = sketching(), one = sketchId(ops);
+    run(ops, "parameters.add", { name: "height", expression: "0 mm" });
+    const c = run(ops, "sketch.equation_curve", { explicit: true, y: "height * sin(x * 180)", start: 0, end: 8 })["curve"] as string;
+    run(ops, "parameters.change", { name: "height", expression: "5 mm" });
+    const mid = (curve(ops, c)["points"] as string[]).find((id) => /_1_2$/.test(id))!;
+    run(ops, "sketch.finish");
+    const two = run(ops, "sketch.create", { plane: "XY", name: "Two" }).feature;
+    // Of more points than it may have twice.
+    const d = run(ops, "sketch.equation_curve", { explicit: true, y: "sin(128 * 180 * x)", start: 0, end: 1, tolerance: 0.1 })["curve"] as string;
+    expect(d).toBe(c);
+    const end = (curve(ops, d)["points"] as string[]).at(-1)!;
+    run(ops, "sketch.finish");
+    run(ops, "sketch.create", { plane: "XY", name: "Three" });
+    run(ops, "sketch.project", { refs: [{ sketch: one, point: mid }, { sketch: two, point: end }] });
+    expect(ops.getState().steps.filter((x) => x.status !== "ok")).toEqual([]);
+    run(ops, "parameters.change", { name: "height", expression: "0 mm" });
+    expect([ops.getState().conflicts, ops.getState().steps.filter((x) => x.status !== "ok")]).toEqual([[], []]);
+  });
+
   it("draws y = f(x), angles and lengths as upstream reads them", () => {
     const ops = sketching();
     run(ops, "parameters.add", { name: "x", expression: "1000 mm" });

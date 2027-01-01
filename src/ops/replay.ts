@@ -3347,7 +3347,9 @@ export class Replayer {
         // What an earlier delete kept, an import's owner step in another component included.
         const keptBefore = (s: FoldedStep) => ctx.keptByDeletes.has(s.stepId) || earlier.has(s.stepId) || earlier.has(stepComp(s));
         const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
-        const use = usedFromOutside(step, folded, ctx, gone, owners, asleep.placed);
+        // A linked design placed outside keeps its link, whose step stands in the deleted component.
+        const links = folded.steps.filter((s) => s.command === INSERT_DESIGN && !folded.retracted.has(s.stepId) && placedOutside.has(String(s.decided?.["component"]))).map((s) => s.stepId);
+        const use = usedFromOutside(step, folded, ctx, gone, owners, [...asleep.placed, ...links]);
         const componentName = (c: string) => (c === ROOT_COMPONENT ? ctx.rootName : (ctx.components.get(c)?.name ?? c));
         const userNames = new Map([...use.users].map((c) => [c, componentName(c)]));
         const up = ctx.components.get(target)!.parent;
@@ -5348,11 +5350,13 @@ export class Replayer {
     // What the design's steps name of an equation curve by its place, which stays there when its points are placed again. What
     // a step that is being tried names anew is a place of the curve as it is, so that counts once the step has landed.
     const spatial = p["z"] !== undefined, drawn = command === "sketch.equation_curve" ? (spatial ? decided?.wires?.[0] : decided?.curves[0])?.id : undefined;
-    const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.flatMap((s) => {
+    const fitHeld = drawn === undefined ? 0 : namedPlaces(folded.steps.flatMap((s): unknown[] => {
       if (s === step || (folded.retracted.has(s.stepId) && !folded.suppressed?.has(s.stepId))) return [];
-      const sketch = s.params["sketch"], reads = (typeof sketch !== "string" && editsSketch(s.command)) || JSON.stringify(s.params).includes(target.stepId);
       const named = s.stepId === ctx.trialStart?.stepId ? ctx.trialStart.was : s;
-      return reads && named ? [named] : [];
+      if (!named) return [];
+      const sketch = named.params["sketch"];
+      // Curves of another sketch have the same ids: of a step elsewhere, what it says of this one.
+      return sketch === target.stepId || (typeof sketch !== "string" && editsSketch(s.command)) ? [named.params, named.decided ?? null] : saidOf(target.stepId, named.params);
     }), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
@@ -11133,10 +11137,11 @@ export function ownersWithin(folded: Folded, inside: (s: FoldedStep) => boolean,
  * all lie in the tree, deleted or kept with them), and the steps that created its components. `gone` also holds the
  * components earlier deletes removed, so what they kept counts again and leaves once its last user goes; an earlier delete
  * is no user. A suppressed step counts as if it were built, so that it can be again: one outside uses what it names, and one
- * of the tree stays where a step outside uses it or its component is placed outside (`placed`). `users`: the components
+ * of the tree stays where a step outside uses it, it changes a body outside, or its component is placed outside (`placed`,
+ * which also holds the links of designs placed there). `users`: the components
  * outside that use a kept step.
  */
-function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>, owners: ReadonlySet<string>, placed: ReadonlySet<string>): { readonly kept: Set<string>; readonly users: Set<string> } {
+function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>, owners: ReadonlySet<string>, placed: readonly string[]): { readonly kept: Set<string>; readonly users: Set<string> } {
   const kept = new Set<string>();
   const users = new Set<string>();
   const delOrder = ctx.order.get(del.stepId) ?? Infinity;
@@ -11146,6 +11151,8 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   const generated = new Map<string, string[]>();
   const asleep = (id: string) => folded.suppressed?.has(id) === true && !ctx.deletedSteps.has(id);
   for (const s of folded.steps) if (s.owner !== undefined && (owners.has(s.owner) || asleep(s.owner))) generated.set(s.owner, [...(generated.get(s.owner) ?? []), s.stepId]);
+  // What is drawn in a suppressed sketch is not on the path, and comes back with it.
+  const built = (s: FoldedStep) => !folded.retracted.has(s.stepId) && !ctx.deletedSteps.has(s.stepId) && (ctx.order.get(s.stepId) ?? Infinity) < delOrder;
   const live = (s: FoldedStep) => !folded.retracted.has(s.stepId) && !ctx.deletedSteps.has(s.stepId) && ctx.onPath.has(s.stepId) && (ctx.order.get(s.stepId) ?? Infinity) < delOrder;
   // Each body's history entries by maker, whatever names the body had.
   const byMaker = new Map<string, BodyAt[]>();
@@ -11175,7 +11182,7 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   // for a sketch's last finish, including later Edit Sketch sessions), or the bodies a step built up to `at`.
   const through = (id: string, at: number): string[] => {
     const out = [id];
-    for (const s of sketchSteps.get(id) ?? []) if (live(s)) out.push(s.stepId);
+    for (const s of sketchSteps.get(id) ?? []) if (live(s) || (asleep(id) && built(s))) out.push(s.stepId);
     for (const part of ctx.bodyOfStep.get(id)?.parts ?? []) out.push(...historyOf(part.maker, at));
     return out;
   };
@@ -11194,6 +11201,16 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     for (const id of usesOf(s)) keep(id, compOf(s.stepId));
   }
   for (const c of placed) keep(c, ROOT_COMPONENT);
+  // A suppressed step of the tree that changes a body outside it, as its body history would show.
+  const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component]));
+  for (const s of folded.steps) {
+    if (s === del) break;
+    if (!asleep(s.stepId) || !inside(s.stepId)) continue;
+    for (const m of [s.decided?.["targets"], s.decided?.["target"]].flat()) {
+      const home = typeof m === "string" ? homes.get(m) : undefined;
+      if (home !== undefined && !gone.has(home)) keep(s.stepId, home);
+    }
+  }
   // A body that outlives the delete outside the tree.
   for (const b of ctx.bodies.values()) {
     if (gone.has(b.component)) continue;
@@ -11212,6 +11229,15 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     for (let c: string | undefined = compOf(id); c !== undefined && gone.has(c); c = ctx.components.get(c)?.parent) keep(c, null);
   }
   return { kept, users };
+}
+
+/** The parts of a step's `params` that name the sketch `sketch`: each object one of whose own values it is, each text it
+ *  stands in. */
+function saidOf(sketch: string, params: unknown): unknown[] {
+  if (typeof params === "string") return params.includes(sketch) ? [params] : [];
+  if (params === null || typeof params !== "object") return [];
+  const parts = Object.values(params);
+  return !Array.isArray(params) && parts.includes(sketch) ? [params] : parts.flatMap((v) => saidOf(sketch, v));
 }
 
 /** The steps after which a link no longer follows its source, so that losing it is no conflict (detachedRefs). */
