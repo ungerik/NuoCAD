@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: constraints between splines, ellipses and other curves (2027-01-01)
+## v0.23.0 (2027-01-01): constraints between splines, ellipses and other curves
 
 This is no port iteration, so it names no solidcraft commit: it offers more of what the sketch solver at solidcraft
 `ca999a7d` can hold. The same tools and commands as before take the curves below, in the app and for agents.
