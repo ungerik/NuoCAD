@@ -221,7 +221,7 @@ Publish macOS (signed & notarized), Windows, and Linux desktop installers on the
    - `desktop` matrix (`macos-15`, `windows-latest`, `ubuntu-latest` running `bun run package:desktop --<system> --release`)
    - `publish` (uploads the desktop files to the version's release, then marks it **Latest** if it is the highest `vX.Y.Z` that has them all).
 
-   When GitHub has no macOS runner it gives that job up after 15 minutes. `desktop-retry` then starts it again by itself, up to ten attempts.
+   When GitHub has no macOS runner it gives that job up after 15 minutes. `desktop.yml`'s last job then starts `desktop-retry`, which re-runs jobs that got no runner, up to ten attempts.
 
 ### Verification
 
@@ -234,7 +234,7 @@ curl -sI https://github.com/ungerik/NuoCAD/releases/latest/download/NuoCAD-mac-a
 ### Troubleshooting
 
 - **`publish` of a version fails with "the source archives' release `lgpl-sources-...` is not published":** `deploy.yml` publishes them before it publishes the version, so this happens only for a tag pushed by hand. Let the `deploy` run for the commit on `main` finish, then re-run the `publish` job.
-- **A version has no desktop files:** Look at the `desktop` run of its tag. Start it again with `gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`. A release that lacks some of the files gets the whole set of the new build, because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes; a release that has them all keeps them.
+- **A version has no desktop files:** Look at the `desktop` run of its tag. Re-run its failed jobs, or (for versions after `v0.24.0`, as GitHub takes the workflow from that tag) start it again with `gh workflow run desktop.yml --ref vX.Y.Z -f publish=true`. A release that lacks some of the files gets the whole set of the new build (old `latest*.yml` files are removed first and uploaded last, because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes); a release that has them all keeps them.
 - **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it checks everything, builds unsigned artifacts and skips `publish`. **Actions › desktop › Run workflow** on a branch builds the desktop app alone. It still requires a published kernel module for the branch's sources.
 
 ---

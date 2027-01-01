@@ -99,8 +99,10 @@ No step here departs from a decided section.
 
 ### EL4 in more detail: hosting and licences
 
-- **Where downloads live.** Only GitHub Releases of `ungerik/NuoCAD`: the assets of a version tag's release, which the
-  release workflow creates as a draft, fills, and then publishes. electron-updater reads the same releases (EL5).
+- **Where downloads live.** Only GitHub Releases of `ungerik/NuoCAD`: the assets of a version tag's release, which
+  `.github/workflows/publish.yml` publishes with the package and `.github/workflows/desktop.yml` then fills with the desktop
+  files (marking it as the latest once all of them are up; built first in one release workflow below). electron-updater reads
+  the same releases (EL5).
 - **LGPL 2.1 §6.** The app conveys OCCT (through replicad-opencascadejs) and PlaneGCS as WASM, as nuocad.com does.
   Since the download sits on GitHub Releases, the `lgpl-sources-<hash>` release of the same repository is §6(d)'s
   "equivalent access to copy the above specified materials from the same place". So the desktop build carries the

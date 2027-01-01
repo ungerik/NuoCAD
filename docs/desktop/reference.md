@@ -6,7 +6,7 @@ For conceptual background and security trade-offs, see the [Desktop Architecture
 
 ## Platforms and Release Assets
 
-The desktop workflow (`.github/workflows/desktop.yml`) builds one installer per platform on GitHub-hosted runners and puts them on the version's GitHub release under version-free asset names, then marks that release as the latest, so `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>` always resolves to the newest release that has them (`src/ui/desktop.ts`).
+The desktop workflow (`.github/workflows/desktop.yml`) builds one installer per platform on GitHub-hosted runners and puts them on the version's GitHub release under version-free asset names, then marks that release as the latest when it is the highest version with all of them, so `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>` always resolves to the newest release that has them (`src/ui/desktop.ts`).
 
 | Platform | Architecture | Installer / Package | Update Assets | Runner | Signing |
 |---|---|---|---|---|---|

@@ -12,22 +12,24 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 
 `.github/workflows/deploy.yml`, on every push to `main`:
 
-- **solver** and **kernel**: the sketch solver's file and the kernel module, for the jobs below. Of the module only a published
-  one will do, because the app links its release; the job waits up to 15 minutes for it.
-- **tested** and **checks**: nothing when the pull request's last run passed for the very same files
-  (`scripts/checked-already.sh` says when that holds, [release.md](release.md#what-the-merge-does) why), else the full check lane (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`,
-  which `docs-check` runs on pull requests too), after two that get the sketch solver's file for them
-  (`.github/workflows/sketch-solver.yml`: from its release, or built from the sources) and the kernel module
-  (`.github/workflows/kernel-module.yml`). For a pull request the module may be built from the sources; here only a
-  published one will do. The builds run beside it, but nothing is published and nothing goes up unless all of it passed.
-- **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the app into `public/`, copies nuocad.com's
-  legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
-  build), checks that `index.html`, `licences.txt`, `favicon.ico`, `oauth-callback.html` and the legal pages are there, that `licences.txt`
-  links the source archives' release and the kernel module's and carries the written offer of source (below), that every file `index.html`
-  loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files and directories and
-  stays under the host's 100 MB, writes the kernel module's file a second time compressed with Brotli at its highest level
-  (`scripts/lib/brotli.ts`, checked to decompress to the same bytes), and writes the tar. It is kept as the workflow
-  artifact `release`.
+- **solver** and **kernel**: the sketch solver's file and the kernel module, for the jobs below. Of the module only a
+  published one will do, because the app links its release; the job waits up to 15 minutes for it.
+- **tested** and **checks**: **tested** asks `scripts/checked-already.sh` whether the newest `docs-check` run of the pull
+  request's last commit passed on the same files and the same WebAssembly files with their licence texts
+  ([release.md](release.md#what-the-merge-does)). If so, **checks** is skipped; otherwise it runs the full check lane
+  (`scripts/test.sh --all`) over seven runners at once (`.github/workflows/checks.yml`, which `docs-check` runs on pull
+  requests too), after two that get the sketch solver's file (`.github/workflows/sketch-solver.yml`: from its release, or
+  built from the sources) and the kernel module (`.github/workflows/kernel-module.yml`). A pull request takes the published
+  module first and builds it only when none is published; here only a published one will do. The builds run beside it, but
+  nothing is published and nothing goes up unless all of it passed.
+- **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the
+  app into `public/`, copies nuocad.com's legal pages from `site/` beside it (refusing a page or file there, dotfiles aside,
+  that would replace a file of the build), checks that `index.html`, `licences.txt`, `favicon.ico`, `oauth-callback.html` and
+  the legal pages are there, that `licences.txt` links the source archives' release and the kernel module's and carries the
+  written offer of source (below), that every file `index.html` loads is in the build, below `/assets/` (or `licences.txt`),
+  that the tar holds only plain files and directories and stays under the host's 100 MB, writes the kernel module's file a
+  second time compressed with Brotli at its highest level (`scripts/lib/brotli.ts`, checked to decompress to the same bytes),
+  and writes the tar. It is kept as the workflow artifact `release`.
 - **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
   release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
   publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
@@ -35,11 +37,13 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
   than counting as missing. It holds `contents: write` and runs no repository code; it publishes only the archives the
   commit's own `licenses/sources.txt` names (read from the commit, not taken from the build job), each checked against
   the hash pinned there, and ends only once the release is public and complete.
-- **version**, **package** and **publish**: when `VERSION` names a version not published yet, `.github/workflows/package.yml` builds
-  and checks the package and `.github/workflows/publish.yml` publishes it as the version's GitHub release ([release.md](release.md)).
-- **desktop**: starts `.github/workflows/desktop.yml` on the version's tag, a run of its own that adds the desktop apps to that
-  release. The site does not wait for it.
-- **deploy**, after them, a separate job that holds the deploy key and runs no repository code:
+- **version**, **package** and **publish**: when `VERSION` names a version not published yet, `.github/workflows/package.yml`
+  builds and checks the package and `.github/workflows/publish.yml` publishes it as the version's GitHub release
+  ([release.md](release.md)).
+- **desktop**: starts `.github/workflows/desktop.yml` on the version's tag when the version was just published, and also on a
+  later or repeated deployment when that release lacks desktop files or was never marked as the latest (unless a higher
+  version already is); a run of its own that adds the desktop apps to that release. The site does not wait for it.
+- **deploy**, after all of these but **desktop**, a separate job that holds the deploy key and runs no repository code:
   `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
   `DEPLOY_KNOWN_HOSTS`. A re-run of a run (attempt 2 or later) uploads only while its commit is still the head of
   `main`, so re-running an old failed run does not put an older commit back; going back is `rollback` (below).
@@ -47,8 +51,9 @@ The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `sta
 The workflow runs one job sequence at a time (`concurrency: deploy-nuocad`). Up to 100 pushes can wait
 (`queue: max`). A new push leaves a running upload and earlier queued pushes in place. A re-run joins the same queue.
 
-**version**, **package**, **sources**, **publish**, **desktop** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
-`main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
+**version**, **package**, **sources**, **publish**, **desktop** and **deploy** run only while the repository variable
+`NUOCAD_DEPLOY` is `true`; until then a push to `main` builds the release and stops there. The deploy secrets live in the
+GitHub environment `production`:
 
 | Secret | What |
 |---|---|
@@ -110,7 +115,7 @@ is the assets of one GitHub release of ungerik/NuoCAD per version of `licenses/s
 (`scripts/lgpl-sources.sh tag`), and the app's `licences.txt` (Help › Licences and source) links that release and
 each archive (`vite.config.ts`). The tag changes only when that file does, so its archives are uploaded once per
 library update, not per deploy. The release is not marked latest, so the repository's latest release stays the newest
-version tag. `scripts/lgpl-sources.sh fetch <dir>` and `verify <dir>` fetch and check them by hand.
+version that has its desktop apps. `scripts/lgpl-sources.sh fetch <dir>` and `verify <dir>` fetch and check them by hand.
 
 Those links are LGPL 2.1 section 6(d)'s route ("offer equivalent access to copy the above specified materials from
 the same place"), but from another site than nuocad.com. So nuocad.com's `licences.txt` also carries section 6(c)'s
