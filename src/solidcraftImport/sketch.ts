@@ -189,8 +189,10 @@ export function drawnSketch(sketch: Json): DrawnSketch {
             return;
           }
         }
-        if (isObject(c["handles"]) || (Array.isArray(c["handles"]) && c["handles"].length)) notes.push(`spline ${id} has tangent handles: drawn through the same points without them, so its shape differs`);
-        into.curves.push({ id, type: "spline", points: ids as string[], ...(control ? { control: true, degree } : {}), ...(periodic ? { periodic: true } : {}), ...construction });
+        const given = Array.isArray(c["handles"]) ? c["handles"].map(pointId) : [], needs = periodic ? ids.length - 1 : ids.length;
+        const handles = !control && given.length === needs && given.every((h) => h !== null && !ids.includes(h)) && new Set(given).size === needs ? { handles: given as string[] } : {};
+        if (!("handles" in handles) && (isObject(c["handles"]) || given.length)) notes.push(`spline ${id} has tangent handles that don't fit its points: drawn through the same points without them, so its shape differs`);
+        into.curves.push({ id, type: "spline", points: ids as string[], ...(control ? { control: true, degree } : {}), ...(periodic ? { periodic: true } : {}), ...handles, ...construction });
         return;
       }
     }

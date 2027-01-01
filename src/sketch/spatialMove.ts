@@ -455,6 +455,7 @@ function liftable(m: SketchModel, c: SketchCurve): { fit: Vec2[]; arc: boolean }
       return { fit: [pos(c.start), pos(c.end)], arc: false };
     case "spline":
       if (c.control || c.periodic) break;
+      if (c.handles) throw new RangeError(`\`${c.id}\` has tangent handles, which a 3D curve has none of: take them away first (sketch.spline.handles with \`remove\`)`);
       return { fit: c.points.map(pos), arc: false };
     case "arc": {
       const ctr = pos(c.center), a = pos(c.start), b = pos(c.end);

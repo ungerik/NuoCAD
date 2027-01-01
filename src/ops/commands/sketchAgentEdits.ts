@@ -9,6 +9,8 @@ import { badParams } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { angle, array, count, flag, integer, length, number, object, oneOf, openObject, optional, point2, sketchRef, string, text, union } from "../schema.js";
 import { edgeRef } from "./bodySteps.js";
+import { fitTangent } from "../rows.js";
+import { MAX_STRENGTH } from "../../sketch/splineHandles.js";
 import { MAX_THROUGH } from "../../sketch/throughPlane.js";
 import { INCLUDES } from "../../sketch/datumConstrain.js";
 import { MAX_AUTO_TRIALS } from "../../sketch/autoConstrain.js";
@@ -180,5 +182,39 @@ export const sketchPierce = defineCommand({
   check: (p) => (p.crossing !== undefined && p.near !== undefined ? badParams("sketch.constraint.pierce", "/near", "`crossing` or `near`, not both", p.near) : null),
 });
 
+export const sketchSplineHandles = defineCommand({
+  id: "sketch.spline.handles",
+  effects: "mutating",
+  runs: "sketch",
+  summary: "Gives a fit spline a tangent handle at each fit point, without changing its curve, and sets the curve's direction and strength at the points named.",
+  params: object({
+    curve: text(undefined, "the fit spline, by id"),
+    set: optional(array(object({
+      point: text(undefined, "the fit point, by id (`s1.start`, `s1.p2`)"),
+      direction: optional(angle("the way the curve goes there, in degrees counter-clockwise from the sketch's x (default: as it goes now)")),
+      strength: optional(number("the length of its derivative per unit of chord: 1 is the pace of the chord, more holds the direction longer, less lets it go sooner (default: as now)")),
+    }), { min: 1, max: 500 }, "the fit points to change; the curve keeps its tangent at the others")),
+    remove: optional(flag("true: takes the handles away, and the curve is the natural one through its points again")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    curve: string("the spline"),
+    handles: array(object({ ...fitTangent, at: point2("where the handle is, in mm"), reached: optional(flag("of a point in `set`: false where constraints hold the handle elsewhere")) }), {}, "the curve at each fit point, with its handle; empty once removed"),
+    natural: flag("whether the curve is still the one without handles"),
+    moved: object({ mm: number("how far"), at: point2("where the curve is there now") }, "the largest move of the curve by this step, between places at the same share of each span, 24 to a span"),
+  }),
+  supported: [
+    "adding handles leaves the curve as it is, to rounding; a call that only adds them where they are makes no step",
+    "the handle at a fit point is a point, and a construction line joins the two: a constraint or an angle dimension on that line holds the direction, also by a parameter",
+    "a handle goes along when its fit point moves; while nobody has set a direction, the curve stays the natural one through its points",
+    "moving a handle (sketch.move_points, sketch.drag) changes the tangent as `set` does",
+    "periodic splines, and a spline whose own step is amended to other points",
+  ],
+  rejected: ["a control point spline, a conic, a projected spline, and one from a formula, an offset or a pattern", "a handle that is fixed"],
+  check: (p) => (p.remove === true && p.set ? badParams("sketch.spline.handles", "/remove", "`set` or `remove`, not both", p.remove) : p.set?.some((x) => x.direction === undefined && x.strength === undefined) ? badParams("sketch.spline.handles", "/set", "a `direction` or a `strength` for each point", p.set)
+    : p.set?.some((x) => x.strength !== undefined && !(x.strength > 0 && x.strength <= MAX_STRENGTH)) ? badParams("sketch.spline.handles", "/set", `a \`strength\` above 0, at most ${MAX_STRENGTH}`, p.set) : null),
+});
+
 /** The edits above: what cadops.ts types as checked by these definitions. */
-export type SketchAgentEdit = "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";
+export type SketchAgentEdit = "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";

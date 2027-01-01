@@ -686,10 +686,10 @@ const pointsOf = (k: InsertedCurve): string[] => {
     case "circle": return [k.center];
     case "arc": return [k.center, k.start, k.end];
     case "ellipse": return [k.center, k.major];
-    case "spline": return [...k.points];
+    case "spline": return [...k.points, ...(k.handles ?? [])];
   }
 };
-const pointsOfModel = (k: SketchCurve): string[] => (k.type === "line" ? [k.start, k.end] : k.type === "circle" ? [k.center] : k.type === "arc" ? [k.center, k.start, k.end] : k.type === "spline" ? [...k.points] : []);
+const pointsOfModel = (k: SketchCurve): string[] => (k.type === "line" ? [k.start, k.end] : k.type === "circle" ? [k.center] : k.type === "arc" ? [k.center, k.start, k.end] : k.type === "spline" ? [...k.points, ...(k.handles ?? [])] : []);
 
 function renamed(k: InsertedCurve, id: string, named: (id: string) => string): InsertedCurve {
   switch (k.type) {
@@ -697,7 +697,7 @@ function renamed(k: InsertedCurve, id: string, named: (id: string) => string): I
     case "circle": return { ...k, id, center: named(k.center) };
     case "arc": return { ...k, id, center: named(k.center), start: named(k.start), end: named(k.end) };
     case "ellipse": return { ...k, id, center: named(k.center), major: named(k.major) };
-    case "spline": return { ...k, id, points: k.points.map(named) };
+    case "spline": return { ...k, id, points: k.points.map(named), ...(k.handles ? { handles: k.handles.map(named) } : {}) };
   }
 }
 

@@ -7,6 +7,16 @@ import { inspectedConstraint } from "../sketch/inspect.js";
 import type { SketchConstraint } from "../sketch/model.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point2, text, tuple, union, type Infer } from "./schema.js";
 
+/** How a fit spline goes through one of its fit points (sketch/splineHandles.ts fitTangents). */
+export const fitTangent = {
+  point: text(undefined, "the fit point"),
+  direction: nullable(number(), "the way the curve goes there, in degrees counter-clockwise from the sketch's x; null where it stands still"),
+  strength: number("the length of its derivative there per unit of chord: 1 is the pace of the chord"),
+  curvature: tuple([nullable(number()), nullable(number())], "its curvature in 1/mm where it comes in and where it leaves, positive to its left: the two differ where a handle was set; null at an open end's other side"),
+  handle: optional(text(undefined, "its tangent handle, where the spline has them")),
+  line: optional(text(undefined, "the construction line from the one to the other, for constraints")),
+};
+
 /** A constraint: its id, upstream's type name, its kind, the kind's own fields as the sketch model names them (a
  *  dimension's value in mm, or degrees for an angle), its placed text, whether it is a reference (driven) and whether the
  *  last solve named it redundant. */

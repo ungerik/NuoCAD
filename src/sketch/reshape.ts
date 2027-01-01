@@ -9,12 +9,14 @@
 import type { Vec2 } from "../kernel/types.js";
 import { pointAlong } from "./arcWalk.js";
 import { constraintError } from "./constraint-error.js";
-import { fitBeziers, MAX_SPLINE_POINTS } from "./curves.js";
+import { MAX_SPLINE_POINTS } from "./curves.js";
 import { ellipseAxisLines } from "./ellipse.js";
 import { scaledDimension, withGroups } from "./groups.js";
 import { addConstraint, addPoint, arcAngles, constraintName, constraintRefs, curveById, curvePoints, dist, isAngle, isDimension, MODEL_RANGE_MM, ORIGIN, pointById, radiusInRange, radiusOf, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { refuseMovingCopies } from "./offset.js";
 import { followPatternSeeds } from "./pattern.js";
+import { splinePieces } from "./spline.js";
+import { removeHandles } from "./splineHandles.js";
 import { entitiesOf, involvedPoints, rigid, turnAxisConstraints, withEllipseAxes } from "./transform.js";
 
 /** The factors a scale takes: more than the first, less than the second. */
@@ -87,7 +89,8 @@ export function transformEntities(m: SketchModel, { entities, scale: [sx, sy], a
   const stretched = sx !== sy, k = stretched ? 1 : sx;
   const turn = rigid(center, angle, translate), f = (q: Vec2): Vec2 => turn([center[0] + (q[0] - center[0]) * sx, center[1] + (q[1] - center[1]) * sy]);
   const { ids, groups } = withGroups(m, entitiesNamed(m, entities));
-  const picked = entitiesOf(m, ids), curves = withEllipseAxes(m, picked.curves);
+  const picked = entitiesOf(m, ids);
+  let curves = withEllipseAxes(m, picked.curves);
   refuseMovingCopies(m, curves, picked.points);
   let moving = involvedPoints(m, curves, picked.points);
   // Free points held only to the picked geometry ride along (upstream riders).
@@ -130,15 +133,20 @@ export function transformEntities(m: SketchModel, { entities, scale: [sx, sy], a
   const ellipses: { id: string; o: Vec2; u: Vec2; v: Vec2 }[] = [];
   const before = new Set(moving);
   if (stretched) {
-    const changed = new Set<string>();
+    const changed = new Set<string>(), constraints = new Map(m.constraints.map((c) => [c.id, constraintName(c.kind)]));
     for (const id of curves) {
-      const now = stretchable(m, curveById(m, id), ellipses);
+      const c = m.curves.find((x) => x.id === id), now = c && stretchable(m, c, ellipses);
       if (!now) continue;
       m.curves = m.curves.map((c) => (c.id === id ? now.curve : c));
       if (now.other) changed.add(id);
     }
     // What names an arc or a circle as a curve (a tangency, an equal radius) says nothing of what it has become.
     letGo((c) => constraintRefs(c.kind).curves.some((x) => changed.has(x)));
+    // The tangent handles of a spline that became its Bézier pieces are gone, with what held them.
+    const left = new Set([...m.constraints, ...released].map((c) => c.id)), points = new Set(m.points.map((p) => p.id)), drawn = new Set(m.curves.map((c) => c.id));
+    for (const [id, kind] of constraints) if (!left.has(id)) released.push({ id, kind });
+    curves = curves.filter((c) => drawn.has(c));
+    moving = moving.filter((p) => points.has(p) || void moves.delete(p));
     for (const p of involvedPoints(m, curves, [])) if (!moves.has(p)) (moves.add(p), moving.push(p));
   }
   const held = new Set(groupsHeld(m));
@@ -226,8 +234,9 @@ function stretchable(m: SketchModel, c: SketchCurve, ellipses: { id: string; o: 
   // Scaled apart, the chords a fit spline is spaced by change their proportions, and the curve between its points with them:
   // as its own Bézier pieces it stays what it is.
   if (c.type === "spline" && !c.control && !c.periodic && 3 * (c.points.length - 1) + 1 <= MAX_SPLINE_POINTS) {
-    const pieces = fitBeziers(c.points.map((p) => pointById(m, p).pos));
-    const points = [c.points[0]!, ...pieces.flatMap((b, i) => [addPoint(m, b[1]).id, addPoint(m, b[2]).id, c.points[i + 1]!])];
+    const pieces = splinePieces(m, c);
+    if (c.handles) removeHandles(m, c.id);
+    const points = [c.points[0]!, ...pieces.flatMap((b, i) => [addPoint(m, b[1]!).id, addPoint(m, b[2]!).id, c.points[i + 1]!])];
     return { curve: { ...own, type: "spline", points, control: true, degree: 3, periodic: false, weights: points.map(() => 1) }, other: false };
   }
   return null;

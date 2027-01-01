@@ -82,11 +82,39 @@ it("holds a section on its path, by a crossing the refusal names, and says when 
   expect((await a.read("sketch.references", { sketch: section }))["references"][0]).toMatchObject({ status: "current", crossing: { number: 2, of: 2 } });
 });
 
+it("turns a spline at one point, tried first, and the body on it follows while the rest of the curve keeps its tangents", async () => {
+  const a = agent();
+  const sketch = (await a.run("sketch.create", { plane: "XY", name: "Lift" }))["feature"] as string;
+  const points = (await a.run("sketch.spline.fit_point", { points: [[0, 10], [20, 12], [40, 24], [60, 24]] }))["created"].points as string[];
+  await a.run("sketch.line", { points: [points[3], [60, 0], [0, 0], points[0]], connect: false });
+  const spline = async () => ((await a.read("sketch.inspect", { sketch }))["curves"] as Said[]).find((c) => c["id"] === "s1")!;
+  const before = (await spline())["tangents"] as Said[];
+  expect(before.map((t) => t["point"])).toEqual(points);
+  const params = { curve: "s1", set: [{ point: points[3], direction: 0 }] }, revision = await a.revision();
+  const tried = await a.read("edit.try", { id: "sketch.spline.handles", params });
+  expect(tried).toMatchObject({ would: "land", revision });
+  expect((await spline())["tangents"]).toEqual(before);
+  const made = await a.good("execute", { id: "sketch.spline.handles", params, intent: "level at the end", expected_revision: revision });
+  expect(made["moved"]).toEqual(tried["result"].moved);
+  expect(made["moved"].mm).toBeGreaterThan(0.1);
+  const after = (await spline())["tangents"] as Said[];
+  expect(after[3]!["direction"]).toBeCloseTo(0, 9);
+  after.slice(0, 3).forEach((t, i) => expect(t["direction"]).toBeCloseTo(before[i]!["direction"], 9));
+  await a.run("sketch.finish");
+  await a.run("solid.extrude", { sketch, distance: 5, name: "Cam" });
+  const volume = async () => (await a.read("inspect.measure", { body: "Cam" }))["bodies"][0].measures.volume_mm3 as number;
+  const level = await volume();
+  await a.run("sketch.spline.handles", { sketch, curve: "s1", remove: true });
+  expect(Math.abs((await volume()) - level)).toBeGreaterThan(1);
+  await a.run("edit.undo");
+  expect(await volume()).toBeCloseTo(level, 6);
+});
+
 it("describes the commands, and refuses what it cannot do without changing the design", async () => {
   const a = agent();
   await a.run("sketch.create", { plane: "XY" });
   const l = (await a.run("sketch.line", { points: [[0, 0], [10, 0]] }))["created"].curves[0] as string;
-  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
+  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
   const at = await a.revision();
   for (const [id, params] of [["sketch.toggle_diameter", { constraint: "nope", diameter: true }], ["sketch.loose_ends.tie", { points: [`${l}.start`, "nope"] }], ["sketch.auto_constrain_from_datum", { datum: l }]] as const) {
     expect((await a.call("execute", { id, params, intent: "no", expected_revision: at })).structured["error"], id).toMatchObject({ code: "BadParams" });

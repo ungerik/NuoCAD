@@ -3,8 +3,8 @@
 //
 // Free-form sketch curves: splines through fit points (natural cubic, chord-length; or periodic, closing C2),
 // clamped uniform B-splines over control points, and ellipses. Pure functions on positions, so the solver, the
-// profile finder, the kernel and the overlay evaluate the same curve. Not ported: projected NURBS edges, tangent handles
-// (`sketch.spline.handles`). A conic is a control spline with weights here, not a type of its own.
+// profile finder, the kernel and the overlay evaluate the same curve. Not ported: projected NURBS edges. A conic is a
+// control spline with weights here, not a type of its own.
 
 import type { Vec2 } from "../kernel/types.js";
 
@@ -165,9 +165,61 @@ export function periodicBeziers(points: readonly Vec2[]): Cubic[] {
   return out;
 }
 
-/** Fit pieces in the chosen mode: periodic (closing C2) or natural ends. */
-export function fitBeziersMode(p: readonly Vec2[], periodic: boolean): Cubic[] {
-  return periodic ? periodicBeziers(p) : fitBeziers(p);
+/** Fit pieces in the chosen mode: periodic (closing C2) or natural ends; or through tangent `handles`. */
+export function fitBeziersMode(p: readonly Vec2[], periodic: boolean, handles?: readonly Vec2[]): Cubic[] {
+  return handles ? handleBeziers(p, handles, periodic) : periodic ? periodicBeziers(p) : fitBeziers(p);
+}
+
+/** A handle nearer to its fit point than this gives the curve no direction there. */
+export const SHORT_HANDLE = 1e-9;
+
+/** What the handle at fit point `i` is measured against (upstream handle_unit): a third of the mean chord beside it, of the
+ *  one chord at an open spline's end. The handle stands off its point by the curve's derivative per unit of chord times this. */
+export function handleUnit(p: readonly Vec2[], periodic: boolean, i: number): number {
+  const before = i > 0 ? dist(p[i - 1]!, p[i]!) : periodic ? dist(p[p.length - 2]!, p[p.length - 1]!) : null;
+  const after = i + 1 < p.length ? dist(p[i]!, p[i + 1]!) : null;
+  return Math.max((before !== null && after !== null ? (before + after) / 2 : (before ?? after ?? 0)) / 3, 1e-9);
+}
+
+/** Whether the handle at fit point `i` lies behind it, against the curve's direction: an open spline's last. */
+const handleBehind = (p: readonly Vec2[], periodic: boolean, i: number): boolean => !periodic && i === p.length - 1;
+
+/** Where the handle at fit point `i` stands for the derivative `d` (per unit of chord) there, and the other way round. */
+export const handleAt = (p: readonly Vec2[], periodic: boolean, i: number, d: Vec2): Vec2 => add(p[i]!, mul(d, (handleBehind(p, periodic, i) ? -1 : 1) * handleUnit(p, periodic, i)));
+export const handleDerivative = (p: readonly Vec2[], periodic: boolean, i: number, h: Vec2): Vec2 => mul(sub(h, p[i]!), (handleBehind(p, periodic, i) ? -1 : 1) / handleUnit(p, periodic, i));
+
+/** The derivatives per unit of chord a spline without handles has at its fit points (a periodic one's last left out). */
+export function fitDerivatives(p: readonly Vec2[], periodic: boolean): Vec2[] {
+  const pieces = fitBeziersMode(p, periodic);
+  const from = (c: Cubic): Vec2 => mul(sub(c[1], c[0]), 3 / Math.max(dist(c[0], c[3]), 1e-9));
+  const last = pieces[pieces.length - 1];
+  return [...pieces.map(from), ...(periodic || !last ? [] : [mul(sub(last[3], last[2]), 3 / Math.max(dist(last[0], last[3]), 1e-9))])];
+}
+
+/** The handles that leave a fit spline as it is (upstream fit_tangent_handles): one for each fit point, a periodic one's last
+ *  left out. One without length gets a hair along the chord, so that it can be taken hold of. */
+export function naturalHandles(p: readonly Vec2[], periodic: boolean): Vec2[] {
+  return fitDerivatives(p, periodic).map((d, i) => {
+    const h = handleAt(p, periodic, i, d);
+    if (dist(h, p[i]!) > SHORT_HANDLE) return h;
+    const behind = handleBehind(p, periodic, i), chord = normalized(behind ? sub(p[i - 1]!, p[i]!) : sub(p[i + 1]!, p[i]!));
+    return chord ? add(p[i]!, mul(chord, 1e-6)) : h;
+  });
+}
+
+/** The cubic Bézier pieces through `p` with the tangents its `handles` give (upstream fit_beziers_with_handles): the two
+ *  pieces at a fit point leave it with one derivative per unit of chord, so the curve stays smooth there. */
+export function handleBeziers(p: readonly Vec2[], handles: readonly Vec2[], periodic: boolean): Cubic[] {
+  const n = periodic ? p.length - 1 : p.length;
+  if (p.length < 2 || handles.length !== n || ![...p, ...handles].every(inRange)) throw new RangeError("a spline has one tangent handle for each of its fit points");
+  if (periodic) validatePeriodicPoints(p);
+  const d = handles.map((h, i) => handleDerivative(p, periodic, i, h));
+  return p.slice(1).map((b, i): Cubic => {
+    const a = p[i]!, third = Math.max(dist(a, b), 1e-9) / 3;
+    const c: Cubic = [a, add(a, mul(d[i]!, third)), sub(b, mul(d[(i + 1) % n]!, third)), b];
+    if (!c.every(inRange)) throw new RangeError("a tangent handle takes the spline out of range");
+    return c;
+  });
 }
 
 /** The clamped uniform knot vector of `n` control points at degree `k`. */
@@ -267,8 +319,8 @@ export function endToEnd<T>(all: readonly T[], degree: number): T[][] {
 }
 
 /** Polyline of a spline: SPAN_SAMPLES per span, ending on the curve's end. `weights`: its points are those of rational
- *  Bézier pieces, end to end. */
-export function splinePolyline(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weights?: readonly number[]): Vec2[] {
+ *  Bézier pieces, end to end. `handles`: a fit spline's tangent handles. */
+export function splinePolyline(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weights?: readonly number[], handles?: readonly Vec2[]): Vec2[] {
   if (p.length < 2) return p.slice();
   if (weights) {
     const w = endToEnd(weights, degree);
@@ -281,7 +333,7 @@ export function splinePolyline(p: readonly Vec2[], control: boolean, degree: num
   }
   let pieces: Cubic[];
   try {
-    pieces = fitBeziersMode(p, periodic);
+    pieces = fitBeziersMode(p, periodic, handles);
   } catch {
     return [];
   }
@@ -293,8 +345,8 @@ export function splinePolyline(p: readonly Vec2[], control: boolean, degree: num
 
 /** The exact Bézier pieces of a spline: cubics for a fit spline, `degree + 1` points each for a control spline. One with
  *  weights (`weighted`) has its pieces' points end to end, and `endToEnd` of them is the weights of each piece. */
-export function splineBeziers(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weighted = false): Vec2[][] {
-  return weighted ? endToEnd(p, degree) : control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic);
+export function splineBeziers(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weighted = false, handles?: readonly Vec2[]): Vec2[][] {
+  return weighted ? endToEnd(p, degree) : control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic, handles);
 }
 
 /** Points that bound a Bézier piece: its ends and where it turns along x or y, found between samples of its derivative.

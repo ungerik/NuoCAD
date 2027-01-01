@@ -58454,7 +58454,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; the pair shares an end: two lines, two arcs, or a spline and a line, an arc or another spline (not a fit point spline and an arc: a fit point spline ends straight)",
+            "description": "first curve; the pair shares an end: two lines, two arcs, or a spline and a line, an arc or another spline (not a fit point spline and an arc, unless the spline has tangent handles: without them it ends straight)",
             "minLength": 1,
             "maxLength": 200
           },
@@ -65816,7 +65816,7 @@
         "planar_dof (`dof` is the planar sketch's alone, and `wires_solve` has the 3D curves') and profiles_3d (3D profiles are step W9 of docs/plans/2026-12-18-3d-sketches.md), ink strokes, and visible (visibility is not ported)",
         "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
         "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
-        "a spline's tangent_handles and knots (not ported); a conic is a spline with weights and a rho",
+        "a spline's knots (not ported); a conic is a spline with weights and a rho",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
@@ -66506,6 +66506,97 @@
                       "type": "number",
                       "x-kind": "number",
                       "description": "for a conic (sketch.conic): how full it is, between 0 and 1; 0.5 is a parabola"
+                    },
+                    "tangents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "point": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the fit point"
+                          },
+                          "direction": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "x-kind": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "x-kind": "nullable",
+                            "description": "the way the curve goes there, in degrees counter-clockwise from the sketch's x; null where it stands still"
+                          },
+                          "strength": {
+                            "type": "number",
+                            "x-kind": "number",
+                            "description": "the length of its derivative there per unit of chord: 1 is the pace of the chord"
+                          },
+                          "curvature": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "x-kind": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "x-kind": "nullable"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "number",
+                                    "x-kind": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "x-kind": "nullable"
+                              }
+                            ],
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": false,
+                            "x-kind": "tuple",
+                            "description": "its curvature in 1/mm where it comes in and where it leaves, positive to its left: the two differ where a handle was set; null at an open end's other side"
+                          },
+                          "handle": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "its tangent handle, where the spline has them"
+                          },
+                          "line": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "the construction line from the one to the other, for constraints"
+                          }
+                        },
+                        "required": [
+                          "point",
+                          "direction",
+                          "strength",
+                          "curvature"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "how a fit spline goes through each of its fit points, in order (a periodic one's last is its first and left out); sketch.spline.handles sets them"
                     },
                     "id": {
                       "type": "string",
@@ -74026,12 +74117,323 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "adding handles leaves the curve as it is, to rounding; a call that only adds them where they are makes no step",
+        "the handle at a fit point is a point, and a construction line joins the two: a constraint or an angle dimension on that line holds the direction, also by a parameter",
+        "a handle goes along when its fit point moves; while nobody has set a direction, the curve stays the natural one through its points",
+        "moving a handle (sketch.move_points, sketch.drag) changes the tangent as `set` does",
+        "periodic splines, and a spline whose own step is amended to other points"
+      ],
+      "rejectedModes": [
+        "a control point spline, a conic, a projected spline, and one from a formula, an offset or a pattern",
+        "a handle that is fixed"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "curve": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the fit spline, by id"
+          },
+          "set": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "point": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the fit point, by id (`s1.start`, `s1.p2`)"
+                },
+                "direction": {
+                  "type": "number",
+                  "x-kind": "angle",
+                  "description": "the way the curve goes there, in degrees counter-clockwise from the sketch's x (default: as it goes now)"
+                },
+                "strength": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the length of its derivative per unit of chord: 1 is the pace of the chord, more holds the direction longer, less lets it go sooner (default: as now)"
+                }
+              },
+              "required": [
+                "point"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "x-kind": "array",
+            "description": "the fit points to change; the curve keeps its tangent at the others"
+          },
+          "remove": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: takes the handles away, and the curve is the natural one through its points again"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "curve"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "curve": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the spline"
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "point": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the fit point"
+                },
+                "direction": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the way the curve goes there, in degrees counter-clockwise from the sketch's x; null where it stands still"
+                },
+                "strength": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the length of its derivative there per unit of chord: 1 is the pace of the chord"
+                },
+                "curvature": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "tuple",
+                  "description": "its curvature in 1/mm where it comes in and where it leaves, positive to its left: the two differ where a handle was set; null at an open end's other side"
+                },
+                "handle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "its tangent handle, where the spline has them"
+                },
+                "line": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the construction line from the one to the other, for constraints"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "where the handle is, in mm"
+                },
+                "reached": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "of a point in `set`: false where constraints hold the handle elsewhere"
+                }
+              },
+              "required": [
+                "point",
+                "direction",
+                "strength",
+                "curvature",
+                "at"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the curve at each fit point, with its handle; empty once removed"
+          },
+          "natural": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the curve is still the one without handles"
+          },
+          "moved": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mm": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "how far"
+              },
+              "at": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "items": false,
+                "x-kind": "point2",
+                "description": "where the curve is there now"
+              }
+            },
+            "required": [
+              "mm",
+              "at"
+            ],
+            "x-kind": "object",
+            "description": "the largest move of the curve by this step, between places at the same share of each span, 24 to a span"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "curve",
+          "handles",
+          "natural",
+          "moved"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.spline.insert_point": {
       "canonicalId": "sketch.spline.insert_point",

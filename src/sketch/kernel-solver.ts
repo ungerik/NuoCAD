@@ -16,6 +16,7 @@ import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveStat
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
 import { isApart } from "./spline.js";
+import { handleKeeper } from "./splineHandles.js";
 import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport, type WireSolveReport } from "./solver.js";
 import { placeFits, wireConstraintsOf, wiresOf, type WireConstraint, type WireMoves } from "./wire.js";
 
@@ -67,7 +68,7 @@ function requestCurve(c: ModelCurve): SketchCurve {
     case "circle": return { ...own, type: "circle", center: c.center, r: c.r };
     case "arc": return { ...own, type: "arc", center: c.center, start: c.start, end: c.end };
     case "ellipse": return { ...own, type: "ellipse", center: c.center, major: c.major, r: c.r };
-    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}) };
+    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}), ...(c.handles ? { handles: c.handles } : {}) };
   }
 }
 
@@ -86,6 +87,20 @@ export class KernelSolver implements SketchSolver {
   constructor(readonly kernel: Pick<SketchKernel, "run" | "reproduction">) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    const keep = handleKeeper(model, new Set(options.toward?.points?.map(([id]) => id)));
+    const report = this.held(model, options);
+    if (!keep || report.status !== "ok") return report;
+    const there = saveSolveState(model);
+    // What holds a handle or the curve is met again from where the handles went with their points.
+    if (!keep(model)) return report;
+    const again = this.held(model, options);
+    if (again.status === "ok") return again;
+    restoreSolveState(model, there);
+    return report;
+  }
+
+  /** A solve whose result holds every constraint, or the model as it was. */
+  private held(model: SketchModel, options: SolveOptions): SolveReport {
     pruneGroups(model);
     prunePatterns(model);
     const before = saveSolveState(model), { constraints } = model;

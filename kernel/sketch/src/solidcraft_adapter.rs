@@ -123,10 +123,17 @@ impl<'a> SolidcraftSketch<'a> {
                 Shape::Circle { center, r } => CurveKind::Circle { c: out.point(center)?, r: *r },
                 Shape::Arc { center, start, end } => CurveKind::Arc { c: out.point(center)?, a: out.point(start)?, b: out.point(end)? },
                 Shape::Ellipse { center, major, r } => CurveKind::Ellipse { c: out.point(center)?, m: out.point(major)?, r: *r },
-                Shape::Spline { points, control, degree, periodic, weights } => {
+                Shape::Spline { points, control, degree, periodic, weights, handles } => {
                     let pts = points.iter().map(|p| out.point(p)).collect::<Result<Vec<_>, _>>()?;
                     let nurbs = weights.as_deref().map(|w| rational(&c.id, pts.len(), *control && !*periodic, *degree, w)).transpose()?;
-                    CurveKind::Spline { pts, control: *control, degree: *degree, periodic: *periodic, nurbs, handles: Vec::new() }
+                    CurveKind::Spline {
+                        pts,
+                        control: *control,
+                        degree: *degree,
+                        periodic: *periodic,
+                        nurbs,
+                        handles: out.handles(&c.id, points, *control, *periodic, handles.as_deref())?,
+                    }
                 }
             };
             out.sketch.curves.push(curve(&c.id, c.linked == Some(true), kind)?);
@@ -139,6 +146,17 @@ impl<'a> SolidcraftSketch<'a> {
         out.hold_ends_on_own_points()?;
         out.pin_copies();
         Ok(out)
+    }
+
+    /// The tangent handles of the fit spline `id` through `points`, one for each (upstream `add_spline_handles`).
+    fn handles(&self, id: &str, points: &[String], control: bool, periodic: bool, handles: Option<&[String]>) -> Result<Vec<usize>, Fault> {
+        let Some(handles) = handles else { return Ok(Vec::new()) };
+        let needs = if periodic { points.len().saturating_sub(1) } else { points.len() };
+        let apart: HashSet<_> = handles.iter().chain(points.iter().take(needs)).collect();
+        if control || handles.len() != needs || apart.len() != 2 * needs {
+            return Err(Fault::input(&format!("the tangent handles of {id} are not one of its own for each fit point")));
+        }
+        handles.iter().map(|h| self.point(h)).collect()
     }
 
     /// Reads the centre of an offset's arc as its source's, which may be a copy's itself.
@@ -624,12 +642,13 @@ impl<'a> SolidcraftSketch<'a> {
                 };
                 Course::Rational((0..places.len()).step_by(d).filter_map(piece).collect())
             }
-            CurveKind::Spline { pts, control, degree, periodic, .. } => {
+            CurveKind::Spline { pts, control, degree, periodic, handles, .. } => {
                 let places: Vec<_> = pts.iter().map(|&p| self.sketch.points[p].pos).collect();
+                let towards: Vec<_> = handles.iter().map(|&p| self.sketch.points[p].pos).collect();
                 let pieces: Vec<Vec<_>> = if *control {
                     up::bspline_beziers(&places, usize::from(*degree))
                 } else {
-                    up::fit_beziers_mode(&places, *periodic).ok()?.into_iter().map(Vec::from).collect()
+                    up::fit_beziers_with_handles(&places, &towards, *periodic).ok()?.into_iter().map(Vec::from).collect()
                 };
                 let pieces: Vec<Vec<Vec2>> = pieces.into_iter().map(|piece| piece.into_iter().map(|p| [p.x, p.y]).collect()).collect();
                 if pieces.is_empty() {

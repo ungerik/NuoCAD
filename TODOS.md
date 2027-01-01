@@ -978,8 +978,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **State 2027-01-01:** a point on a spline, Tangent of every pair of curves, Curvature (Smooth) between splines and arcs, and
   Concentric with an ellipse are offered (`tests/sketch-curve-constraints.test.ts`). A Smooth whose curves no longer share an
   end is shown as inactive. What stays:
-- **Curvature of a fit point spline with an arc** is refused for good, as a fit point spline ends straight and has no curvature
-  there to match an arc's.
+- **Curvature of a fit point spline with an arc** is refused for good while the spline has no tangent handles, as it ends straight
+  then and has no curvature to match an arc's. With handles (`sketch.spline.handles`) it is offered.
 - **Curvature of a control point spline of degree above 3** (imported, or made with `sketch.insert_geometry`) with anything but a
   line is refused: upstream's `end_curvature` is exact up to degree 3, and NuoCAD's check would refuse the result. It needs
   upstream's formula for any degree.
@@ -1678,7 +1678,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | **Sketch** | | | | |
 | Construction lines and centerlines | `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 12 | — | — |
 | More curve tools | `sketch.blend_curve3d`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 9 | — | — |
-| Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.handles`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles` | 7 | — | — |
+| Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles` | 6 | — | — |
 | Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
 | Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve`, `sketch.fit_curves_to_section` | 3 | — | — |
 | Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |

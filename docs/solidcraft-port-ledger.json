@@ -4668,11 +4668,11 @@
       "id": "sketch.spline.handles",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:228",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.spline.handles",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: handles set by direction and strength at named fit points, the curve kept until then; remove stands for sketch.spline.reset_handles"
     },
     {
       "id": "sketch.spline.insert_point",

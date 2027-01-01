@@ -45,7 +45,8 @@ import type { Judge } from "../sketch/tries.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineCurve, splineDefect, splinePositions } from "../sketch/spline.js";
+import { addHandles, fitTangents, guidesOf, isNatural, removeHandles, reverseHandles, setHandles, splineById, splineOfHandle, type HandleSet } from "../sketch/splineHandles.js";
 import { meeting } from "../sketch/constraint-error.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
@@ -230,6 +231,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.constraint.along_axis": ["line", "lines", "axis", "sketch"],
   "sketch.constraint.on_plane": ["point", "points", "plane", "sketch"],
+  "sketch.spline.handles": ["curve", "set", "remove", "sketch"],
   "sketch.constraint.pierce": ["point", "curve", "crossing", "near", "sketch"],
   "sketch.helix": ["face", "input", "turns", "pitch", "start", "end", "direction", "sketch"],
   "sketch.intersection_curve": ["a", "b", "sketch"],
@@ -431,7 +433,7 @@ export function mints(command: SketchStepCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.transform"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.transform", "sketch.spline.handles"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -1907,10 +1909,34 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (c.type !== "spline") throw new RangeError(`\`${curve}\` is not a spline`);
       if (c.link !== undefined) throw new RangeError(`\`${curve}\` is projected from the model and follows its source's direction: break its link first`);
       if ((m.offsets ?? []).some((o) => o.outputs.includes(curve) || o.sources.some((x) => x.curve === curve))) throw new RangeError(`\`${curve}\` is part of an offset, which follows its direction: delete the offset's distance first`);
-      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse(), ...(x.weights ? { weights: [...x.weights].reverse() } : {}) } : x));
+      const handles = reverseHandles(m, c);
+      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse(), ...(handles ? { handles } : {}), ...(x.weights ? { weights: [...x.weights].reverse() } : {}) } : x));
       // A point that divides it stays where it is: its share is counted from the other end now.
       if (!c.periodic) m.constraints = m.constraints.map((k) => (k.kind.kind === "point_along" && k.kind.curve === curve ? { ...k, kind: { ...k.kind, at: 1 - k.kind.at } } : k));
       return { created: created(), strict: false, reply: () => ({ curve }) };
+    }
+    case "sketch.spline.handles": {
+      const curve = curveRef(m, p["curve"], "curve"), had = splineById(m, curve), before = splineCurve(m, had), remove = p["remove"] === true;
+      const sets = ((p["set"] ?? []) as HandleSet[]).map((x, i) => ({ ...x, point: pointRef(m, x.point, `set[${i}].point`) }));
+      const missing = !remove && (!had.handles || guidesOf(m, had).length < had.handles.length);
+      if (remove) removeHandles(m, curve);
+      else addHandles(m, curve);
+      const asked = remove ? new Map<string, Vec2>() : setHandles(m, curve, sets);
+      const reply = (now: SketchModel) => {
+        const s = splineById(now, curve), at = splineCurve(now, s);
+        // Both are sampled at the same share of each span.
+        const moved = before.reduce((best, q, i) => { const d = dist(q, at[i]!); return d > best.mm ? { mm: d, at: [...at[i]!] as Vec2 } : best; }, { mm: 0, at: [...at[0]!] as Vec2 });
+        return {
+          curve,
+          handles: !s.handles ? [] : fitTangents(now, s).map((f) => {
+            const to = asked.get(f.handle!);
+            return { ...f, at: [...pointById(now, f.handle!).pos], ...(to ? { reached: dist(to, pointById(now, f.handle!).pos) <= 1e-6 } : {}) };
+          }),
+          natural: !s.handles || isNatural(splinePositions(now, s), s.handles.map((h) => pointById(now, h).pos), s.periodic),
+          moved,
+        };
+      };
+      return { created: created(), strict: false, reply, ...(!missing && !remove && !sets.length ? { unchanged: true as const } : {}) };
     }
     case "sketch.spline.fit_tolerance": {
       const list = p["points"];
@@ -3345,7 +3371,13 @@ export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
     else if (m.constraints.some((c) => c.id === id)) cons.add(id);
     else throw new RangeError(`unknown sketch entity ${id}`);
   }
+  for (const q of points) {
+    const s = splineOfHandle(m, q);
+    if (s && !curves.has(s.id) && !s.points.some((p) => points.has(p))) throw new RangeError(`\`${q}\` is a tangent handle of \`${s.id}\`: take its handles away with sketch.spline.handles {curve: "${s.id}", remove: true}, or set the one there`);
+  }
   for (const c of m.curves) if (curvePoints(c).some((q) => points.has(q))) curves.add(c.id);
+  // The lines that show a spline's tangents go with it.
+  for (const c of m.curves) if (c.type === "spline" && curves.has(c.id)) for (const g of guidesOf(m, c)) curves.add(g);
   const owned = m.curves.filter((c) => curves.has(c.id)).flatMap(curvePoints);
   m.curves = m.curves.filter((c) => !curves.has(c.id));
   const used = new Set(m.curves.flatMap(curvePoints));

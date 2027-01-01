@@ -79,6 +79,10 @@ export interface SketchSpline {
   readonly periodic: boolean;
   /** One for each point; absent in a spline whose points all weigh alike. */
   readonly weights?: readonly number[];
+  /** A fit spline's tangent handles (sketch.spline.handles): a point for each fit point, but a periodic one's last. The
+   *  curve leaves the fit point towards it, and an open one's last lies behind its end. Without any the curve is the natural
+   *  one through its points (curves.ts handleBeziers). */
+  readonly handles?: readonly string[];
   construction: boolean;
   /** The link whose reference geometry the spline is (link.ts); never set yet, Project refuses a spline (projectedGeometry.ts NotPorted). */
   readonly link?: string;
@@ -408,7 +412,7 @@ export function curvePoints(c: SketchCurve): string[] {
     case "line": return [c.start, c.end];
     case "circle": return [c.center];
     case "arc": return [c.center, c.start, c.end];
-    case "spline": return [...new Set(c.points)];
+    case "spline": return [...new Set([...c.points, ...(c.handles ?? [])])];
     case "ellipse": return [c.center, c.major];
   }
 }
@@ -546,7 +550,7 @@ export function renameCurve(c: SketchCurve, id: string, point: (p: string) => st
     case "line": return { ...c, id, start: point(c.start), end: point(c.end) };
     case "circle": return { ...c, id, center: point(c.center) };
     case "arc": return { ...c, id, center: point(c.center), start: point(c.start), end: point(c.end) };
-    case "spline": return { ...c, id, points: c.points.map(point) };
+    case "spline": return { ...c, id, points: c.points.map(point), ...(c.handles ? { handles: c.handles.map(point) } : {}) };
     case "ellipse": return { ...c, id, center: point(c.center), major: point(c.major) };
   }
 }

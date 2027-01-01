@@ -12,6 +12,7 @@ import { constraintError, meeting } from "./constraint-error.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { smoothEnd } from "./spline.js";
+import { guidesOf } from "./splineHandles.js";
 import { freePolyline } from "./profiles-freeform.js";
 import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
@@ -234,7 +235,9 @@ function followEnds(m: SketchModel, id: string, tangencies: readonly [string, st
 
 /** Removes curve `id`, its own points nothing else uses, and the constraints on them (upstream remove_curves). */
 export function removeCurve(m: SketchModel, id: string): void {
-  const own = curvePoints(curveById(m, id));
+  const c = curveById(m, id), own = curvePoints(c);
+  // The lines that show a spline's tangents go with it.
+  if (c.type === "spline") for (const g of guidesOf(m, c)) removeCurve(m, g);
   m.curves = m.curves.filter((c) => c.id !== id);
   const used = new Set(m.curves.flatMap(curvePoints));
   const gone = new Set(own.filter((q) => q !== ORIGIN && !used.has(q)));
