@@ -183,6 +183,7 @@ describe("read(id, params)", () => {
         "inspect.gap",
         "inspect.edges",
         "inspect.where_used",
+        "sketch.constrainer",
         "inspect.distance_to_body",
         "timeline.dependents",
         "model.faces",

@@ -55737,12 +55737,345 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "read edit.try with this call shows the whole answer first, with what it does to the features on the sketch, and changes nothing",
+        "the sketch's origin, which is fixed, is a point like any other: placed from the datum, it places the datum",
+        "a point level with or above the datum is held in line with it, and takes no dimension of 0",
+        "a replay keeps the constraints it chose and does not choose again",
+        "with nothing to add, no step is made"
+      ],
+      "rejectedModes": [
+        "a sketch whose constraints conflict already",
+        "ellipses' sizes, and the joints of splines and ellipses"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "datum": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the point everything is placed from, by id (`l1.start`, `p3`, `origin`)"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "coincident",
+                "direction",
+                "tangent",
+                "sizes",
+                "positions",
+                "lengths"
+              ],
+              "x-kind": "one-of",
+              "description": "a kind of constraint"
+            },
+            "minItems": 1,
+            "maxItems": 6,
+            "x-kind": "array",
+            "description": "what may go in (default all), always in this order: coincident (points that lie together), direction (level and upright lines), tangent (smooth joints), sizes (the diameters of circles and radii of arcs), positions (each point's distances from the datum along x and y), lengths (of lines still free then)"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "the curves and points it is for, by id (default: all); others are left free"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "x-kind": "length",
+            "description": "how near points count as lying together, in mm (default 0.01)"
+          },
+          "angle_tolerance": {
+            "type": "number",
+            "x-kind": "angle",
+            "description": "how far from level, upright or smooth counts as meant, in degrees (default 1)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "datum"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "datum": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the point, by id"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "constraint": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the constraint"
+                },
+                "type": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it is, as sketch.inspect names it"
+                },
+                "entities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "what it holds"
+                },
+                "value": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "a dimension's value, in mm"
+                },
+                "off": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far the drawing was from it, in mm"
+                },
+                "removes": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the degrees of freedom it took"
+                },
+                "moved": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "the farthest anything moved for it, in mm"
+                },
+                "mover": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what moved farthest"
+                }
+              },
+              "required": [
+                "constraint",
+                "type",
+                "entities",
+                "off",
+                "removes",
+                "moved"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the constraints that went in, in the order they did"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what it was to be"
+                },
+                "entities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "what it was to hold"
+                },
+                "off": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far the drawing is from it, in mm"
+                },
+                "conflicting": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the constraints in the way"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why, in words"
+                }
+              },
+              "required": [
+                "type",
+                "entities",
+                "off",
+                "conflicting",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what the drawing nearly has and the sketch cannot take"
+          },
+          "redundant": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many more the sketch keeps already, and so were left out"
+          },
+          "dof_before": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the degrees of freedom the sketch had"
+          },
+          "dof": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "those it has now"
+          },
+          "stopped": {
+            "enum": [
+              "determined",
+              "exhausted",
+              "limit"
+            ],
+            "x-kind": "one-of",
+            "description": "determined: nothing is free any more; exhausted: nothing more to add; limit: 2000 were tried"
+          },
+          "moved": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "x-kind": "length",
+            "description": "the farthest anything is from where it was, in mm"
+          },
+          "mover": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what that is"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "datum",
+          "added",
+          "conflicts",
+          "redundant",
+          "dof_before",
+          "dof",
+          "stopped",
+          "moved"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.auto_project": {
       "canonicalId": "sketch.auto_project",
@@ -57247,14 +57580,173 @@
       "toolName": "sketch_constrainer",
       "method": "ops.sketch.constrainer",
       "namespace": "sketch",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "level, upright, parallel, square, collinear, equal, tangent, concentric, smooth (curvature), on a curve, at a middle, in line and coincident",
+        "each is tried as the command itself runs it"
+      ],
+      "rejectedModes": [
+        "dimensions: sketch.dimension measures what it is given",
+        "symmetry, which needs a third entity",
+        "one entity that is no line"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a curve or a point, by id"
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "x-kind": "array",
+            "description": "one line, or two curves or points, in the order the constraint is to take them: the first stays, the second moves"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "a sketch: its sketch.create step id or its name; default the open sketch"
+          }
+        },
+        "required": [
+          "entities"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dof": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the sketch's degrees of freedom as it is"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "call": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the command"
+                    },
+                    "params": {
+                      "type": "object",
+                      "x-kind": "object",
+                      "description": "its params"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "params"
+                  ],
+                  "x-kind": "object",
+                  "description": "what `execute` takes to add it"
+                },
+                "type": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the constraint, as sketch.inspect names it"
+                },
+                "effect": {
+                  "enum": [
+                    "adds",
+                    "redundant",
+                    "conflict",
+                    "refused"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "adds: it holds and takes freedom; redundant: it holds already, by other constraints; conflict: the sketch has no solution with it; refused: the command does not take these entities as they are"
+                },
+                "residual": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far the drawing is from it, in mm; a direction counts as the way the end of the shorter curve is off"
+                },
+                "angle": {
+                  "type": "number",
+                  "x-kind": "angle",
+                  "description": "how far the directions are from it, in degrees"
+                },
+                "relative": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the residual as a part of the smaller entity's size: 0 is exact, and above about 0.2 it is hardly what was drawn"
+                },
+                "removes": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the degrees of freedom it would take"
+                },
+                "moved": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "the farthest anything would move, in mm"
+                },
+                "mover": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what that is"
+                },
+                "conflicting": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the constraints in the way"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it conflicts or is refused"
+                }
+              },
+              "required": [
+                "call",
+                "type",
+                "effect",
+                "removes",
+                "moved"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "first those that take freedom, then the redundant, then those in conflict, then the refused; each group with the nearest first"
+          }
+        },
+        "required": [
+          "dof",
+          "options"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.constraint.along_axis": {
       "canonicalId": "sketch.constraint.along_axis",
@@ -65998,6 +66490,11 @@
                   "x-kind": "one-of",
                   "description": "which edges a distance between two circles measures: crossing (the overlap) or nested (one inside the other) between near edges, overall (both far edges), far_a or far_b (the far edge of a or of b)"
                 },
+                "across": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a distance from a construction line shown as the diameter of what turns about it: `value` is twice the distance"
+                },
                 "far": {
                   "type": "boolean",
                   "x-kind": "flag",
@@ -66040,7 +66537,7 @@
                 "scaled_by": {
                   "type": "number",
                   "x-kind": "number",
-                  "description": "how many times as long as its own step set it a later sketch.transform or sketch.group.ungroup made the dimension: an amend of that step gives `value` divided by this"
+                  "description": "how many times as long as its own step set it a later sketch.transform, sketch.group.ungroup or sketch.toggle_diameter made the dimension: an amend of that step gives `value` divided by this"
                 },
                 "text_at": {
                   "type": "array",
@@ -68539,12 +69036,365 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "an end tied to another end takes a Coincident, one on a curve is held on the curve",
+        "each tie is judged on the sketch with the ties before it",
+        "a tie whose curve is deleted later goes with it",
+        "with nothing to tie, no step is made"
+      ],
+      "rejectedModes": [
+        "points that are no loose end",
+        "a sketch whose constraints conflict already",
+        "a contact of construction curves: name them with sketch.constraint.coincident"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text",
+              "description": "a point, by id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "the ends to tie (default: every one sketch.loose_ends lists as untied)"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "x-kind": "array",
+            "description": "points and curves whose contacts stay as they are, such as parts that only touch"
+          },
+          "within": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "x-kind": "length",
+            "description": "ties ends that lie this far from another curve as well, in mm (default: only those that touch)"
+          },
+          "max_move": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "x-kind": "length",
+            "description": "how far anything may move for one tie, in mm (default: ten times the gap it closes, at least 0.001)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "tied": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "point": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the end"
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "another curve's end"
+                        }
+                      },
+                      "required": [
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "curve": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "a curve, between its ends"
+                        }
+                      },
+                      "required": [
+                        "curve"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "what it lies on"
+                },
+                "gap": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far apart they were, in mm"
+                },
+                "constraint": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the constraint that holds it now"
+                },
+                "removes": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the degrees of freedom it took"
+                },
+                "moved": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "the farthest anything moved for it, in mm"
+                }
+              },
+              "required": [
+                "point",
+                "to",
+                "gap",
+                "constraint",
+                "removes",
+                "moved"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the ties made"
+          },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "point": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the end"
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "another curve's end"
+                        }
+                      },
+                      "required": [
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "curve": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "a curve, between its ends"
+                        }
+                      },
+                      "required": [
+                        "curve"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "what it lies on"
+                },
+                "gap": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far apart they are, in mm"
+                },
+                "why": {
+                  "enum": [
+                    "asked",
+                    "conflict",
+                    "redundant",
+                    "moves"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "asked: `leave` names it; conflict: the constraints named leave no place for the tie; redundant: other constraints keep them together; moves: something would move more than `max_move`"
+                },
+                "detail": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why, in words"
+                },
+                "conflicting": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the constraints in the way"
+                },
+                "moved": {
+                  "type": "number",
+                  "minimum": 0.000001,
+                  "maximum": 1000000,
+                  "x-kind": "length",
+                  "description": "how far something would move, in mm"
+                }
+              },
+              "required": [
+                "point",
+                "to",
+                "gap",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the contacts left as they are"
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "ends that touch nothing still, by point"
+          },
+          "dof_before": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the degrees of freedom the sketch had"
+          },
+          "dof": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "those it has now"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "tied",
+          "left",
+          "open",
+          "dof_before",
+          "dof"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.merge_lines": {
       "canonicalId": "sketch.merge_lines",
@@ -73136,12 +73986,159 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the step that made the dimension keeps its value and its expression, so the dimension goes on following a parameter, and whatever else reads that parameter does not change",
+        "a repeated call changes nothing and makes no step",
+        "a tolerance in mm is doubled or halved with the value",
+        "a reference dimension as well as a driving one"
+      ],
+      "rejectedModes": [
+        "a dimension that shows only one of the two: a line's length, an ellipse's radius, a distance from a drawn line",
+        "a dimension with an ISO fit, which stands for other limits at another size"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "constraint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the dimension, by id: a circle's or an arc's radius or diameter, or the distance of a point or a line from a construction line or a sketch axis, which a turned part is drawn from"
+          },
+          "diameter": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: it shows the diameter; false: the radius, or the distance itself"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "constraint",
+          "diameter"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "constraint": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the dimension"
+          },
+          "diameter": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "what it shows now"
+          },
+          "value": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "its value now, in mm"
+          },
+          "changed": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false when it showed that already"
+          },
+          "scaled_by": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "how many times what its own step says its value is: an amend of that step gives the value before this (1: as it says)"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "constraint",
+          "diameter",
+          "value",
+          "changed",
+          "scaled_by"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.toggle_driven": {
       "canonicalId": "sketch.toggle_driven",

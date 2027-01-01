@@ -37,6 +37,10 @@ import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, refJson, type 
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
+import { constrainFromDatum, type Include } from "../sketch/datumConstrain.js";
+import { showsDiameter, withDiameter } from "../sketch/diameter.js";
+import { tieLooseEnds } from "../sketch/looseTies.js";
+import type { Judge } from "../sketch/tries.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -169,6 +173,8 @@ export interface SketchEdit {
   readonly linked?: LinkedRefs;
   /** What the command answers beside the ids it made, read from the sketch once it is solved. */
   readonly reply?: (m: SketchModel) => Record<string, unknown>;
+  /** The sketch is as it was: what was asked is so already. As it lands the call makes no step (cadops.ts editOp). */
+  readonly unchanged?: true;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -230,6 +236,9 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "far", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
+  "sketch.toggle_diameter": ["constraint", "diameter", "sketch"],
+  "sketch.loose_ends.tie": ["points", "leave", "within", "max_move", "sketch"],
+  "sketch.auto_constrain_from_datum": ["datum", "include", "entities", "tolerance", "angle_tolerance", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
@@ -408,7 +417,7 @@ export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
 /** The edits that change only what their params name, so that they make no id. */
-const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
+const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.toggle_driven", "sketch.toggle_diameter", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
@@ -1431,6 +1440,26 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       autoConstrain(m, p, solve);
       return { created: created(), strict: false };
     }
+    case "sketch.auto_constrain_from_datum": {
+      const numbers = (key: string, otherwise: number) => (typeof p[key] === "number" ? p[key] : otherwise);
+      const list = (key: string) => (Array.isArray(p[key]) ? { [key]: p[key] as string[] } : {});
+      const done = constrainFromDatum(m, { datum: str(p["datum"], "datum"), ...(list("include") as { include?: Include[] }), ...list("entities"), tolerance: numbers("tolerance", 0.01), angle: (numbers("angle_tolerance", 1) * Math.PI) / 180 }, judge(command, solve));
+      return { created: created(), strict: false, incidental: done.added.map((a) => a.constraint), reply: () => ({ ...done }), ...(done.added.length ? {} : { unchanged: true as const }) };
+    }
+    case "sketch.loose_ends.tie": {
+      const list = (key: string) => (Array.isArray(p[key]) ? { [key]: p[key] as string[] } : {});
+      const done = tieLooseEnds(m, { ...list("points"), ...list("leave"), ...(typeof p["within"] === "number" ? { within: p["within"] } : {}), ...(typeof p["max_move"] === "number" ? { maxMove: p["max_move"] } : {}) }, judge(command, solve));
+      return { created: created(), strict: false, incidental: done.tied.map((t) => t.constraint), reply: () => ({ ...done }), ...(done.tied.length ? {} : { unchanged: true as const }) };
+    }
+    case "sketch.toggle_diameter": {
+      const id = str(p["constraint"], "constraint"), diameter = p["diameter"] === true, now = withDiameter(m, id, diameter);
+      if (now) m.constraints = m.constraints.map((c) => (c.id === id ? now : c));
+      const reply = (x: SketchModel) => {
+        const c = x.constraints.find((k) => k.id === id)!;
+        return { constraint: id, diameter: showsDiameter(x, c) === true, value: (c.kind as DimensionKind).value, changed: now !== null, scaled_by: c.scaled ?? 1 };
+      };
+      return { created: created(), strict: false, reply, ...(now ? {} : { unchanged: true as const }) };
+    }
     case "sketch.constraint.polygon": {
       const list = p["lines"];
       if (!Array.isArray(list)) throw new RangeError("lines must list the lines of a closed chain");
@@ -2158,6 +2187,12 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
 
 /** The most constraints a sketch may have for its conflict to be looked for one by one (upstream CONFLICT_PROBE_MAX). */
 const MOST_PROBED = 64;
+
+/** What the edits that try with the solver ask of this module (sketch/tries.ts). */
+function judge(command: string, solve: Solve | undefined): Judge {
+  if (!solve) throw new RangeError(`${command} needs the solver`);
+  return { solve, inTheWay, collapsed };
+}
 
 /** The constraints an edit conflicts with, of those the sketch had before it (`before`), not the ones the edit itself added
  *  (upstream settle: a polygon's own equals are no reason). The solver names the ones it could not meet, which may leave out

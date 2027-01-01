@@ -1,0 +1,28 @@
+{
+  "description": "Sketch edits for agents (docs/plans/2027-01-01-agent-command-interfaces.md): a stepped shaft drawn roughly, its loose ends tied but for one that is to stay (sketch.loose_ends.tie), again with nothing to do; what two lines could be to each other (sketch.constrainer), one of it added; a distance from the axis shown as a diameter that follows a parameter, and back in the finished sketch (sketch.toggle_diameter); the rest placed from the axis's end (sketch.auto_constrain_from_datum), tried first; refusals.",
+  "calls": [
+    {"intent": "a stepped shaft, drawn roughly", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Shaft"}}},
+    {"intent": "its axis", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[0, 0], [80, 0]], "construction": true, "connect": false}}},
+    {"intent": "the bearing's size, which a sleeve takes too", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "bearing", "expression": "20 mm"}}},
+    {"intent": "the wide part's outline", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[0, 0], [0, 16], [50, 16.3], [50, 10]], "connect": false}}},
+    {"intent": "the narrow part's, a hair off", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[50, 10], [80, 10.1], [80.002, 0]], "connect": false}}},
+    {"read": "sketch.loose_ends", "params": {}, "intent": "what each end lies on"},
+    {"intent": "the ends that touch, tied; the left end stays as it is", "call": {"op": "execute", "id": "sketch.loose_ends.tie", "params": {"leave": ["$3.created.curves.0"], "within": 0.01}}},
+    {"intent": "nothing more to tie: no step", "call": {"op": "execute", "id": "sketch.loose_ends.tie", "params": {"leave": ["$3.created.curves.0"], "within": 0.01}}},
+    {"intent": "a line is no end", "call": {"op": "execute", "id": "sketch.loose_ends.tie", "params": {"points": ["$1.created.curves.0"]}}, "refused": "BadParams"},
+    {"read": "sketch.constrainer", "params": {"entities": ["$1.created.curves.0", "$3.created.curves.1"]}, "intent": "what the axis and the wide part's top could be to each other"},
+    {"intent": "parallel", "call": {"op": "execute", "id": "sketch.constraint.parallel", "params": {"a": "$1.created.curves.0", "b": "$3.created.curves.1"}}},
+    {"intent": "the bearing seat's distance from the axis", "call": {"op": "execute", "id": "sketch.dimension", "params": {"entities": ["$4.created.points.0", "$1.created.curves.0"], "type": "distance", "value": "bearing / 2"}}},
+    {"intent": "shown as the diameter it is turned to", "call": {"op": "execute", "id": "sketch.toggle_diameter", "params": {"constraint": "$11.created.dimensions.0", "diameter": true}}},
+    {"intent": "it shows that: no step", "call": {"op": "execute", "id": "sketch.toggle_diameter", "params": {"constraint": "$11.created.dimensions.0", "diameter": true}}},
+    {"read": "sketch.inspect", "params": {}, "intent": "20 across"},
+    {"read": "edit.try", "params": {"id": "sketch.auto_constrain_from_datum", "params": {"datum": "$1.created.points.0"}}, "intent": "the rest from the axis's left end, tried", "expect": {"would": "land"}},
+    {"intent": "and added", "call": {"op": "execute", "id": "sketch.auto_constrain_from_datum", "params": {"datum": "$1.created.points.0"}}},
+    {"read": "sketch.solve", "params": {}, "intent": "nothing is free", "expect": {"status": "solved", "dof": 0}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "a larger bearing", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "bearing", "expression": "24 mm"}}},
+    {"read": "sketch.solve", "params": {"sketch": "Shaft"}, "intent": "the seat's dimension follows as a diameter", "expect": {"dof": 0}},
+    {"intent": "as a distance again, in the finished sketch", "call": {"op": "execute", "id": "sketch.toggle_diameter", "params": {"sketch": "Shaft", "constraint": "$11.created.dimensions.0", "diameter": false}}},
+    {"intent": "the level top is no diameter", "call": {"op": "execute", "id": "sketch.toggle_diameter", "params": {"sketch": "Shaft", "constraint": "$10.created.constraints.0", "diameter": true}}, "refused": "BadParams"}
+  ]
+}

@@ -45,6 +45,11 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   were at an earlier revision.
 - **Which designs use a part** (`inspect.where_used`): every design in a folder that links it, itself or through others, which revision
   each one holds, and which files could not be read.
+- **Agents can tidy a roughly drawn sketch and say what they did.** `sketch.loose_ends.tie` joins ends that only touch, each tried first,
+  and says which it left and why. `sketch.auto_constrain_from_datum` places a sketch from one point and answers for every constraint.
+  `sketch.constrainer` lists what two lines or points could be to each other, with what each would move.
+- **Radius or diameter, as you like.** A circle's dimension can show either, and so can a distance from a construction line, for turned
+  parts (`sketch.toggle_diameter`, and "Toggle Radius / Diameter" in the right-click menu). It goes on following its parameter.
 - **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.
 - **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 

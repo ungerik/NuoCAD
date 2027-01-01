@@ -20,6 +20,7 @@ import { MAX_DIVIDED_CURVES, MAX_DIVIDING_POINTS, MAX_SEGMENTS, SCALE_RANGE } fr
 import { COORDINATES, MAX_FORMULA } from "../equation.js";
 import { MAX_HELIX_TURNS } from "../helix.js";
 import { faceRef as face } from "./bodySteps.js";
+import type { SketchAgentEdit } from "./sketchAgentEdits.js";
 import { MAX_MERGED_LINES } from "../../sketch/rejoin.js";
 import { FIT_TOLERANCE, MAX_FITTED_POINTS } from "../../sketch/toleranceFit.js";
 
@@ -544,7 +545,7 @@ export const sketchProjectToSurface = defineCommand({
 });
 
 /** The commands above that edit one sketch in a step of their own. */
-export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
+export type RegistrySketchEdit = SketchAgentEdit | "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
 
 export type RepairLinkParams = Infer<(typeof sketchRepairLink)["params"]>;
 export type UpdateReferencesParams = Infer<(typeof sketchUpdateReferences)["params"]>;

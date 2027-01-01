@@ -95,6 +95,7 @@ export interface ReadContext {
     | "readsOldUnits"
     | "meshSolid"
     | "solveSketch"
+    | "trySketchEdit"
     | "distanceBetween"
     | "signedDistances"
     | "overlapOf"

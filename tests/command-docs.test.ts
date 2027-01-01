@@ -587,6 +587,10 @@ describe("a command's description and what it takes", () => {
       "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
       "sketch.update_references": [{ sketch: "Bits", reproject: true }],
+      "sketch.toggle_diameter": [{ sketch: "Bits", constraint: "ROUND", diameter: true }],
+      "sketch.loose_ends.tie": [{ sketch: "Bits" }],
+      "sketch.auto_constrain_from_datum": [{ sketch: "Bits", datum: "l1.start" }],
+      "sketch.constrainer": [{ sketch: "Bits", entities: ["l1", "l3"] }],
       "joint.create": [{ kind: "ball", a: { on: { sketch: "Plan" } }, b: { occurrence: "Part:1" } }],
       "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
@@ -610,6 +614,7 @@ describe("a command's description and what it takes", () => {
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
+      let round = "";
       const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
@@ -631,6 +636,7 @@ describe("a command's description and what it takes", () => {
         run("sketch.spline.fit_point", { points: [[100, 40], [110, 45], [120, 40]] });
         for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
         run("sketch.constraint.equal", { a: "c1", b: "c2" });
+        if (id === "sketch.toggle_diameter") round = run("sketch.dimension", { entities: ["c1"], type: "radius", value: 4 }).created!.dimensions![0]!;
         run("sketch.project", { refs: [{ plane: "YZ" }] });
         if (/^sketch\.constraint\.(along_axis|on_plane)$/.test(id)) {
           run("sketch.options", { sketch_3d: true });
@@ -642,12 +648,12 @@ describe("a command's description and what it takes", () => {
       }
       if (id === "occurrence.align" || id === "joint.create") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
-      return { ops, width, height, top };
+      return { ops, width, height, top, round };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
-      const { ops, width, height, top } = drawn(id);
-      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top)) as Record<string, unknown>;
+      const { ops, width, height, top, round } = drawn(id);
+      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top).replace("ROUND", round)) as Record<string, unknown>;
       const r = reads.has(id) ? ops.read(id, params) : ops.execute(id, params, meta(ops, "by its name"));
       return r.ok ? [] : [`${id} ${JSON.stringify(params)}: ${r.error.what}`];
     }));

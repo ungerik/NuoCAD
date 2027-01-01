@@ -125,7 +125,8 @@ export type ConstraintKind =
   | { readonly kind: "distance"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_x"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_y"; readonly a: string; readonly b: string; readonly value: number }
-  | { readonly kind: "point_line_distance"; readonly point: string; readonly curve: string; readonly value: number }
+  /** With `across`, `value` is twice the distance: the diameter of what turns about the line (upstream LinearDiameter). */
+  | { readonly kind: "point_line_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly across?: true }
   | { readonly kind: "length"; readonly curve: string; readonly value: number }
   /** The signed angle of a line's start-to-end direction from sketch +X (upstream LineAngle). */
   | { readonly kind: "line_angle"; readonly curve: string; readonly value: number }
@@ -249,7 +250,8 @@ export interface SketchConstraint {
   readonly tolerance?: DimensionTolerance;
   readonly role?: Exclude<DimensionRole, "normal">;
   readonly count?: number;
-  /** How many times as long as its step set it a later step made it (sketch.transform, sketch.group.ungroup); absent: 1. */
+  /** How many times as long as its step set it a later step made it (sketch.transform, sketch.group.ungroup,
+   *  sketch.toggle_diameter); absent: 1. */
   readonly scaled?: number;
 }
 
@@ -367,7 +369,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "distance": return "Distance";
     case "distance_x": return "Horizontal Distance";
     case "distance_y": return "Vertical Distance";
-    case "point_line_distance": return "Distance";
+    case "point_line_distance": return kind.across ? "Diameter" : "Distance";
     case "length": return "Length";
     case "line_angle": return "Angle";
     case "radius": return "Radius";
@@ -1062,7 +1064,7 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
     case "distance_y": return Math.abs(at(k.b)[1] - at(k.a)[1]);
     case "point_line_distance": {
       const [a, b] = lineEnds(m, curveById(m, k.curve)), q = at(k.point);
-      return Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b);
+      return ((k.across ? 2 : 1) * Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]))) / dist(a, b);
     }
     case "length": {
       const [a, b] = lineEnds(m, curveById(m, k.curve));

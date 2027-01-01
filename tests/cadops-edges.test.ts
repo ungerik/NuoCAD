@@ -215,6 +215,9 @@ describe("execute as the generic entry", () => {
       "sketch.dimension",
       "sketch.draw.dimensioned",
       "sketch.construction",
+      "sketch.toggle_diameter",
+      "sketch.loose_ends.tie",
+      "sketch.auto_constrain_from_datum",
       "sketch.toggle_driven",
       "sketch.delete",
       "sketch.drag",
@@ -522,6 +525,7 @@ describe("execute as the generic entry", () => {
       "component.edit_in_place",
       "component.paste_from_design",
       "inspect.where_used",
+      "sketch.constrainer",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

@@ -189,6 +189,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "inspect.center_of_mass",
   "sketch.inspect",
   "sketch.toggle_driven",
+  "sketch.toggle_diameter",
   "sketch.delete",
   "sketch.break_link",
   "sketch.export_dxf",

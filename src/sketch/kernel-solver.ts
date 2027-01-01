@@ -32,7 +32,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
   const { ignored } = offsetSolveTerms(m), held = heldByGroups(m);
   const constraints: SketchConstraint[] = [], groups = requestGroups(m);
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind: requestKind(kind) });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -54,6 +54,9 @@ function requestWireKind(k: WireConstraint["kind"]): WireConstraintKind {
   return k.type === "on_plane" ? { type: "on_plane", point: k.point, origin: k.plane.origin, normal: k.plane.normal } : k;
 }
 
+/** A distance shown as a diameter (`across`) as the solver has it: half its value. */
+const requestKind = <K extends ConstraintKind>(kind: K): K => (kind.kind === "point_line_distance" && kind.across ? { kind: kind.kind, point: kind.point, curve: kind.curve, value: kind.value / 2 } as unknown as K : kind);
+
 /** An offset's distance is the offset's own, and no request has it as a constraint. */
 const isRequested = (kind: ConstraintKind): kind is ConstraintKind & SketchConstraintKind => kind.kind !== "offset_distance";
 
@@ -73,7 +76,7 @@ export function solvedState(m: SketchModel): SolvedState {
   return {
     points: Object.fromEntries(m.points.map((p) => [p.id, p.pos])),
     radii: Object.fromEntries(m.curves.flatMap((c) => (c.type === "circle" || c.type === "ellipse" ? [[c.id, c.r]] : []))),
-    values: Object.fromEntries(m.constraints.flatMap(({ id, kind, driven }) => (!driven && "value" in kind ? [[id, kind.value]] : []))),
+    values: Object.fromEntries(m.constraints.flatMap(({ id, kind, driven }) => (!driven && "value" in kind ? [[id, (requestKind(kind) as { value: number }).value]] : []))),
   };
 }
 

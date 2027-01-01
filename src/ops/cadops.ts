@@ -8125,6 +8125,8 @@ export class DesignOps implements CadOps {
         const stepId = this.mintStep();
         const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value);
         if ("error" in tried) return fail(tried.error);
+        const { unchanged } = tried;
+        if (unchanged) return this.nothingChanged(meta, (r) => ({ ...r, created: { points: [], curves: [], constraints: [], dimensions: [] }, ...structuredClone(unchanged) }));
         return this.appendOp(command, p, meta, stepId, tried.decided, skComp);
       }));
   }
@@ -8138,16 +8140,22 @@ export class DesignOps implements CadOps {
       const key = params !== null && typeof params === "object" ? (params as { sketch?: unknown }).sketch : undefined;
       const named = !this.state.openSketch && typeof key === "string" ? this.sketchByKey(key) : null;
       if (!named || !this.state.sketches.get(named)?.closed) return edit(params, meta);
-      return this.mutate(command, params, meta, () =>
-        this.unitOrPreview(meta, (next) => {
+      return this.mutate(command, params, meta, () => {
+        let same: OpResult | undefined;
+        const run = this.unitOrPreview(meta, (next) => {
           const opened = this.sketch.edit({ sketch: named }, next());
           if (!opened.ok) return opened;
           const set = edit({ ...params, sketch: named }, next());
           if (!set.ok) return set;
+          // Nothing to change: what opened the sketch goes back too, and no step is made.
+          if (!set.value.feature) return (same = set.value), fail(disabled(command, "nothing to change", "the sketch as it is"));
           const done = this.sketch.finish({}, next());
           // What the finish rebuilt, with what the edit itself answered.
           return done.ok ? ok({ ...set.value, ...done.value, ...(set.value.created ? { created: set.value.created } : {}), feature: set.value.feature, operationId: meta.operationId }) : done;
-        }));
+        });
+        const held = same;
+        return held ? this.nothingChanged(meta, (r) => ({ ...held, revision: r.revision, head: r.head, operationId: r.operationId })) : run;
+      });
     };
   }
 
@@ -8376,7 +8384,8 @@ export class DesignOps implements CadOps {
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
       if (r.value.dragged?.still) return { error: sketchRefused(command, r.value.dragged.still) };
-      return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model };
+      const made = this.draft.state.steps.find((s) => s.stepId === stepId)?.sketch;
+      return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model, ...(made?.unchanged ? { unchanged: made.reply ?? {} } : {}) };
     } finally {
       this.draft = outer;
     }

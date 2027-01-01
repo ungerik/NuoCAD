@@ -190,6 +190,10 @@ describe("the command definitions", () => {
       "component.edit_in_place",
       "component.paste_from_design",
       "inspect.where_used",
+      "sketch.toggle_diameter",
+      "sketch.loose_ends.tie",
+      "sketch.auto_constrain_from_datum",
+      "sketch.constrainer",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

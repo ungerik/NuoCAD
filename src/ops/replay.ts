@@ -26,7 +26,7 @@
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
-import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchLink, type SketchModel } from "../sketch/model.js";
+import { emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchLink, type SketchModel } from "../sketch/model.js";
 import { isKeptPick, keptPicks, pickedOutlines, regionPieces, type KeptPick } from "../sketch/profileFallback.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -208,7 +208,7 @@ export interface StepResult {
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs; /** What the command answers beside (SketchEdit.reply). */ readonly reply?: Readonly<Record<string, unknown>> };
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs; /** What the command answers beside (SketchEdit.reply). */ readonly reply?: Readonly<Record<string, unknown>>; /** The step changed nothing (SketchEdit.unchanged). */ readonly unchanged?: true };
   /** canvas.straighten: the turn it made, in radians. */
   readonly turned?: number;
   /** A surface extrude, engrave, pipe or sweep whose listed curves a later Break or Trim cut: the curves it swept or cut,
@@ -5620,7 +5620,7 @@ export class Replayer {
     const determined = !decided && p["if_redundant"] === "refuse" && command.startsWith("sketch.constraint.") && report.status === "ok" && free !== undefined && free < (edit.removes ?? 1);
     const landRefusal = closed ? COLLAPSES : determined ? "that would over-constrain the sketch (it is already determined by other constraints)" : undefined;
     if (shaping && edit.reply) ctx.decided.set(step.stepId, { shapes: linkShapes(target.model, edit.reply(target.model)["frozen"] as string[]) });
-    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}), ...(edit.reply ? { reply: edit.reply(target.model) } : {}) }, memoHit: false }, trim);
+    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}), ...(edit.reply ? { reply: edit.reply(target.model) } : {}), ...(edit.unchanged ? { unchanged: true as const } : {}) }, memoHit: false }, trim);
   }
 
   /**
@@ -6425,7 +6425,12 @@ export class Replayer {
         // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
         const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
           const c = trial.curves.find((x) => x.id === id)!;
-          if (c.type === "line") return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }];
+          if (c.type === "line") {
+            const [a, b] = lineEnds(trial, c);
+            // sqrt, not Math.hypot (dist): what is solved with it may be measured and recorded, and hypot's last bit differs
+            // between JavaScript engines.
+            return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) }, driven: false }];
+          }
           // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
           // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
           if (c.type !== "ellipse") return [];
@@ -6472,6 +6477,14 @@ export class Replayer {
   /** Solves a sketch model in place through the replayer's solver (for read-only probes such as sketch.sweep on a copy). */
   solveSketch(model: SketchModel, options?: SolveOptions): SolveReport {
     return this.solver.solve(model, options);
+  }
+
+  /** A sketch edit tried on a copy of `model`, as a step would run it: the sketch as the edit left it (`drawn`) and as the
+   *  solve did (`model`; where it was drawn when the solve fails). Throws what the edit refuses, as a RangeError. */
+  trySketchEdit(model: SketchModel, command: SketchEditCommand, params: Record<string, unknown>): { readonly drawn: SketchModel; readonly model: SketchModel; readonly edit: SketchEdit; readonly report: SolveReport } {
+    const copy = structuredClone(model), solve: Solve = (m, options) => this.solver.solve(m, options);
+    const edit = applySketchEdit(command, params, copy, solve), drawn = structuredClone(copy);
+    return { drawn, edit, report: this.solveEdit(copy, edit, solve, () => model), model: copy };
   }
 
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows

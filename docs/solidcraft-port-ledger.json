@@ -3208,11 +3208,11 @@
       "id": "sketch.auto_constrain_from_datum",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:58",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.auto_constrain_from_datum",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: answers per constraint what it took, moved and conflicts with"
     },
     {
       "id": "sketch.auto_project",
@@ -3388,11 +3388,11 @@
       "id": "sketch.constrainer",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentReads.ts#sketch.constrainer",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read that ranks every plausible constraint; the caller adds one"
     },
     {
       "id": "sketch.constraint.along_axis",
@@ -4178,11 +4178,11 @@
       "id": "sketch.loose_ends.tie",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_ends.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.loose_ends.tie",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: each tie tried with the solver, left ones answered with why"
     },
     {
       "id": "sketch.merge_lines",
@@ -4758,11 +4758,11 @@
       "id": "sketch.toggle_diameter",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:84",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.toggle_diameter",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: named state instead of a toggle; the dimension's step keeps its expression"
     },
     {
       "id": "sketch.toggle_driven",
