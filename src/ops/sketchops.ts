@@ -10,6 +10,7 @@
 // ties and constraints it infers by position, a dimension's kind and value) is recorded with it (SketchDecision) and
 // applied as recorded on later replays.
 
+import { dot as dot3 } from "../geom/vec3.js";
 import type { Decided } from "../log/document.js";
 import type { Vec2 } from "../kernel/types.js";
 import { annotationProblem, annotationRow, scaledTolerance, type Annotation, type DimensionTolerance } from "../sketch/annotation.js";
@@ -2312,8 +2313,6 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
 
 /** How often points of 3D curves are aimed again at their places. */
 const MAX_MOVE_ROUNDS = 20;
-const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const inner = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Upstream move_points and move3d: each point a move names (by reference, or the one nearest a place) dragged to where the
  *  move puts it, as far as the constraints let it; points of 3D curves go there together, with what is joined to them. */
@@ -2378,7 +2377,7 @@ function movePoints(m: SketchModel, p: Record<string, unknown>, solve: Solve, ow
       }
       if (far(now) < 1e-10) break;
       aim = now.map((q, i) => {
-        const asked = minus(aim[i]!, was[i]!), went = minus(q, was[i]!), share = Math.min(Math.max(inner(went, asked) / inner(asked, asked) || 0, 0.05), 1), left = minus(drawn[i]!.to, q);
+        const asked = sub3(aim[i]!, was[i]!), went = sub3(q, was[i]!), share = Math.min(Math.max(dot3(went, asked) / dot3(asked, asked) || 0, 0.05), 1), left = sub3(drawn[i]!.to, q);
         return [q[0] + left[0] / share, q[1] + left[1] / share, q[2] + left[2] / share];
       });
       was = now;
@@ -2441,10 +2440,10 @@ function blendCurve(m: SketchModel, p: Record<string, unknown>): string {
   return made.id;
 }
 
-/** sketch.construction_line: the request read (an axis name becomes the axis's line, degrees become radians) and drawn. */
 /** Whether a curve is plain construction geometry; a centerline is a kind of its own (upstream Curve.construction). */
 const isConstruction = (c: SketchCurve) => c.construction && !(c.type === "line" && c.lineType === "centerline");
 
+/** sketch.construction_line: the request read (an axis name becomes the axis's line, degrees become radians) and drawn. */
 function constructionLine(m: SketchModel, p: Record<string, unknown>): { line: string; solutions: number; solution: number } {
   const mode = (p["mode"] as LineMode | undefined) ?? "free";
   const number = (k: string) => (typeof p[k] === "number" ? { [k]: p[k] } : {});
@@ -3081,6 +3080,8 @@ function arcSlot(m: SketchModel, { o, r, from, sweep }: { o: Vec2; r: number; fr
   const h = w / 2, to = from + sweep;
   if (h >= r - 1e-9) throw new RangeError("the slot is as wide as its arc's diameter or wider");
   if (!(sweep > 1e-6 && sweep < 2 * Math.PI - 1e-6)) throw new RangeError("the slot's arc needs a length, less than a whole turn");
+  // Past half a turn the round ends come towards each other; upstream draws them through each other.
+  if (sweep > Math.PI && 2 * r * Math.sin(Math.PI - sweep / 2) <= w + 1e-9) throw new RangeError(`the slot's round ends would meet: between their centres are ${Number((2 * r * Math.sin(Math.PI - sweep / 2)).toFixed(3))} mm, and the slot is ${w} mm wide. Make its arc shorter, or draw a ring of two circles`);
   const at = (t: number, rr: number) => { const [cos, sin] = cosSin(t); return addPoint(m, [o[0] + cos * rr, o[1] + sin * rr]); };
   const on = (q: SketchPoint) => ({ pos: q.pos, ref: q.id });
   const centre = addPoint(m, o), ps = at(from, r), pe = at(to, r), mid = at(from + sweep / 2, r);

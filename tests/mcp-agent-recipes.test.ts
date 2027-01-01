@@ -6,7 +6,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { agentClient, type AgentClient, type Said } from "./agent-client.js";
+import { agentClient, reopened, type AgentClient, type Said } from "./agent-client.js";
+import { FOLLOWS } from "../src/ops/agent/recipe.js";
+import { loadableCommands } from "../src/ops/cadops.js";
 import { expectClose } from "./support.js";
 
 /** A plate of a dimensioned sketch, `w` wide, with a filleted edge and a hole, in the design itself. */
@@ -182,4 +184,162 @@ it("builds in the middle of the history, and looks at any state of it, without a
   await a.good("batch", { steps: [{ id: "solid.box", params: { corner: [20, 10, 0], length: 2, width: 2, height: 30, operation: "join", targets: ["Plate"] } }, { id: "timeline.reorder_many", params: { features: ["$0"], before: fillet } }], intent: "a pin before the rounding", expected_revision: await a.revision() });
   expect((await a.read("timeline.inspect"))["features"].map((f: Said) => f["command"])).toEqual(["sketch.create", "solid.extrude", "solid.box", "solid.fillet"]);
   expect((await at({ after: body }))["bodies"][0].measures.volume_mm3).toBeCloseTo(4000, 6);
+});
+
+it("puts a feature before the step that took its edge away: that step set aside in the same change", async () => {
+  const { a } = await plate();
+  const edge = ((await a.read("model.edges", { body: "Plate" }))["edges"] as Said[]).find((e) => e["mid"][0] > 39 && e["mid"][1] > 19 && Math.abs(e["mid"][2] - 2.5) < 1e-6)!["edge"];
+  const cut = (await a.run("solid.box", { corner: [30, 10, 0], length: 10, width: 10, height: 3, operation: "cut", targets: ["Plate"] }))["feature"];
+  const was = await volume(a, "Plate");
+  await a.good("batch", {
+    steps: [
+      { id: "timeline.suppress", params: { features: [cut], suppressed: true } },
+      { id: "solid.chamfer", params: { edges: [edge], distance: 2 } },
+      { id: "timeline.reorder_many", params: { features: ["$1"], before: cut } },
+      { id: "timeline.suppress", params: { features: [cut], suppressed: false } },
+    ], intent: "a chamfer before the cut", expected_revision: await a.revision(),
+  });
+  expect((await a.read("timeline.inspect"))["features"].map((f: Said) => [f["command"], f["status"]])).toEqual([["sketch.create", "ok"], ["solid.extrude", "ok"], ["solid.fillet", "ok"], ["solid.chamfer", "ok"], ["solid.box", "ok"]]);
+  // What the cut leaves of the chamfered corner, 2 mm of its height.
+  expectClose(await volume(a, "Plate"), was - 2 * 2 / 2 * 2, 1e-6);
+});
+
+it("refuses a step that no saved design may hold, and the design opens again", async () => {
+  const { a, fillet } = await plate();
+  const script = (await a.read("timeline.export_script", { features: [fillet], build_on: "include" }))["recipe"], b = agentClient(), log = await b.log();
+  const with_ = (change: Said) => ({ ...script, steps: script.steps.map((s: Said, i: number) => (i ? s : { ...s, ...change })) });
+  const extra = (command: string, params: Said) => ({ ...script, steps: [...script.steps, { step: "other", command, params }] });
+  const last = script.steps.length;
+  expect((await b.refused("timeline.paste", { recipe: extra("timeline.suppress", { steps: [script.steps[0].step], suppressed: true }) }))["context"].pointer).toBe(`/recipe/steps/${last}/command`);
+  await b.refused("timeline.paste", { recipe: extra("timeline.delete", { features: [script.steps[0].step] }) });
+  await b.refused("timeline.paste", { recipe: extra("solid.nothing", {}) });
+  await b.refused("timeline.paste", { recipe: with_({ intent: "x".repeat(100_000) }) });
+  expect(await b.log()).toBe(log);
+  await b.run("timeline.paste", { recipe: script });
+  expect((await reopened(b)).getState().bodies).toMatchObject([{ name: "Plate" }]);
+});
+
+it("takes the sketch along whose dimension a value reads", async () => {
+  const a = agentClient();
+  const sketch = (await a.run("sketch.create", { plane: "XY", name: "Master" }))["feature"] as string;
+  const line = (await a.run("sketch.line", { points: [[0, 0], [12, 0]] }))["created"].curves[0];
+  const size = (await a.run("sketch.dimension", { entities: [line], driven: true }))["created"].dimensions[0];
+  await a.run("sketch.finish", {});
+  await a.run("parameters.name_driven", { sketch, constraint: size, name: "reach" });
+  const box = (await a.run("solid.box", { length: "reach", width: 5, height: 5, name: "Bar" }))["feature"];
+  expect((await a.unread("timeline.export_script", { features: [box] }))["context"]).toMatchObject({ feature: sketch });
+  const script = (await a.read("timeline.export_script", { features: [box], build_on: "include" }))["recipe"];
+  expect(script.steps.map((s: Said) => s["command"])).toContain("sketch.create");
+  const b = agentClient();
+  await b.run("timeline.paste", { recipe: script });
+  expectClose(await volume(b, "Bar"), 12 * 25, 1e-9);
+});
+
+it("names what comes in by names that neither design has", async () => {
+  const a = agentClient(), b = agentClient();
+  await a.run("parameters.add", { name: "w", expression: "10 mm" });
+  await a.run("parameters.add", { name: "w_2", expression: "20 mm" });
+  const box = (await a.run("solid.box", { length: "w", width: "w_2", height: 1, name: "Bar" }))["feature"];
+  const script = (await a.read("timeline.export_script", { features: [box] }))["recipe"];
+  await b.run("parameters.add", { name: "w", expression: "3 mm" });
+  const r = await b.run("timeline.paste", { recipe: script, parameters: "rename" });
+  expect(r["parameters"]).toMatchObject({ renamed: { w: "w_3" } });
+  expectClose(await volume(b, "Bar"), 200, 1e-9);
+});
+
+it("asks which component is meant where two have the name", async () => {
+  const { a, fillet } = await plate();
+  const script = (await a.read("timeline.export_script", { features: [fillet], build_on: "include" }))["recipe"], b = agentClient();
+  const first = (await b.run("component.create", { name: "Arm", parent: "root" }))["component"];
+  const under = (await b.run("component.create", { name: "Case", parent: "root" }))["component"];
+  const second = (await b.run("component.create", { name: "Arm", parent: under }))["component"];
+  const no = await b.refused("timeline.paste", { recipe: script, component: "Arm" });
+  expect(no["context"].pointer).toBe("/component");
+  expect(JSON.stringify(no)).toContain(second);
+  await b.run("timeline.paste", { recipe: script, component: second });
+  expect((await b.read("component.properties", { component: second }))["bodies"]).toHaveLength(1);
+  expect((await b.read("component.properties", { component: first }))["bodies"]).toHaveLength(0);
+});
+
+/** A 20 mm cube with a 6 × 6 pin on its top face. */
+async function pinned() {
+  const a = agentClient();
+  const box = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 20, name: "Cube" }))["feature"] as string;
+  const sketch = (await a.run("sketch.create", { plane: { face: { step: box, role: "+z" } }, name: "Top" }))["feature"] as string;
+  await a.run("sketch.rectangle.two_point", { p0: [2, 2], p1: [8, 8] });
+  await a.run("sketch.finish", {});
+  const pin = (await a.run("solid.extrude", { sketch, distance: 5, name: "Pin" }))["feature"] as string;
+  return { a, features: [box, sketch, pin] };
+}
+it.each([["along the face's normal", [0, 0, 50], true], ["along the face", [40, 0, 0], false]] as const)("copies a sketch on a copied face: %s", async (_way, translate, follows) => {
+  const { a, features } = await pinned(), was = (await a.measure("Pin"))["bbox"];
+  const r = await a.run("timeline.paste", { features, translate });
+  const box = async () => (await a.measure(r["bodies"]["Pin"]))["bbox"], now = await box();
+  for (const k of [0, 1, 2]) expectClose(now.min[k], was.min[k] + translate[k]!, 1e-9);
+  expect(JSON.stringify(r["warnings"] ?? []).includes("does not follow the face")).toBe(!follows);
+  // The copied cube grows: a copy that follows the face goes up with it, and one that cannot stays, as the reply said.
+  const cube = r["features"].find((f: Said) => f["from"] === features[0]).feature;
+  await a.run("timeline.edit", { edits: [{ feature: cube, set: { height: 30 } }] });
+  expectClose((await box()).min[2], now.min[2] + (follows ? 10 : 0), 1e-9);
+  expectClose((await a.measure("Pin"))["bbox"].min[2], was.min[2], 1e-9);
+});
+
+it("shifts a cut corner with the body it is on", async () => {
+  const a = agentClient(), box = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 20, name: "Cube" }))["feature"];
+  const cut = (await a.run("solid.vertex_chamfer", { vertices: [{ step: box, role: "+x|+y|+z" }], distance: 3 }))["feature"];
+  const r = await a.run("timeline.paste", { features: [box, cut], translate: [50, 0, 0] });
+  expectClose(await volume(a, r["bodies"]["Cube"]), 8000 - 27 / 6, 1e-9);
+  expectClose((await a.measure(r["bodies"]["Cube"]))["bbox"].min[0], 50, 1e-9);
+});
+
+it("says of every command that makes a shape whether a copy of it can be shifted", () => {
+  // These are refused with `translate`, but for the primitives and the hole, whose place is shifted. A new command whose
+  // values name no place of the world goes into `FOLLOWS` instead.
+  const stands = [...loadableCommands()].filter((c) => /^(solid|surface)\./.test(c) && !FOLLOWS.test(c)).sort();
+  expect(stands).toMatchInlineSnapshot(`
+    [
+      "solid.align",
+      "solid.boundary_fill",
+      "solid.bounding_solid",
+      "solid.box",
+      "solid.coil",
+      "solid.cone",
+      "solid.convert_blend",
+      "solid.cylinder",
+      "solid.hole",
+      "solid.mirror",
+      "solid.move",
+      "solid.pattern.circular",
+      "solid.replace_face",
+      "solid.revolve",
+      "solid.scale",
+      "solid.solid_sweep",
+      "solid.sphere",
+      "solid.split_body",
+      "solid.split_face",
+      "solid.split_piece",
+      "solid.torus",
+      "solid.transform_face",
+      "solid.wedge",
+      "surface.boundary",
+      "surface.fair",
+      "surface.match",
+      "surface.revolve",
+      "surface.ruled",
+      "surface.trim",
+      "surface.untrim",
+    ]
+  `);
+});
+
+it("gives two sketches each other's names", async () => {
+  const a = agentClient(), ids: string[] = [];
+  for (const name of ["One", "Two"]) {
+    ids.push((await a.run("sketch.create", { plane: "XY", name }))["feature"]);
+    await a.run("sketch.finish", {});
+  }
+  await a.run("timeline.rename", { names: [{ feature: ids[0], name: "Two" }, { feature: ids[1], name: "One" }] });
+  const named = (await a.read("timeline.inspect"))["features"].map((f: Said) => [f["feature"], f["name"]]);
+  expect(named).toEqual([[ids[0], "Two"], [ids[1], "One"]]);
+  expect((await a.read("sketch.inspect", { sketch: "One" }))["id"]).toBe(ids[1]);
 });

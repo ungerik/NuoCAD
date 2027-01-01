@@ -8,8 +8,9 @@
 // curve ids, picked faces and targets mean in the copy what they meant in the original.
 
 import { invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
+import { dist3 } from "../../geom/vec3.js";
 import type { Vec3 } from "../../kernel/types.js";
-import { RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
+import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
 import { uniqueBodyName } from "../bodyMotion.js";
 import { patternGrid, patternIndex, SOLID_PATTERNS, type SolidPatternCommand } from "../bodyPattern.js";
 import type { Meta, OpResult } from "../cadops.js";
@@ -17,16 +18,18 @@ import { isConstructCommand } from "../construct.js";
 import { badParams, disabled, fail, ok, type Result } from "../errors.js";
 import { references } from "../expr.js";
 import { renamer, renameInStep, stepReads } from "../exprFields.js";
+import { resolveComponent } from "../components.js";
 import { componentWorld } from "../occurrences.js";
 import { copiedStep, firstNamed, type CopyMap } from "../historyCopy.js";
 import { drivenOf, findParam, nameTaken, readsOf } from "../parameters.js";
 import { extensionSchema } from "../paramops.js";
-import { isPrimitive } from "../primitives.js";
+import { isPrimitive, placeKey } from "../primitives.js";
 import { namesBody } from "../replay.js";
 import { makerStep, PLACE_MARK } from "../roles.js";
+import { faceFrame, parseFacePlane } from "../sketchplane.js";
 import { featureByKey, featuresOf, groupOf, usedBy, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
-import { harmOf, impactOf, type Side } from "./impact.js";
+import { harmOf, harmRefused, impactOf, type Side } from "./impact.js";
 import { RECIPE_FORMAT } from "./recipeFormat.js";
 
 /** As it would be read back from a file: without what JSON leaves out. */
@@ -81,9 +84,26 @@ export function recipeOf(src: RecipeSource, id: string, features: readonly Featu
   const owner = new Map(all.flatMap((f) => [...groupOf(folded, f.id)].map((s) => [s, f] as const)));
   const taken = new Set(features.map((f) => f.id)), bySteps = new Map(folded.steps.map((s) => [s.stepId, s]));
   const live = (s: FoldedStep) => (!folded.retracted.has(s.stepId) || folded.suppressed?.has(s.stepId) === true) && !state.deletedSteps.has(s.stepId);
+  // The parameters the values of steps read, and those these read.
+  const table = state.parameters, written = new Map(stored.steps.map((s) => [s.stepId, s]));
+  const readBy = (steps: Iterable<FoldedStep>): Set<string> => {
+    const wanted = new Set<string>();
+    const want = (names: Iterable<string>): void => {
+      for (const n of names) {
+        if (wanted.has(n) || !(findParam(table, n) ?? drivenOf(table, n))) continue;
+        wanted.add(n);
+        const p = findParam(table, n);
+        if (p) want(readsOf(p));
+      }
+    };
+    for (const s of steps) want(stepReads(s.command, s.params, extensionSchema));
+    return wanted;
+  };
   if (whole) {
     for (const queue = [...taken]; queue.length; ) {
-      for (const s of groupOf(folded, queue.pop()!)) for (const u of usedBy(bySteps.get(s)!, ids)) {
+      const group = [...groupOf(folded, queue.pop()!)], reads = readBy(group.flatMap((s) => written.get(s) ?? []));
+      // A dimension with a parameter's name is made by its sketch.
+      for (const u of [...group.flatMap((s) => [...usedBy(bySteps.get(s)!, ids)]), ...table.driven.filter((d) => reads.has(d.name)).map((d) => d.sketch)]) {
         const f = owner.get(u);
         if (f && !taken.has(f.id)) taken.add(f.id), queue.push(f.id);
       }
@@ -96,17 +116,7 @@ export function recipeOf(src: RecipeSource, id: string, features: readonly Featu
   if (state.openSketch && own.has(state.openSketch)) return fail(disabled(id, `sketch ${state.openSketch} is being edited`, "sketch.finish"));
   const made = new Map([...state.bodies].map(([name, b]) => [makerStep(b.maker), name]));
   const uses = new Set(steps.flatMap((s) => [...usedBy(s, ids)]).filter((u) => !own.has(u)));
-  // The parameters the values read, and those these read.
-  const table = state.parameters, wanted = new Set<string>();
-  const want = (names: Iterable<string>): void => {
-    for (const n of names) {
-      if (wanted.has(n) || !(findParam(table, n) ?? drivenOf(table, n))) continue;
-      wanted.add(n);
-      const p = findParam(table, n);
-      if (p) want(readsOf(p));
-    }
-  };
-  for (const s of steps) want(stepReads(s.command, s.params, extensionSchema));
+  const wanted = readBy(steps);
   const outside = table.driven.find((d) => wanted.has(d.name) && !own.has(d.sketch));
   if (outside) return fail(withContext(disabled(id, `a value reads ${outside.name}, a dimension of sketch ${owner.get(outside.sketch)?.name ?? outside.sketch}, which is not among the features`, "that sketch among the features, or build_on: \"include\""), { feature: outside.sketch }));
   return ok({
@@ -138,7 +148,7 @@ export interface PasteParams {
 }
 
 /** The steps whose values name no place of the world: they go where the sketches and bodies they name go. */
-const FOLLOWS = /^(solid\.(extrude|fillet|chamfer|combine|shell|pipe|sweep|loft|emboss|engrave|rib|web|remove|thread|pattern\.rectangular|pattern\.path)|surface\.(thicken|extrude|loft|sweep|stitch|unstitch|offset|patch|extend|reverse_normal|fillet|chamfer|blend)|sketch\..*)$/;
+export const FOLLOWS = /^(solid\.(extrude|fillet|chamfer|vertex_chamfer|offset_face|combine|shell|pipe|sweep|loft|emboss|engrave|rib|web|remove|thread|pattern\.rectangular|pattern\.path)|surface\.(thicken|extrude|loft|sweep|stitch|unstitch|offset|patch|extend|reverse_normal|fillet|chamfer|blend)|sketch\..*)$/;
 
 /** Lands the steps of a recipe under ids of their own, checks that each builds, and says what became of it. */
 export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, meta: Meta): Result<OpResult> {
@@ -157,8 +167,11 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   if (own.size !== recipe.steps.length) return fail(badParams(id, "/recipe/steps", "each step once", recipe.steps.length));
   const misplaced = recipe.steps.findIndex((s) => PLACING.test(s.command));
   if (misplaced >= 0) return fail(badParams(id, `/recipe/steps/${misplaced}/command`, "a step of a feature: components and placements are copied with component.paste_new", recipe.steps[misplaced]!.command));
-  const target = p.component === undefined ? h.activeComponent() : p.component === "root" ? ROOT_COMPONENT : state.components.has(p.component) ? p.component : [...state.components].find(([, c]) => c.name === p.component)?.[0];
-  if (target === undefined) return fail(badParams(id, "/component", "a component of the design, by id or name, or \"root\"", p.component));
+  const history = recipe.steps.findIndex((s) => isFoldOp(s.command));
+  if (history >= 0) return fail(badParams(id, `/recipe/steps/${history}/command`, "a step of a feature: this one changes the timeline itself, so call it after the paste", recipe.steps[history]!.command));
+  const home = p.component === undefined ? { id: h.activeComponent() } : resolveComponent(state, p.component);
+  if ("error" in home) return fail(badParams(id, "/component", home.error, p.component));
+  const target = home.id;
 
   // What it builds on that it does not hold: this design's own steps, or those `uses` puts in their place.
   const ids = new Map<string, string>(), names = new Map<string, string>();
@@ -193,12 +206,13 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   };
 
   // Its parameters: one that is here with the same text is the same one.
-  const table = state.parameters, renamed = new Map<string, string>(), added: Recipe["parameters"][number][] = [], kept: string[] = [], held = new Set([...table.params, ...table.driven].map((x) => x.name));
+  const table = state.parameters, renamed = new Map<string, string>(), added: Recipe["parameters"][number][] = [], kept: string[] = [];
+  // A new name is none of this design's and none that comes in, whether it has been looked at yet or not.
+  const held = new Set([...recipe.parameters, ...recipe.driven].map((x) => x.name));
   const free = (name: string) => {
     let out = name;
     for (let k = 2; held.has(out) || nameTaken(table, out); k++) out = `${name}_${k}`;
-    held.add(out);
-    if (out !== name) renamed.set(name, out);
+    held.add(out), renamed.set(name, out);
   };
   // The same text means something else where it reads one that comes in under another name.
   const other = new Set(recipe.parameters.filter((q) => { const mine = findParam(table, q.name); return mine ? mine.expression !== q.expression : drivenOf(table, q.name) !== undefined; }).map((q) => q.name));
@@ -208,13 +222,13 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   }
   for (const [i, q] of recipe.parameters.entries()) {
     const mine = findParam(table, q.name);
-    if (!mine && !drivenOf(table, q.name)) { held.add(q.name), added.push(q); continue; }
+    if (!mine && !drivenOf(table, q.name)) { added.push(q); continue; }
     if (mine && !other.has(q.name)) continue;
     if (p.parameters === "keep_ours" && mine) kept.push(q.name);
     else if (p.parameters === "rename") free(q.name), added.push(q);
     else return fail(withContext(badParams(id, "/parameters", `"keep_ours" (the copies follow this design's) or "rename" (the recipe's comes in under another name): ${q.name} is ${mine?.expression ?? "a dimension"} here and ${q.expression} in the recipe`, p.parameters ?? "refuse"), { parameter: q.name, pointer_in_recipe: `/recipe/parameters/${i}` }));
   }
-  for (const d of recipe.driven) if (held.has(d.name)) free(d.name);
+  for (const d of recipe.driven) if (nameTaken(table, d.name)) free(d.name);
   const rename = renamer(renamed);
 
   // Where the copies go: where the originals are in the world, and on by `translate`.
@@ -233,7 +247,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const at = (intent: string): { intent: string; operationId: string; at: string } => ({ intent, operationId: next(intent).operationId, at: h.stamp() });
     const op = (command: string, params: Record<string, unknown>, intent: string): Entry => ({ kind: "op", stepId: h.mintStep(), command, params: json(params), ...at(intent) }) as Entry;
     const entries: Entry[] = added.map((q) => op("parameters.add", { name: renamed.get(q.name) ?? q.name, expression: rename(q.expression), ...(q.unit ? { unit: q.unit } : {}), ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${renamed.get(q.name) ?? q.name}`));
-    const fallback: string[] = [], holes: { step: string; position: unknown }[] = [];
+    const fallback: string[] = [], loose: string[] = [], holes: { step: string; position: unknown }[] = [];
     for (const s of recipe.steps) {
       const c = copiedStep({ stepId: s.step, command: s.command, params: s.params, intent: s.intent ?? meta.intent, ...(s.decided ? { decided: s.decided as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(s.local !== undefined ? { local: s.local } : {}) }, ROOT_COMPONENT, map);
       const params: Record<string, unknown> = { ...c.params };
@@ -245,12 +259,18 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         const sketch = s.command === "sketch.create" ? state.sketches.get(s.step) : undefined;
         const links = s.command.startsWith("sketch.") && firstNamed([params, decided], outside) !== undefined;
         if (s.command === "sketch.create" && sketch && here.has(s.step)) {
-          const f = placeFrame(by, sketch.frame);
-          params["plane"] = { origin: f.origin, x_dir: f.xDir, y_dir: f.yDir };
-          delete params["flip"], delete params["project_edges"];
-          decided = undefined;
+          // On a face that is copied with it the copy follows that, where the face gives it the very place it is to have: the
+          // origin of a face's sketch is below the design's, so a shift along the face would leave the curves behind.
+          const f = placeFrame(by, sketch.frame), face = parseFacePlane(s.params["plane"]), there = faceFrame(f.origin, f.normal);
+          const held = face !== null && own.has(face.step) && from === target && firstNamed([params, decided], outside) === undefined && [[there.origin, f.origin], [there.xDir, f.xDir], [there.yDir, f.yDir]].every(([a, b]) => dist3(a!, b!) < 1e-9);
+          if (!held) {
+            if (face) loose.push(featuresOf(state, folded).find((x) => x.id === s.step)?.name ?? s.step);
+            params["plane"] = { origin: f.origin, x_dir: f.xDir, y_dir: f.yDir };
+            delete params["flip"], delete params["project_edges"];
+            decided = undefined;
+          }
         } else if (shift && isPrimitive(s.command)) {
-          const key = ["corner", "center", "base"].find((k) => params[k] !== undefined) ?? (s.command === "solid.box" || s.command === "solid.wedge" ? "corner" : s.command === "solid.cylinder" || s.command === "solid.cone" ? "base" : "center");
+          const key = placeKey(s.command, params);
           params[key] = moved(params[key] ?? [0, 0, 0]);
         } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, position: moved(params["position"]) });
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d") fallback.push(s.step);
@@ -282,8 +302,10 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const impact = impactOf(before, after, h.replayer());
     if (harmOf(impact)) return fail(withContext(disabled(id, "the copies break something of the design", "another place for them"), { impact }));
     const reply = h.reply(meta, state, minted[0] ?? "");
+    const warnings = [...(reply.warnings ?? []), ...loose.map((name) => `the copy of ${name} stands at a place of its own and does not follow the face it was drawn on: a shift along the face cannot be kept on it. After a change of that face move it with sketch.create's \`plane\` (timeline.edit)`)];
     return ok({
       ...reply,
+      ...(warnings.length ? { warnings } : {}),
       features: now.map((f) => ({ feature: f.id, name: f.name, from: back.get(f.id)! })),
       steps: Object.fromEntries(recipe.steps.map((s) => [s.step, ids.get(s.step)!])),
       bodies: Object.fromEntries([...names].filter(([, n]) => after.state.bodies.has(n) && !state.bodies.has(n))),
@@ -358,10 +380,7 @@ export function editFeatures(h: AgentHost, p: EditParams, meta: Meta): Result<Op
       return fail(withContext(done.error, { edit: r.at, feature: r.step, pointer: `/edits/${r.at}${pointer ? pointer.replace(/^\/params/, p.edits[r.at]!.definition ? "/definition" : "/set") : ""}` }));
     }
     const impact = impactOf(before, h.now(), h.replayer());
-    if (harmOf(impact) && p.allow_errors !== true) {
-      const broken = impact.features.breaking.map((b) => `${b.name} (${b.error})`);
-      return fail(withContext(badParams(id, "/allow_errors", `true, which makes the change all the same: with it ${broken.length ? `${broken.slice(0, 5).join(", ")} would fail` : "a reference, a joint or a requirement would no longer hold"}`, p.allow_errors ?? false), { impact }));
-    }
+    if (harmOf(impact) && p.allow_errors !== true) return fail(harmRefused(id, impact, "makes the change", p.allow_errors ?? false));
     return said(h.reply(meta, state, doing[0]!.step));
   });
 }
@@ -389,7 +408,14 @@ export function renameFeatures(h: AgentHost, p: { readonly names: readonly { rea
   return h.unit(meta, (next) => {
     // A sketch and a construction keep their name among their own values, by which calls may name them.
     const held = (f: Feature) => f.step.command === "sketch.create" || isConstructCommand(f.step.command);
-    for (const r of doing.filter((x) => held(x.f))) {
+    const own = doing.filter((x) => held(x.f)), low = (s: string) => s.toLowerCase();
+    // One whose name another of them takes first goes by a name nobody has.
+    const given = own.filter((r) => own.some((x) => x !== r && low(x.name) === low(r.f.name)));
+    for (const r of given) {
+      const done = h.amend(r.f.id, { name: uniqueBodyName(`${r.f.name} (renamed)`, (x) => [...names.values(), ...all.map((f) => f.name)].some((n) => low(n) === low(x))) }, next(`Rename ${r.f.name}`));
+      if (!done.ok) return done;
+    }
+    for (const r of own) {
       const done = h.amend(r.f.id, { name: r.name }, next(`Rename ${r.f.name}`));
       if (!done.ok) return done;
     }

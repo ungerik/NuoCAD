@@ -4,6 +4,7 @@
 import { badParams, type ErrorBase } from "../ops/errors.js";
 import type { ExtractParams } from "../ops/commands/linked.js";
 import { nameKey, partFile } from "../ops/partFiles.js";
+import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import type { ToolContext, ToolMeta } from "./context.js";
 import { answer, refusal, type ToolResult } from "./tool.js";
@@ -36,8 +37,10 @@ async function planned(ctx: ToolContext, p: ExtractParams, target: DesignTarget,
   if (!list.ok) return list;
   if (!held.ok) return held;
   const tree = (list.value.value as { components: { id: string; name: string; parent: string | null }[] }).components;
-  const links = (held.value.value as { links: { component: string; file?: unknown }[] }).links;
-  const avoid = [...links.flatMap((l) => (typeof l.file === "string" ? [l.file] : [])), ...(own === null ? [] : [own])];
+  const links = (held.value.value as { links: { component: string; file?: unknown; relative?: unknown }[] }).links;
+  // A link's file is looked for in both places it names (links.ts findLinkFile): a folder moved as a whole has it beside the design.
+  const home = own === null ? null : own.slice(0, Math.max(own.lastIndexOf("/"), own.lastIndexOf("\\")) + 1);
+  const avoid = [...links.flatMap((l) => [...(typeof l.file === "string" ? [l.file] : []), ...(home !== null && typeof l.relative === "string" ? [`${home}${l.relative}`] : [])]), ...(own === null ? [] : [own])];
   const { overwrite, folder, components, component, path, ...rest } = p;
   const all = components === "all", single = components === undefined;
   const given = single
@@ -110,7 +113,7 @@ export function extractor(): (ctx: ToolContext, given: Record<string, unknown>, 
     if (!checked.ok) return refusal(checked.error);
     const before = await ctx.state();
     if (!before.ok) return refusal(before.error);
-    const sent = JSON.stringify(checked.value);
+    const sent = canonical(checked.value);
     // Sent again in the design that is open: its files are its links' from then on, so one that is there stays, and a missing
     // one is written as the design has it now.
     const mine = done.get(meta.operationId);
@@ -135,7 +138,11 @@ export function extractor(): (ctx: ToolContext, given: Record<string, unknown>, 
       }
     }
     const plan = await planned(ctx, checked.value as ExtractParams, target, own);
-    if ("error" in plan) return refusal(plan.error);
+    if ("error" in plan) {
+      // A stale call hears that first, with what has changed: the plan was made for a design it does not know.
+      const stale = meta.expectedRevision !== before.value.revision ? await ctx.mutate({ op: "execute", id: EXTRACT, params: checked.value as Record<string, unknown> }, meta) : null;
+      return refusal(stale && !stale.ok ? stale.error : plan.error);
+    }
     const r = await ctx.mutate({ op: "execute", id: EXTRACT, params: plan.params }, meta);
     if (!r.ok) return refusal(r.error);
     const value = r.value as unknown as Made & { readonly parts?: readonly Made[] }, made = value.parts ?? [value];

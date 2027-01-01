@@ -3372,7 +3372,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.circle.tangent {curves: [a, b], radius, solution or near}"
+      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.circle.tangent {curves: [a, b], radius, solution or near}. radius takes a number; an expression goes on a sketch.dimension of the circle"
     },
     {
       "id": "sketch.conic",
@@ -4522,7 +4522,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.slot.arc {center, start, end or sweep, width}"
+      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.slot.arc {center, start, end or sweep, width}. width takes a number; an expression goes on a sketch.dimension"
     },
     {
       "id": "sketch.slot.arc_three_point",
@@ -4532,7 +4532,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.slot.arc {start, through, end, width}"
+      "notes": "ca999a7d371d: 2027-01-01: agents: sketch.slot.arc {start, through, end, width}. width takes a number; an expression goes on a sketch.dimension"
     },
     {
       "id": "sketch.slot.center_point",
@@ -5842,7 +5842,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position, read} looks at the design there; a feature goes in there with a batch of it and timeline.reorder_many. No marker is kept"
+      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position, read} looks at the design there; a feature goes in there with a batch of it and timeline.reorder_many. No marker is kept. A feature on geometry that a later step takes away needs that step suppressed first, in the same batch"
     },
     {
       "id": "timeline.step_back",
@@ -6062,7 +6062,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {isolate, rest: \"faded\"}; rest: \"hidden\" leaves the others out"
+      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {isolate, rest: \"transparent\"}, or \"wireframe\" for their edges alone; without rest the others are left out"
     },
     {
       "id": "view.isometric",
@@ -6072,7 +6072,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: read view.navigate {steps: [{view: \"isometric\"}]}, and screenshot {view: \"isometric\"} for the picture alone"
+      "notes": "ca999a7d371d: 2027-01-01: agents: read view.navigate {steps: [{view: \"isometric\"}]}, and screenshot {view: \"iso\"} for the picture alone"
     },
     {
       "id": "view.layout",
@@ -6402,7 +6402,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {style}: upstream's six by name. A picture's own setting: the app's view has no styles"
+      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {style}: upstream's six by name. A picture's own setting: the style of the person's view (the app has four of the six) stays as it is"
     },
     {
       "id": "view.wireframe",
@@ -6412,7 +6412,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {style: \"wireframe\"}. A picture's own setting: the app's view has no styles"
+      "notes": "ca999a7d371d: 2027-01-01: agents: screenshot {style: \"wireframe\"}. A picture's own setting: the style of the person's view (the app has four of the six) stays as it is"
     },
     {
       "id": "view.zoom_mode",

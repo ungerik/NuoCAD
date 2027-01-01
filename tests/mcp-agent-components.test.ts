@@ -10,25 +10,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeDesignReader, nodeDesignTarget, nodeDesignWriter, nodeFileHandlers, nodeLinkedDesignReader, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
-import { parseLog } from "../src/log/file.js";
-import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { partStem } from "../src/ops/partFiles.js";
-import { agentClient, type AgentClient, type Said } from "./agent-client.js";
-import { expectClose, kernel, solver } from "./support.js";
+import { agentClient, reopened, type AgentClient, type Said } from "./agent-client.js";
+import { expectClose } from "./support.js";
 
 const volume = async (a: AgentClient, body: string) => (await a.read("component.properties", { component: "root" }))["bodies"].find((b: Said) => b["name"] === body);
 const frameOf = async (a: AgentClient, sketch: string) => (await a.read("sketch.inspect", { sketch }))["world_plane"]["origin"] as number[];
 
 const amend = async (a: AgentClient, step_id: string, params: Said) => a.good("amend", { step_id, params, intent: "a change", expected_revision: await a.revision() });
-/** The design as its log alone gives it. */
-async function reopened(a: AgentClient): Promise<DesignOps> {
-  const r = await a.ctx.request({ kind: "log" });
-  if (r.kind !== "log") throw new Error("no log");
-  const parsed = parseLog(r.log, loadableCommands(), loadedParamsError);
-  if (!parsed.ok) throw new Error("the log does not open");
-  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
-}
-
 /** A part 100 mm along X and turned a quarter about Z, and a sketch of the design on the part's top face. */
 async function placedPart(a: AgentClient) {
   const part = (await a.run("component.create", { name: "Part", activate: true }))["component"] as string;
@@ -350,6 +339,55 @@ describe("components in files of their own", () => {
     const r = await s.run("component.extract", { components: ["A", "Empty"], skip_refused: true });
     expect([r["parts"].length, r["kept"][0]["component"]]).toEqual([1, empty]);
     expect(files(dir)).toEqual(["A.nuocad", "shut", "whole.nuocad"]);
+  });
+
+  it("never takes the file a link finds beside the design, in a folder that was moved", async () => {
+    const dir = folder(), s = await server(dir);
+    fs.mkdirSync(path.join(dir, "rig"));
+    const a = await part(s, "A", 30, 0);
+    await s.file("file.save", { path: "rig/whole.nuocad" });
+    await s.run("component.extract", { component: a });
+    await s.file("file.save", { path: "rig/whole.nuocad" });
+    fs.renameSync(path.join(dir, "rig"), path.join(dir, "moved"));
+    const t = await server(dir), linked = fs.readFileSync(path.join(dir, "moved", "A.nuocad"));
+    await t.file("doc.open", { path: "moved/whole.nuocad" });
+    const second = await part(t, "A", 20, 50);
+    expect(await t.run("component.extract", { component: second, overwrite: true })).toMatchObject({ path: "A (2).nuocad" });
+    expect(fs.readFileSync(path.join(dir, "moved", "A.nuocad")).equals(linked)).toBe(true);
+    expect(files(path.join(dir, "moved"))).toEqual(["A (2).nuocad", "A.nuocad", "whole.nuocad"]);
+  });
+
+  it("takes back only a file that is still the one it wrote", () => {
+    const dir = folder(), target = nodeDesignTarget({ root: dir, projectDir: () => dir }), bytes = (t: string) => new TextEncoder().encode(t), at = path.join(dir, "A.nuocad");
+    const place = (overwrite: boolean) => {
+      const p = target("A.nuocad", { overwrite });
+      if (!("file" in p)) throw new Error(p.error.what);
+      return p;
+    };
+    place(false).write(bytes("ours"))();
+    expect(fs.existsSync(at)).toBe(false);
+    for (const before of [null, "before"]) {
+      if (before !== null) fs.writeFileSync(at, before);
+      const back = place(before !== null).write(bytes("ours"));
+      fs.writeFileSync(at, "another program's");
+      expect(back).toThrow(/changed by another program/);
+      expect(fs.readFileSync(at, "utf8")).toBe("another program's");
+      fs.rmSync(at);
+    }
+  });
+
+  it("knows a call sent again with its values in another order, and tells a late one what changed", async () => {
+    const dir = folder(), s = await server(dir);
+    await part(s, "A", 30, 0);
+    await s.file("file.save", { path: "whole.nuocad" });
+    fs.mkdirSync(path.join(dir, "parts"));
+    const late = (await s.call("get_state", {}))["revision"];
+    const send = (params: Said, revision: number, operationId: string) => s.call("execute", { id: "component.extract", params, intent: "split", expected_revision: revision, operationId });
+    const one = await send({ components: ["A"], folder: "parts", skip_refused: true }, late, "split-2");
+    expect(one["error"]).toBeUndefined();
+    expect(await send({ skip_refused: true, folder: "parts", components: ["A"] }, late, "split-2")).toMatchObject({ revision: one["revision"] });
+    // A new call made for the design as it was: that it changed comes first, not that the file is there by now.
+    expect((await send({ components: ["A"], folder: "parts" }, late, "split-3"))["error"].code).toBe("Conflict");
   });
 
   it("finishes a linked design opened on its own: saved there, read again here", async () => {

@@ -5,7 +5,7 @@
 // recipe is a value an agent holds, which timeline.paste lands, and timeline.edit takes values or a whole definition.
 // What they do to the design: ../agent/recipe.ts.
 
-import { MAX_ID_CHARS, RENAME_COMMAND, ROOT_COMPONENT } from "../../log/document.js";
+import { MAX_ID_CHARS, MAX_INTENT_CHARS, RENAME_COMMAND, ROOT_COMPONENT } from "../../log/document.js";
 import { impactShape } from "../agent/impact.js";
 import { featuresAsked, recipeOf, stepRecord } from "../agent/recipe.js";
 import { RECIPE_FORMAT } from "../agent/recipeFormat.js";
@@ -29,7 +29,7 @@ const recipeStep = object({
   step: text(MAX_ID_CHARS, "its id in the design it came from: other steps of the recipe name it by that"),
   command: text(MAX_ID_CHARS),
   params: anyObject("its values, expressions as texts, as timeline.edit and amend take them"),
-  intent: optional(text(4000)),
+  intent: optional(text(MAX_INTENT_CHARS)),
   decided: optional(anyObject("what it settled when it landed: the ids of its curves, the bodies and faces it took. Leave it as it is")),
   owner: optional(text(MAX_ID_CHARS, "the step that made it")),
   local: optional(text(MAX_ID_CHARS)),

@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProject } from "../src/project/container.js";
 import { fromBase64 } from "../src/util/base64.js";
-import { agentClient, type AgentClient } from "./agent-client.js";
+import { agentClient, reopened, type AgentClient } from "./agent-client.js";
 import { expectClose } from "./support.js";
 
 let a: AgentClient;
@@ -106,6 +106,15 @@ describe("solid.convert_blend", () => {
     expect((await a.run("solid.convert_blend", { features: [was.name] }))["converted"][0].to).toBe("fillet");
     expectClose(await volume("Block"), FILLET, 1e-5);
     expect((await definition(fillet)).definition).toEqual(was.definition);
+  });
+
+  it("opens again after the converted one was changed, to another value and through another command's own", async () => {
+    const fillet = await blended();
+    await a.run("solid.convert_blend", { features: [fillet] });
+    await a.run("timeline.edit", { edits: [{ feature: fillet, set: { distance: 5 } }] });
+    expectClose(await volume("Block"), 24000 - 0.5 * 25 * 40, 1e-5);
+    const again = (await reopened(a)).getState().bodies.find((b) => b.name === "Block")!;
+    expectClose(again.measures.volume_mm3, 24000 - 0.5 * 25 * 40, 1e-5);
   });
 
   it("keeps the faces later features stand on, and converts several as one change", async () => {

@@ -11,8 +11,8 @@
 import { annotationRow, DIMENSION_ROLES } from "../../sketch/annotation.js";
 import { curvePolyline } from "../../sketch/geom.js";
 import { groupsOf, type GroupScale } from "../../sketch/groups.js";
-import { INSERTED_CONSTRAINT_TYPES, type InsertedConstraint, type InsertedConstraintType, type InsertedCurve, type InsertedPoint } from "../../sketch/insertGeometry.js";
-import { constraintRefs, curvePoints, fresh, isAngle, isDimension, ORIGIN, pointById, resolvePoint, type LinearAxis, type SketchConstraint, type SketchCurve, type SketchModel } from "../../sketch/model.js";
+import { insertGeometry, INSERTED_CONSTRAINT_TYPES, type InsertedConstraint, type InsertedConstraintType, type InsertedCurve, type InsertedPoint } from "../../sketch/insertGeometry.js";
+import { constraintRefs, curvePoints, emptySketch, fresh, isAngle, isDimension, ORIGIN, pointById, resolvePoint, type LinearAxis, type SketchConstraint, type SketchCurve, type SketchModel } from "../../sketch/model.js";
 import type { Vec2 } from "../../kernel/types.js";
 import type { Folded } from "../../log/document.js";
 import type { Meta, OpResult, SketchView } from "../cadops.js";
@@ -92,7 +92,7 @@ function said(c: SketchCurve): InsertedCurve & { readonly id: string } {
     case "circle": return { ...own, type: "circle", center: c.center, radius: c.r };
     case "arc": return { ...own, type: "arc", center: c.center, start: c.start, end: c.end, ...(c.reversed ? { reversed: true } : {}) };
     case "ellipse": return { ...own, type: "ellipse", center: c.center, major: c.major, minor_radius: c.r };
-    case "spline": return { ...own, type: "spline", points: [...c.points], ...(c.control ? { control: true, degree: c.degree } : {}), ...(c.periodic ? { periodic: true } : {}), ...(c.weights ? { weights: [...c.weights] } : {}) };
+    case "spline": return { ...own, type: "spline", points: [...c.points], ...(c.control ? { control: true, degree: c.degree } : {}), ...(c.periodic ? { periodic: true } : {}), ...(c.weights ? { weights: [...c.weights] } : {}), ...(c.handles ? { handles: [...c.handles] } : {}) };
   }
 }
 
@@ -168,8 +168,7 @@ export function copied(id: string, state: ReplayState, stored: Folded, sketch: s
   }
   const again = outside.filter((e) => !sized.has(e.curve));
 
-  const at = [...points].map((q) => pointById(m, q).pos), through = [...at, ...kept.flatMap((c) => (c.type === "line" && c.lineType === "infinite" ? [] : curvePolyline(m as unknown as SketchView, c).map((q): Vec2 => [q[0], q[1]]))), ...(onOrigin ? [[0, 0] as Vec2] : [])];
-  const lo = [0, 1].map((i) => Math.min(...through.map((q) => q[i]!))), hi = [0, 1].map((i) => Math.max(...through.map((q) => q[i]!)));
+  const at = [...points].map((q) => pointById(m, q).pos), { lo, hi } = boxOf(m, kept, onOrigin ? [...at, [0, 0]] : at);
   return ok({
     fragment: {
       sketch,
@@ -186,6 +185,15 @@ export function copied(id: string, state: ReplayState, stored: Folded, sketch: s
   });
 }
 
+/** The box around curves and points, in the sketch's coordinates. */
+function boxOf(m: SketchModel, curves: readonly SketchCurve[], points: readonly Vec2[]): { lo: number[]; hi: number[] } {
+  const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  const meet = (q: readonly number[]) => [0, 1].forEach((i) => { (lo[i] = Math.min(lo[i]!, q[i]!)), (hi[i] = Math.max(hi[i]!, q[i]!)); });
+  points.forEach(meet);
+  for (const c of curves) if (c.type !== "line" || c.lineType !== "infinite") curvePolyline(m as unknown as SketchView, c).forEach(meet);
+  return { lo, hi };
+}
+
 /** A curve of a fragment on points of other names. */
 function renamed<C extends InsertedCurve>(c: C, to: (id: string) => string): C {
   switch (c.type) {
@@ -193,7 +201,7 @@ function renamed<C extends InsertedCurve>(c: C, to: (id: string) => string): C {
     case "circle": return { ...c, center: to(c.center) };
     case "arc": return { ...c, center: to(c.center), start: to(c.start), end: to(c.end) };
     case "ellipse": return { ...c, center: to(c.center), major: to(c.major) };
-    case "spline": return { ...c, points: c.points.map(to) };
+    case "spline": return { ...c, points: c.points.map(to), ...(c.handles ? { handles: c.handles.map(to) } : {}) };
     default: return c;
   }
 }
@@ -221,7 +229,7 @@ export function pasteSketch(h: AgentHost, p: PasteSketchParams, meta: Meta): Res
   };
   const into = find(p.sketch, "/sketch");
   if (!into.ok) return into;
-  let fragment = p.fragment, source: string | undefined, left: Copied["left_behind"] = [], center: Vec2 | undefined;
+  let fragment = p.fragment, source: string | undefined, left: Copied["left_behind"] = [];
   if (p.entities) {
     const from = find(p.from ?? into.value, "/from");
     if (!from.ok) return from;
@@ -229,13 +237,10 @@ export function pasteSketch(h: AgentHost, p: PasteSketchParams, meta: Meta): Res
     if (source === into.value && !p.at && !p.translate) return fail(badParams(id, "/translate", "`at` or `translate`: in the sketch they come from the copies would lie on the originals", undefined));
     const c = copied(id, state, h.stored(), source, p.entities);
     if (!c.ok) return c;
-    ({ fragment, center } = c.value), (left = c.value.left_behind);
+    ({ fragment } = c.value), (left = c.value.left_behind);
   }
   const f = fragment!;
   const target = state.sketches.get(into.value)!.model;
-  center ??= middleOf(f);
-  const by: Vec2 = p.at ? [p.at[0] - center[0], p.at[1] - center[1]] : (p.translate ?? [0, 0]);
-  const moved = (q: Vec2): Vec2 => [q[0] + by[0], q[1] + by[1]];
 
   // Names of this sketch's own for all it brings.
   const scratch = structuredClone(target), ids: Record<string, string> = {};
@@ -244,8 +249,11 @@ export function pasteSketch(h: AgentHost, p: PasteSketchParams, meta: Meta): Res
   const stranger = [...f.curves.flatMap((c) => insertedPoints(c)), ...f.constraints.flatMap((k) => Object.entries(k).flatMap(([key, v]) => (key === "type" ? [] : [v as string]))), ...f.dimensions.flatMap((d) => [...d.entities, ...(d.far ?? [])]), ...(f.groups ?? []).flatMap((g) => g.curves)].find((x) => !Object.hasOwn(ids, x));
   if (stranger !== undefined) return fail(badParams(id, "/fragment", "points and curves the fragment itself has: everything in it names them by their ids", stranger));
   const to = (x: string) => ids[x]!;
-  const points = f.points.map((q) => ({ id: to(q.id), at: moved(q.at) }));
   const curves = f.curves.map((c) => ({ ...renamed(c, to), id: to(c.id) }));
+  const center = p.at ? middleOf(f.points.map((q) => ({ id: to(q.id), at: q.at })), curves) : [0, 0];
+  const by: Vec2 = p.at ? [p.at[0] - center[0]!, p.at[1] - center[1]!] : (p.translate ?? [0, 0]);
+  const moved = (q: Vec2): Vec2 => [q[0] + by[0], q[1] + by[1]];
+  const points = f.points.map((q) => ({ id: to(q.id), at: moved(q.at) }));
   const constraints = f.constraints.map((k) => Object.fromEntries(Object.entries(k).map(([key, v]) => [key, key === "type" ? v : to(v as string)])));
   const same = f.sketch === into.value && p.cut !== true;
   for (const e of same ? (f.equal_outside ?? []) : []) if (target.curves.some((c) => c.id === e.outside) && Object.hasOwn(ids, e.curve)) constraints.push({ type: "equal", a: to(e.curve), b: e.outside });
@@ -303,15 +311,18 @@ function cutOf(m: SketchModel, entities: readonly string[]): string[] {
   return [...curves, ...new Set(points)];
 }
 
-const insertedPoints = (c: InsertedCurve): readonly string[] => (c.type === "line" ? [c.start, c.end] : c.type === "arc" ? [c.center, c.start, c.end] : c.type === "circle" ? [c.center] : c.type === "ellipse" ? [c.center, c.major] : c.points);
+const insertedPoints = (c: InsertedCurve): readonly string[] => (c.type === "line" ? [c.start, c.end] : c.type === "arc" ? [c.center, c.start, c.end] : c.type === "circle" ? [c.center] : c.type === "ellipse" ? [c.center, c.major] : [...c.points, ...(c.handles ?? [])]);
 
-/** The middle of a fragment that was handed in, by its points and its circles' rims. */
-function middleOf(f: Fragment): Vec2 {
-  const at = new Map(f.points.map((q) => [q.id, q.at] as const));
-  const all = [...at.values(), ...f.curves.flatMap((c): Vec2[] => {
-    const q = c.type === "circle" ? at.get(c.center) : undefined;
-    return q && c.type === "circle" ? [[q[0] - c.radius, q[1] - c.radius], [q[0] + c.radius, q[1] + c.radius]] : [];
-  })];
-  const mid = (i: 0 | 1) => (Math.min(...all.map((q) => q[i])) + Math.max(...all.map((q) => q[i]))) / 2;
-  return [mid(0), mid(1)];
+/** The middle of a fragment's box, as sketch.copy answers it. One that cannot be drawn goes by its points: drawing it says
+ *  what is wrong. */
+function middleOf(points: readonly (InsertedPoint & { readonly id: string })[], curves: readonly InsertedCurve[]): Vec2 {
+  const at = points.map((q) => q.at), m = emptySketch();
+  let box = boxOf(m, [], at);
+  try {
+    insertGeometry(m, { points, curves });
+    box = boxOf(m, m.curves, at);
+  } catch {
+    // As above.
+  }
+  return [(box.lo[0]! + box.hi[0]!) / 2, (box.lo[1]! + box.hi[1]!) / 2];
 }

@@ -169,6 +169,7 @@ export const inspectOverhang = defineCommand({
     });
     const floor = Math.min(...drawn.map((d) => d.low));
     type Row = { body: string; index: number; face: { step: string; role: string } | null; surface: SurfaceWord | null; area_mm2: number; share: number; steepest_deg: number; at: Vec3; lowest_mm: number; exact: boolean };
+    const lowestAt = new Map<Row, Vec3>();
     const faces: Row[] = [], plate: { body: string; index: number }[] = [], unproven: { body: string; index: number; up_to_deg: number | null }[] = [];
     let work = 4 * WORK;
     for (const { name, mesh, at, low, exact } of drawn) {
@@ -176,7 +177,7 @@ export const inspectOverhang = defineCommand({
       mesh.faces.forEach((f, index) => {
         const row = exact?.faces.find((x) => x.index === index);
         if (exact && !row) return;
-        let area = 0, whole = 0, steep = -1, where: Vec3 | null = null, lowest = Infinity;
+        let area = 0, whole = 0, steep = -1, where: Vec3 | null = null, lowest = Infinity, under: Vec3 | null = null;
         for (let i = f.start; i < f.start + f.count; i += 3) {
           const v = [0, 1, 2].map((j) => mesh.indices[i + j]!), q = v.map(at) as [Vec3, Vec3, Vec3], n = cross(sub(q[1], q[0]), sub(q[2], q[0])), a = len3(n) / 2;
           if (!(a > 0)) continue;
@@ -193,7 +194,7 @@ export const inspectOverhang = defineCommand({
             if (d[j]! > 0 !== d[k]! > 0) cut.push(add(q[j]!, sub(q[k]!, q[j]!), d[j]! / (d[j]! - d[k]!)));
           }
           for (let j = 2; j < cut.length; j++) area += len3(cross(sub(cut[j - 1]!, cut[0]!), sub(cut[j]!, cut[0]!))) / 2;
-          for (const c of cut) lowest = Math.min(lowest, dot(c, up) - ground);
+          for (const c of cut) { const h = dot(c, up) - ground; if (h < lowest) (lowest = h), (under = c); }
           down.forEach((x, j) => { if (x > steep) (steep = x), (where = q[j]!); });
         }
         const flat = row?.form.kind === "plane", lies = flat && dot(row.form.normal, up) < -1 + 1e-9 && whole > 0 && steep < 0;
@@ -201,6 +202,7 @@ export const inspectOverhang = defineCommand({
         if (area > 0 && where && steep > over) {
           const full = flat ? row!.form.area : whole;
           faces.push({ body: name, index, face: row?.ref ?? null, surface: row ? surfaceWord(row.form.kind) : null, area_mm2: flat ? full : area * (row ? row.form.area / whole : 1), share: flat ? 1 : area / whole, steepest_deg: lean(steep), at: plain(where), lowest_mm: lowest, exact: Boolean(flat) });
+          if (under) lowestAt.set(faces.at(-1)!, plain(under));
           return;
         }
         if (!exact || flat || work <= 0) { if (exact && !flat) unproven.push({ body: name, index, up_to_deg: null }); return; }
@@ -221,7 +223,7 @@ export const inspectOverhang = defineCommand({
       passes: faces.length ? false : unproven.length ? null : true,
       total_area_mm2: faces.reduce((n, f) => n + f.area_mm2, 0),
       steepest: top && { deg: top.steepest_deg, at: top.at, body: top.body, index: top.index },
-      lowest: bottom && { height_mm: bottom.lowest_mm, at: bottom.at },
+      lowest: bottom && { height_mm: bottom.lowest_mm, at: lowestAt.get(bottom) ?? bottom.at },
       plates: p.each_on_plate ? drawn.map((d) => ({ body: d.name, level_mm: d.low })) : drawn.length ? [{ body: null, level_mm: floor }] : [],
       faces,
       on_plate: plate,

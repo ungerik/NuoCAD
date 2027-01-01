@@ -40,7 +40,7 @@ import { toBase64 } from "../util/base64.js";
 import type { CenterOfMassParams, CenterOfMassResult } from "./commands/inspect.center_of_mass.js";
 import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
-import { parseLog, serializeLog } from "../log/file.js";
+import { entryError, parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import type { SketchClip } from "../sketch/replace.js";
@@ -1440,6 +1440,9 @@ export interface OpsOptions {
 /** The commands the pilot implements itself. A log may also name the registry's builder steps (file.insert_step, extension
  *  steps): parse a log with loadableCommands(), not with these alone. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
+
+/** The refusal of a step that a design file could not be read back with. */
+const unopenable = (command: string, reason: string): ErrorBase => ({ code: "BadParams", what: `${reason}: a design file cannot hold this, so it would not open again`, recovery: "change the request (a shorter name or expression); nothing was changed", sideEffects: "none", context: { command, reason } });
 
 /** The commands a log may name now: COMMAND_IDS and the extension steps registered in this process. An extension whose
  *  steps a file uses but which is not registered is refused by the loader, naming the command. */
@@ -9475,8 +9478,10 @@ export class DesignOps implements CadOps {
   /** Lands `entries` in the unit at hand as they are, read once: what moves steps from one place of the log to another,
    *  which no call does. Refused where a file could not hold one of them. */
   private landEntries(entries: readonly Entry[]): Result<void> {
+    // Held to what a file is held to when it opens: what lands here may come from a caller (timeline.paste).
+    const commands = loadableCommands();
     for (const e of entries) {
-      const wrong = e.kind === "amend" ? this.unreadable(e) : e.kind === "op" && !isFoldOp(e.command) ? this.unreadable(e) : null;
+      const shape = entryError(e as unknown as Record<string, unknown>, commands), wrong = shape ? unopenable(e.kind === "op" ? e.command : e.kind, shape.what) : e.kind === "amend" || e.kind === "op" ? this.unreadable(e) : null;
       if (wrong) return fail(wrong);
     }
     for (const e of entries) this.log.append(this.unit !== null ? { ...e, unit: this.unit } : e);
@@ -14148,7 +14153,7 @@ export class DesignOps implements CadOps {
       wrong = loadedParamsError(command, merged, entry.params);
     } else return null;
     if (!wrong) return null;
-    return { code: "BadParams", what: `${wrong}: a design file cannot hold this, so it would not open again`, recovery: "change the request (a shorter name or expression); nothing was changed", sideEffects: "none", context: { command, reason: wrong } };
+    return unopenable(command, wrong);
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {

@@ -434,7 +434,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   expressions"). Left, each small unless said:
   - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
     coordinates, sketch pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
-    `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
+    `param2` (still refused "parameters are not ported yet"), `sketch.slot.arc`'s `width` and `sketch.circle.tangent`'s `radius`
+    (a `sketch.dimension` takes the expression), and the extrude dialog's other boxes; each is one
     `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
   - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
     parameter (`src/ops/partprops.ts` `amount` evaluates without them), and `sketch.inspect`'s parameter fields, now

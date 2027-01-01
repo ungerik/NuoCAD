@@ -1027,7 +1027,7 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       return refuse("a file in a folder that is there");
     }
     if (!isBelow(path.relative(root, target))) return refuse(`a file in ${root}, the directory this server writes`);
-    const there = fs.lstatSync(target, { throwIfNoEntry: false }), among = (files?: readonly string[]) => files?.some((f) => nameKey(f) === nameKey(target));
+    const there = fs.lstatSync(target, { throwIfNoEntry: false }), among = (files?: readonly string[]) => files?.some((f) => nameKey(realOf(path.normalize(f))!) === nameKey(target));
     if (among(how.avoid) || (there !== undefined && among(how.keep))) return refuse(`another file: this one${there ? " is there already, and" : ""} is the design itself, one it links, or one another component goes to`, { taken: true });
     if (there !== undefined && !how.overwrite) return refuse("a new file: this one is there already (overwrite: true replaces it)", { there: true });
     if (there !== undefined && !there.isFile()) return refuse("a file: a folder or a link is there", { there: true });
@@ -1036,14 +1036,20 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
       file: target,
       ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
       write: (bytes) => {
+        // Taken back only while it is what was written here: another program may have saved into it since.
+        const untouched = (): boolean => {
+          const now = fs.existsSync(target) ? fs.readFileSync(target) : null;
+          if (now !== null && !now.equals(bytes)) throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
+          return now !== null;
+        };
         if (there === undefined) {
           const made = putNew(stage(target, bytes), target);
-          return () => (made ? fs.rmSync(target, { force: true }) : undefined);
+          return () => (made && untouched() ? fs.rmSync(target) : undefined);
         }
         if (readOnlyOnDisk(target)) throw new Error("the file is read-only on disk");
         const was = fs.readFileSync(target);
         putInPlace(stage(target, bytes), target);
-        return () => putInPlace(stage(target, was), target);
+        return () => (untouched() ? putInPlace(stage(target, was), target) : undefined);
       },
     };
   };

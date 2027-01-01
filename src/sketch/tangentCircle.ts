@@ -18,21 +18,24 @@ export interface TouchingCircle {
   readonly on_curves: boolean;
 }
 
-/** A line as `n · p = d` with `n` of length 1, or a circle. */
+/** A line as `n · p = d` with `n` of length 1, or a circle, both seen from a place among the curves: far from the sketch's
+ *  origin the squares of their places would leave no digits for how they lie to each other. */
 type Support = { readonly id: string; readonly n: Vec2; readonly d: number } | { readonly id: string; readonly c: Vec2; readonly r: number };
 
-function supportOf(m: SketchModel, id: string): Support {
+const seen = (o: Vec2, p: Vec2): Vec2 => [p[0] - o[0], p[1] - o[1]];
+
+function supportOf(m: SketchModel, id: string, o: Vec2): Support {
   const c = curveById(m, id);
   if (c.type === "line") {
     const [a, b] = lineEnds(m, c), l = dist(a, b);
     if (!(l > 1e-9)) throw new RangeError(`\`${id}\` has no length`);
     const n: Vec2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
-    return { id, n, d: n[0] * a[0] + n[1] * a[1] };
+    return { id, n, d: n[0] * (a[0] - o[0]) + n[1] * (a[1] - o[1]) };
   }
   if (c.type !== "circle" && c.type !== "arc") throw new RangeError(`\`${id}\` is ${c.type === "ellipse" ? "an ellipse" : "a spline"}: a tangent circle touches lines, circles and arcs`);
   const r = radiusOf(m, c);
   if (!(r > 1e-9)) throw new RangeError(`\`${id}\` has no size`);
-  return { id, c: centerOf(m, c), r };
+  return { id, c: seen(o, centerOf(m, c)), r };
 }
 
 const SIDES = [1, -1] as const;
@@ -83,11 +86,11 @@ function contact(s: Support, center: Vec2): Vec2 {
 }
 
 /** Whether the place a circle touches `s` at is on the curve as drawn, its ends included. */
-function onDrawn(m: SketchModel, s: Support, center: Vec2, radius: number): boolean {
+function onDrawn(m: SketchModel, s: Support, center: Vec2, radius: number, o: Vec2): boolean {
   const c = curveById(m, s.id);
   if (c.type === "line") {
     if (c.lineType === "infinite") return true;
-    const [a, b] = lineEnds(m, c), q = contact(s, center), l = dist(a, b), t = ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / l;
+    const [a, b] = lineEnds(m, c).map((e) => seen(o, e)) as [Vec2, Vec2], q = contact(s, center), l = dist(a, b), t = ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / l;
     return t >= -1e-6 && t <= l + 1e-6;
   }
   if (c.type !== "arc" || !("c" in s)) return true;
@@ -101,11 +104,12 @@ function onDrawn(m: SketchModel, s: Support, center: Vec2, radius: number): bool
  *  first. */
 export function touchingCircles(m: SketchModel, ids: readonly string[], radius?: number): TouchingCircle[] {
   if (new Set(ids).size !== ids.length) throw new RangeError("choose different curves");
-  const on = ids.map((id) => supportOf(m, id)), out: TouchingCircle[] = [];
+  const near = curveById(m, ids[0]!), o = near.type === "line" ? lineEnds(m, near)[0] : near.type === "spline" ? ([0, 0] as Vec2) : centerOf(m, near);
+  const on = ids.map((id) => supportOf(m, id, o)), out: TouchingCircle[] = [];
   const reach = Math.max(1, ...on.map((s) => ("c" in s ? s.r : 0)));
   for (let k = 0; k < 2 ** on.length; k++) {
     for (const [center, r] of touching(on, on.map((_, i) => SIDES[(k >> i) & 1]!), radius)) {
-      if (!(r > 1e-9 && r <= MODEL_RANGE_MM) || !center.every((v) => Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM)) continue;
+      if (!(r > 1e-9 && r <= MODEL_RANGE_MM) || !center.every((v, i) => Number.isFinite(v) && Math.abs(v + o[i]!) <= MODEL_RANGE_MM)) continue;
       const tol = 1e-7 * Math.max(reach, r);
       const meets = on.every((s) => {
         if ("n" in s) return Math.abs(Math.abs(s.n[0] * center[0] + s.n[1] * center[1] - s.d) - r) < tol;
@@ -114,10 +118,11 @@ export function touchingCircles(m: SketchModel, ids: readonly string[], radius?:
         return d > tol && Math.min(Math.abs(d - s.r - r), Math.abs(d - Math.abs(s.r - r))) < tol;
       });
       if (!meets || out.some((x) => dist(x.center, center) < 10 * tol && Math.abs(x.radius - r) < 10 * tol)) continue;
-      out.push({ center, radius: r, on_curves: on.every((s) => onDrawn(m, s, center, r)) });
+      out.push({ center, radius: r, on_curves: on.every((s) => onDrawn(m, s, center, r, o)) });
     }
   }
-  return [...out.filter((x) => x.on_curves), ...out.filter((x) => !x.on_curves)];
+  const placed = out.map((x) => ({ ...x, center: [x.center[0] + o[0], x.center[1] + o[1]] as Vec2 }));
+  return [...placed.filter((x) => x.on_curves), ...placed.filter((x) => !x.on_curves)];
 }
 
 const shown = (v: number) => String(Number(v.toFixed(3)));

@@ -37,6 +37,7 @@ import { isMeshBody } from "../../kernel/meshbody.js";
 import { assetImages, meanLooks } from "../importedPaint.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { isIdentityMat } from "../../geom/placement.js";
+import { uniqueBodyName } from "../bodyMotion.js";
 import { boxOf, laidOn, placePrintMesh, shareRoom } from "../bed.js";
 import { componentInstances, componentNameOf, placementLabel } from "../occurrences.js";
 import { writeGlb } from "../glb.js";
@@ -142,7 +143,7 @@ const result = object({
   bodies: array(object({ name: text(), placement: optional(text(200, "the occurrence that places this copy of the body (`Bracket:2`), when its component stands in more than one place")), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm"), box: object({ min: point3(), max: point3() }, "how it stands in the file, mm"), laid: optional(flag("true: turned with a face of `lay_on`")), object: optional(string("with `objects: component`: the object it is a part of")) })),
   solids: optional(array(object({ name: string(), body: string(), index: integer("the face's place in the body's order"), face: nullable(object({ step: string(), role: string() }), "null: it has no name of its own"), placement: optional(string()) }), {}, "with `solids: face`: the file's solids in order")),
   requirements_unmet: optional(array(unmetRow, {}, "with proceed: the requirements the file went out with unmet")),
-  warnings: array(string("a text the file holds changed: control characters, lone surrogates and noncharacters written as U+FFFD, invisible ones left out (3MF only); or two objects stand in each other after one was laid down")),
+  warnings: array(string("a text the file holds changed: control characters, lone surrogates and noncharacters written as U+FFFD, invisible ones left out (3MF only); or two objects stand in each other, or one reaches below the print bed, after it was laid down")),
 });
 
 export type SaveMeshParams = Infer<typeof params>;
@@ -204,7 +205,7 @@ export const fileSaveMesh = defineCommand({
       if (down.has(name)) return fail(badParams(ID, pointer, `one face of ${name}: it can lie on one alone`, face));
       down.set(name, index);
     }
-    const rows: { readonly name: string; readonly object: string; readonly placement?: string; readonly group: string; mesh: PrintTessellation; readonly chord: number; laid?: true; part?: string }[] = [];
+    const rows: { readonly name: string; readonly object: string; readonly placement?: string; readonly group: string; readonly place: string; mesh: PrintTessellation; readonly chord: number; laid?: true; part?: string }[] = [];
     // A component's body once per place it stands in the world (step A1), moved there.
     const instances = componentInstances(doc.state.occurrences);
     const nameOf = (c: string) => componentNameOf(doc.state, c);
@@ -217,7 +218,7 @@ export const fileSaveMesh = defineCommand({
         const places = component === ROOT_COMPONENT ? [] : (instances.get(component) ?? []);
         for (const place of places.length ? places : [null]) {
           const placement = place && placementLabel(doc.state.occurrences, nameOf, place.path), several = placement !== null && places.length > 1;
-          rows.push({ name, object: several ? `${name} (${placement})` : name, ...(several ? { placement } : {}), group: placement ?? "", mesh: place && !isIdentityMat(place.world) ? placePrintMesh(mesh, place.world) : mesh, chord });
+          rows.push({ name, object: several ? `${name} (${placement})` : name, ...(several ? { placement } : {}), group: placement ?? "", place: place ? place.path.join("/") : "", mesh: place && !isIdentityMat(place.world) ? placePrintMesh(mesh, place.world) : mesh, chord });
         }
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
@@ -230,9 +231,11 @@ export const fileSaveMesh = defineCommand({
     // The bodies of a placed component as one object, where there are two or more of them (upstream component_parts).
     const parts: MeshPart[] = [];
     if (wordOf(p.objects) === "component") {
-      for (const group of new Set(rows.map((r) => r.group))) {
-        const members = [...rows.keys()].filter((k) => group && rows[k]!.group === group);
+      for (const place of new Set(rows.map((r) => r.place))) {
+        const members = [...rows.keys()].filter((k) => place && rows[k]!.place === place);
         if (members.length < 2) continue;
+        // Components of one name are told apart, as their placements' labels do not.
+        const group = uniqueBodyName(rows[members[0]!]!.group, (x) => parts.some((q) => q.name === x));
         parts.push({ name: group, members });
         for (const k of members) rows[k]!.part = group;
       }
@@ -252,6 +255,10 @@ export const fileSaveMesh = defineCommand({
           mesh.positions.forEach((z, i) => { if (i % 3 === 2 && Math.abs(z) < 1e-5) mesh.positions[i] = 0; });
           Object.assign(rows[k]!, { mesh, laid: true });
         }
+      }
+      for (const members of objectsOf) {
+        const low = Math.min(...members.map((k) => boxOf(rows[k]!.mesh).min[2])), r = rows[members[0]!]!;
+        if (r.laid && low < -1e-3 && warnings.length < 20) warnings.push(`${r.part ?? r.object} reaches ${Number((-low).toFixed(3))} mm below the print bed with that face on it: pick a face it can stand on`);
       }
       const boxes = objectsOf.map((members) => { const b = members.map((k) => boxOf(rows[k]!.mesh)); return { laid: rows[members[0]!]!.laid, name: rows[members[0]!]!.part ?? rows[members[0]!]!.object, min: [0, 1, 2].map((i) => Math.min(...b.map((x) => x.min[i]!))) as [number, number, number], max: [0, 1, 2].map((i) => Math.max(...b.map((x) => x.max[i]!))) as [number, number, number] }; });
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if ((a.laid || b.laid) && warnings.length < 20 && shareRoom(a, b)) warnings.push(`${a.name} and ${b.name} share room as they lie now: let the slicer arrange them, or export them apart`); }));

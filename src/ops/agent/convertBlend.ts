@@ -11,7 +11,7 @@ import type { Meta, OpResult } from "../cadops.js";
 import { badParams, fail, ok, type Result } from "../errors.js";
 import { featureByKey, featuresOf, type Feature } from "../timeline.js";
 import { withContext, type AgentHost } from "./host.js";
-import { harmOf, impactOf } from "./impact.js";
+import { harmOf, harmRefused, impactOf } from "./impact.js";
 
 export type Blend = "fillet" | "chamfer";
 const KIND: Readonly<Record<string, Blend>> = { "solid.fillet": "fillet", "solid.chamfer": "chamfer" };
@@ -48,10 +48,7 @@ export function convertBlends(h: AgentHost, p: { readonly features: readonly str
       if (!done.ok) return done;
     }
     const impact = impactOf(before, h.now(), h.replayer());
-    if (harmOf(impact) && p.allow_errors !== true) {
-      const broken = impact.features.breaking.map((b) => `${b.name} (${b.error})`);
-      return fail(withContext(badParams(id, "/allow_errors", `true, which converts them all the same: with it ${broken.length ? `${broken.slice(0, 5).join(", ")} would fail` : "a reference, a joint or a requirement would no longer hold"}`, p.allow_errors), { impact }));
-    }
+    if (harmOf(impact) && p.allow_errors !== true) return fail(harmRefused(id, impact, "converts them", p.allow_errors));
     const dropped = rows.filter((r) => r.dropped.length).map((r) => `${r.f.name}: a fillet has no ${r.dropped.join(" and no ")}, which went`);
     const r = h.reply(meta, before.state, rows[0]!.f.id);
     return ok({ ...r, warnings: [...(r.warnings ?? []), ...dropped], converted: rows.map((x) => ({ feature: x.f.id, name: x.f.name, from: x.from, to: x.to, size: x.size })), impact } as unknown as OpResult);

@@ -65,7 +65,7 @@ export function sizedBy(sizes: PrimitiveDialogState["sizes"], by: "diameter" | "
 }
 
 /** What the dialog calls the point that places the solid. */
-export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => (standsOnBase(d.command) ? "Base" : d.command === "solid.wedge" || (d.command === "solid.box" && !d.centred) ? "Corner" : "Center");
+export const placeLabel = (d: Pick<PrimitiveDialogState, "command" | "centred">): string => ({ base: "Base", corner: "Corner", center: "Center" })[placeKey(d.command, d.centred ? { center: true } : {})];
 
 const ZERO: Texts = ["0 mm", "0 mm", "0 mm"];
 

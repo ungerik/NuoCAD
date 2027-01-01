@@ -376,6 +376,10 @@ const chamfer: Converter = (c, x) => {
   }
 };
 
+const vertexChamfer: Converter = (c, x) => {
+  c.run("solid.vertex_chamfer", { vertices: list(x["vertices"]).map((at) => c.vertex(at, x["body"])), distance: c.expr(x["distance"]), ...(present(x["distance2"]) ? { distance2: c.expr(x["distance2"]) } : {}), ...(present(x["distance3"]) ? { distance3: c.expr(x["distance3"]) } : {}) });
+};
+
 const shell: Converter = (c, x) => {
   const faces = c.faces(), direction = text(x["direction"]);
   c.run("solid.shell", { ...(faces.length ? { faces } : { body: c.body(x["body"]) }), thickness: c.expr(x["thickness"]), ...(direction && direction !== "inside" ? { direction } : {}), ...(x["tangent_chain"] === true ? { tangent_chain: true } : {}) });
@@ -991,7 +995,7 @@ function gapBetween(boxes: readonly { readonly min: Vec3; readonly max: Vec3 }[]
 
 /** Every kind of feature the converter knows; a sketch is ./convert.ts's. */
 export const CONVERTERS: Readonly<Record<string, Converter>> = {
-  extrude, revolve, box, cylinder, cone, sphere, torus, wedge, coil, fillet, chamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
+  extrude, revolve, box, cylinder, cone, sphere, torus, wedge, coil, fillet, chamfer, vertex_chamfer: vertexChamfer, shell, hole, thread, emboss, rib, loft, sweep, pipe, combine, remove, move, mirror, pattern, split, thicken, stitch, patch, unstitch,
   body_transfer: bodyTransfer, import: importStep, mesh_import: importMesh, mesh_convert: meshConvert,
   construction_plane: constructionPlane, construction_axis: constructionAxis, construction_point: constructionPoint,
   surface_extrude: surfaceExtrude, surface_revolve: surfaceRevolve, surface_sweep: surfaceSweep, surface_loft: surfaceLoft, surface_offset: surfaceOffset, surface_trim: surfaceTrim, surface_extend: surfaceExtend,

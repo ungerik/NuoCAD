@@ -171,6 +171,34 @@ describe("sketch.copy and sketch.paste", () => {
     }
   });
 
+  it("carries a spline's tangent handles, copied, pasted and cut", async () => {
+    const s = (await draw("sketch.spline.fit_point", { points: [[0, 0], [10, 10], [20, 0]] }))["created"].curves[0] as string;
+    await draw("sketch.spline.handles", { curve: s, set: [{ point: (await curve(s))["points"][1], direction: 30, strength: 2 }] });
+    const handles = async (id: string, sketch: string) => ((await draw("sketch.spline.handles", { curve: id, sketch }))["handles"] as Said[]).map((h) => [h["direction"], h["strength"]]);
+    const was = await handles(s, sk);
+    const f = (await a.read("sketch.copy", { entities: [s], sketch: sk }))["fragment"];
+    expect(f["curves"][0].handles).toHaveLength(3);
+    await draw("sketch.finish", {});
+    const other = (await draw("sketch.create", { plane: "XZ", name: "Side" }))["feature"] as string;
+    const one = await draw("sketch.paste", { fragment: f, translate: [50, 0] });
+    expectClose((await handles(one["ids"][s], other)).flat(), was.flat(), 1e-9);
+    const two = await draw("sketch.paste", { entities: [s], from: "Plan", translate: [0, 50], cut: true });
+    expectClose((await handles(two["ids"][s], other)).flat(), was.flat(), 1e-9);
+    expect((await look())["curves"]).toHaveLength(0);
+  });
+
+  it("puts a fragment's middle where it is asked to, by its curves and not only their points", async () => {
+    // Half an ellipse's box is beside the two points that make it, and an arc bulges over its ends.
+    const e = (await draw("sketch.ellipse", { center: [40, 0], major: [50, 0], minor: [40, 4] }))["created"].curves[0] as string;
+    const arc = (await draw("sketch.arc.center_point", { center: [0, 0], start: [10, 0], end: [0, 10] }))["created"].curves[0] as string;
+    for (const [id, middle] of [[e, [40, 0]], [arc, [5, 5]]] as const) {
+      const r = (await a.read("sketch.copy", { entities: [id], sketch: sk })) as Said;
+      near(r["center"], [...middle], 1e-6);
+      const pasted = await draw("sketch.paste", { fragment: r["fragment"], at: [200, 100] });
+      near(pasted["translate"], [200 - middle[0], 100 - middle[1]], 1e-6);
+    }
+  });
+
   it("refuses a fragment that names what it does not have, and leaves nothing of a paste that fails half way", async () => {
     const f = { points: [{ id: "a", at: [0, 0] }, { id: "b", at: [10, 0] }], curves: [{ id: "x1", type: "line", start: "a", end: "b" }], constraints: [], dimensions: [] as Said[] };
     expect(JSON.stringify(await a.refused("sketch.paste", { fragment: { ...f, curves: [{ id: "x1", type: "line", start: "a", end: "c" }] } }))).toMatch(/the fragment itself has/);

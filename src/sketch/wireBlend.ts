@@ -1,11 +1,12 @@
-// Adapted from solidcraft crates/sketch/src/wire_blend.rs and solidcore/crates/cad-geom/src/hermite.rs at
-// ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// Adapted from solidcraft at ca999a7d371d45aae4e5380d6d927442a1d949fd: crates/sketch/src/wire_blend.rs (MIT OR Apache-2.0,
+// taken under MIT) and solidcore/crates/cad-geom/src/hermite.rs (Apache-2.0); see NOTICE and ATTRIBUTION.md.
 //
 // A 3D blend curve: one Bézier curve from an end of a 3D curve to an end of another that runs on from both. It meets each
 // through its first to fourth derivative along the arc length (g1 to g4), so the result depends on the curves' shapes alone;
 // at g1 it is the cubic whose inner control points lie a third of the distance between the ends along each end's tangent.
 // It is kept as a 3D control point spline that knows what it was made on, and is made again whenever those curves move.
 
+import { add, cross, dot, scale as mul, sub } from "../geom/vec3.js";
 import type { Vec3 } from "../geom/types.js";
 import { BLEND_ORDERS, type Continuity } from "./blend.js";
 import type { SketchModel } from "./model.js";
@@ -28,12 +29,6 @@ export interface WireBlend {
 
 /** How far (mm) a blend's end may lie from the end of the curve it follows (upstream ACCEPT). */
 const ON_END = 1e-6;
-
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 const binomial = (n: number, k: number): number => {
   let v = 1;

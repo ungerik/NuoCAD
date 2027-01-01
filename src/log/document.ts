@@ -647,7 +647,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
 
 /** A fillet as the chamfer of its size along the same edges, a chamfer as the fillet, under the same id; any other step, and
  *  one that is so already, as it is. */
-function convertedBlend(s: FoldedStep, to: unknown, at: string): FoldedStep {
+export function convertedBlend(s: FoldedStep, to: unknown, at: string): FoldedStep {
   const as = ({ namedAs: _was, ...made }: FoldedStep): FoldedStep => {
     const first = s.namedAs ?? s.command;
     void _was;

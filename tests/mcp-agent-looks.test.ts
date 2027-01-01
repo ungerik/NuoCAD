@@ -90,7 +90,8 @@ it("draws one picture in another style, with its surroundings faint, and leaves 
 it("shows the planes, axes, points and sketches one picture asks for, and all that is hidden", async () => {
   const a = await parts();
   await a.run("construct.plane.offset", { base: "XY", offset: 60, name: "High" });
-  await a.run("construct.point.vertex", { point: [60, 60, 0], name: "Mark" }).catch(() => null);
+  await a.run("construct.point", { refs: [{ point: [60, 60, 0] }], with: { name: "Mark" } });
+  await a.run("construct.axis", { refs: [{ point: [70, 0, 0] }, { point: [70, 0, 40] }], with: { name: "Post" } });
   const sketch = (await a.run("sketch.create", { plane: "XY", name: "Outline" }))["feature"];
   await a.run("sketch.circle.center", { center: [80, 0], diameter: 30 });
   await a.run("sketch.finish", {});
@@ -100,9 +101,19 @@ it("shows the planes, axes, points and sketches one picture asks for, and all th
   expect(same(plain, none)).toBe(false);
   expect(same(plain, await a.picture({ ...base, reference: { planes: ["High"], sketches: [sketch] } }))).toBe(true);
   expect(same(none, await a.picture({ ...base, reference: { planes: false, sketches: ["Outline"] } }))).toBe(false);
+  // Points and axes, all of them or by name.
+  for (const [kind, name] of [["points", "Mark"], ["axes", "Post"]] as const) {
+    expect(same(plain, await a.picture({ ...base, reference: { [kind]: false } })), kind).toBe(false);
+    expect(same(plain, await a.picture({ ...base, reference: { [kind]: [name] } })), kind).toBe(true);
+  }
   expect(same(plain, await a.picture({ ...base, show_all: true }))).toBe(true);
   expect(same(plain, await a.picture(base))).toBe(true);
   expect(await a.log()).toBe(log);
+  // A sketch that a feature used is not drawn any more, but with everything there is.
+  await a.run("solid.extrude", { sketch, distance: 5, name: "Disc" });
+  const used = await a.picture(base), all = await a.picture({ ...base, show_all: true });
+  expect(same(used, all)).toBe(false);
+  expect(same(used, await a.picture({ ...base, reference: { sketches: [sketch] } }))).toBe(false);
   expect((await a.bad("screenshot", { ...base, reference: { planes: ["Low"] } }))).toMatchObject({ code: "UnresolvedReference", recovery: expect.stringContaining("High") });
   expect((await a.bad("screenshot", { ...base, reference: { lights: true } }))["context"].pointer).toBe("/reference/lights");
 });
@@ -147,6 +158,13 @@ it("measures what a print has to hold up, flat, round and the other way up", asy
   expect(ball["passes"]).toBe(false);
   expect(Math.abs(ball["total_area_mm2"] / cap - 1)).toBeLessThan(5e-3);
   expect(ball["steepest"].deg).toBeGreaterThan(89);
+  // The roof of a tunnel is steepest at its crown and lowest where it starts to lean too far: that place is the one said.
+  const t = agentClient();
+  await t.run("solid.box", { corner: [-10, 0, 0], length: 20, width: 30, height: 20, name: "Block" });
+  await t.run("solid.cylinder", { diameter: 10, height: 30, base: [0, 0, 10], axis: [0, 1, 0], operation: "cut", targets: ["Block"] });
+  const roof = (await t.read("inspect.overhang"))["lowest"];
+  expectClose(roof.height_mm, 10 + 5 * Math.SQRT1_2, 0.2);
+  expectClose(roof.at[2], roof.height_mm, 1e-9);
   // Nothing of a cylinder on its end leans; lying down it does.
   const c = agentClient();
   await c.run("solid.cylinder", { diameter: 10, height: 30, base: [0, 0, 0], name: "Pin" });

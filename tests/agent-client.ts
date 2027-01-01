@@ -1,9 +1,11 @@
 // An agent's way in, for the tests: the MCP tools over a runtime of its own, each call as an agent makes it.
 
 import { expect } from "vitest";
+import { parseLog } from "../src/log/file.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { decodePng } from "../src/image/png.js";
 import { viewTools } from "../src/mcp/view.js";
+import { DesignOps, loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { headlessViewEndpoint, snapshotOf } from "../src/view/headless.js";
 import { kernel, solver } from "./support.js";
@@ -50,6 +52,15 @@ export function agentClient() {
   };
 }
 export type AgentClient = ReturnType<typeof agentClient>;
+
+/** The design as its log alone gives it: a log that the program could not open again is an error. */
+export async function reopened(a: AgentClient): Promise<DesignOps> {
+  const r = await a.ctx.request({ kind: "log" });
+  if (r.kind !== "log") throw new Error("no log");
+  const parsed = parseLog(r.log, loadableCommands(), loadedParamsError);
+  if (!parsed.ok) throw new Error(`the log does not open: ${JSON.stringify(parsed).slice(0, 400)}`);
+  return DesignOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+}
 
 interface Pixels { readonly rgba: Uint8Array; readonly at: (x: number, y: number) => readonly [number, number, number]; readonly near: (hex: string, slack?: number) => number }
 function pixels(png: Uint8Array): Pixels {

@@ -1,9 +1,9 @@
 // solid.vertex_chamfer: which corners of a body can be cut off, and the tool that cuts each.
 //
-// Ported from solidcraft at ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT OR Apache-2.0, taken under MIT; see NOTICE and
-// ATTRIBUTION.md): solidcore/crates/solidcore-ops/src/vertex_chamfer.rs (the plan: which distance goes along which edge, the
-// tool, what is refused) and crates/kernel-solidcore/src/vertex_chamfer.rs (the cut kept only where it takes the corner's
-// own tetrahedron away, which refuses an inner corner and curved faces).
+// Ported from solidcraft at ca999a7d371d45aae4e5380d6d927442a1d949fd (see NOTICE and ATTRIBUTION.md):
+// solidcore/crates/solidcore-ops/src/vertex_chamfer.rs (Apache-2.0: the plan: which distance goes along which edge, the tool,
+// what is refused) and crates/kernel-solidcore/src/vertex_chamfer.rs (MIT OR Apache-2.0, taken under MIT: the cut kept only
+// where it takes the corner's own tetrahedron away, which refuses an inner corner and curved faces).
 //
 // A corner of three straight edges is cut off by the plane through one point on each. The distances go to the edges by the
 // way they run, never by the order the kernel lists them in, so an amend or a replay cuts the same corner.

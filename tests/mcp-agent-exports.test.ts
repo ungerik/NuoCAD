@@ -122,6 +122,31 @@ it("keeps the bodies of a component together as one object with parts", async ()
   expect(json.nodes.map((n) => [n.name, n.children])).toEqual([["Design", [3, 4]], ["Block", undefined], ["Bar", undefined], ["Cap", undefined], ["Bracket:1", [1, 2]]]);
 });
 
+it("tells two components of one name apart, in a 3MF and a GLB", async () => {
+  const a = agentClient();
+  for (const x of [0, 50]) {
+    await a.run("component.create", { name: "Plate", parent: "root" });
+    await box(a, `Left ${x}`, [x, 0, 0], [10, 10, 5]);
+    await box(a, `Right ${x}`, [x + 20, 0, 0], [10, 10, 5], { operation: "new" });
+  }
+  for (const format of ["3mf", "glb"]) {
+    const r = await a.read("file.save_mesh", { format, objects: "component" }), of = (r["bodies"] as Said[]).map((b) => b["object"]);
+    expect([of[0] === of[1], of[2] === of[3], new Set(of).size], format).toEqual([true, true, 2]);
+  }
+  const xml = modelOf(await a.read("file.save_mesh", { format: "3mf", objects: "component" }));
+  expect(xml.match(/<item /g)).toHaveLength(2);
+});
+
+it("warns when a part of what it lays down reaches below the bed", async () => {
+  const a = agentClient();
+  await a.run("component.create", { name: "Bracket" });
+  const block = await box(a, "Block", [0, 0, 0], [20, 10, 5]);
+  await box(a, "Foot", [30, 0, -8], [4, 10, 2], { operation: "new" });
+  const r = await a.read("file.save_mesh", { format: "3mf", objects: "component", lay_on: [{ step: block, role: "-z" }] });
+  expect(r["warnings"]).toEqual([expect.stringMatching(/Bracket:1.*below/)]);
+  expect((await a.read("file.save_mesh", { format: "3mf", lay_on: [{ step: block, role: "-z" }] }))["warnings"]).toEqual([]);
+});
+
 it("warns when what it lays down stands in something else", async () => {
   const a = agentClient();
   const tall = await box(a, "Tall", [0, 0, 0], [5, 5, 50]);

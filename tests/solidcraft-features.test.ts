@@ -20,6 +20,17 @@ const AT_4 = { type: "offset", base: XY, distance: "4" };
 const why = (r: { left_out: readonly { why: string }[] }) => r.left_out.map((x) => x.why);
 const what = (r: { changed: readonly { what: string }[] }) => r.changed.map((x) => x.what);
 
+describe("a cut corner", () => {
+  it("comes over as solid.vertex_chamfer, by one distance or three", async () => {
+    const cut = (id: number, at: number[], over: Json): Json => ({ id, type: "vertex_chamfer", name: `Cut${id}`, vertices: [at], suppressed: false, ...over });
+    const { report, volumes, steps } = await converted(documentOf([PLATE, cut(2, [5, 5, 10], { distance: "3" }), cut(3, [-5, -5, 10], { distance: "2", distance2: "3", distance3: "4" })]));
+    expect([report.left_out, report.converted]).toEqual([[], 3]);
+    expect(steps("solid.vertex_chamfer")).toHaveLength(2);
+    expect(volumes["P"]).toBeCloseTo(1000 - 27 / 6 - 24 / 6, 9);
+    expect(why((await converted(documentOf([PLATE, cut(2, [0, 0, 5], { distance: "3" })]))).report)).toEqual([expect.stringContaining("corner")]);
+  });
+});
+
 describe("a design with a feature of most kinds", () => {
   it("comes out with solidcraft's volumes and areas", async () => {
     const { ops, report, measures } = await converted(read("solidcraft/workshop.sc"));

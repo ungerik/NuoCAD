@@ -225,6 +225,16 @@ describe("sketch.circle.tangent", () => {
   });
 });
 
+describe("sketch.circle.tangent far from the origin", () => {
+  it("touches the curves as exactly as beside it", async () => {
+    for (const far of [0, 1e5, 5e5]) {
+      const c = [await circle(far, far, 0.1), await circle(far + 0.3, far, 0.1)];
+      const r = await draw("sketch.circle.tangent", { curves: c, radius: 0.1, near: [far + 0.15, far + 0.2] }), got = await curve(r["curve"]);
+      near(got["center_at"], [far + 0.15, far + Math.sqrt(0.2 ** 2 - 0.15 ** 2)], 1e-6);
+    }
+  });
+});
+
 describe("sketch.slot.arc and sketch.rectangle.edge_center", () => {
   const area = async () => ((await look())["profiles"] as Said[]).reduce((n, p) => n + p["area_mm2"], 0);
 
@@ -246,6 +256,9 @@ describe("sketch.slot.arc and sketch.rectangle.edge_center", () => {
     await draw("sketch.slot.arc", { center: [0, 0], start: [0, 20], end: [50, 0], width: 6 });
     expectClose(await area(), 3 * (Math.PI / 4) * (23 ** 2 - 17 ** 2) + Math.PI * 9, 1e-4);
     expect(JSON.stringify(await a.refused("sketch.slot.arc", { center: [0, 0], start: [2, 0], sweep: 90, width: 6 }))).toMatch(/wide/);
+    // The round ends of a slot that nearly comes round to its start would meet.
+    expect((await a.refused("sketch.slot.arc", { center: [100, 0], start: [120, 0], sweep: 350, width: 6 }))["code"]).toBe("BadParams");
+    await draw("sketch.slot.arc", { center: [100, 0], start: [120, 0], sweep: 330, width: 6 });
     expect((await a.refused("sketch.slot.arc", { start: [2, 0], end: [4, 0], width: 1 }))["context"].pointer).toBe("/center");
   });
 
