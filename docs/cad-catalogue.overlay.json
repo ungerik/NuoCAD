@@ -74070,12 +74070,421 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "constraints, dimensions, patterns, offsets, groups and construction geometry come along, and a dimension that follows an expression goes on following it",
+        "a line drawn the other way round is turned, so that its start stays its start",
+        "a finished sketch without opening it, by name",
+        "an amend copies `from` again as it is then, and gives what was there before the same ids; `values` and `map` stay unless the amend names them"
+      ],
+      "rejectedModes": [
+        "a sketch with 3D curves, and an empty one",
+        "a sketch of another file: component.paste_from_design brings it in first",
+        "a source that does not solve with the values given"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch to copy, by step id or name, as it is now; it stays as it is and is not followed"
+          },
+          "map": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a curve, point or constraint of the sketch to replace"
+                },
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the one of `from` that takes its id"
+                }
+              },
+              "required": [
+                "id",
+                "from"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 2000,
+            "x-kind": "array",
+            "description": "which stands for which. A curve's ends and centre go with it"
+          },
+          "match": {
+            "enum": [
+              "place",
+              "id",
+              "none"
+            ],
+            "x-kind": "one-of",
+            "description": "how the rest finds what it stands for. place (default): a curve or point drawn at the same place, and a curve between two points that stand for an old one's ends; id: one of the same id; none: only what `map` says"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dimension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a driving dimension of `from`, by its id there"
+                },
+                "length": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0.000001,
+                      "maximum": 1000000,
+                      "x-kind": "length"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ],
+                  "description": "for a length"
+                },
+                "angle": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "angle"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ],
+                  "description": "for an angle"
+                }
+              },
+              "required": [
+                "dimension"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 2000,
+            "x-kind": "array",
+            "description": "values for the copied dimensions, other than those they have in `from`"
+          },
+          "breaking": {
+            "enum": [
+              "refuse",
+              "keep"
+            ],
+            "x-kind": "one-of",
+            "description": "a later feature that would fail, lose what it names or get something else for it. refuse (default): it stops the call, which says what to map; keep: the change lands, and the answer lists them"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the change"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id; empty when nothing had to change, and no step was made"
+          },
+          "created": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new points"
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new curves"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "new constraints"
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "x-kind": "array",
+                "description": "those of them that are dimensions"
+              }
+            },
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "x-kind": "object",
+            "description": "what the step added, by id"
+          },
+          "from": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the sketch copied, by step id"
+              },
+              "name": {
+                "type": "string",
+                "x-kind": "text"
+              }
+            },
+            "required": [
+              "sketch",
+              "name"
+            ],
+            "x-kind": "object"
+          },
+          "ids": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "each curve and point of `from` and the id it has here"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "an id this sketch had"
+                },
+                "from": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what of `from` it is now"
+                },
+                "moved_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far it went, a curve by the mean of its points"
+                },
+                "was": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the kind of curve it was"
+                },
+                "is": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "and is, where that differs"
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "moved_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the curves and points whose ids go on"
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the curves, points and dimensions whose ids are gone"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dimension": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its id here"
+                },
+                "from": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "and there"
+                },
+                "value": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "unit": {
+                  "enum": [
+                    "mm",
+                    "deg"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "driven": {
+                  "type": "boolean",
+                  "x-kind": "flag"
+                }
+              },
+              "required": [
+                "dimension",
+                "from",
+                "value",
+                "unit",
+                "driven"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the dimensions copied, after the solve"
+          },
+          "unlinked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "curves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its curves here"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "its points here"
+                },
+                "construction": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true: an outline to draw against, which bounds no profile"
+                }
+              },
+              "required": [
+                "curves",
+                "points",
+                "construction"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "geometry that followed the design in `from` and does not here"
+          },
+          "references": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}]}"
+          },
+          "impact": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "what the change does to the design, as edit.try says it; of a sketch still being edited, once it is finished"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created",
+          "from",
+          "ids",
+          "kept",
+          "removed",
+          "dimensions",
+          "unlinked",
+          "references",
+          "impact"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.resume_link": {
       "canonicalId": "sketch.resume_link",

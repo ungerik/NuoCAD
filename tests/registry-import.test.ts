@@ -197,6 +197,7 @@ describe("the command definitions", () => {
       "sketch.spline.handles",
       "sketch.group.open",
       "sketch.fit_curves_to_section",
+      "sketch.replace",
       "sketch.constrainer",
       "sketch.section_deviation",
     ]);

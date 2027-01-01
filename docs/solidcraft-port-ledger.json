@@ -4478,11 +4478,11 @@
       "id": "sketch.replace",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_clipboard.rs:57",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.replace",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: built with an interface for agents (docs/plans/2027-01-01-agent-command-interfaces.md)"
     },
     {
       "id": "sketch.resume_link",

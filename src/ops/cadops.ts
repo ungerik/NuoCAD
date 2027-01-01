@@ -43,7 +43,9 @@ import type { DxfExport } from "../sketch/dxf.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
+import type { SketchClip } from "../sketch/replace.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
+import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
 import { retain, type Retained } from "./agent/retained.js";
 import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragOccurrence, rigidGroup, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams } from "./joints/change.js";
 import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
@@ -1612,6 +1614,8 @@ export class DesignOps implements CadOps {
   /** True while retractExtension is retracting an extension's own generated steps (finish + create in one unit). */
   private retractingExtension = false;
   private previews = 0;
+  /** An amend of a sketch.replace step is under way (agent/replace.ts amendReplace, which looks at what it does). */
+  private amendingReplace = false;
   /** Set while preview() runs its mutation (a trial inside a commit sets `draft` too, but is no preview). */
   private previewing = false;
   /** The step id the last preview of an AHEAD_COMMANDS call built under, with the call and the revision it answered
@@ -6734,6 +6738,7 @@ export class DesignOps implements CadOps {
         if (id === "component.apply_link_update") return this.component.applyLinkUpdate(params, meta);
         if (id === "component.break_link") return this.component.breakLink(params, meta);
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (id === "sketch.replace") return this.mutate(id, params, meta, () => replaceSketch(this.agentHost(), params as unknown as ReplaceParams, meta, (p, m) => this.editOrReopen(id)(p as never, m)));
         if (def?.runs === "sketch" && isSketchEdit(id)) return this.editOrReopen(id)(params as never, meta);
         if (def?.runs) return this.runOwn(def, params, meta);
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
@@ -7325,6 +7330,20 @@ export class DesignOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
+    const replaces = this.amendingReplace ? undefined : this.folded.steps.find((s) => s.stepId === stepId && s.command === "sketch.replace");
+    if (replaces && params !== null && typeof params === "object" && !Array.isArray(params)) {
+      return this.mutate("amend", { stepId, params }, meta, () => {
+        const live = this.liveStep("amend", stepId);
+        return live.ok ? amendReplace(this.agentHost(), replaces, params, meta, (p, m) => {
+          this.amendingReplace = true;
+          try {
+            return this.amend(stepId, p, m);
+          } finally {
+            this.amendingReplace = false;
+          }
+        }) : live;
+      });
+    }
     return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, (params) => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
@@ -7517,9 +7536,11 @@ export class DesignOps implements CadOps {
         if (isSketchEdit(step.command)) {
           // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
           const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
-          const tryOut = (e: Entry, start?: DimensionStart) => this.trial(step.command, () => this.appendEntry(e, meta, stepId), stepId, solves, String(step.params["sketch"]), start);
+          const tryOut = (e: Entry, start?: DimensionStart | SketchClip) => this.trial(step.command, () => this.appendEntry(e, meta, stepId), stepId, solves, String(step.params["sketch"]), start);
           if (step.command !== "sketch.dimension") {
-            const tried = tryOut(entry(kept));
+            const clip = step.command === "sketch.replace" ? clipFrom({ state: this.state, folded: this.folded }, params["from"] ?? step.params["from"], String(step.params["sketch"]), (pointer) => ({ id: "amend", pointer: `/params${pointer}` }), sketchDecision(step)?.replaced?.ids) : undefined;
+            if (clip && !clip.ok) return clip;
+            const tried = tryOut(entry(kept), clip?.value);
             return "error" in tried ? fail(tried.error) : this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
           }
           // Its trials share one time: how many it takes shows nowhere in the design.
@@ -8124,7 +8145,9 @@ export class DesignOps implements CadOps {
         const elsewhere = model ? this.ofAnotherSketch(command, p, sketch.value, model) : null;
         if (elsewhere) return fail(sketchRefused(command, elsewhere));
         const stepId = this.mintStep();
-        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value);
+        const clip = command === "sketch.replace" ? clipFrom({ state: this.state, folded: this.folded }, p["from"], sketch.value, (pointer) => ({ id: command, pointer })) : undefined;
+        if (clip && !clip.ok) return clip;
+        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value, clip?.value);
         if ("error" in tried) return fail(tried.error);
         const { unchanged } = tried;
         if (unchanged) return this.nothingChanged(meta, (r) => ({ ...r, created: { points: [], curves: [], constraints: [], dimensions: [] }, ...structuredClone(unchanged) }));
@@ -8347,7 +8370,7 @@ export class DesignOps implements CadOps {
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
    *  solve aborted), or what the replay decided for `stepId` (for the real append to record) and `sketch` as it stands then.
    *  An amended dimension's free side starts from `start` there. */
-  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart): Tried {
+  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart | SketchClip): Tried {
     const outer = this.draft;
     // A body step that holds what the refusal is about already (an earlier step's edit brought it there) may still be edited
     // (upstream refuse_emboss_apart).

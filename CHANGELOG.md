@@ -62,6 +62,10 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
 - **The outline of a body, as curves to work with.** `sketch.fit_curves_to_section` draws where a sketch's plane cuts a solid, a surface or
   an imported mesh, as few lines, arcs, circles and splines as keep within a tolerance, and says how far off each outline is. The curves
   are free to edit. When the body changes later, `sketch.section_deviation` says by how much they no longer fit it.
+- **Another outline under a finished part.** `sketch.replace` gives a sketch a copy of another sketch's contents, with its constraints,
+  dimensions, patterns and groups. The new curves take over the names of those they stand for, and everything built on the sketch is compared
+  before and after: where a feature would fail, lose the face it stands on or get another one for it, the call is refused, says so, and lists
+  the curves that could stand for the missing one.
 - **Points on a broken link stay together.** After Break Link, a point held on the freed geometry no longer moves half way when the
   link's old source is changed.
 - **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.

@@ -17,7 +17,8 @@ import { BLEND_ORDERS, blendControls, type Continuity } from "../sketch/blend.js
 import { CURVE_MODES, drawConstructionLine, SECOND_CURVE_MODES, type LineMode } from "../sketch/constructionLine.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { editGroup, type GroupEditCall } from "./groupEdit.js";
-import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups } from "../sketch/groups.js";
+import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups, type SketchGroup } from "../sketch/groups.js";
+import { clearContents, keepSplits, middleOf as curveMiddle, renamedOffset, renamedPattern, replaceContents, setValues, type Replaced, type ReplaceMatch, type SketchClip } from "../sketch/replace.js";
 import { conicWeights, divideCurves, transformEntities } from "../sketch/reshape.js";
 import { equationOf, fitEquation, placeEquationAgain, placeEquationAgain3 } from "./equation.js";
 import { detachPoint, mergeLines, unlinkCurveGroup } from "../sketch/rejoin.js";
@@ -56,6 +57,7 @@ import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
 import type { DrawingGeom } from "../sketch/svg.js";
 import {
+  emptySketch,
   addArc,
   addCircle,
   addConstraint,
@@ -178,6 +180,8 @@ export interface SketchEdit {
   readonly linked?: LinkedRefs;
   /** What the command answers beside the ids it made, read from the sketch once it is solved. */
   readonly reply?: (m: SketchModel) => Record<string, unknown>;
+  /** sketch.replace: what it put in (SketchDecision.replaced). */
+  readonly replaced?: Replaced;
   /** sketch.fit_curves_to_section: what its decision records beside its curves. */
   readonly section?: SectionRecord;
   /** The sketch is as it was: what was asked is so already. As it lands the call makes no step (cadops.ts editOp). */
@@ -284,6 +288,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.group.make": ["curves", "scale", "origin", "name", "show_constraints", "sketch"],
   "sketch.group.ungroup": ["group", "sketch"],
   "sketch.group.open": ["group", "edits", "broken", "sketch"],
+  "sketch.replace": ["from", "map", "match", "values", "breaking", "sketch"],
   "sketch.transform": ["entities", "factor", "scale_x", "scale_y", "angle", "center", "translate", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
@@ -415,6 +420,8 @@ export interface SketchDecision {
   readonly axisLines?: readonly AxisLineRecord[];
   /** sketch.fit_curves_to_section: the body its curves were fitted to, by name, and how far they were from its section. */
   readonly section?: SectionRecord;
+  /** sketch.replace: what it put in, whose it was and the ids it has here. The step's lists hold all of the sketch then. */
+  readonly replaced?: Replaced;
 }
 
 /** What a section fit was when it landed (SketchDecision.section). */
@@ -470,6 +477,8 @@ function decides(command: SketchStepCommand, p: Record<string, unknown>): boolea
 /** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
 export function decisionOf(command: SketchStepCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
   if (!decides(command, p)) return undefined;
+  // A replacement leaves nothing that was there, though what it put in may go by the same ids.
+  if (edit.replaced) before = { ...before, points: before.points.filter((q) => q.id === ORIGIN), curves: [], constraints: [], links: [], patterns: [], offsets: [], wires: [], wireConstraints: [] };
   const old = new Set([...before.points, ...before.curves, ...before.constraints, ...(before.wires ?? []), ...(before.wireConstraints ?? [])].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
@@ -505,6 +514,7 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
     ...(patterns.length ? { patterns } : {}),
     ...(offsets.length ? { offsets } : {}),
     ...(edit.section ? { section: edit.section } : {}),
+    ...(edit.replaced ? { replaced: edit.replaced } : {}),
   };
 }
 
@@ -568,6 +578,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
  * it.
  */
 export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs, held = 0): SketchEdit {
+  if (command === "sketch.replace") clearContents(m);
   const d = unmerged(withAxisLines(m, recorded));
   const counters = countersOf(d);
   const before = sketchIds(m);
@@ -652,6 +663,13 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   if (patterns) followPatternSeeds(m);
   if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  if (command === "sketch.replace") {
+    if (!d.replaced) throw new RangeError("the record of what the sketch was replaced by is missing");
+    if (d.replaced.groups?.length) m.groups = structuredClone(d.replaced.groups) as SketchGroup[];
+    pruneGroups(m);
+    keepSplits(m);
+    setValues(m, valuesOf(p), d.replaced.ids, d.replaced.name);
+  }
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   const pair: unknown = d.coincidentMerge;
   const mergeAfterSolve = pair !== undefined && primary?.kind.kind === "coincident" ? coincidentMergeOf(pair, primary.kind) : undefined;
@@ -976,8 +994,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
-  if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
-  if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}), ...(o.leftOut ? { leftOut: o.leftOut.map(id) } : {}) }));
+  if (m.patterns) m.patterns = m.patterns.map((x) => renamedPattern(x, id));
+  if (m.offsets) m.offsets = m.offsets.map((o) => renamedOffset(o, id));
   if (m.splits) m.splits = m.splits.map((x) => ({ ...x, curve: id(x.curve), pieces: x.pieces.map(id) }));
   recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds, ...wireIds.ids]);
   const hold = (h: Hold | undefined): Hold | undefined =>
@@ -1075,11 +1093,10 @@ function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<
 
 /** The edits that may not change linked reference geometry, with the word upstream's refusal names them by. */
 const KEEPS_LINKS: Readonly<Record<string, string>> = { "sketch.trim": "Trim", "sketch.trim.path": "Trim", "sketch.extend": "Extend", "sketch.break": "Break", "sketch.fillet": "Fillet", "sketch.chamfer.equal_distance": "Chamfer", "sketch.chamfer.two_distance": "Chamfer", "sketch.chamfer.distance_angle": "Chamfer", "sketch.move": "Move", "sketch.mirror": "Mirror" };
-/** A pattern record with its entity ids passed through `id` (an amended pattern step keeping the ids it gave). */
-function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPattern {
-  const k = p.kind;
-  const kind = k.type === "circular" ? { ...k, center: id(k.center) } : { ...k, direction: k.direction === null ? null : id(k.direction), direction2: k.direction2 === null ? null : id(k.direction2) };
-  return { ...p, entities: p.entities.map(id), kind, instances: p.instances.map((i) => ({ ...i, curves: i.curves.map(id), points: i.points.map(([a, b]) => [id(a), id(b)] as const), constraints: i.constraints.map(id) })) };
+
+/** sketch.replace's `values`, as the numbers they come to: a length in mm, an angle in radians. */
+function valuesOf(p: Record<string, unknown>): { dimension: string; value: number; angle: boolean }[] {
+  return ((p["values"] ?? []) as { dimension: string; length?: number; angle?: number }[]).map((v) => (v.angle !== undefined ? { dimension: v.dimension, value: (v.angle * Math.PI) / 180, angle: true } : { dimension: v.dimension, value: v.length!, angle: false }));
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -1093,7 +1110,8 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
   // A group keeps its shape: what changes one member alone, or drives wholly inside it, is refused (sketch/groups.ts).
-  const guard = groupGuard(m, command === "sketch.group.open" && typeof p["group"] === "string" ? p["group"] : undefined);
+  // A replacement takes the groups away with all else.
+  const guard = command === "sketch.replace" ? null : groupGuard(m, command === "sketch.group.open" && typeof p["group"] === "string" ? p["group"] : undefined);
   let edit = applyEdit(command, p, m, solve, read, owner, plane);
   if (guard) {
     const held = m.constraints.length;
@@ -2036,6 +2054,32 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.group.ungroup": {
       const made = ungroup(m, str(p["group"], "group"));
       return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.replace": {
+      const clip = p["start"] as SketchClip | undefined;
+      if (!clip) throw new RangeError("the record of what the sketch was replaced by is missing");
+      const was = structuredClone(m), all = sketchIds(emptySketch());
+      const made = replaceContents(m, clip, (p["match"] ?? "place") as ReplaceMatch, (p["map"] ?? []) as { id: string; from: string }[]), { ids } = made.replaced;
+      setValues(m, valuesOf(p), ids, clip.name);
+      const reply = (now: SketchModel) => {
+        const at = new Map(now.points.map((q) => [q.id, q.pos])), then = new Map(was.points.map((q) => [q.id, q.pos]));
+        return {
+          from: { sketch: clip.sketch, name: clip.name },
+          ids: Object.fromEntries(Object.entries(ids).filter(([, id]) => at.has(id) || now.curves.some((c) => c.id === id))),
+          kept: made.kept.map(({ id, from }) => {
+            const a = was.curves.find((c) => c.id === id), b = now.curves.find((c) => c.id === id);
+            const [x, y] = a && b ? [curveMiddle(a, then), curveMiddle(b, at)] : [then.get(id) ?? at.get(id)!, at.get(id) ?? then.get(id)!];
+            return { id, from, moved_mm: dist(x, y), ...(a && b && a.type !== b.type ? { was: a.type, is: b.type } : {}) };
+          }),
+          removed: made.removed,
+          dimensions: clip.model.constraints.flatMap((k) => {
+            const here = now.constraints.find((c) => c.id === ids[k.id]);
+            return here && isDimension(here.kind) ? [{ dimension: here.id, from: k.id, value: isAngle(here.kind) ? (here.kind.value * 180) / Math.PI : here.kind.value, unit: isAngle(here.kind) ? "deg" : "mm", driven: here.driven }] : [];
+          }),
+          unlinked: clip.unlinked.map((u) => ({ curves: u.curves.map((c) => ids[c]!), points: u.points.map((q) => ids[q]!), construction: u.reference })),
+        };
+      };
+      return { created: createdBetween(all, m), strict: true, reply, replaced: made.replaced };
     }
     case "sketch.group.open": {
       if (!solve) throw new RangeError("sketch.group.open needs the solver");

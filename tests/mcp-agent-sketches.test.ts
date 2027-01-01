@@ -165,11 +165,38 @@ it("draws a part's outline within a tolerance, and tells when the part has moved
   expect(await off()).toMatchObject({ status: "within", tolerance: 0.02 });
 });
 
+it("gives a sketch another one's contents once it is said which line stands for the one a part is built on", async () => {
+  const a = agent();
+  await a.run("sketch.create", { plane: "XY", name: "Plan" });
+  await a.run("sketch.rectangle.two_point", { p0: [0, 0], p1: [20, 10] });
+  await a.run("sketch.finish");
+  const plate = (await a.run("solid.extrude", { distance: 5, name: "Plate" }))["feature"] as string;
+  await a.run("sketch.create", { plane: { face: { step: plate, role: "side:l2" } }, name: "Pin" });
+  await a.run("sketch.circle.center", { center: [5, 2.5], radius: 1 });
+  await a.run("sketch.finish");
+  await a.run("sketch.create", { plane: "XY", name: "Longer" });
+  await a.run("sketch.line", { points: [[30, 10], [0, 10], [0, 0], [30, 0]], closed: true });
+  await a.run("sketch.finish");
+  const revision = await a.revision(), call = (more: Said = {}) => ({ id: "sketch.replace", params: { sketch: "Plan", from: "Longer", ...more }, intent: "the longer outline", expected_revision: revision });
+  const error = (await a.call("execute", call())).structured["error"] as Said;
+  expect(error).toMatchObject({ code: "BadParams" });
+  const lost = error["context"]["unmatched"][0] as Said, side = (lost["candidates"] as Said[]).find((c) => c["at"][0] === 30)!;
+  expect(lost).toMatchObject({ id: "l2", type: "line", at: [20, 5] });
+  expect(await a.revision()).toBe(revision);
+  const map = [{ id: lost["id"], from: side["from"] }], { intent: _i, expected_revision: _r, ...tried } = call({ map });
+  void _i, void _r;
+  expect(await a.read("edit.try", tried)).toMatchObject({ would: "land", revision });
+  const made = await a.good("execute", call({ map }));
+  expect(made["references"]["changed"]).toContainEqual(expect.objectContaining({ feature: "Pin", change: "moved", moved_mm: 10 }));
+  expect(made["impact"]["bodies"]).toMatchObject([{ body: "Plate", after: { volume_mm3: expect.closeTo(1500, 6) } }]);
+  expect((await a.call("execute", call({ map }))).structured["error"]).toMatchObject({ code: "Conflict" });
+});
+
 it("describes the commands, and refuses what it cannot do without changing the design", async () => {
   const a = agent();
   await a.run("sketch.create", { plane: "XY" });
   const l = (await a.run("sketch.line", { points: [[0, 0], [10, 0]] }))["created"].curves[0] as string;
-  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles", "sketch.group.open", "sketch.fit_curves_to_section", "sketch.section_deviation"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
+  for (const id of ["sketch.toggle_diameter", "sketch.loose_ends.tie", "sketch.auto_constrain_from_datum", "sketch.constrainer", "sketch.constraint.pierce", "sketch.spline.handles", "sketch.group.open", "sketch.fit_curves_to_section", "sketch.section_deviation", "sketch.replace"]) expect((await a.good("describe_command", { id }))["id"] ?? id).toBe(id);
   const at = await a.revision();
   for (const [id, params] of [["sketch.toggle_diameter", { constraint: "nope", diameter: true }], ["sketch.loose_ends.tie", { points: [`${l}.start`, "nope"] }], ["sketch.auto_constrain_from_datum", { datum: l }]] as const) {
     expect((await a.call("execute", { id, params, intent: "no", expected_revision: at })).structured["error"], id).toMatchObject({ code: "BadParams" });

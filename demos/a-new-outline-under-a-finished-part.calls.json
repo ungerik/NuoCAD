@@ -1,0 +1,21 @@
+{
+  "title": "A new outline under a finished part",
+  "group": "Sketch editing",
+  "order": 4.75,
+  "description": "The sketch a bracket is built from gets the contents of another sketch. The new right side takes over the old one's name, so the arm that stands on it stays and moves along.",
+  "calls": [
+    {"intent": "the base's sketch", "say": "A bracket starts as a plain rectangle.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Base"}}},
+    {"intent": "the base", "say": "It is 60 by 40 mm.", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [60, 40]}}},
+    {"intent": "done", "say": "That sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "say": "Extrude makes the plate.", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$0", "distance": 8, "name": "Bracket"}}},
+    {"intent": "the arm's sketch", "say": "An arm is sketched on the plate's right side.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"face": {"step": "$3.feature", "role": "side:l2"}}, "name": "Arm"}}},
+    {"intent": "the arm's section", "say": "Its section is a rectangle.", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [12, 0], "p1": [28, 8]}}},
+    {"intent": "done", "say": "That sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the arm", "say": "The arm grows out of that side and joins the plate.", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$4", "distance": 25, "operation": "join", "targets": ["Bracket"]}}},
+    {"intent": "a better outline", "say": "Then a better outline is drawn beside it: longer, with a slanted end and a hole.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Outline"}}},
+    {"intent": "its edge", "say": "Its right side is at 80 mm.", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[0, 0], [80, 0], [80, 40], [18, 40], [0, 22]], "closed": true}}},
+    {"intent": "its hole", "say": "The hole is near the slanted end.", "call": {"op": "execute", "id": "sketch.circle.center", "params": {"center": [22, 20], "radius": 8}}},
+    {"intent": "done", "say": "The outline is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the swap", "say": "Replace gives the base's sketch the new outline. The call says which line is the right side now, so the arm goes along with it.", "call": {"op": "execute", "id": "sketch.replace", "params": {"sketch": "Base", "from": "Outline", "map": [{"id": "l2", "from": "l2"}]}}}
+  ]
+}

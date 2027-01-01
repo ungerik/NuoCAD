@@ -14,6 +14,7 @@ import { MAX_STRENGTH } from "../../sketch/splineHandles.js";
 import { FIT_CURVES } from "../../sketch/sectionFit.js";
 import { FIT_TOLERANCE } from "../../sketch/toleranceFit.js";
 import { MAX_THROUGH } from "../../sketch/throughPlane.js";
+import type { ReplaceMatch } from "../../sketch/replace.js";
 import { GROUP_EDITS, MAX_GROUP_EDITS } from "../groupEdit.js";
 import { INCLUDES } from "../../sketch/datumConstrain.js";
 import { MAX_AUTO_TRIALS } from "../../sketch/autoConstrain.js";
@@ -304,5 +305,51 @@ export const sketchFitCurvesToSection = defineCommand({
   check: (p) => (p.tolerance !== undefined && !(p.tolerance >= FIT_TOLERANCE.min && p.tolerance <= FIT_TOLERANCE.max) ? badParams("sketch.fit_curves_to_section", "/tolerance", `a length from ${FIT_TOLERANCE.min} to ${FIT_TOLERANCE.max} mm`, p.tolerance) : null),
 });
 
+const REPLACE_MATCHES = ["place", "id", "none"] as const satisfies readonly ReplaceMatch[];
+/** What becomes of a replacement that leaves a later feature without what it names, or with something else. */
+export const REPLACE_BREAKING = ["refuse", "keep"] as const;
+
+export const sketchReplace = defineCommand({
+  id: "sketch.replace",
+  effects: "mutating",
+  runs: "sketch",
+  expressions: true,
+  summary: "Gives a sketch a copy of another sketch's contents. The new curves take over the ids of those they stand for, and every later feature that names one is compared before and after.",
+  params: object({
+    from: sketchRef("the sketch to copy, by step id or name, as it is now; it stays as it is and is not followed"),
+    map: optional(array(object({ id: text(undefined, "a curve, point or constraint of the sketch to replace"), from: text(undefined, "the one of `from` that takes its id") }), { min: 1, max: 2000 }, "which stands for which. A curve's ends and centre go with it")),
+    match: optional(oneOf(REPLACE_MATCHES, "how the rest finds what it stands for. place (default): a curve or point drawn at the same place, and a curve between two points that stand for an old one's ends; id: one of the same id; none: only what `map` says")),
+    values: optional(array(object({ dimension: text(undefined, "a driving dimension of `from`, by its id there"), length: optional(length("for a length")), angle: optional(angle("for an angle")) }), { min: 1, max: 2000 }, "values for the copied dimensions, other than those they have in `from`")),
+    breaking: optional(oneOf(REPLACE_BREAKING, "a later feature that would fail, lose what it names or get something else for it. refuse (default): it stops the call, which says what to map; keep: the change lands, and the answer lists them")),
+    sketch,
+  }),
+  result: openObject({
+    ...made,
+    from: object({ sketch: string("the sketch copied, by step id"), name: string() }),
+    ids: openObject({}, "each curve and point of `from` and the id it has here"),
+    kept: array(object({ id: string("an id this sketch had"), from: string("what of `from` it is now"), moved_mm: number("how far it went, a curve by the mean of its points"), was: optional(string("the kind of curve it was")), is: optional(string("and is, where that differs")) }), {}, "the curves and points whose ids go on"),
+    removed: ids("the curves, points and dimensions whose ids are gone"),
+    dimensions: array(object({ dimension: string("its id here"), from: string("and there"), value: number(), unit: oneOf(["mm", "deg"]), driven: flag() }), {}, "the dimensions copied, after the solve"),
+    unlinked: array(object({ curves: ids("its curves here"), points: ids("its points here"), construction: flag("true: an outline to draw against, which bounds no profile") }), {}, "geometry that followed the design in `from` and does not here"),
+    references: openObject({}, "what later features name: {checked, same, changed: [{step, feature, reference, change: moved, rebound or lost, was, is, moved_mm, instead, regions}]}"),
+    impact: openObject({}, "what the change does to the design, as edit.try says it; of a sketch still being edited, once it is finished"),
+  }),
+  supported: [
+    "constraints, dimensions, patterns, offsets, groups and construction geometry come along, and a dimension that follows an expression goes on following it",
+    "a line drawn the other way round is turned, so that its start stays its start",
+    "a finished sketch without opening it, by name",
+    "an amend copies `from` again as it is then, and gives what was there before the same ids; `values` and `map` stay unless the amend names them",
+  ],
+  rejected: [
+    "a sketch with 3D curves, and an empty one",
+    "a sketch of another file: component.paste_from_design brings it in first",
+    "a source that does not solve with the values given",
+  ],
+  check: (p) => {
+    for (const [i, v] of (p.values ?? []).entries()) if ((v.length === undefined) === (v.angle === undefined)) return badParams("sketch.replace", `/values/${i}`, "{dimension, length} or {dimension, angle}", v);
+    return null;
+  },
+});
+
 /** The edits above: what cadops.ts types as checked by these definitions. */
-export type SketchAgentEdit = "sketch.fit_curves_to_section" | "sketch.group.open" | "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";
+export type SketchAgentEdit = "sketch.replace" | "sketch.fit_curves_to_section" | "sketch.group.open" | "sketch.spline.handles" | "sketch.constraint.pierce" | "sketch.toggle_diameter" | "sketch.loose_ends.tie" | "sketch.auto_constrain_from_datum";

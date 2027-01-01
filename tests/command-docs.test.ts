@@ -594,6 +594,7 @@ describe("a command's description and what it takes", () => {
       "sketch.loose_ends.tie": [{ sketch: "Bits" }],
       "sketch.auto_constrain_from_datum": [{ sketch: "Bits", datum: "l1.start" }],
       "sketch.constrainer": [{ sketch: "Bits", entities: ["l1", "l3"] }],
+      "sketch.replace": [{ sketch: "Plan", from: "Bits", breaking: "keep" }],
       "sketch.fit_curves_to_section": [{ sketch: "Bits", body: { step: "TOP" } }],
       "sketch.section_deviation": [{ sketch: "Bits" }],
       "joint.create": [{ kind: "ball", a: { on: { sketch: "Plan" } }, b: { occurrence: "Part:1" } }],

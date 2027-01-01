@@ -256,6 +256,7 @@ describe("execute as the generic entry", () => {
       "sketch.group.make",
       "sketch.group.ungroup",
       "sketch.group.open",
+      "sketch.replace",
       "sketch.transform",
       "sketch.pattern.rectangular",
       "sketch.pattern.circular",

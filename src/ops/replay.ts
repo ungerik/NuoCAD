@@ -41,6 +41,7 @@ import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
+import type { SketchClip } from "../sketch/replace.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, solveEdit, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -539,8 +540,9 @@ interface Memo {
 /** What a trial run (cadops.ts trial) knows of the step it tries. */
 export interface TrialStart {
   readonly stepId: string;
-  /** Where the free side of an amended dimension starts from, for the step it decides afresh. */
-  readonly start?: DimensionStart;
+  /** What the step it decides afresh starts from: where the free side of an amended dimension is, or the contents a
+   *  sketch.replace puts in. */
+  readonly start?: DimensionStart | SketchClip;
   /** An amended step as it was. Absent for a new one. */
   readonly was?: FoldedStep;
   /** The step lands or is edited now, and holds nothing yet that would refuse it: a pipe whose path rules it out is refused
@@ -5492,7 +5494,8 @@ export class Replayer {
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
-      const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
+      // A replacement was told the ids its earlier run gave (SketchClip.ids).
+      const kept = prior && !e.replaced ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
@@ -11833,7 +11836,7 @@ export function pointPick(x: unknown): Vec2 | null {
 const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
 
 /** The sketches whose profiles a step of these params builds from: its `sketch`, a loft's sections'. */
-function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
+export function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
   if (!PROFILE_COMMANDS.has(command)) return [];
   const sections = Array.isArray(params["sections"]) ? params["sections"].map((x) => (x as { sketch?: unknown } | null)?.sketch) : [];
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");
@@ -11842,7 +11845,7 @@ function profileSketches(command: string, params: Readonly<Record<string, unknow
 /** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named, else a
  *  patch every one and any other step the default rule. (A surface that is extruded, revolved or swept takes curves too, and
  *  its default hangs on them.) */
-function givenProfiles(step: FoldedStep, i = 0): unknown {
+export function givenProfiles(step: FoldedStep, i = 0): unknown {
   if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"] ?? (step.command === "surface.patch" ? "all" : NESTED);
   const sections = step.decided?.["section_profiles"];
   return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
