@@ -273,16 +273,15 @@ describe("a basic solid on the bodies there are", () => {
     for (const center of [[0, 0, 0], [20, 0, 10], [0.1, 0.7, 10], [-7.3, 1 / 3, -4], [1e3 / 7, -2e3 / 3, 5]]) expect(poles(center), String(center)).toEqual([["side", -3], ["side#2", 3]]);
   });
 
-  it("leaves the corners of a revolved ball as saved designs have them", () => {
-    // Its poles are numbered by the rounding of their X and Y, which steps after it may refer to: a change of that order
-    // moves them in a design made before.
+  it("numbers the corners of a revolved ball from below, as a sphere's", () => {
+    // Its poles share X and Y but for rounding, which must not decide their numbers.
     const ops = fresh();
     must(ops.sketch.create({ plane: { origin: [7.3, 0, 20], x_dir: [-1, 0, 0], y_dir: [0, 0, 1] } }, meta(ops, "upright")));
     run(ops, "sketch.arc.center_point", { center: [0, 0], start: [0, -5], end: [0, 5] });
     run(ops, "sketch.line", { points: [[0, 5], [0, -5]] });
     run(ops, "sketch.finish", {});
     run(ops, "solid.revolve", { axis: "y", name: "Ball" });
-    expect(topologyOf(ops, "Ball").vertices!.map((v) => [v.role, Math.round(v.point[2])])).toEqual([["side:a1", 25], ["side:a1#2", 15]]);
+    expect(topologyOf(ops, "Ball").vertices!.map((v) => [v.role, Math.round(v.point[2])])).toEqual([["side:a1", 15], ["side:a1#2", 25]]);
   });
 
   it("cuts through a sphere's poles and a torus's seams as anywhere else", () => {
