@@ -460,6 +460,9 @@ describe("sketch.equation_curve", () => {
     const d = run(ops, "sketch.equation_curve", { explicit: true, y: "sin(128 * 180 * x)", start: 0, end: 1, tolerance: 0.1 })["curve"] as string;
     expect(d).toBe(c);
     const end = (curve(ops, d)["points"] as string[]).at(-1)!;
+    // Projected where that curve is, too.
+    run(ops, "sketch.project", { refs: [{ sketch: one, point: mid }] });
+    expect(ops.getState().steps.filter((x) => x.status !== "ok")).toEqual([]);
     run(ops, "sketch.finish");
     run(ops, "sketch.create", { plane: "XY", name: "Three" });
     run(ops, "sketch.project", { refs: [{ sketch: one, point: mid }, { sketch: two, point: end }] });

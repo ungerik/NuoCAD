@@ -3347,8 +3347,8 @@ export class Replayer {
         // What an earlier delete kept, an import's owner step in another component included.
         const keptBefore = (s: FoldedStep) => ctx.keptByDeletes.has(s.stepId) || earlier.has(s.stepId) || earlier.has(stepComp(s));
         const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
-        // A linked design placed outside keeps its link, whose step stands in the deleted component.
-        const links = folded.steps.filter((s) => s.command === INSERT_DESIGN && !folded.retracted.has(s.stepId) && placedOutside.has(String(s.decided?.["component"]))).map((s) => s.stepId);
+        // A linked design that still stands outside keeps its link, whose step stands in this or an earlier deleted component.
+        const links = folded.steps.filter((s) => s.command === INSERT_DESIGN && !folded.retracted.has(s.stepId) && ctx.components.has(String(s.decided?.["component"])) && !gone.has(String(s.decided?.["component"]))).map((s) => s.stepId);
         const use = usedFromOutside(step, folded, ctx, gone, owners, [...asleep.placed, ...links]);
         const componentName = (c: string) => (c === ROOT_COMPONENT ? ctx.rootName : (ctx.components.get(c)?.name ?? c));
         const userNames = new Map([...use.users].map((c) => [c, componentName(c)]));
@@ -5355,8 +5355,9 @@ export class Replayer {
       const named = s.stepId === ctx.trialStart?.stepId ? ctx.trialStart.was : s;
       if (!named) return [];
       const sketch = named.params["sketch"];
-      // Curves of another sketch have the same ids: of a step elsewhere, what it says of this one.
-      return sketch === target.stepId || (typeof sketch !== "string" && editsSketch(s.command)) ? [named.params, named.decided ?? null] : saidOf(target.stepId, named.params);
+      // Curves of another sketch have the same ids: of a step elsewhere what it says of this one, of one here all but what
+      // it says of others.
+      return sketch === target.stepId || (typeof sketch !== "string" && editsSketch(s.command)) ? [named.params, named.decided ?? null].map((v) => ownOf(target.stepId, v)) : saidOf(target.stepId, named.params);
     }), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
@@ -11202,13 +11203,15 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   }
   for (const c of placed) keep(c, ROOT_COMPONENT);
   // A suppressed step of the tree that changes a body outside it, as its body history would show.
-  const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component]));
-  for (const s of folded.steps) {
-    if (s === del) break;
-    if (!asleep(s.stepId) || !inside(s.stepId)) continue;
-    for (const m of [s.decided?.["targets"], s.decided?.["target"]].flat()) {
-      const home = typeof m === "string" ? homes.get(m) : undefined;
-      if (home !== undefined && !gone.has(home)) keep(s.stepId, home);
+  const homes = new Map([...ctx.bodies.values()].map((b) => [b.maker, b.component])), before = { ...folded, steps: folded.steps.slice(0, folded.steps.indexOf(del)) };
+  for (const s of before.steps) {
+    if (!asleep(s.stepId) || !inside(s.stepId) || !FEATURE_COMMANDS.has(s.command)) continue;
+    const held = bodiesHeldBy(s.stepId, folded, byId, new Map());
+    // One that does not say which bodies it changes stays, as it may be one outside.
+    if (held === null) keep(s.stepId, null);
+    for (const m of held ?? []) {
+      const home = homes.get(m) ?? effectiveStepComponent(before, m).component;
+      if (!gone.has(home)) keep(s.stepId, home);
     }
   }
   // A body that outlives the delete outside the tree.
@@ -11238,6 +11241,14 @@ function saidOf(sketch: string, params: unknown): unknown[] {
   if (params === null || typeof params !== "object") return [];
   const parts = Object.values(params);
   return !Array.isArray(params) && parts.includes(sketch) ? [params] : parts.flatMap((v) => saidOf(sketch, v));
+}
+
+/** What a step in the sketch `sketch` says without the references to curves and points of other sketches. */
+function ownOf(sketch: string, said: unknown): unknown {
+  if (said === null || typeof said !== "object") return said;
+  if (Array.isArray(said)) return said.map((v) => ownOf(sketch, v));
+  const other = (said as Record<string, unknown>)["sketch"];
+  return typeof other === "string" && other !== sketch ? null : Object.fromEntries(Object.entries(said).map(([k, v]) => [k, ownOf(sketch, v)]));
 }
 
 /** The steps after which a link no longer follows its source, so that losing it is no conflict (detachedRefs). */

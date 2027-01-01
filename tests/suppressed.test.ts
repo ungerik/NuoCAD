@@ -205,7 +205,7 @@ describe("a suppressed feature in a component that is deleted", () => {
   const comesBack = (ops: DesignOps, feature: string, now: number[], then: number[]) => {
     expect(volumes(ops)).toEqual(now);
     const packed = read(ops, "file.package"), p = opened(fromBase64(packed.nuocad)!);
-    expect(packed.notices).toEqual([]);
+    expect(packed.notices).toEqual([expect.stringContaining("the features of deleted components are in the package too")]);
     // A body's move waits for the body, as it does in the design.
     const waiting = (d: DesignOps) => d.getState().steps.filter((s) => s.status === "failed").map((s) => s.command);
     expect(waiting(p)).toEqual(waiting(ops));
@@ -377,6 +377,100 @@ describe("a suppressed feature in a component that is deleted", () => {
     for (const x of [ops, p]) {
       if (x.foldedSteps().some((s) => s.stepId === a && s.suppressed)) x.execute("timeline.suppress", { feature: a, suppressed: false }, meta(x, "back"));
       expect(volumes(x)).toEqual([8]);
+    }
+  });
+
+  it("stands still where the move that took it along cannot move the other body", () => {
+    const ops = design(), a = box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const c = run(ops, "component.create", { name: "C", parent: "root" }).component as string, d = run(ops, "component.create", { name: "D", parent: "root", activate: true }).component as string;
+    const b = box(ops, "B", [20, 0, 0], [5, 5, 5]);
+    leave(ops);
+    run(ops, "component.move_bodies", { bodies: ["A", "B"], component: c });
+    box(ops, "Other", [50, 0, 0], [2, 2, 2]);
+    off(ops, a);
+    off(ops, b);
+    run(ops, "component.delete", { component: c });
+    run(ops, "component.delete", { component: d });
+    const host = broken(ops, []);
+    expect(volumes(host)).toEqual([8]);
+    on(host, host.foldedSteps().find((s) => s.command === "solid.box" && s.suppressed && s.params["length"] === 10)!.stepId);
+    comesBack(ops, a, [8], [8, 1000]);
+    expect(volumes(host).sort((x, y) => x - y)).toEqual([8, 1000]);
+  });
+
+  it("is packaged so that it opens where a feature went from one component to a deleted one", () => {
+    const ops = design();
+    box(ops, "Keep", [50, 0, 0], [5, 5, 5]);
+    const a = box(ops, "A", [0, 0, 0], [10, 10, 10]), c = run(ops, "component.create", { name: "C", parent: "root" }).component as string, d = run(ops, "component.create", { name: "D", parent: "root" }).component as string;
+    leave(ops);
+    run(ops, "component.move_features", { features: [a], component: c });
+    run(ops, "component.move_features", { features: [a], component: d });
+    run(ops, "component.delete", { component: d });
+    const p = opened(fromBase64(read(ops, "file.package").nuocad)!);
+    expect([volumes(p), p.getState().steps.filter((s) => s.status === "failed")]).toEqual([[125], []]);
+    expect(volumes(broken(ops, []))).toEqual([125]);
+  });
+
+  it("leaves no trace in a package of a component that only was moved and renamed before it was deleted", () => {
+    const ops = design(), c = part(ops);
+    box(ops, "Secret", [0, 0, 0], [10, 10, 10]);
+    leave(ops);
+    box(ops, "Keep", [50, 0, 0], [5, 5, 5]);
+    run(ops, "occurrence.move", { occurrence: c, translate: [40, 0, 0], move_grounded: true });
+    run(ops, "component.rename", { component: c, name: "Other" });
+    run(ops, "component.delete", { component: c });
+    const packed = read(ops, "file.package"), p = opened(fromBase64(packed.nuocad)!);
+    expect(packed.notices).toEqual([]);
+    expect(p.foldedSteps().map((s) => s.command)).toEqual(["solid.box"]);
+  });
+
+  it("is used up in a copy too by what stood elsewhere before", () => {
+    const ops = design();
+    box(ops, "A", [0, 0, 0], [10, 10, 10]);
+    const c = part(ops);
+    box(ops, "B", [50, 0, 0], [10, 10, 10]);
+    run(ops, "solid.move", { bodies: ["B"], translate: [-45, 0, 0] });
+    run(ops, "solid.combine", { target: "B", tools: ["A"], operation: "intersect" });
+    leave(ops);
+    box(ops, "Other", [90, 0, 0], [5, 5, 5]);
+    run(ops, "component.delete", { component: c });
+    expect(volumes(opened(fromBase64(read(ops, "file.package").nuocad)!))).toEqual([125]);
+    expect(volumes(broken(ops, []))).toEqual([125]);
+  });
+
+  it("keeps the link of a design placed outside when another component is deleted", () => {
+    const ops = design(), c = part(ops), { link, component } = linked(ops, "50 mm");
+    leave(ops);
+    run(ops, "occurrence.copy", { component, parent: "root", translate: [0, 90, 0] });
+    const x = run(ops, "component.create", { name: "X", parent: "root" }).component as string, y = run(ops, "component.create", { name: "Y", parent: "root" }).component as string;
+    for (const d of [x, c, y]) {
+      run(ops, "component.delete", { component: d });
+      expect(read(ops, "component.links").links).toMatchObject([{ step: link, component }]);
+    }
+  });
+
+  it("stays in the timeline when it changed a body outside the deleted component, with its parameter", () => {
+    for (const first of [true, false]) {
+      const changes: [string, P | null][] = [
+        ["solid.move", { bodies: ["A"], translate: [0, 0, 20] }],
+        ["solid.fillet", null],
+        ["solid.hole", { position: [5, 5, 10], direction: [0, 0, -1], diameter: "drill", targets: ["A"] }],
+      ];
+      for (const [command, params] of changes) {
+        const ops = design();
+        run(ops, "parameters.add", { name: "drill", expression: "2 mm" });
+        const a = box(ops, "A", [0, 0, 0], [10, 10, 10]), c = part(ops), s = run(ops, command, params ?? { edges: [{ step: a, role: "+x|+z" }], radius: 1 }).feature!;
+        leave(ops);
+        const was = [volumes(ops), boxes(ops)];
+        if (first) off(ops, s);
+        run(ops, "component.delete", { component: c });
+        if (!first) off(ops, s);
+        off(ops, a);
+        if (command === "solid.hole") expect(no(ops, "parameters.delete", { name: "drill" })).toContain("drill");
+        on(ops, a);
+        expect(on(ops, s).failing).toEqual([]);
+        expect([volumes(ops), boxes(ops)]).toEqual(was);
+      }
     }
   });
 

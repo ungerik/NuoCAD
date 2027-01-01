@@ -261,7 +261,7 @@ describe("the MCP server's linked designs", () => {
 
   it("does not take another design's extract for one sent again", async () => {
     const dir = folder(), other = await server(dir), s = await server(dir);
-    const extract = async (from: typeof s, component: unknown) => from.call("execute", { intent: "apart", expected_revision: await from.revision(), operationId: "x", id: "component.extract", params: { component, path: "arm.nuocad" } });
+    const extract = async (from: typeof s, component: unknown, file = "arm.nuocad", at?: number) => from.call("execute", { intent: "apart", expected_revision: at ?? (await from.revision()), operationId: "x", id: "component.extract", params: { component, path: file } });
     const made = async (from: typeof s, name: string) => {
       const c = (await from.run("component.create", { name, activate: true }))["component"];
       await from.run(...box(`${name} body`, 30));
@@ -282,6 +282,10 @@ describe("the MCP server's linked designs", () => {
     expect(await s.revision()).toBe(at);
     await s.run("edit.redo", {});
     expect(await s.bodies()).toEqual(["Leg body", "Later"]);
+    // Each design has its own extract of this id, and answers it when it is sent again.
+    const then = await s.revision(), one = await extract(s, leg, "leg.nuocad");
+    expect(one.error).toBeUndefined();
+    expect(await extract(s, leg, "leg.nuocad", then)).toMatchObject({ revision: one["revision"] });
   });
 
   it("does not write an extracted component over a file made meanwhile", () => {
