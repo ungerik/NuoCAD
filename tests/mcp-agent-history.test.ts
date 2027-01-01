@@ -153,6 +153,14 @@ describe("history commands through the MCP server", () => {
     expect(await s.bodies()).toEqual(["Bar", "Frozen"]);
   });
 
+  it("goes on saving shapes where the bodies had none to save at first", async () => {
+    const dir = folder(), s = await server(dir);
+    expect(await s.save({ path: "part.nuocad", results: "shapes" })).toMatchObject({ results: "shapes" });
+    await s.run(...box("Bar", 40));
+    expect(await s.save({})).toMatchObject({ results: "shapes" });
+    expect(await s.read("timeline.compare_saved")).toMatchObject({ saved: { with_shapes: true } });
+  });
+
   for (const [what, target] of [["file", { path: "part.nuocad" }], ["folder", { path: "part", format: "directory" }]] as const) {
     it(`compares the design with its own saved ${what}, and takes a saved body back`, async () => {
       const dir = folder(), s = await server(dir);

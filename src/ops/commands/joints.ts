@@ -75,7 +75,6 @@ export const jointCreate = defineCommand({
     if ((p.a === undefined) !== (p.b === undefined)) return no(p.a ? "/b" : "/a", "both sides, or neither to leave the joint where it is", undefined);
     for (const k of ["bring", "x", "z"] as const) if (p[k] !== undefined && !p.a) return no(`/${k}`, "absent without `a` and `b`", p[k]);
     if (p.flip !== undefined && !p.bring) return no("/flip", "absent without `bring`", p.flip);
-    if (p.kind && p.limits && p.limits.length !== VALUES[p.kind].length) return no("/limits", `${VALUES[p.kind].length ? `${VALUES[p.kind].length}, one per value of a ${p.kind} joint (${VALUES[p.kind].map((v) => v.name).join(", ")})` : `absent: a ${p.kind} joint has no values`}`, p.limits);
     for (const [k, l] of (p.limits ?? []).entries()) if (l && l[0] !== null && l[1] !== null && !(l[0] <= l[1])) return no(`/limits/${k}`, "from, then to, which is not less", l);
     return null;
   },

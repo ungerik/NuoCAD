@@ -48,6 +48,8 @@ export interface DesignLog {
   readonly warnings: readonly string[];
   /** A design file's assets, by name; none for the open design's. */
   readonly files: Readonly<Record<string, Uint8Array>>;
+  /** The revisions before and after the one change that the revision read lies inside of (a batch, say). */
+  readonly inside?: { readonly from: number; readonly to: number };
 }
 
 export function logAt(ctx: Omit<DesignStateContext, "replayer">, source: DesignSource, pointer: string, label: string): Result<DesignLog> {
@@ -67,7 +69,12 @@ export function logAt(ctx: Omit<DesignStateContext, "replayer">, source: DesignS
   if (revision !== null && revision > entries.length) return fail(badParams(ctx.id, `${pointer}/revision`, `a revision of ${file === null ? "the open design" : "that file"}: 0 (empty) to ${entries.length}`, revision));
   const log = new DocumentLog();
   for (const e of entries.slice(0, revision ?? entries.length)) log.append(e.entry);
-  return ok({ log, warnings, files });
+  // The entries beside that revision, where one change made both: no undo stops there.
+  const unit = (k: number) => entries[k]?.entry.unit, at = revision ?? entries.length, one = at > 0 && unit(at) !== undefined && unit(at - 1) === unit(at);
+  let from = at, to = at;
+  while (one && from > 0 && unit(from - 1) === unit(at)) from--;
+  while (one && unit(to) === unit(at)) to++;
+  return ok({ log, warnings, files, ...(one ? { inside: { from, to } } : {}) });
 }
 
 /** The states kept: both sides of the last comparison, so asking again with another tolerance builds nothing. */

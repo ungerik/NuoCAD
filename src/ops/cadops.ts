@@ -58,7 +58,7 @@ import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
 import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, revertedFrom, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -6389,32 +6389,25 @@ export class DesignOps implements CadOps {
   private undoable(): ReturnType<ReadContext["undoable"]> {
     const all = this.log.all(), commands = new Map(this.log.all().flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : e.kind === "requirement" ? [[e.stepId, commandOf(e.check)] as const] : [])));
     const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind === "head" ? REVERT_COMMAND : e.kind);
-    // The entries of a path, latest first, as the changes they came in: those of one unit are one.
-    const rows = (entries: readonly LogEntry[]): UndoRow[] => {
-      const out: (UndoRow & { unit: string | undefined })[] = [];
-      for (const { entry: e } of entries) {
-        const last = out.at(-1);
-        if (last && e.unit !== undefined && last.unit === e.unit) out[out.length - 1] = { ...last, label: label(e), intent: e.intent, entries: last.entries + 1 };
-        else out.push({ label: label(e), intent: e.intent, entries: 1, unit: e.unit });
+    // The changes that lead to the entry `at`, latest first, as far as `until`.
+    const rows = (at: number, until: (index: number) => boolean): UndoRow[] => {
+      const out: UndoRow[] = [];
+      for (let i = at; i >= 0 && !until(i); ) {
+        const { first, before } = this.log.changeAt(i), e = all[first]!.entry;
+        out.push({ label: label(e), intent: e.intent, entries: i - first + 1 });
+        i = before;
       }
-      return out.map(({ unit: _unit, ...row }) => row);
+      return out;
     };
     const redo: UndoRow[] = [];
     const copy = this.log.clone();
     for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
       // A checkpoint may have been gone back to from beside it: what comes back begins where the two parted.
-      const here = new Set(copy.path().map((e) => e.index)), entries: LogEntry[] = [];
-      for (let i = to; i >= 0 && !here.has(i); i = all[i]!.parent) if (all[i]!.entry.kind !== "head" || revertedFrom(all[i]!.entry) !== undefined) entries.push(all[i]!);
-      redo.push(...rows(entries));
+      const here = new Set(copy.path().map((e) => e.index));
+      redo.push(...rows(to, (i) => here.has(i) || i === copy.head));
       copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
     }
-    const undo: UndoRow[] = [];
-    for (let i = this.log.head; i >= 0; ) {
-      const { first, before } = this.log.changeAt(i), e = all[first]!.entry;
-      undo.push({ label: label(e), intent: e.intent, entries: i - first + 1 });
-      i = before;
-    }
-    return { undo, redo };
+    return { undo: rows(this.log.head, () => false), redo };
   }
 
   /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with

@@ -242,12 +242,16 @@ export interface Settled {
 }
 /** Where the bodies stand when all joints hold and the joints in `at` have the values asked for, from where they are by short
  *  steps. `ok` false: they can't all be met, and the poses are the last at which they still were. */
-export function settled(m: Mechanism, at: readonly Fixed[] = []): Settled {
+export function settled(m: Mechanism, asked: readonly Fixed[] = []): Settled {
   const s = new System(m), first = closed(s, m.poses);
   if (!first) return { poses: m.poses, ok: false };
-  if (!at.length) return { poses: first, ok: true };
-  // All values go their way together, each the whole of it at the end.
-  const from = at.map((f) => { const l = m.links[f.link]!; return limitedValues(l, between(l, first))[f.value]!; });
+  if (!asked.length) return { poses: first, ok: true };
+  // All values go their way together, each the whole of it at the end: an angle that nothing limits the shorter way round.
+  const from = asked.map((f) => { const l = m.links[f.link]!; return limitedValues(l, between(l, first))[f.value]!; });
+  const at = asked.map((f, k): Fixed => {
+    const l = m.links[f.link]!, [lo, hi] = l.limits[f.value] ?? [null, null], free = VALUES[l.kind][f.value]!.kind === "angle" && lo === null && hi === null;
+    return free ? { ...f, to: f.to - 2 * Math.PI * Math.round((f.to - from[k]!) / (2 * Math.PI)) } : f;
+  });
   const way = Math.max(...at.map((f, k) => Math.abs(f.to - from[k]!) * (VALUES[m.links[f.link]!.kind][f.value]!.kind === "angle" ? m.size : 1))) / m.size;
   let poses = first, done = 0, step = 1 / Math.max(1, Math.ceil(way / (STRIDE / 2)));
   for (let k = 0; done < 1; k++) {

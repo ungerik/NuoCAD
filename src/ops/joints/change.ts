@@ -135,6 +135,8 @@ export function createJoint(h: AgentHost, p: CreateParams, meta: Meta): Result<O
   const id = JOINT_CREATE_COMMAND, s = sceneNow(h), found = p.joint === undefined ? null : jointBy(h, id, p.joint, "/joint");
   if (found && "error" in found) return fail(found.error);
   const old = found?.joint ?? null, kind = p.kind ?? (old!.kind as JointKind), stepId = h.mintStep();
+  const count = VALUES[kind].length;
+  if (p.limits && p.limits.length !== count) return wrong(id, "/limits", count ? `${count}, one per value of a ${kind} joint (${VALUES[kind].map((v) => v.name).join(", ")})` : `absent: a ${kind} joint has no values`, p.limits);
   const name = p.name?.trim() ?? (old && !(Object.values(TITLE).some((t) => old.name.startsWith(`${t} `)) && kind !== old.kind) ? old.name : freeName(h, kind));
   if (!name) return wrong(id, "/name", "a name", p.name);
   const same = [...(h.now().folded.joints?.values() ?? [])].find((j) => j.name === name && j.id !== old?.id);
@@ -392,6 +394,9 @@ export function solveJoints(h: AgentHost, p: { readonly component?: string; read
   if (components.length === 1) {
     const r = posed(s0, id, components[0]!, jointsNow(s0), hold.value, asked.value);
     if (!r.ok) return r;
+    // Joints of other components reach in, and were not among those solved.
+    const opens = keepsJoints(s0, id, jointsNow(s0), r.value.moved, "it", "without `component`, which solves the joints of all components together; or joint.delete");
+    if (opens) return fail(opens);
     for (const [o, m] of r.value.moved) moved.set(o, m);
     kept.push(...r.value.kept);
     return done(land(h, id, meta, moved));

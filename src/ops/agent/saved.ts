@@ -35,6 +35,8 @@ export function revertSaved(h: AgentHost, p: RevertParams, meta: Meta): Result<O
   if (p.design === undefined && p.revision === undefined) return fail(badParams(id, "/design", "the design file to go back to, or a `revision` of this design: no file is known here", undefined));
   const read = h.logAt({ ...(p.design !== undefined ? { file: p.design } : {}), ...(p.revision !== undefined ? { revision: p.revision } : {}) }, "", "saved");
   if (!read.ok) return fail(withContext({ ...read.error, what: read.error.what.replace(/\/file\b/, "/design") }, { pointer: String(read.error.context["pointer"] ?? "").replace("/file", "/design") }));
+  const within = read.value.inside;
+  if (within) return fail(badParams(id, "/revision", `a revision between two changes: ${p.revision} lies inside the one from ${within.from} to ${within.to}`, p.revision));
   const { log, files } = read.value, mine = h.entries(), theirs = log.all();
   // The file's history is the beginning of this one where nothing else wrote the file: then its state is one of this log.
   const own = theirs.length <= mine.length && theirs.every((e, i) => canonical(e.entry) === canonical(mine[i]!.entry));
@@ -92,6 +94,8 @@ export interface SavedResults {
   readonly format: typeof FORMAT;
   /** The NuoCAD that built them, as the save that wrote them says. */
   readonly nuocad?: string;
+  /** Whether the save was asked for the bodies' shapes, also where none of them has one (a mesh). A later save goes on so. */
+  readonly with_shapes?: boolean;
   readonly revision: number;
   readonly history: string;
   readonly failed: readonly string[];
@@ -103,6 +107,7 @@ export function resultsOf(doc: ReadContext, shapes: boolean): SavedResults {
   const log = doc.logAt({}, "", "now");
   return {
     format: FORMAT,
+    with_shapes: shapes,
     revision: doc.revision,
     history: designFingerprint(log.ok ? log.value.log.path() : []),
     failed: doc.state.steps.filter((s) => s.status !== "ok" && s.status !== "retracted").map((s) => s.stepId),
@@ -131,7 +136,7 @@ export function savedResults(bytes: Uint8Array): SavedResults | { readonly error
   }
   const nums = (x: unknown, n: number) => Array.isArray(x) && x.length === n && x.every((y) => typeof y === "number" && Number.isFinite(y));
   const measured = (m: unknown) => isRecord(m) && typeof m["area_mm2"] === "number" && (m["volume_mm3"] === null || typeof m["volume_mm3"] === "number") && (m["center_of_mass"] === null || nums(m["center_of_mass"], 3)) && typeof m["faces"] === "number" && typeof m["edges"] === "number" && isRecord(m["bbox"]) && nums(m["bbox"]["min"], 3) && nums(m["bbox"]["max"], 3);
-  const ok = isRecord(v) && v["format"] === FORMAT && (v["nuocad"] === undefined || typeof v["nuocad"] === "string") && Number.isInteger(v["revision"]) && typeof v["history"] === "string" && Array.isArray(v["failed"]) && Array.isArray(v["bodies"]) &&
+  const ok = isRecord(v) && v["format"] === FORMAT && (v["nuocad"] === undefined || typeof v["nuocad"] === "string") && (v["with_shapes"] === undefined || typeof v["with_shapes"] === "boolean") && Number.isInteger(v["revision"]) && typeof v["history"] === "string" && Array.isArray(v["failed"]) && Array.isArray(v["bodies"]) &&
     v["bodies"].every((b) => isRecord(b) && ["maker", "body", "component", "step"].every((k) => typeof b[k] === "string") && measured(b["measures"]) && (b["shape"] === undefined || typeof b["shape"] === "string"));
   return ok ? (v as unknown as SavedResults) : { error: `its ${RESULTS_FILE} is of another format than ${FORMAT}` };
 }

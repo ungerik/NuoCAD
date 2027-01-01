@@ -213,8 +213,7 @@ function resultsKept(project: Project | null): "none" | "measures" | "shapes" {
   if (!part) return "none";
   const text = new TextDecoder().decode(part);
   try {
-    const v = JSON.parse(text) as { bodies?: unknown };
-    return Array.isArray(v.bodies) && v.bodies.some((b) => typeof (b as { shape?: unknown } | null)?.shape === "string") ? "shapes" : "measures";
+    return (JSON.parse(text) as { with_shapes?: unknown } | null)?.with_shapes === true ? "shapes" : "measures";
   } catch {
     return "none";
   }
@@ -841,9 +840,17 @@ function whileLocked<T>(target: string, run: () => T): T {
       break;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const there = fs.statSync(lock, { throwIfNoEntry: false });
-      if (there && Date.now() - there.mtimeMs > LOCK_STALE_MS) {
-        fs.rmSync(lock, { force: true });
+      const old = staleText(lock);
+      if (old !== null) {
+        // Taken away by a name of its own, which only one writer can do. Where that was another's by then, it goes back.
+        const aside = `${lock}.${mine}`;
+        try {
+          fs.renameSync(lock, aside);
+          if (readText(aside) !== old) fs.linkSync(aside, lock);
+        } catch {
+          // Another writer was first.
+        }
+        fs.rmSync(aside, { force: true });
         continue;
       }
       if (Date.now() - began > LOCK_WAIT_MS) throw new Error(`another program is writing it (${path.basename(lock)} beside it says so)`, { cause: e });
@@ -856,6 +863,12 @@ function whileLocked<T>(target: string, run: () => T): T {
     // One that another writer took for left behind is that one's now.
     if (readText(lock) === mine) fs.rmSync(lock, { force: true });
   }
+}
+
+/** What a lock says that was left behind, or null for one in use or gone. */
+function staleText(lock: string): string | null {
+  const text = readText(lock), there = fs.statSync(lock, { throwIfNoEntry: false });
+  return there && Date.now() - there.mtimeMs > LOCK_STALE_MS ? text : null;
 }
 
 /** A file's text, or null where it can't be read. */

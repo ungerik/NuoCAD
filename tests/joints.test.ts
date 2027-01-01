@@ -143,6 +143,41 @@ describe("joint.solve", () => {
     expect(asIs(ops)).toContain("revision");
     expect(at(ops, "Block:1")).toEqual([70, 0, 0]);
   });
+
+  it("turns an angle without limits the shorter way, past a half turn where that is it", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    part(ops, "Flag", 30, [0, 20]);
+    const turn = turning(ops, "Frame", 0, "Arm", 0).joint, to = (joint: string, v: number) => run(ops, "joint.solve", { values: [{ joint, values: [v] }] });
+    to(turn, 170);
+    // A second joint between the same two parts, which cannot pass 0: the long way round is closed.
+    run(ops, "joint.create", { kind: "revolute", a: { on: rim(ops, "Frame", 0) }, b: { on: rim(ops, "Arm", 0) }, limits: [[-40, 40]], name: "Stop" });
+    to(turn, -170);
+    expect(list(ops).joints.find((j: any) => j.joint === turn).values[0].value).toBeCloseTo(-170, 6);
+  });
+
+  it("says no where solving one component alone would open a joint of another", () => {
+    const ops = new DesignOps(kernel, solver);
+    run(ops, "component.create", { name: "Hand", parent: "root" });
+    const hand = (ops.getState() as any).activeComponent;
+    for (const name of ["Palm", "Finger"]) { run(ops, "component.create", { name, parent: hand }); run(ops, "solid.box", { corner: [-5, -5, 0], length: 30, width: 10, height: 5, name }); }
+    part(ops, "Base", 20, []);
+    const ids = Object.fromEntries((ops.getState() as any).occurrences.map((o: any) => [o.name, o.id])), finger = [ids["Hand:1"], ids["Finger:1"]];
+    run(ops, "occurrence.ground", { occurrence: "Palm:1", grounded: true });
+    const bend = run(ops, "joint.create", { kind: "revolute", a: { occurrence: [ids["Hand:1"], ids["Palm:1"]], on: { axis: "Z" } }, b: { occurrence: finger }, name: "Bend" }).joint;
+    run(ops, "joint.create", { kind: "rigid", a: { occurrence: "Base:1" }, b: { occurrence: finger }, name: "Held" });
+    const before = asIs(ops), e = no(ops, "joint.solve", { component: hand, values: [{ joint: bend, values: [45] }] }, "Disabled");
+    expect(e.what).toMatch(/would open Held/);
+    expect(asIs(ops)).toBe(before);
+  });
+
+  it("counts a joint's limits by its kind also where the call does not say that", () => {
+    const { ops } = crankDrive();
+    expect(no(ops, "joint.create", { joint: "Main", limits: [[-90, 90], [0, 10]] }).context["pointer"]).toBe("/limits");
+    expect(no(ops, "joint.create", { joint: "Main", kind: "rigid", limits: [[0, 1]] }).what).toMatch(/a rigid joint has no values/);
+    run(ops, "joint.create", { joint: "Main", limits: [[-90, 90]] });
+  });
 });
 
 describe("occurrence.drag", () => {

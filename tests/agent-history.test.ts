@@ -369,6 +369,16 @@ describe("file.revert_saved", () => {
     expect(reopened(ops).getState().bodies.map((b) => b.name)).toEqual(["A"]);
     must(ops.undo(meta(ops, "all of it")));
     expect(names()).toEqual(["A", "E"]);
+    // Back to what was undone, and that undone: one row to redo, as one redo brings it all back.
+    const other = new DesignOps(kernel, solver);
+    for (const [name, x] of [["A", 0], ["B", 2]] as const) run(other, "solid.box", add(name, x).params);
+    must(other.undo(meta(other, "no B")));
+    run(other, "solid.box", add("C", 4).params);
+    run(other, "file.revert_saved", { revision: 2 });
+    must(other.undo(meta(other, "back to C")));
+    expect((read(other, "document.inspect", { history: true })["redo_history"] as { label: string }[]).map((r) => r.label)).toEqual(["file.revert_saved"]);
+    must(other.redo(meta(other, "B again")));
+    expect(other.getState().bodies.map((b) => b.name)).toEqual(["A", "B"]);
     // To the empty design and back.
     run(ops, "file.revert_saved", { revision: 0 });
     expect(names()).toEqual([]);
@@ -381,6 +391,12 @@ describe("file.revert_saved", () => {
     const design = savedInto(ops, ops), at = ops.revision;
     must(ops.amend(hole, { diameter: 10 }, meta(ops, "wider")));
     refused(ops.execute("file.revert_saved", { design }, { intent: "late", expected_revision: at, operationId: "late" }), "Conflict");
+    const from = ops.revision;
+    must(ops.batch([1, 2, 3].map((k) => ({ command: "solid.box", params: { corner: [50 * k, 50, 0], length: 1, width: 1, height: 1, name: `P${k}` } })), meta(ops, "three at once")));
+    const inside = no(ops, "file.revert_saved", { revision: from + 1 });
+    expect(inside.what).toContain(`lies inside the one from ${from} to ${from + 3}`);
+    expect(inside.context["pointer"]).toBe("/revision");
+    run(ops, "file.revert_saved", { revision: from });
     expect(no(ops, "file.revert_saved", { revision: 999 }).context["pointer"]).toBe("/revision");
     expect(no(ops, "file.revert_saved", {}).context["pointer"]).toBe("/design");
     expect(no(ops, "file.revert_saved", { design: "mine.nuocad" }).context["pointer"]).toBe("/design");
