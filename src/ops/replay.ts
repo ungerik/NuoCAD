@@ -11218,7 +11218,8 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   const bodiesChangedBy = (s: FoldedStep, seen: Set<string>): { bodies: string[]; sure: boolean } => {
     const held = bodiesHeldBy(s.stepId, folded, byId, new Map()), texts = (v: unknown): string[] => [v].flat().filter((m): m is string => typeof m === "string");
     // One that takes bodies out of the design holds none of them.
-    if (held) return { bodies: [...held, ...(s.command === "solid.remove" ? texts(s.decided?.["bodies"]) : [])], sure: true };
+    const taken = s.command === "solid.remove" ? [...texts(s.decided?.["bodies"]), ...(featureIds(s.command, s.params) ?? []).flatMap((id) => [id, ...(bodiesHeldBy(id, folded, byId, new Map()) ?? [])])] : [];
+    if (held) return { bodies: [...held, ...taken], sure: true };
     seen.add(s.stepId);
     const named = namedReads(s, folded, ctx);
     const own = ["targets", "target", "bodies"].flatMap((k) => texts(s.decided?.[k]));
@@ -11226,7 +11227,8 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     return { bodies: [...own, ...named.makers, ...steps, ...steps.flatMap((id) => { const x = seen.has(id) ? undefined : byId.get(id); return x ? bodiesChangedBy(x, seen).bodies : []; })], sure: false };
   };
   for (const s of before.steps) {
-    if (!asleep(s.stepId) || !inside(s.stepId) || !FEATURE_COMMANDS.has(s.command)) continue;
+    // A built one shows in the body's history below, but for a removal, which leaves no body to show it.
+    if (!(asleep(s.stepId) || (s.command === "solid.remove" && live(s))) || !inside(s.stepId) || !FEATURE_COMMANDS.has(s.command)) continue;
     const { bodies, sure } = bodiesChangedBy(s, new Set());
     // Where a body stands that is not built can't be told for sure: each place it may have been moved to counts.
     const places = bodies.flatMap((m) => homes.get(m) ?? placesOf(before, m));

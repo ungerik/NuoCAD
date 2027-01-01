@@ -105,7 +105,7 @@ export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly 
       const project = designIn(name, bytes);
       if (project) {
         const { head, records, cut } = recordsOf(project.log), held = assetsOf(project), inner = withoutPaths(records, Object.entries(held), places, done);
-        if (cut || [...inner.files.keys()].some((k) => !(k in held)) || JSON.stringify(inner.entries) !== JSON.stringify(records)) {
+        if (cut || inner.files.size !== Object.keys(held).length || [...inner.files.keys()].some((k) => !(k in held)) || JSON.stringify(inner.entries) !== JSON.stringify(records)) {
           const clean = writeProject({ ...newProject([head, ...inner.entries.map((e) => JSON.stringify(e)), ""].join("\n")), files: inner.files });
           now = [assetName(clean, "nuocad"), clean];
         }
@@ -115,8 +115,10 @@ export function withoutPaths<T>(entries: readonly T[], files: Iterable<readonly 
     if (now[0] !== name) called.set(name, now[0]);
     out.set(...now);
   }
-  // A longer path before one it holds.
-  const long = [...places].sort((a, b) => b.length - a.length), told = (text: string) => long.reduce((t, p) => t.replaceAll(p, () => baseName(p)), text);
+  // A longer path before one it holds, then any other way to write a path to such a file, as from the folder of the project.
+  const long = [...places].sort((a, b) => b.length - a.length), names = [...new Set(long.map(baseName))];
+  const other = names.length ? new RegExp(`[^\\s"'\`]*[\\\\/](${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gu") : null;
+  const told = (text: string) => { const t = long.reduce((x, p) => x.replaceAll(p, () => baseName(p)), text); return other ? t.replace(other, (_all, name: string) => name) : t; };
   const clean = (e: T): T => {
     const at = entryOf(e);
     if (!isRecord(at)) return e;

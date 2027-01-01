@@ -229,13 +229,19 @@ describe("a package", () => {
 
   it("says nothing of it in what an insert was done for, nor in a file that is only kept in a linked one", () => {
     const rod = design((d) => { box(d, "Rod", [0, 0, 0], [10, 10, 10]); }), file = "/home/me/secret/rod.nuocad", ops = design();
-    must(ops.execute("component.insert_design", { path: must(ops.addAsset(fileOf(rod))).asset, link: { file } }, meta(ops, `Insert ${file}`)));
+    must(ops.execute("component.insert_design", { path: must(ops.addAsset(fileOf(rod))).asset, link: { file } }, meta(ops, `Insert ${file}, which is "secret/rod.nuocad" here and ../secret/rod.nuocad there`)));
     expect(inside(fileOf(packed(ops)))).not.toContain("secret");
     const middle = design((d) => { box(d, "Plate", [0, 0, 0], [5, 5, 5]); }), held = must(middle.addAsset(fileOf(ops))).asset;
-    const bytes = writeProject({ ...newProject(serializeLog(middle.entries(), "2027-01-01T00:00:00.000Z")), files: middle.assets.pick([held]) });
-    const { files } = withoutPaths([], [["assets/m.nuocad", bytes]], placesIn([], [["assets/m.nuocad", bytes]]));
-    expect(inside(bytes)).toContain("secret");
-    expect(inside([...files.values()][0]!)).not.toContain("secret");
+    const kept = (names: string[]) => writeProject({ ...newProject(serializeLog(middle.entries(), "2027-01-01T00:00:00.000Z")), files: middle.assets.pick(names) });
+    const cleaned = (bytes: Uint8Array) => [...withoutPaths([], [["assets/m.nuocad", bytes]], placesIn([], [["assets/m.nuocad", bytes]])).files.values()][0]!;
+    const one = kept([held]), r = readDesignFile(cleaned(one));
+    expect(inside(one)).toContain("secret");
+    expect(inside(cleaned(one))).not.toContain("secret");
+    // Beside a copy of it that says nothing already, too.
+    if (!r.ok) throw new Error(r.what);
+    const both = kept([held, must(middle.addAsset(Object.values(assetsOf(r.project))[0]!)).asset]);
+    expect(inside(both)).toContain("secret");
+    expect(inside(cleaned(both))).not.toContain("secret");
   });
 
   it("opens again with a STEP file in a linked design", () => {
@@ -321,12 +327,16 @@ describe("a suppressed feature in a deleted component and a body outside", () =>
     expect(volumes(ops)).toEqual([bored(2)]);
   });
 
-  it("stays where it takes the body out of the design", () => {
-    const { ops, c } = start(), gone = run(ops, "solid.remove", { bodies: ["A"] }).feature!;
-    end(ops, c, gone);
-    expect(volumes(ops)).toEqual([1000]);
-    run(ops, "timeline.suppress", { feature: gone, suppressed: false });
-    expect(volumes(ops)).toEqual([]);
+  it("stays where it takes the body out of the design, named or by its feature, and is a feature like any other then", () => {
+    for (const by of ["bodies", "body_features"]) for (const asleep of [true, false]) {
+      const { ops, c } = start(), gone = run(ops, "solid.remove", { [by]: [by === "bodies" ? "A" : ops.foldedSteps()[0]!.stepId] }).feature!;
+      if (asleep) end(ops, c, gone);
+      else { leave(ops); run(ops, "component.delete", { component: c }); }
+      for (const suppressed of asleep ? [true, false, true, false] : [false, true, false]) {
+        if (volumes(ops).length !== (suppressed ? 1 : 0)) run(ops, "timeline.suppress", { feature: gone, suppressed });
+        expect(volumes(ops)).toEqual(suppressed ? [1000] : []);
+      }
+    }
   });
 
   it("goes where it only copied the body", () => {
