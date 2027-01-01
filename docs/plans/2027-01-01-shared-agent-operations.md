@@ -1,0 +1,146 @@
+# 95 more of upstream's capabilities for agents, through shared operations
+
+The owner asked on 2027-01-01 for the 95 remaining commands of upstream that an agent designing a part can use, most of which are
+made for a person at a window: a standard view, a colour on a face, a clipboard, a tool that waits for three clicks. They become few
+shared operations with typed choices instead of one wrapper each. This file is their account: the last table names each id once, with
+the call that does it, the test that shows it and what differs. The 78 commands of
+[2027-01-01-agent-cad-commands.md](2027-01-01-agent-cad-commands.md) and the 32 of
+[2027-01-01-agent-command-interfaces.md](2027-01-01-agent-command-interfaces.md) are other threads' work; no id is in two of them.
+
+Ported at the ledger's pin, solidcraft `ca999a7d371d45aae4e5380d6d927442a1d949fd`. Upstream's `ROADMAP.md` and
+`docs/roadmap-detail.md` have not changed since it, so the pin stays.
+
+## Boundary with the other work
+
+This branch (`feat/shared-cad-operations`) began at `3df576162c67c8854ce8e0e789e3c9dea4f853af`, the tip of
+`feat/agent-command-interfaces` then, and was put on the whole of `feat/agent-cad-commands` before its first commit. Commits up to
+"Add joints for agents" are inherited. When one of those branches moves or is squashed, only the commits after that one are carried
+over.
+
+## Rules for all of them
+
+- **An operation, not a wrapper.** Ids that differ only in a choice are one command with that choice as a parameter. Where a command
+  did the task already, a test calls it for exactly that task through the agents' own entry, and the table names the call. A name that
+  sounds alike is no evidence.
+- **How a picture looks belongs to the picture.** Styles, what is left out or faded, colours of an analysis and reference geometry are
+  parameters of `screenshot`. They change neither the design nor what the user sees, and need no undo.
+- **An analysis answers numbers.** Its colours are an addition: every `inspect.*` read works without any picture.
+- **No modes.** No marker in the timeline, no clipboard, no open group, no tool that waits: a call says what it works on.
+- **A copy is data.** Features leave a design as a recipe (`timeline.export_script`) and land as one (`timeline.paste`), with their
+  expressions and the references among them, or not at all.
+- **Where a construction has several solutions, all of them can be had.** The answer lists them, and a parameter picks one, so the
+  same call makes the same geometry again.
+- References, `expected_revision`, `read edit.try` for a trial, one undo for a change and the honesty about samples are as the two
+  other files have them.
+
+## Order
+
+1. Cameras, pictures and the analyses that colour them.
+2. The timeline as data, and the commands as types.
+3. Exports.
+4. Solids and surfaces: wedge, vertex chamfer, press and pull, converting a blend, the handles of a loft.
+5. Sketches: constructions and their solutions, splines, slots, copies between sketches, infinite and centre lines, text, 3D moves.
+6. Components.
+
+## The account
+
+Status: `todo`, `built` (new here, with tests), `existed` (NuoCAD did it already; the test named shows it), `partly` (what is missing
+is named), `blocked` (with the reason).
+
+| Id | Status | How an agent does it | Shown by | Limits, and what differs from upstream |
+|---|---|---|---|---|
+| `body.rename` | built | `body.rename` | `tests/mcp-agent-recipes.test.ts` |  |
+| `browser.isolate` | existed | `screenshot {isolate: [...]}` | `tests/mcp-agent-looks.test.ts` | Per picture: nothing in the design or the person's view changes |
+| `browser.opacity` | existed | `screenshot {opacity: {...}}` | `tests/mcp-agent-looks.test.ts` | As above |
+| `browser.show_all` | built | `screenshot {show_all: true}` | `tests/mcp-agent-looks.test.ts` | As above |
+| `browser.toggle_planes` | built | `screenshot {reference: {planes: true}}` | `tests/mcp-agent-looks.test.ts` | Says what is drawn instead of flipping it |
+| `browser.toggle_reference` | built | `screenshot {reference: {...}}` by kind: planes, axes, points, sketches | `tests/mcp-agent-looks.test.ts` | As above |
+| `browser.visibility` | existed | `screenshot {hide: [...]}` | `tests/mcp-agent-looks.test.ts` | As above |
+| `component.finish_edit` | todo |  |  |  |
+| `component.move_sketches` | todo |  |  |  |
+| `component.move_sketches.to_parts` | todo |  |  |  |
+| `component.revert_position` | todo |  |  |  |
+| `component.save_part` | todo |  |  |  |
+| `component.split_all` | todo |  |  |  |
+| `engine.commands` | existed | `list_commands` | `tests/mcp-agent-recipes.test.ts` |  |
+| `engine.describe` | existed | `describe_command` | `tests/mcp-agent-recipes.test.ts` |  |
+| `engine.script_types` | built | `describe_command {commands: ["solid.*"], as: "typescript"}`: declarations a compiler checks a script against | `tests/mcp-agent-recipes.test.ts` |  |
+| `file.export` | built | `file.save_mesh` (STL, 3MF, OBJ, GLB), `file.export_step`, `sketch.export_dxf` and `file.export_face_dxf`; the `file` tool goes by the path's ending | `tests/mcp-agent-exports.test.ts` | No USD, 3DM, URDF, MJCF, SDF, SCAD or tagged 3MF. OBJ has no colours |
+| `file.export_3mf` | built | `file.save_mesh {format: "3mf", objects: "component", lay_on}`: the bodies of a component as one object of several parts | `tests/mcp-agent-exports.test.ts` | Objects laid on the bed keep their place over it instead of moving to the origin |
+| `file.export_stl` | built | `file.save_mesh {format: "stl"}`, by the `file` tool as a file or by `read` as text; `ascii`, `solids: "face"` for a patch per face, `lay_on` for a face on the printer's bed | `tests/mcp-agent-exports.test.ts` | Bodies are named in `bodies`: there is no "what is visible", as nothing here is hidden in a design |
+| `inspect.colored_components` | built | `read inspect.colored_components`; coloured with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` |  |
+| `inspect.control_net` | built | `read inspect.control_net`: poles, weights and degrees; drawn with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` |  |
+| `inspect.curvature_comb` | built | `read inspect.curvature_comb`: teeth with the curvature at each place; drawn with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` | A measure at samples, which it says |
+| `inspect.overhang` | built | `read inspect.overhang {direction, angle}`: area and regions per face; coloured with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` | The lying area of a curved face is measured on its mesh |
+| `inspect.surface_types` | built | `read inspect.surface_types`; coloured with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` |  |
+| `sketch.auto_project` | todo |  |  |  |
+| `sketch.blend_curve3d` | todo |  |  |  |
+| `sketch.centerline` | todo |  |  |  |
+| `sketch.circle.three_tangent` | todo |  |  |  |
+| `sketch.circle.two_tangent` | todo |  |  |  |
+| `sketch.constraint.horizontal` | todo |  |  |  |
+| `sketch.constraint.vertical` | todo |  |  |  |
+| `sketch.construction_line.angle` | todo |  |  |  |
+| `sketch.construction_line.bisector` | todo |  |  |  |
+| `sketch.construction_line.horizontal` | todo |  |  |  |
+| `sketch.construction_line.parallel` | todo |  |  |  |
+| `sketch.construction_line.perpendicular` | todo |  |  |  |
+| `sketch.construction_line.tangent_at` | todo |  |  |  |
+| `sketch.construction_line.tangent_external` | todo |  |  |  |
+| `sketch.construction_line.tangent_two` | todo |  |  |  |
+| `sketch.construction_line.vertical` | todo |  |  |  |
+| `sketch.copy` | todo |  |  |  |
+| `sketch.crosshairs` | todo |  |  |  |
+| `sketch.cut` | todo |  |  |  |
+| `sketch.edit_text` | todo |  |  |  |
+| `sketch.equation_curve.edit` | todo |  |  |  |
+| `sketch.finish_auto_constrain` | todo |  |  |  |
+| `sketch.group.close` | todo |  |  |  |
+| `sketch.group.properties` | todo |  |  |  |
+| `sketch.infinite` | todo |  |  |  |
+| `sketch.move3d` | todo |  |  |  |
+| `sketch.move_point` | todo |  |  |  |
+| `sketch.offset.break` | todo |  |  |  |
+| `sketch.paste` | todo |  |  |  |
+| `sketch.rectangle.edge_center` | todo |  |  |  |
+| `sketch.resume_link` | todo |  |  |  |
+| `sketch.scale` | todo |  |  |  |
+| `sketch.slot.arc_center` | todo |  |  |  |
+| `sketch.slot.arc_three_point` | todo |  |  |  |
+| `sketch.spline.control_point_5` | todo |  |  |  |
+| `sketch.spline.control_polygon` | todo |  |  |  |
+| `sketch.spline.insert_point` | todo |  |  |  |
+| `sketch.spline.remove_point` | todo |  |  |  |
+| `sketch.spline.reset_handles` | todo |  |  |  |
+| `solid.convert_blend` | todo |  |  |  |
+| `solid.press_pull` | todo |  |  |  |
+| `solid.vertex_chamfer` | todo |  |  |  |
+| `solid.wedge` | todo |  |  |  |
+| `surface.loft.handles` | todo |  |  |  |
+| `timeline.add` | built | `timeline.paste {recipe}` with the steps to add | `tests/mcp-agent-recipes.test.ts` | As above |
+| `timeline.copy` | built | `read timeline.export_script {features}`: the recipe is the copy, there is no clipboard | `tests/mcp-agent-recipes.test.ts` | As above |
+| `timeline.edit` | built | `timeline.edit {edits: [{feature, set}]}` | `tests/mcp-agent-recipes.test.ts` |  |
+| `timeline.export_script` | built | `read timeline.export_script`: the features as a recipe, as data | `tests/mcp-agent-recipes.test.ts` | Components and joints are left out and named |
+| `timeline.inspect` | built | `read timeline.inspect`: a feature's values, expressions, what it uses and what uses it | `tests/mcp-agent-recipes.test.ts` |  |
+| `timeline.move_many` | existed | `timeline.reorder_many`; into a group with `timeline.move_to_group` | `tests/mcp-agent-recipes.test.ts` |  |
+| `timeline.paste` | built | `timeline.paste {recipe}` or `{features}`, with `translate`, `uses`, `before`, `after`, `component` | `tests/mcp-agent-recipes.test.ts` | `translate` only of steps that stand at a place of their own |
+| `timeline.redefine` | built | `timeline.edit {edits: [{feature, definition}]}`: a whole new definition under the same id | `tests/mcp-agent-recipes.test.ts` | The same command with other values. Another command in its place is a delete and a new feature |
+| `timeline.rename` | built | `timeline.rename {names}` | `tests/mcp-agent-recipes.test.ts` |  |
+| `timeline.reorder` | existed | `timeline.reorder_many {features, before}` | `tests/mcp-agent-recipes.test.ts` |  |
+| `timeline.roll_to_end` | existed | the design as it is: every other read answers for its end | `tests/mcp-agent-recipes.test.ts` | As above |
+| `timeline.roll_to_start` | existed | `read timeline.roll_to {position: 0}` | `tests/mcp-agent-recipes.test.ts` | As above |
+| `timeline.rollback` | existed | `read timeline.roll_to {position, read}` looks at the design there; a feature goes in there with a `batch` of it and `timeline.reorder_many` | `tests/mcp-agent-recipes.test.ts` | No marker is kept |
+| `view.back` | built | `read view.navigate {steps: [{view: "back"}]}`, and `screenshot {view: "back"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.bottom` | built | `read view.navigate {steps: [{view: "bottom"}]}`, and `screenshot {view: "bottom"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.front` | built | `read view.navigate {steps: [{view: "front"}]}`, and `screenshot {view: "front"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.isolate_others` | built | `screenshot {isolate, rest: "faded"}`; `rest: "hidden"` leaves the others out | `tests/mcp-agent-looks.test.ts` |  |
+| `view.isometric` | built | `read view.navigate {steps: [{view: "isometric"}]}`, and `screenshot {view: "isometric"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.left` | built | `read view.navigate {steps: [{view: "left"}]}`, and `screenshot {view: "left"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.level` | built | `view.navigate {steps: [{level: true}]}` | `tests/mcp-agent-looks.test.ts` | Looking straight up or down has no level: it says so and keeps the camera |
+| `view.list` | existed | `read view.list` | `tests/agent-views.test.ts` |  |
+| `view.navigate` | built | `view.navigate`: orbit, pan, zoom, turn and fit as steps from a camera given or a standard view; its answer is a camera that `screenshot`, `view.apply` and `view.save` take | `tests/mcp-agent-looks.test.ts` | The person's view moves only through `view.apply` |
+| `view.perspective` | built | `view.navigate {steps: [{fov: 35}]}`; `fov: 0` is parallel | `tests/mcp-agent-looks.test.ts` |  |
+| `view.right` | built | `read view.navigate {steps: [{view: "right"}]}`, and `screenshot {view: "right"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.top` | built | `read view.navigate {steps: [{view: "top"}]}`, and `screenshot {view: "top"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
+| `view.visual_style` | built | `screenshot {style}`: upstream's six by name | `tests/mcp-agent-looks.test.ts` | A picture's own setting: the app's view has no styles |
+| `view.wireframe` | built | `screenshot {style: "wireframe"}` | `tests/mcp-agent-looks.test.ts` | As above |

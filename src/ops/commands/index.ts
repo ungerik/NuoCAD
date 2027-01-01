@@ -9,6 +9,9 @@ import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomTyp
 import { browserFind, browserShowHiddenAt } from "./browser.js";
 import { componentApplyPosition, componentCapturePosition, componentDeletePosition, componentPositions, componentUnlock, jointCreate, jointDelete, jointList, jointRigidGroup, jointSolve, occurrenceDrag } from "./joints.js";
 import { viewDelete, viewFrame, viewList, viewNormalTo, viewSave, viewStatusDetails } from "./view.js";
+import { inspectColoredComponents, inspectControlNet, inspectCurvatureComb, inspectOverhang, inspectSurfaceTypes } from "./inspect.surfaces.js";
+import { bodyRename, timelineEdit, timelineExportScript, timelineInspect, timelinePaste, timelineRename } from "./recipe.js";
+import { viewNavigate } from "./view.navigate.js";
 import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
@@ -249,6 +252,18 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchReplace,
   sketchConstrainer,
   sketchSectionDeviation,
+  viewNavigate,
+  inspectSurfaceTypes,
+  inspectColoredComponents,
+  inspectOverhang,
+  inspectControlNet,
+  inspectCurvatureComb,
+  timelineInspect,
+  timelineEdit,
+  timelineRename,
+  timelineExportScript,
+  timelinePaste,
+  bodyRename,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

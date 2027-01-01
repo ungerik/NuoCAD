@@ -7,15 +7,13 @@
 import { moveRequest, pickRequest, renderRequest, renderResult, VIEW_NAMES, ViewRefused, MAX_SELECTION_ITEMS, type HighlightAnswer, type MoveAnswer, type MoveRequest, type PickAnswer, type PickRequest, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../mcp/view.js";
 import { REGISTRY } from "../ops/commands/index.js";
 import type { ToolResult } from "../mcp/tool.js";
-import { encodePng } from "../project/png.js";
 import type { ToolContext } from "../mcp/context.js";
 import type { Snapshot } from "../runtime/protocol.js";
-import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } from "./answers.js";
+import { lightRefs, noPicture, pickPixels, pickRays, underPicks } from "./answers.js";
 import { AgentCameras, destination, frameIn, orbitCamera, turned, viewCamera } from "./cameras.js";
-import { writeLabel, type Box } from "./font.js";
 import { DEFAULT_CAMERA } from "./orbit.js";
 import { screenFor } from "./project.js";
-import { renderScene, renderTransparent } from "./render.js";
+import { softwarePicture } from "./picture.js";
 import { colorMaps, PaintStore, type PaintImages } from "./paintTextures.js";
 import { sceneBounds, sceneOfSnapshot, type Bounds, type ViewScene } from "./scene.js";
 import { marksIn, type Marks } from "./refs.js";
@@ -75,13 +73,7 @@ export class HeadlessView {
     this.cameras.set(r.session, c);
     this.cameras.sized(r.session, r.width, r.height);
     this.cameras.shoot(r.session, c, r.width, r.height, r.shown);
-    const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
-    const guides = { grid: r.grid, axes: r.axes };
-    const { img, pixels } = r.transparent ? { img: renderTransparent(s, c, r.width, r.height, guides), pixels: null } : renderScene(s, c, r.width, r.height, ids, guides);
-    const taken: Box[] = [];
-    const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(img, tag, at, taken));
-    const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in the app's viewport only" : undefined;
-    return { png: encodePng(img.data, r.width, r.height), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "software", labelled, unlabelled, ...(more ? { more } : {}), hidden, ...(warning ? { warning } : {}) };
+    return softwarePicture(s, c, r, s.snapshot?.state.activeSketch ? ["a sketch is open: its dimensions and constraints are drawn in the app's viewport only"] : []);
   }
 
   /** Whether anything may be selected: no snapshot need be taken to say nothing is. */

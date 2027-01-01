@@ -98,6 +98,26 @@ export function stlAscii(meshes: readonly StlMesh[], name: string, unit: StlUnit
   return { text: lines.join("\n"), triangles: f.length / 12 };
 }
 
+/** ASCII STL with a `solid` block for each entry of `solids` (upstream's `solids: face`: one a face, which a flow mesher
+ *  takes as a patch by its name), the names made one word each and different from each other. Blocks without a triangle
+ *  are left out. */
+export function stlAsciiSolids(solids: readonly { readonly name: string; readonly mesh: StlMesh }[], unit: StlUnit = "mm"): { text: string; triangles: number; names: (string | null)[] } {
+  const taken = new Set<string>(), blocks: string[] = [];
+  let triangles = 0;
+  const names = solids.map(({ name, mesh }) => {
+    const word = [...name].map((c) => (/[!-~]/.test(c) ? c : "_")).join("") || "_";
+    let own = word;
+    for (let k = 2; taken.has(own); k++) own = `${word}_${k}`;
+    const block = stlAscii([mesh], own, unit);
+    if (!block.triangles) return null;
+    taken.add(own);
+    triangles += block.triangles;
+    blocks.push(block.text);
+    return own;
+  });
+  return { text: blocks.join(""), triangles, names };
+}
+
 /** A 32-bit float as the shortest decimal that reads back as it, in upstream's exponent form (`{:e}`: `4e1`, `-1.5e-1`). */
 export function f32Text(x: number): string {
   if (x === 0) return Object.is(x, -0) ? "-0e0" : "0e0";

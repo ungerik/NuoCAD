@@ -2,6 +2,7 @@
 // no three.js, so the tab (from its store) and a headless runtime (from a snapshot, step V4) answer view requests with
 // the same code. The app's store has this shape, so the tab passes its state as it is.
 
+import type { PictureStyle } from "./pictureStyles.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import { toWorld } from "../geom/frame.js";
 import type { SketchView } from "../ops/cadops.js";
@@ -42,6 +43,13 @@ export interface PictureLooks {
   readonly isolated: boolean;
   /** How opaque the bodies it fades are drawn, 0 to 1, times their appearance's own opacity. */
   readonly faded: ReadonlyMap<BodyView, number>;
+  /** Drawn as edges alone, whatever the picture's style. */
+  readonly wire?: ReadonlySet<BodyView>;
+  readonly style?: PictureStyle;
+  /** The sketches it draws in place of those the view shows, by step id. */
+  readonly sketches?: ReadonlySet<string>;
+  /** Lines and points drawn through the model. */
+  readonly marks?: readonly { readonly color: string; readonly lines: readonly (readonly Vec3[])[]; readonly points: readonly Vec3[] }[];
 }
 
 export interface Bounds {

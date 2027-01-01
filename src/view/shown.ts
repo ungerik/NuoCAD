@@ -16,6 +16,7 @@ import type { BodyView } from "../runtime/protocol.js";
 import { pictureSection } from "./pictureSection.js";
 import { meshBox } from "./planes.js";
 import type { Bounds, ViewScene } from "./scene.js";
+import { sketchNames } from "./sketchNames.js";
 
 /** A body where it is drawn: one of its component's places. */
 interface Drawn {
@@ -47,6 +48,59 @@ function among(t: BodyTargets): (d: Drawn) => boolean {
   return (d) => names.has(d.view.name) || names.has(d.world) || d.in.some((p) => paths.has(p));
 }
 
+/** How much of a body that stands beside what a picture isolates is left where the others are drawn see-through. */
+const BESIDE = 0.18;
+
+/** What `paint` makes of each body drawn: a look in place of the design's, null where it says nothing of it. */
+function paintOf(shown: PictureShown, all: readonly Drawn[], names: ReadonlySet<string>, lenient: boolean): (d: Drawn) => BodyView["looks"] | null {
+  const whole = new Map<string, string>(), faces = new Map<string, Map<number, string>>();
+  for (const [i, e] of (shown.paint ?? []).entries()) {
+    const wrong = [...(e.bodies ?? []), ...(e.faces ?? []).map((f) => f.body)].find((n) => !names.has(n));
+    if (wrong !== undefined && !lenient) throw new ViewRefused("UnresolvedReference", `\`paint\`: entry ${i} names no body of the design: \`${clip(wrong)}\``, `name a body of the design: ${[...new Set(all.map((d) => d.world))].slice(0, 20).join(", ") || "it has none"}`);
+    for (const b of e.bodies ?? []) whole.set(b, e.color), faces.delete(b);
+    for (const f of e.faces ?? []) (faces.get(f.body) ?? faces.set(f.body, new Map()).get(f.body)!).set(f.index, e.color);
+  }
+  const look = (color: string) => ({ color, opacity: 1 }) as NonNullable<NonNullable<BodyView["looks"]>["body"]>;
+  return (d) => {
+    const body = whole.get(d.world) ?? whole.get(d.view.name), own = faces.get(d.world);
+    if (body === undefined && !own) return null;
+    // A painted face stands out from the design's own colours, which stay on the others.
+    return { body: body !== undefined ? look(body) : (d.view.looks?.body ?? null), faces: [...(body === undefined ? (d.view.looks?.faces ?? []).filter(([k]) => !own!.has(k)) : []), ...[...(own ?? [])].map(([k, c]) => [k, look(c)] as const)], given: true };
+  };
+}
+
+type Rows = readonly { readonly id: string; readonly name: string }[];
+/** The ids a picture's `reference` names among `rows`; one that names nothing is refused. */
+function picked(key: string, asked: boolean | readonly string[], rows: Rows, lenient: boolean): ReadonlySet<string> {
+  if (typeof asked === "boolean") return new Set(asked ? rows.map((r) => r.id) : []);
+  const out = new Set<string>();
+  for (const a of asked) {
+    const hit = rows.filter((r) => r.id === a || r.name === a);
+    if (!hit.length && !lenient) throw new ViewRefused("UnresolvedReference", `\`reference.${key}\`: nothing is called \`${clip(a)}\``, rows.length ? `name one by step id or name: ${rows.slice(0, 20).map((r) => `${r.name} (${r.id})`).join(", ")}` : `the design has no ${key}`);
+    for (const r of hit) out.add(r.id);
+  }
+  return out;
+}
+
+function drawnReference(s: ViewScene, shown: PictureShown, lenient: boolean): { readonly sketches?: ReadonlySet<string> } {
+  const asked = shown.reference?.sketches ?? (shown.all ? true : undefined);
+  const label = s.snapshot ? sketchNames(s.snapshot) : new Map<string, string>();
+  const rows = (s.snapshot?.sketches ?? []).map((k) => ({ id: k.stepId, name: label.get(k.stepId) ?? k.stepId }));
+  return asked === undefined ? {} : { sketches: picked("sketches", asked, rows, lenient) };
+}
+
+/** The construction geometry a picture leaves out, in place of what the user hid. */
+function hiddenReference(s: ViewScene, shown: PictureShown, lenient: boolean): { readonly hiddenPlanes?: ReadonlySet<string> } {
+  if (!shown.reference && !shown.all) return {};
+  const hidden = new Set<string>();
+  for (const k of ["planes", "axes", "points"] as const) {
+    const rows: Rows = s.snapshot?.[k] ?? [], asked = shown.reference?.[k] ?? (shown.all ? true : undefined);
+    const on = asked === undefined ? new Set(rows.filter((r) => !s.hiddenPlanes?.has(r.id)).map((r) => r.id)) : picked(k, asked, rows, lenient);
+    for (const r of rows) if (!on.has(r.id)) hidden.add(r.id);
+  }
+  return { hiddenPlanes: hidden };
+}
+
 /** `s` as one picture shows it: `isolate` first, then `hide`, then each `opacity`. A name or path that names nothing is
  *  refused; with `lenient` it is passed over (a pick in a picture of a design that changed since). */
 export function pictureScene(s: ViewScene, shown: PictureShown | undefined, lenient = false): ViewScene {
@@ -54,7 +108,7 @@ export function pictureScene(s: ViewScene, shown: PictureShown | undefined, leni
   // The planes that cut this picture alone, in place of the section on show.
   if (shown.section !== undefined) {
     s = { ...s, cut: pictureSection(s, shown.section, lenient) };
-    if (!shown.isolate && !shown.hide && !shown.opacity) return s;
+    if (Object.keys(shown).every((k) => k === "section")) return s;
   }
   const snap = s.snapshot!;
   const all = drawnBodies(snap);
@@ -90,22 +144,28 @@ export function pictureScene(s: ViewScene, shown: PictureShown | undefined, leni
     const own = [byName.get(d.view.name), byName.get(d.world)].reduce((a, b) => (b && (!a || b.at > a.at) ? b : a), undefined);
     return d.in.reduce((a, p) => a * ((byPath.get(p) ?? 100) / 100), (own?.percent ?? 100) / 100);
   };
-  const faded = new Map<BodyView, number>();
+  const faded = new Map<BodyView, number>(), wire = new Set<BodyView>(), painted = new Map<BodyView, BodyView>();
+  const looks = paintOf(shown, all, names, lenient);
   const bodies: BodyView[] = [];
   for (const d of all) {
-    if (isolated ? !isolated(d) : s.hiddenBodies.has(d.view.name)) continue;
+    const beside = isolated !== undefined && !isolated(d);
+    if (beside && (!shown.rest || shown.rest === "hidden" || (s.hiddenBodies.has(d.view.name) && !shown.all))) continue;
+    if (!isolated && !shown.all && s.hiddenBodies.has(d.view.name)) continue;
     if (hide(d)) continue;
-    const opacity = opacityOf(d);
+    const opacity = opacityOf(d) * (beside && shown.rest === "transparent" ? BESIDE : 1);
     if (opacity === 0) continue;
-    if (opacity < 1) faded.set(d.view, opacity);
-    bodies.push(d.view);
+    const look = looks(d), view = look ? { ...d.view, looks: look } : d.view;
+    painted.set(d.view, view);
+    if (opacity < 1) faded.set(view, opacity);
+    if (beside && shown.rest === "wireframe") wire.add(view);
+    bodies.push(view);
   }
-  const kept = new Set(bodies), drawn = new Set(bodies.map((b) => b.name));
+  const kept = new Set(painted.keys()), drawn = new Set(bodies.map((b) => b.name));
   const gone = [...new Set(all.map((d) => d.view.name))].filter((n) => !drawn.has(n));
   // The user's hidden bodies stay that in a picture that says nothing of them.
   const hides = new Set(all.filter(hide).map((d) => d.view.name));
   const users = (n: string) => !isolated && s.hiddenBodies.has(n) && !hides.has(n);
-  return { ...s, snapshot: { ...snap, bodies }, hiddenBodies: new Set(gone), picture: { leftOut: new Set(gone.filter((n) => !users(n))), without: new Set(snap.bodies.filter((b) => !kept.has(b))), isolated: !!isolated, faded } };
+  return { ...s, snapshot: { ...snap, bodies }, hiddenBodies: new Set(gone), picture: { leftOut: new Set(gone.filter((n) => !users(n))), without: new Set(snap.bodies.filter((b) => !kept.has(b))), isolated: !!isolated, faded, ...(wire.size ? { wire } : {}), ...(shown.style ? { style: shown.style } : {}), ...drawnReference(s, shown, lenient), ...(shown.paint ? { marks: shown.paint.flatMap((e) => (e.lines?.length || e.points?.length ? [{ color: e.color, lines: e.lines ?? [], points: e.points ?? [] }] : [])) } : {}) }, ...hiddenReference(s, shown, lenient) };
 }
 
 /** What a view that is fitted for a picture frames: the bodies it shows, each where it stands, when it isolates or hides

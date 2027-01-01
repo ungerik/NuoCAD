@@ -532,6 +532,18 @@ describe("execute as the generic entry", () => {
       "inspect.where_used",
       "sketch.constrainer",
       "sketch.section_deviation",
+      "view.navigate",
+      "inspect.surface_types",
+      "inspect.colored_components",
+      "inspect.overhang",
+      "inspect.control_net",
+      "inspect.curvature_comb",
+      "timeline.inspect",
+      "timeline.edit",
+      "timeline.rename",
+      "timeline.export_script",
+      "timeline.paste",
+      "body.rename",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

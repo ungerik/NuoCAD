@@ -17,6 +17,8 @@ import type { CommandSummary, OpCall } from "../runtime/protocol.js";
 import type { MeshSource } from "../formats/convert.js";
 import type { BatchStep } from "../ops/cadops.js";
 import type { ReadAnswer, ToolContext, ToolMeta } from "./context.js";
+import { scriptTypes } from "./scriptTypes.js";
+import type { CommandDescription } from "../runtime/protocol.js";
 import { answer, defineTool, looserAnnotations, refusal, type Description, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
@@ -805,12 +807,36 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       },
     },
     describe_command: {
-      description: "Describe one command: its summary, effect class, params and result as JSON Schema, and what the port supports and refuses of it.",
-      inputSchema: { type: "object", properties: { id: { type: "string", description: "A command id from list_commands" } }, required: ["id"], additionalProperties: false },
+      description: "Describe one command: its summary, effect class, params and result as JSON Schema, and what the port supports and refuses of it. Or several as TypeScript declarations (as: \"typescript\"), for a script that calls them: a compiler then finds a wrong key or value.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "A command id from list_commands" },
+          commands: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 200, description: "With as: \"typescript\": ids, or prefixes ending in * (sketch.*)" },
+          as: { type: "string", enum: ["json_schema", "typescript"], description: "Default json_schema" },
+        },
+        additionalProperties: false,
+      },
       annotations: READ_ONLY,
       async handler(args, ctx) {
-        const id = args["id"];
-        if (typeof id !== "string" || !id) return refusal(badParams(nameOf("describe_command"), "/id", "a command id from list_commands", id));
+        const tool = nameOf("describe_command"), { id, commands, as = "json_schema" } = args;
+        if (as !== "json_schema" && as !== "typescript") return refusal(badParams(tool, "/as", "json_schema or typescript", as));
+        if (commands !== undefined) {
+          if (as !== "typescript") return refusal(badParams(tool, "/commands", "only with as: \"typescript\"", commands));
+          if (id !== undefined) return refusal(badParams(tool, "/id", "absent with `commands`", id));
+          if (!Array.isArray(commands) || !commands.length || !commands.every((c) => typeof c === "string")) return refusal(badParams(tool, "/commands", "ids, or prefixes ending in *", commands));
+          const list = shown(await ctx.commands(true)).map((c) => c.id), nothing = commands.findIndex((c) => !list.some((x) => matchesCommand(x, [c as string])));
+          if (nothing >= 0) return refusal({ ...unknownCommand(commands[nothing] as string, nearestId(commands[nothing] as string, list)), context: { pointer: `/commands/${nothing}` } });
+          const found: CommandDescription[] = [];
+          for (const c of list.filter((x) => matchesCommand(x, commands as string[]))) {
+            const r = await ctx.describe(c);
+            if (!r.ok) return refusal(r.error);
+            found.push(r.value);
+          }
+          const declarations = scriptTypes(found);
+          return answer({ commands: found.map((c) => c.id), declarations }, declarations);
+        }
+        if (typeof id !== "string" || !id) return refusal(badParams(tool, "/id", "a command id from list_commands", id));
         // A command this server does not run is refused here: outside the pick as unknown (the runtime's refusal would
         // suggest the nearest of all commands), a file-io or external one without a handler as unavailable.
         let all = await ctx.commands();
@@ -822,7 +848,12 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           if (pick) return refusal(unknownCommand(id, nearestId(id, inside)));
         }
         const r = await ctx.describe(id);
-        return r.ok ? answer(r.value, describeText(r.value, toolFor(r.value.effects))) : refusal(r.error);
+        if (!r.ok) return refusal(r.error);
+        if (as === "typescript") {
+          const declarations = scriptTypes([r.value]);
+          return answer({ commands: [id], declarations }, declarations);
+        }
+        return answer(r.value, describeText(r.value, toolFor(r.value.effects)));
       },
     },
     get_state: {

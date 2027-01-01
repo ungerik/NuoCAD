@@ -11757,7 +11757,7 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
     if (!kind) continue;
     const n = (counts.get(kind) ?? 0) + 1;
     counts.set(kind, n);
-    out.set(s.stepId, (s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : `${kind}${n}`);
+    out.set(s.stepId, (s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : (folded.labels?.get(s.stepId) ?? `${kind}${n}`));
   }
   return out;
 }

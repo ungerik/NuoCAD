@@ -615,6 +615,9 @@ describe("a command's description and what it takes", () => {
       "view.normal_to": [{ target: { sketch: "Plan" } }],
       "inspect.accessibility": [{ from: [{ sketch: "Plan" }] }],
       "inspect.draft": [{ pull: { sketch: "Plan" } }],
+      "inspect.overhang": [{ direction: { sketch: "Plan" } }],
+      "inspect.curvature_comb": [{ sketch: "Plan", curves: ["l1"] }],
+      "view.navigate": [{ steps: [{ look_from: { sketch: "Plan" } }] }],
       "view.save": [{ name: "Of the plan", camera: { eye: [0, 0, 100], target: [0, 0, 0] }, targets: [{ sketch: "Plan" }] }],
     };
     const drawn = (id: string) => {
@@ -656,7 +659,7 @@ describe("a command's description and what it takes", () => {
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top, round };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft", "inspect.overhang", "inspect.curvature_comb", "view.navigate"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
       const { ops, width, height, top, round } = drawn(id);
       const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top).replace("ROUND", round)) as Record<string, unknown>;

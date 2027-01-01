@@ -94,6 +94,16 @@ describe("exports written by the MCP host", () => {
     expect(findEvidence(project, written).map((f) => f.record.id)).toEqual(["x1"]);
   });
 
+  it("writes an OBJ and a GLB by their extensions, and passes the settings on", async () => {
+    const { dir, tools, ctx } = await plate();
+    const obj = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.obj", units: "cm" } }, ctx);
+    expect(obj.structured).toMatchObject({ format: "Obj", units: "cm", path: "part.obj", evidence: "x1" });
+    expect(fs.readFileSync(path.join(dir, "part.obj"), "utf8")).toMatch(/^# NuoCAD\n# unit: cm, Z up\no /);
+    const glb = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.glb" } }, ctx);
+    expect(glb.structured).toMatchObject({ format: "Glb", units: "m", path: "part.glb", evidence: "x2" });
+    expect(fs.readFileSync(path.join(dir, "part.glb")).subarray(0, 4).toString()).toBe("glTF");
+  });
+
   // An agent that names a path the export can't write gets a refusal that says which and writes nothing: a mismatched
   // format, an extension of another kind (the design's own .nuocad among them), a folder, a path outside the directory,
   // or a path given to `read` (which returns the file and names the tool that writes it).
@@ -103,7 +113,7 @@ describe("exports written by the MCP host", () => {
     const before = fs.readdirSync(dir).sort();
     const cases: [Record<string, unknown>, string, string][] = [
       [{ path: "part.stl", format: "3mf" }, "/format", "is a .stl file"],
-      [{ path: "part.obj" }, "/path", "writes an STL (.stl) or 3MF (.3mf) file"],
+      [{ path: "part.ply" }, "/path", "writes an STL (.stl), 3MF (.3mf), OBJ (.obj) or GLB (.glb) file"],
       [{ path: "plate.nuocad" }, "/path", "writes an STL"],
       [{ path: "folder.stl" }, "/path", "a folder has that name"],
       [{ path: "../outside.stl" }, "/path", "outside"],

@@ -1,0 +1,156 @@
+{
+ "description": "A design written for a printer and for other programs (docs/plans/2027-01-01-shared-agent-operations.md): file.save_mesh as STL, 3MF with the bodies of a component as one object, OBJ and GLB, with a face laid on the bed, and refusals of faces nothing can stand on.",
+ "calls": [
+  {
+   "intent": "a part of two bodies",
+   "call": {
+    "op": "execute",
+    "id": "component.create",
+    "params": {
+     "name": "Clip"
+    }
+   }
+  },
+  {
+   "intent": "its plate",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "corner": [
+      0,
+      0,
+      10
+     ],
+     "length": 30,
+     "width": 10,
+     "height": 4,
+     "name": "Plate"
+    }
+   }
+  },
+  {
+   "intent": "its pin",
+   "call": {
+    "op": "execute",
+    "id": "solid.cylinder",
+    "params": {
+     "diameter": 6,
+     "height": 12,
+     "base": [
+      8,
+      5,
+      20
+     ],
+     "operation": "new",
+     "name": "Pin"
+    }
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {},
+   "intent": "as an STL",
+   "expect": {
+    "format": "StlBinary",
+    "bodies": [
+     {
+      "name": "Plate",
+      "triangles": 12
+     },
+     {
+      "name": "Pin"
+     }
+    ]
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {
+    "format": "3mf",
+    "objects": "component",
+    "lay_on": [
+     {
+      "step": "$1",
+      "role": "-x"
+     }
+    ]
+   },
+   "intent": "one object, standing on the plate's end",
+   "expect": {
+    "format": "ThreeMf",
+    "bodies": [
+     {
+      "name": "Plate",
+      "laid": true,
+      "object": "Clip:1"
+     },
+     {
+      "name": "Pin",
+      "laid": true,
+      "object": "Clip:1"
+     }
+    ],
+    "warnings": []
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {
+    "format": "glb",
+    "bodies": [
+     "Plate"
+    ]
+   },
+   "intent": "for a viewer",
+   "expect": {
+    "format": "Glb",
+    "units": "m",
+    "triangles": 12
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {
+    "format": "obj",
+    "bodies": [
+     "Plate"
+    ],
+    "units": "cm"
+   },
+   "intent": "as text",
+   "expect": {
+    "format": "Obj",
+    "triangles": 12
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {
+    "ascii": true,
+    "solids": "face",
+    "bodies": [
+     "Plate"
+    ]
+   },
+   "intent": "a patch for each face",
+   "expect": {
+    "format": "StlAscii",
+    "triangles": 12
+   }
+  },
+  {
+   "read": "file.save_mesh",
+   "params": {
+    "lay_on": [
+     {
+      "step": "$2",
+      "role": "side"
+     }
+    ]
+   },
+   "intent": "nothing stands on a round face",
+   "refused": "BadParams"
+  }
+ ]
+}

@@ -111,7 +111,7 @@ describe("file.save_mesh", () => {
     // fails_when=an STL branch drops warnings, and the dialog's status gains "; undefined"; why_new=only 3MF results
     // asserted warnings; seam=none; no_claim=3MF warnings (the 3MF writer test).
     expect(r.warnings).toEqual([]);
-    expect(r.bodies).toEqual([{ name: "Box", triangles: 12, chord: Math.hypot(40, 30, 20) * 2e-4 }]);
+    expect(r.bodies).toEqual([{ name: "Box", box: { min: [0, 0, 0], max: [40, 30, 20] }, triangles: 12, chord: Math.hypot(40, 30, 20) * 2e-4 }]);
     const bytes = binaryOf(r);
     expect(bytes.length).toBe(84 + 50 * 12);
     const { header, count, facets } = readBinary(bytes);
@@ -237,7 +237,7 @@ describe("file.save_mesh", () => {
     bad({ chord: Number.NaN }, "/chord");
     bad({ quality: "draft" }, "/quality");
     bad({ format: "3mf-tagged" }, "/format");
-    bad({ format: "obj" }, "/format");
+    bad({ format: "usd" }, "/format");
     bad({ format: "3mf", ascii: true }, "/ascii");
     bad({ objects: "component" }, "/objects");
     bad({ units: "yd" }, "/units");

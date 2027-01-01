@@ -149,6 +149,8 @@ export interface Folded {
   readonly suppressed?: ReadonlySet<string>;
   /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
   readonly units?: DesignUnit;
+  /** What the timeline calls features that were given a name (RENAME_COMMAND), by step id. Absent: none. */
+  readonly labels?: ReadonlyMap<string, string>;
   /** The named groups of the timeline (GROUP_COMMAND), by id, each with the steps in it. Absent: none. */
   readonly groups?: ReadonlyMap<string, TimelineGroup>;
   /** Which way the design faces in the standard views (VIEW_FRAME_COMMAND). Absent: FRONT along -Y, TOP along +Z. */
@@ -240,6 +242,8 @@ export type DesignUnit = (typeof DESIGN_UNITS)[number];
 /** Params: `{steps, group, name?}`: the steps go into the group `group` (an id; null: into none), leaving the one they were
  *  in, and `name` names it. A group nothing is left in is gone. The order of the steps stays. */
 export const GROUP_COMMAND = "timeline.move_to_group";
+/** Params: `{names}`: by step id, what the timeline calls a feature from here on. */
+export const RENAME_COMMAND = "timeline.rename";
 /** Params: `{front, top}`, unit vectors square to each other, or `{reset: true}`. */
 export const VIEW_FRAME_COMMAND = "view.frame";
 /** Params: `{name, camera, targets}`: saves a view, in place of the one of that name. */
@@ -254,7 +258,7 @@ export const JOINT_DELETE_COMMAND = "joint.delete";
 export const POSITION_CAPTURE_COMMAND = "component.capture_position";
 /** Params: `{name, component}`. */
 export const POSITION_DELETE_COMMAND = "component.delete_position";
-const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
+const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, RENAME_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
 /** What a kept pose goes by: a name is its component's own. */
 export const positionKey = (component: string, name: string): string => `${component}\n${name}`;
 /** Whether `command` is one the fold applies itself. */
@@ -470,6 +474,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const suppressed = new Set<string>();
   let units: DesignUnit = "mm";
   const groups = new Map<string, { name: string; steps: Set<string> }>();
+  const labels = new Map<string, string>();
   const views = new Map<string, SavedView>();
   let viewFrame: ViewFrame | null = null;
   const joints = new Map<string, StoredJoint>(), positions = new Map<string, StoredPosition>();
@@ -526,6 +531,8 @@ export function foldPath(path: readonly LogEntry[]): Folded {
               if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
               else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
             }
+          } else if (e.command === RENAME_COMMAND) {
+            for (const [step, name] of Object.entries((e.params["names"] ?? {}) as Record<string, unknown>)) if (typeof name === "string" && byStep.has(step)) labels.set(step, name);
           } else if (e.command === GROUP_COMMAND) {
             const { group: to, name } = e.params;
             for (const [id, g] of groups) {
@@ -628,7 +635,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
     if (!g.steps.size) groups.delete(id);
   }
-  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  return { steps, retracted, resolutions, path, ...(labels.size ? { labels } : {}), ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** `s` as a step nothing else made. */

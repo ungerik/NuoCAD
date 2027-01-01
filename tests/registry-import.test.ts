@@ -200,6 +200,18 @@ describe("the command definitions", () => {
       "sketch.replace",
       "sketch.constrainer",
       "sketch.section_deviation",
+      "view.navigate",
+      "inspect.surface_types",
+      "inspect.colored_components",
+      "inspect.overhang",
+      "inspect.control_net",
+      "inspect.curvature_comb",
+      "timeline.inspect",
+      "timeline.edit",
+      "timeline.rename",
+      "timeline.export_script",
+      "timeline.paste",
+      "body.rename",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

@@ -44,6 +44,7 @@ import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import type { SketchClip } from "../sketch/replace.js";
+import { editFeatures, paste, renameBody, renameFeatures, type EditParams, type PasteParams } from "./agent/recipe.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
 import { retain, type Retained } from "./agent/retained.js";
@@ -58,7 +59,7 @@ import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
 import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -6345,7 +6346,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { stored: () => this.rawFolded ?? this.folded, answered: () => this.answeredSteps(this.rawFolded ?? this.folded), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6460,6 +6461,7 @@ export class DesignOps implements CadOps {
       now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
       stored: () => this.rawFolded ?? this.folded,
       head: () => (this.draft?.log ?? this.log).head,
+      answered: () => this.answeredSteps(this.rawFolded ?? this.folded),
       revision: () => this.log.revision,
       entries: () => (this.draft?.log ?? this.log).all(),
       path: () => (this.draft?.log ?? this.log).path(),
@@ -6811,6 +6813,10 @@ export class DesignOps implements CadOps {
         case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
         case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
         case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
+        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: this.answeredSteps(this.rawFolded ?? this.folded) }), params as unknown as PasteParams, meta);
+        case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
+        case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
+        case "body.rename": return renameBody(this.agentHost(), params as { body: string; name: string }, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
@@ -9212,6 +9218,8 @@ export class DesignOps implements CadOps {
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
+    const called = [...(raw.labels ?? [])].filter(([s]) => there.has(s));
+    if (called.length) entries.push({ kind: "op", stepId: this.mintStep(), command: RENAME_COMMAND, params: { names: Object.fromEntries(called) }, ...at("The features' names") });
     for (const [group, g] of raw.groups ?? []) {
       const held = [...g.steps].filter((s) => there.has(s));
       if (held.length) entries.push({ kind: "op", stepId: this.mintStep(), command: GROUP_COMMAND, params: { steps: held, group, name: g.name }, ...at("The timeline's groups") });

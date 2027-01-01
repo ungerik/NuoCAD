@@ -24,7 +24,7 @@ export function pathRefused(id: string, path: string): ErrorBase {
  *  from the file stem when the call gives none (upstream: the path's file stem names the solid or product). `none`: why the
  *  read may have no file to write. `unlinked`: never written over a file the design links. `design` false: the file is no export of the design, which keeps no record of it. */
 export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readonly<Record<string, string | null>>; readonly what: string; readonly stemName: boolean; readonly none?: string; readonly design?: false; readonly unlinked?: true }>> = {
-  "file.save_mesh": { extensions: { ".stl": "stl", ".3mf": "3mf" }, what: "an STL (.stl) or 3MF (.3mf) file", stemName: true },
+  "file.save_mesh": { extensions: { ".stl": "stl", ".3mf": "3mf", ".obj": "obj", ".glb": "glb" }, what: "an STL (.stl), 3MF (.3mf), OBJ (.obj) or GLB (.glb) file", stemName: true },
   "sketch.export_dxf": { extensions: { ".dxf": null }, what: "a DXF file (.dxf)", stemName: false },
   "file.export_face_dxf": { extensions: { ".dxf": null }, what: "a DXF file (.dxf)", stemName: false },
   "file.export_step": { extensions: { ".step": null, ".stp": null }, what: "a STEP file (.step or .stp)", stemName: true },

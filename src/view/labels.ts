@@ -139,6 +139,7 @@ export function pixelCandidates(kind: IdKind, pixels: readonly EntityPixels[], s
 export function labelledSketches(s: ViewScene): SketchView[] {
   const snap = s.snapshot;
   if (!snap) return [];
+  if (s.picture?.sketches) return snap.sketches.filter((k) => s.picture!.sketches!.has(k.stepId));
   const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
   if (open) return [open];
   const consumed = consumedSketches(snap.steps ?? []);

@@ -23,7 +23,9 @@ import type { Rgba } from "./font.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
 import { gridLayout, gridSegments } from "./grid.js";
 import { candidatesOf, silhouetteSegments } from "./silhouette.js";
-import { styleDraws, type VisualStyle } from "./settings.js";
+import { PICTURE_STYLES, pictureDraws } from "./pictureStyles.js";
+import { type VisualStyle } from "./settings.js";
+import { tangentEdges } from "./tangentEdges.js";
 import { capColour, hatchAcross, HATCH_LINE, HATCH_SHADE, sectionedScene, type CutBody } from "./section.js";
 
 type RGB = readonly [number, number, number];
@@ -166,6 +168,8 @@ interface Shown {
   readonly mesh: DisplayTessellation;
   readonly looks?: BodyLookView;
   readonly fade: number;
+  /** Its edges alone are drawn. */
+  readonly wire?: true;
   /** Where a section cuts it, with its hatch. */
   readonly cut?: CutBody & { readonly hatch: number };
 }
@@ -174,7 +178,7 @@ function shown(s: ViewScene): Shown[] {
   return (s.snapshot?.bodies ?? []).flatMap((b) => {
     const mesh = s.meshes.get(b.meshId);
     const cut = s.section?.bodies.get(b);
-    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}), fade: s.picture?.faded.get(b) ?? 1, ...(cut ? { cut: { ...cut, hatch: s.section!.hatches.get(b) ?? 0 } } : {}) }] : [];
+    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}), fade: s.picture?.faded.get(b) ?? 1, ...(s.picture?.wire?.has(b) ? { wire: true as const } : {}), ...(cut ? { cut: { ...cut, hatch: s.section!.hatches.get(b) ?? 0 } } : {}) }] : [];
   });
 }
 
@@ -330,7 +334,7 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   const s = sectionedScene(whole);
   const t = PALETTE;
   const SS = o.interactive ? 1 : 2;
-  const draws = styleDraws(o.visualStyle ?? 0);
+  const draws = pictureDraws(s.picture?.style ?? PICTURE_STYLES[o.visualStyle ?? 0]);
   const screen = screenFor(c, width, height);
   const perspective = fovOf(c) > 0;
   const r = raster(screen, SS, perspective);
@@ -377,7 +381,8 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   // How near the nearest edge drawn at a sample is: a see-through face at that depth or behind it leaves the edge alone.
   const edgeDepth = triangles.some((tris) => tris?.some((x) => x.glass)) ? new Float32Array(r.W * r.H).fill(Infinity) : null;
   const eyeAt = perspective ? eye(c) : null;
-  const drawFaces = (glass: boolean) => bodies.forEach(({ mesh: m, looks }, at) => {
+  const drawFaces = (glass: boolean) => bodies.forEach(({ mesh: m, looks, wire }, at) => {
+    if (wire) return;
     const I = m.indices, paint = shownPaint(m, looks);
     const tris = triangles[at];
     if (glass && !tris) return;
@@ -424,8 +429,8 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   if (draws.faces) {
     drawFaces(false);
     // The faces that close a section's cuts are material: solid, unshaded and hatched, on a see-through body too.
-    for (const { mesh, looks, cut } of bodies)
-      for (const cap of cut?.caps ?? []) {
+    for (const { mesh, looks, cut, wire } of bodies)
+      if (!wire) for (const cap of cut?.caps ?? []) {
         const paint = shownPaint(mesh, looks), own: RGB = paint ? rgb(plainPaint(mesh, paint, s.textures).color) : looks?.body ? rgb(looks.body.color) : body;
         const plain = !s.section!.state.hatch, colour = plain ? own : capColour(own, cut!.hatch), line = mix([0, 0, 0], colour, HATCH_SHADE);
         const [ax, ay] = hatchAcross(cap, cut!.hatch, right, up);
@@ -478,11 +483,19 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
       }
     }
     // Solid bodies' first, so a faded edge in front blends over them.
-    for (const [k, { mesh, fade }] of [...bodies.entries()].sort(([, a], [, b]) => Number(a.fade < 1) - Number(b.fade < 1))) {
-      for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
-        ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), draws.faces ? edge : wire, 0.62 * SS, k, fade);
+    for (const [k, { mesh, fade, wire: alone }] of [...bodies.entries()].sort(([, a], [, b]) => Number(a.fade < 1) - Number(b.fade < 1))) {
+      const own = draws.faces && !alone ? edge : wire;
+      // Faint ones first, so that a sharp edge drawn over one wins.
+      const smooth = draws.tangents === "drawn" || alone ? null : tangentEdges(mesh);
+      for (const faint of smooth ? [true, false] : [false]) {
+        if (faint && draws.tangents === "left out") continue;
+        if (!smooth) for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), own, 0.62 * SS, k, fade);
+        else mesh.edges.forEach((e, n) => {
+          if (smooth[n] !== faint) return;
+          for (let i = e.start; i + 1 < e.start + e.count; i += 2) ink(lineEnd(mesh, i), lineEnd(mesh, i + 1), faint ? mix(body, own, 0.35) : own, (faint ? 0.4 : 0.62) * SS, k, fade);
+        });
       }
-      if (!draws.faces) {
+      if (!draws.faces || alone) {
         const lines = silhouetteSegments(candidatesOf(mesh), perspective ? { eye: eye(c) } : { towardEye: back });
         const at = (i: number): Vec3 => [lines[i]!, lines[i + 1]!, lines[i + 2]!];
         for (let i = 0; i < lines.length; i += 6) ink(at(i), at(i + 3), wire, 0.65 * SS, k, fade);
@@ -513,6 +526,12 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
   for (const a of shownDatums(s.snapshot?.axes, s.hiddenPlanes)) for (const [p, q] of axisDashes(axisSpan(a, size, b), size)) line(p, q, geom, 1, 1.6);
   for (const p of shownDatums(s.snapshot?.points, s.hiddenPlanes)) for (const [a, q] of pointStar(p.at, size)) through(a, q, geom, SS);
 
+  for (const m of s.picture?.marks ?? []) {
+    const colour = rgb(m.color);
+    for (const l of m.lines) for (let i = 0; i + 1 < l.length; i++) through(l[i]!, l[i + 1]!, colour, 0.6 * SS);
+    for (const p of m.points) through(p, p, colour, 2.2 * SS);
+  }
+
   if (o.axes) origin(r, c, color, depth, ends, bias, SS);
 
   const img: Rgba = { data: new Uint8Array(width * height * 4), width, height };
@@ -530,7 +549,7 @@ export function renderScene(whole: ViewScene, c: OrbitCamera, width: number, hei
       img.data[offset + 2] = Math.round(cb / (SS * SS));
       img.data[offset + 3] = 255;
     }
-  return { img, pixels: ids ? layeredPixels(bodies, (b) => b.fade < 1, (counted, covering, capped) => idPass(counted, covering, capped, screen, perspective, ids, bias, near)) : null };
+  return { img, pixels: ids ? layeredPixels(bodies, (b) => b.fade < 1 || b.wire === true, (counted, covering, capped) => idPass(counted, covering, capped, screen, perspective, ids, bias, near)) : null };
 }
 
 /** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */

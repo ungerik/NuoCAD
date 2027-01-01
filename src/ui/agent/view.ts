@@ -4,7 +4,7 @@
 // from the view core (src/view/), which the headless endpoint shares.
 
 import { paintPixels, paintsReady, texturesReady } from "../paints";
-import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../../mcp/view.js";
+import { drawnApart, VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera } from "../viewport/camera.js";
 import { userGesture, view } from "../viewport/view.js";
@@ -14,6 +14,7 @@ import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays, underPicks } f
 import { marksIn, resolveRef } from "../../view/refs.js";
 import { screenFor } from "../../view/project.js";
 import { pictureBounds, pictureScene } from "../../view/shown.js";
+import { softwarePicture } from "../../view/picture.js";
 import { sectionedScene } from "../../view/section.js";
 import type { PictureShown } from "../../mcp/view.js";
 import type { ViewScene } from "../../view/scene.js";
@@ -45,8 +46,13 @@ async function caughtUp(revision: number | undefined): Promise<boolean> {
 
 /** What a picture shows of the tab's design: cut by its own planes, else as the user's view is, an open dialog's too. */
 function shownScene(shown: PictureShown | undefined, lenient = false): ViewScene {
+  return sectionedScene(uncutScene(shown, lenient));
+}
+
+/** The same before it is cut, for the software renderer, which cuts it itself. */
+function uncutScene(shown: PictureShown | undefined, lenient = false): ViewScene {
   const s = useStore.getState();
-  return sectionedScene(pictureScene({ ...s, cut: shownSection(s) }, shown, lenient));
+  return pictureScene({ ...s, cut: shownSection(s) }, shown, lenient);
 }
 
 export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
@@ -88,6 +94,8 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       cameras.set(r.session, c);
       cameras.sized(r.session, r.width, r.height);
       cameras.shoot(r.session, c, r.width, r.height, r.shown);
+      const open = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : null;
+      if (drawnApart(r.shown)) return softwarePicture({ ...uncutScene(r.shown), textures: paintPixels.get }, c, r, [...late, open].filter((w) => w !== null));
       const meshOf = (body: string, placement: number) => {
         const b = s.snapshot?.bodies.find((x) => x.name === body && (x.placement ?? 0) === placement);
         return b ? s.meshes.get(b.meshId) : undefined;
@@ -100,7 +108,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const warning =
         [
           ...late,
-          s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : null,
+          open,
         ]
           .filter((w) => w !== null)
           .join("; ") || undefined;

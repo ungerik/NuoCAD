@@ -16,8 +16,9 @@
 // base material group 1 holds each object's colour (its look, or 0.7 grey when only its faces have one) and then one
 // entry per face with a look of its own, `#RRGGBB` with `AA` = opacity·255 added when see-through; a coloured object
 // carries `pid="1" pindex`, and the triangles of a face with a look `pid="1" p1`. Not written: the package thumbnail
-// (upstream renders the design; the core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
-// (`3mf-tagged`). The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
+// (upstream renders the design; the core has no renderer) and face tags (`3mf-tagged`). Objects that belong together
+// (`objects: component`; upstream model_xml_parts at ca999a7d371d45aae4e5380d6d927442a1d949fd) are the components of one
+// object, which is built once in their place. The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
 // and the export warns about what it changed (xmlText says how this differs from upstream's esc).
 
 import { zipSync } from "fflate";
@@ -47,6 +48,12 @@ export interface MeshObject {
   readonly look?: MeshLook | null;
   readonly looks?: readonly MeshLook[];
   readonly triLooks?: ArrayLike<number>;
+}
+
+/** Objects of a file that belong together, by their places in its list: one object with these as its parts. */
+export interface MeshPart {
+  readonly name: string;
+  readonly members: readonly number[];
 }
 
 /** No look of its own, of a face or see-through (upstream MeshObject::plain). */
@@ -116,7 +123,7 @@ export function f32Plain(x: number): string {
 
 /** An object's vertices at 32-bit precision scaled by 1/`mmPerUnit`, each point once, and its triangles over them, a
  *  triangle two of whose corners became one point left out (upstream indexed). */
-function indexed(m: StlMesh, mmPerUnit: number, triLooks?: ArrayLike<number>): { vertices: number[]; triangles: number[]; looks: number[] } {
+export function indexed(m: StlMesh, mmPerUnit: number, triLooks?: ArrayLike<number>): { vertices: number[]; triangles: number[]; looks: number[] } {
   const k = 1 / mmPerUnit;
   const p = m.positions;
   const at = new Map<string, number>();
@@ -148,7 +155,7 @@ function indexed(m: StlMesh, mmPerUnit: number, triLooks?: ArrayLike<number>): {
 /** The model part's XML for `objects` in `unit` with model `metadata` after `Application` (3MF metadata names and their
  *  text, upstream model_xml_with), how many triangles each object holds as written, and what cleanText changed in the
  *  metadata texts and the names (one warning a text). */
-export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { xml: string; triangles: number[]; warnings: string[] } {
+export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = [], parts: readonly MeshPart[] = []): { xml: string; triangles: number[]; warnings: string[] } {
   const x: string[] = [];
   x.push('<?xml version="1.0" encoding="UTF-8"?>');
   x.push(`<model unit="${THREEMF_UNITS[unit]}" xml:lang="en-US" xmlns="${CORE_NS}">`);
@@ -198,8 +205,17 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", m
     x.push("    </triangles>", "   </mesh>", "  </object>");
     counts.push(triangles.length / 3);
   });
+  // A part after the objects it names, since a component refers back.
+  parts.forEach((p, k) => {
+    const id = objects.length + 2 + k, name = clean((t) => `the name of object ${id} (${JSON.stringify([...t].slice(0, 60).join(""))})`, p.name);
+    x.push(`  <object id="${id}" type="model" name="${xmlText(name, true)}">`, "   <components>");
+    for (const m of p.members) x.push(`    <component objectid="${m + 2}"/>`);
+    x.push("   </components>", "  </object>");
+  });
   x.push(" </resources>", " <build>");
-  objects.forEach((_, k) => x.push(`  <item objectid="${k + 2}"/>`));
+  const inPart = new Set(parts.flatMap((p) => p.members));
+  objects.forEach((_, k) => { if (!inPart.has(k)) x.push(`  <item objectid="${k + 2}"/>`); });
+  parts.forEach((_, k) => x.push(`  <item objectid="${objects.length + 2 + k}"/>`));
   x.push(" </build>", "</model>", "");
   return { xml: x.join("\n"), triangles: counts, warnings };
 }
@@ -219,9 +235,9 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 /** A 3MF package of `objects` in `unit` (one object and one build item per body) with model `metadata` (modelXml), how
  *  many triangles each object holds, and modelXml's warnings. Refused (an Error) for no objects, as upstream's write_3mf
  *  is. */
-export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { bytes: Uint8Array; triangles: number[]; warnings: string[] } {
+export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = [], parts: readonly MeshPart[] = []): { bytes: Uint8Array; triangles: number[]; warnings: string[] } {
   if (!objects.length) throw new Error("3MF: no bodies to write");
-  const { xml, triangles, warnings } = modelXml(objects, unit, metadata);
+  const { xml, triangles, warnings } = modelXml(objects, unit, metadata, parts);
   const text = new TextEncoder();
   // The zip's earliest time (upstream zip::DateTime::default()), read in local time as fflate writes it.
   const mtime = new Date(1980, 0, 1);
