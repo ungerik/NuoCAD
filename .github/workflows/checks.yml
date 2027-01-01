@@ -110,28 +110,32 @@ jobs:
     if: ${{ !inputs.kernel-published }}
     needs: [solver, kernel, vitest, rest]
     name: note what was tested
-    # Without the note the deployment runs the checks again, which is no fault of the pull request.
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # A step that fails leaves no note, or one that no commit has: the deployment then runs the checks again, and the pull
+    # request stays green.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The kernel module
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: kernel/build/module
           key: ${{ needs.kernel.outputs.cache-key }}
           fail-on-cache-miss: true
       - name: The sketch solver's file
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sketch-solver
           path: kernel/build/sketch
       - run: scripts/checked-already.sh --note HEAD | tee tested.txt
         shell: bash
+        continue-on-error: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: tested
           path: tested.txt
