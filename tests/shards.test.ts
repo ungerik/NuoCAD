@@ -21,12 +21,15 @@ const sequencer = (shard?: Shard, times: Readonly<Record<string, number>> = {}) 
   new SuiteSequencer({ config: { root: "/repo", shard }, cache: { getTestSpecificationResult: (s: TestSpecification) => ({ failed: false, duration: times[s.moduleId] ?? 1 }) } } as unknown as Vitest);
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-/** How often each test of tests/fixtures/shards/ passed and was skipped, over a run of vitest for each list of arguments. */
+/** Runs vitest on the files of tests/fixtures/shards/ that are named. */
+const vitest = (files: readonly string[], args: readonly string[]) =>
+  spawnSync(process.execPath, [path.join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "tests/fixtures/shards/vitest.config.ts", ...args, ...files], { cwd: ROOT, encoding: "utf8" });
+/** How often each test of divided.check.ts and short.check.ts passed and was skipped, over a run of vitest for each list of arguments. */
 function ran(...runs: readonly string[][]): Record<string, { passed: number; skipped: number }> {
   const by: Record<string, { passed: number; skipped: number }> = {}, dir = mkdtempSync(path.join(tmpdir(), "shards-")), file = path.join(dir, "result.json");
   try {
     for (const args of runs) {
-      const { stderr, status } = spawnSync(process.execPath, [path.join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "tests/fixtures/shards/vitest.config.ts", "--reporter=json", `--outputFile=${file}`, ...args], { cwd: ROOT, encoding: "utf8" });
+      const { stderr, status } = vitest(["divided.check.ts", "short.check.ts"], ["--reporter=json", `--outputFile=${file}`, ...args]);
       expect(status, stderr).toBe(0);
       const { testResults } = JSON.parse(readFileSync(file, "utf8")) as { testResults: { assertionResults: { fullName: string; status: "passed" | "skipped" }[] }[] };
       for (const t of testResults.flatMap((f) => f.assertionResults)) (by[t.fullName] ??= { passed: 0, skipped: 0 })[t.status]++;
@@ -63,6 +66,15 @@ describe("the suite's shards", () => {
     for (const n of names) expect(divided[n], n).toEqual({ passed: off(n) ? 0 : 1, skipped: off(n) ? 2 : 1 });
   });
 
+  // Value: protects=a list of cases that comes out empty fails a divided file in every shard, as it does without one;
+  // fails_when=tests/shard-runner.ts marks the suite without a test as another shard's, and vitest then says nothing of it;
+  // why_new=found in a review, 2027-01-01; seam=as above; no_claim=what vitest writes about it.
+  it.each([[[]], [["--shard=1/2"]], [["--shard=2/2"]]])("fail for a suite without a test, with the arguments %j", (args) => {
+    const { stdout, stderr, status } = vitest(["empty.check.ts", "short.check.ts"], args);
+    expect(status).toBe(1);
+    expect(stdout + stderr).toContain("No test found in suite");
+  });
+
   // A file renamed or removed would drop out of the lists unnoticed.
   it("divide files that there are", () => {
     for (const file of LONGEST) expect(existsSync(new URL(file, import.meta.url)), file).toBe(true);
@@ -70,7 +82,7 @@ describe("the suite's shards", () => {
     for (const file of readdirSync(new URL("kernel-module", import.meta.url)).filter((f) => f.includes(".check."))) expect(isDivided(file), file).toBe(true);
     expect(OTHERS.filter(isDivided)).toEqual([]);
     // Each shard would start a browser of its own (LONGEST).
-    for (const file of LONGEST) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toContain("launchChrome");
+    for (const file of LONGEST) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toContain("browser/chrome");
   });
 
   // Value: protects=CI starts every shard of the suite, and every part of the kernel's lane for each build of the module;
@@ -87,15 +99,14 @@ describe("the suite's shards", () => {
     const lane = (args: readonly string[]) => spawnSync(path.join(ROOT, "scripts/kernel/lane-occt.sh"), [...args, "--list-parts"], { encoding: "utf8" }).stdout.trim().split(" ");
     const jobs = [...readFileSync(path.join(ROOT, ".github/workflows/kernel-occt.yml"), "utf8").matchAll(/ lane: "(.*)" \}/g)].map((m) => m[1]!.split(" "));
     const own = jobs.filter((args) => (args.includes("--checked") ? args[args.indexOf("--checked") + 1] : "release") === variant);
-    // A part as often as its job covers it: a shard covers one of n.
-    const covered: Record<string, number> = {}, shares: string[] = [];
+    // The shards of each part, which must be those of one split: 1/4 to 4/4, and 1/1 for a part that runs whole.
+    const started: Record<string, string[]> = {};
     for (const args of own) {
       const named = args.filter((_, i) => args[i - 1] === "--part"), shard = args.includes("--shard") ? args[args.indexOf("--shard") + 1]! : "1/1";
-      shares.push(shard);
-      for (const part of named.length ? named : lane(args)) covered[part] = (covered[part] ?? 0) + 1 / Number(shard.split("/")[1]);
+      for (const part of named.length ? named : lane(args)) (started[part] ??= []).push(shard);
     }
-    expect(covered).toEqual(Object.fromEntries(lane(variant === "release" ? [] : ["--checked", variant]).map((part) => [part, 1])));
-    expect(new Set(shares.filter((s) => s !== "1/1")).size).toBe(shares.filter((s) => s !== "1/1").length);
+    expect(Object.keys(started).sort()).toEqual(lane(variant === "release" ? [] : ["--checked", variant]).sort());
+    for (const [part, of] of Object.entries(started)) expect(of.sort(), part).toEqual(of.map((_, i) => `${i + 1}/${of.length}`));
   });
 
   it("give the whole suite without a shard", () => {

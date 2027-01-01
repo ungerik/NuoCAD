@@ -32,6 +32,8 @@ on:
       - "src/kernel/types.ts"
       - "tests/kernel-gate/**"
       - "tests/kernel-module/**"
+      # Which of its checks each job runs.
+      - "tests/shards.ts"
       - "tests/shard-runner.ts"
       - "tests/shard-sequencer.ts"
       - ".github/actions/occt-libraries/**"

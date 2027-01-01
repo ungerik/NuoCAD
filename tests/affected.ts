@@ -42,7 +42,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "tests/sessions-rerecord.test.ts": RECORDINGS,
   "tests/sessions-undo-runtime.test.ts": RECORDINGS,
   "tests/sessions.test.ts": RECORDINGS,
-  "tests/shards.test.ts": [...RECORDINGS, ".github/workflows/checks.yml", ".github/workflows/kernel-occt.yml", "scripts/kernel/lane-occt.sh"],
+  "tests/shards.test.ts": [...RECORDINGS, ".github/workflows/checks.yml", ".github/workflows/kernel-occt.yml", "scripts/kernel/lane-occt.sh", "tests/fixtures/shards/"],
   "tests/demo-track.test.ts": ["demos/"],
   "tests/demos.test.ts": ["demos/"],
   "tests/handover.test.ts": ["demos/"],

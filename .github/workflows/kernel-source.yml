@@ -4,8 +4,8 @@ name: kernel-source
 # OpenCascade, as the LGPL asks (scripts/kernel/source-archive.sh, docs/kernel-api.md, "Publishing a module"): from the
 # archive alone, without a network, with one line of OCCT changed. Nothing here is uploaded.
 #
-# It compiles all of OCCT, 25 to 30 minutes, so it runs when something changes that the archive's completeness hangs on, and by
-# hand. *(Owner, 2027-01-01.)* Only after the merge, on main, and not on pull requests: a fault in the archive is seen only then.
+# It compiles all of OCCT, about half an hour, so it runs when something changes that the archive's completeness hangs on, and by
+# hand. *(Owner, 2027-01-01.)* Only after the merge, on main, and not on pull requests: that the archive does not build is seen only then.
 on:
   push:
     branches: [main]

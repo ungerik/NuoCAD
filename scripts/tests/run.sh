@@ -414,7 +414,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # were covered; seam=none; no_claim=the wording of each usage text.
 # gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
 # rsvg-convert and magick, so both cases pass on a runner that has neither.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "node --import tsx $S/kernel/timing.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "$S/kernel/lane-occt.sh" "$S/kernel/lane-sketch.sh" "$S/kernel/solver-source.sh" "$S/kernel/sketch-build.sh" "$S/kernel/sketch-file.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/gen-mcp-tutorial.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh" "$S/macos-local-signing.sh" "node --import tsx $S/electron-package.ts" "bun $S/kernel/compare.ts" "bun $S/kernel/frozen-set.ts" "node --import tsx $S/kernel/timing.ts"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -439,7 +439,9 @@ expect "kernel/lane-occt.sh: a build there is not exits 2" 2 "--checked takes a 
 expect "kernel/lane-occt.sh: --shard without --part checks exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --checked asan --shard 1/4
 expect "kernel/lane-occt.sh: --shard with another part exits 2" 2 "--shard needs --part checks" -- "$S/kernel/lane-occt.sh" --part checks --part inputs --shard 1/4
 expect "kernel/lane-occt.sh: --shard 5/4 exits 2" 2 "--shard takes <i>/<n>" -- "$S/kernel/lane-occt.sh" --part checks --shard 5/4
-expect "kernel/lane-occt.sh: an unknown argument exits 2" 2 "unknown argument: --all" -- "$S/kernel/lane-occt.sh" --all
+for part in "" " " "checks inputs" input; do
+  expect "kernel/lane-occt.sh: --part \"$part\" exits 2" 2 "--part takes a part" -- "$S/kernel/lane-occt.sh" --part "$part"
+done
 # Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
 # fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own
 # flags; seam=none; no_claim=the cases themselves (scripts/test.sh --bench).

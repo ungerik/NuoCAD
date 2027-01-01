@@ -49,12 +49,17 @@ describe("where a modelled thread's groove starts (upstream #29831)", () => {
     expectClose(a.centre, b.centre, 1e-6);
   };
   describe.each([["a Cylinder", "cylinder"], ["an extruded circle", "circle"]] as const)("turns with the part, on %s", (_, made) => {
-    // Threaded once, for a thread takes the kernel a second: each test then turns it its own way.
+    // Threaded once, for a thread takes the kernel a second: each test then turns it on from the turn of the test before, which
+    // it gives the rod itself, since CI runs these tests in different processes.
     let rod: ReturnType<typeof threaded>;
     beforeAll(() => void (rod = threaded(made, { by: [[0, 1, 0], 45], first: false })));
 
-    it.each<Turn>([[[0, 0, 1], 90], [[1, 0, 0], 180], [[0, 0, 1], 30]])("threaded and then turned, or turned and then threaded: about %j by %d°", (axis, angle) => {
-      must(rod.ops.amend(rod.move!, { axis, angle }, meta(rod.ops, "another turn")));
+    it.each<[...Turn, before: Turn]>([
+      [[0, 0, 1], 90, [[0, 1, 0], 45]],
+      [[1, 0, 0], 180, [[0, 0, 1], 90]],
+      [[0, 0, 1], 30, [[1, 0, 0], 180]],
+    ])("threaded and then turned, or turned and then threaded: about %j by %d°", (axis, angle, before) => {
+      for (const [a, by] of [before, [axis, angle]] as const) must(rod.ops.amend(rod.move!, { axis: a, angle: by }, meta(rod.ops, "another turn")));
       const after = weighed(rod.ops);
       expect(Math.hypot(after.centre[0], after.centre[1])).toBeGreaterThan(1e-3);
       same(threaded(made, { by: [axis, angle], first: true }), after);

@@ -10,10 +10,15 @@ const runs = (t: RunnerTask): boolean => t.mode === "run" || t.mode === "queued"
 /** The tests below `suite` that would run, in the file's order. */
 const testsOf = (suite: RunnerTestSuite): RunnerTask[] => suite.tasks.flatMap((t) => (!runs(t) ? [] : t.type === "suite" ? testsOf(t) : [t]));
 
-/** Marks what is another shard's as skipped. A suite without a test for this shard goes whole, with its hooks. Returns the
- *  tests below such suites: vitest does not come to them, and would report them as still to run. */
+/** Whether a suite that would run has no test at all, `suite` or one below it: a list of cases that came out empty, for which
+ *  vitest fails the suite. */
+const isEmpty = (suite: RunnerTestSuite): boolean => runs(suite) && (!suite.tasks.length || suite.tasks.some((t) => t.type === "suite" && isEmpty(t)));
+
+/** Marks what is another shard's as skipped. A suite without a test for this shard goes whole, with its hooks, unless it is
+ *  empty: that one fails in every shard. Returns the tests below such suites: vitest does not come to them, and would report
+ *  them as still to run. */
 function leaveOut(suite: RunnerTestSuite, mine: ReadonlySet<RunnerTask>, gone = false): RunnerTask[] {
-  const whole = gone || !testsOf(suite).some((t) => mine.has(t));
+  const whole = gone || (!isEmpty(suite) && !testsOf(suite).some((t) => mine.has(t)));
   const unsaid = suite.tasks.filter(runs).flatMap((t) => {
     if (t.type === "suite") return leaveOut(t, mine, whole);
     if (mine.has(t)) return [];
