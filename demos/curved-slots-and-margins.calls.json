@@ -1,0 +1,284 @@
+{
+ "title": "Curved slots and margins",
+ "group": "Sketch editing",
+ "order": 4.4,
+ "description": "A corner bracket laid out the way a draughtsperson would: endless lines for its edges, a margin that a screw hole touches, curved slots for turning it, and a free edge that is adjusted point by point.",
+ "calls": [
+  {
+   "intent": "a sketch on the XY plane",
+   "say": "A corner bracket: two straight edges meet at a right angle, and a free curve joins their ends.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Bracket"
+    }
+   }
+  },
+  {
+   "intent": "the two straight edges",
+   "say": "Line draws the two edges, 60 mm each, from the corner at the origin.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line",
+    "params": {
+     "points": [
+      [
+       60,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       60
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the free edge",
+   "say": "Fit Point Spline runs a curve from the end of one edge to the end of the other, through four points on the way.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      "$1.created.points.0",
+      [
+       50,
+       16
+      ],
+      [
+       34,
+       30
+      ],
+      [
+       20,
+       40
+      ],
+      [
+       16,
+       50
+      ],
+      "$1.created.points.2"
+     ],
+     "connect": true
+    }
+   }
+  },
+  {
+   "intent": "one point too many",
+   "say": "It wobbles near its upper end. One of its points is taken out, and the curve runs on without it.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.edit",
+    "params": {
+     "curve": "$2.created.curves.0",
+     "remove": [
+      "$2.created.points.3"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "leave both edges squarely",
+   "say": "Tangent handles set the direction at both ends: the curve now leaves each edge at a right angle.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.handles",
+    "params": {
+     "curve": "$2.created.curves.0",
+     "set": [
+      {
+       "point": "$1.created.points.0",
+       "direction": 90,
+       "strength": 0.8
+      },
+      {
+       "point": "$1.created.points.2",
+       "direction": 180,
+       "strength": 0.8
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a margin inside the edges",
+   "say": "Offset draws a margin 6 mm inside the two edges, as construction lines.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.offset",
+    "params": {
+     "curves": [
+      "$1.created.curves.0",
+      "$1.created.curves.1"
+     ],
+     "distance": 6,
+     "side": [
+      20,
+      20
+     ],
+     "chain": false,
+     "construction": true
+    }
+   }
+  },
+  {
+   "intent": "let the margin go",
+   "say": "Broken off, the margin no longer follows the edges: it may now be changed on its own.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.offset.break",
+    "params": {
+     "curve": "$5.created.curves.0"
+    }
+   }
+  },
+  {
+   "intent": "run it on across the drawing",
+   "say": "As infinite lines, the two margins run on across the whole drawing.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line_type",
+    "params": {
+     "curves": "$5.created.curves",
+     "type": "infinite"
+    }
+   }
+  },
+  {
+   "intent": "a screw hole that touches it",
+   "say": "Tangent Circle places a 7 mm screw hole that touches both margin lines: no screw comes nearer to an edge than 6 mm.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.tangent",
+    "params": {
+     "curves": "$5.created.curves",
+     "diameter": 7,
+     "near": [
+      9.5,
+      9.5
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the line halfway",
+   "say": "A construction line halves the corner.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.construction_line",
+    "params": {
+     "mode": "bisector",
+     "curve": "$5.created.curves.0",
+     "curve2": "$5.created.curves.1",
+     "near": [
+      20,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "as an axis",
+   "say": "It is made a centerline: the axis the bracket is symmetric about.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line_type",
+    "params": {
+     "curves": [
+      "$9.created.curves.0"
+     ],
+     "type": "centerline"
+    }
+   }
+  },
+  {
+   "intent": "a curved slot",
+   "say": "A curved slot runs 60° around the screw hole, so the part may be turned about that screw and clamped through the slot.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.slot.arc",
+    "params": {
+     "center": [
+      9.5,
+      9.5
+     ],
+     "start": [
+      32,
+      13
+     ],
+     "sweep": 60,
+     "width": 5
+    }
+   }
+  },
+  {
+   "intent": "all of the slot as one",
+   "say": "Grouped, the four curves of the slot move as one.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.make",
+    "params": {
+     "curves": "$11.created.curves",
+     "name": "Slot"
+    }
+   }
+  },
+  {
+   "intent": "a clearer name",
+   "say": "The group gets a clearer name and keeps its size from now on.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.edit",
+    "params": {
+     "group": "$12.group",
+     "name": "Clamping slot",
+     "scale": "fixed"
+    }
+   }
+  },
+  {
+   "intent": "a key on the lower edge",
+   "say": "A rectangle from the middle of the lower edge: a key that fits a groove in the other part, centred on that edge without any sum.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.rectangle.edge_center",
+    "params": {
+     "anchor": "mid:l1",
+     "corner": [
+      35,
+      -4
+     ]
+    }
+   }
+  },
+  {
+   "intent": "done drawing",
+   "say": "Finish Sketch. Holes and slots are the closed shapes inside the outline.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the bracket, 4 mm thick",
+   "say": "Extrude makes it 4 mm thick.",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "distance": 4,
+     "name": "Bracket"
+    }
+   }
+  }
+ ]
+}

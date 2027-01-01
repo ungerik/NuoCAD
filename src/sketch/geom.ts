@@ -54,13 +54,38 @@ export function curveAt(sk: SketchView, id: string): SketchCurve | undefined {
   return byId(sk.curves, id);
 }
 
-/** A curve as a polyline: a line's two ends, an arc counter-clockwise from start to end, a circle closed. */
+/** How far past the drawing an endless line is drawn, as a share of the drawing's longer side. */
+const PAST_DRAWING = 0.25;
+const drawings = new WeakMap<readonly unknown[], { readonly mid: P2; readonly reach: number }>();
+
+/** An endless line through `a` and `b` as it is drawn: across everything in the sketch and a quarter past it. */
+function acrossDrawing(sk: SketchView, a: P2, b: P2): P2[] {
+  let box = drawings.get(sk.curves);
+  if (!box) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const take = (p: P2, r = 0) => ((x0 = Math.min(x0, p[0] - r)), (y0 = Math.min(y0, p[1] - r)), (x1 = Math.max(x1, p[0] + r)), (y1 = Math.max(y1, p[1] + r)));
+    for (const p of sk.points) take(p.pos);
+    for (const c of sk.curves) {
+      const at = c.type === "circle" || c.type === "ellipse" ? pointAt(sk, c.center) : undefined;
+      if (at) take(at, (c as { r: number }).r);
+    }
+    box = { mid: [(x0 + x1) / 2, (y0 + y1) / 2], reach: Math.max(Math.hypot(x1 - x0, y1 - y0) / 2, 5) * (1 + 2 * PAST_DRAWING) };
+    drawings.set(sk.curves, box);
+  }
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!(l > 1e-9)) return [a, b];
+  const d: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], foot = (box.mid[0] - a[0]) * d[0] + (box.mid[1] - a[1]) * d[1];
+  const from = Math.min(foot - box.reach, 0), to = Math.max(foot + box.reach, l);
+  return [[a[0] + d[0] * from, a[1] + d[1] * from], [a[0] + d[0] * to, a[1] + d[1] * to]];
+}
+
+/** A curve as a polyline: an endless line across the drawing (acrossDrawing), a line's two ends, an arc counter-clockwise from start to end, a circle closed. */
 export function curvePolyline(sk: SketchView, c: SketchCurve, maxStep = Math.PI / 48): P2[] {
   if (c.type === "spline") return splineCurve(asModel(sk), c);
   if (c.type === "ellipse") return ellipseCurve(asModel(sk), c);
   if (c.type === "line") {
     const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
-    return a && b ? [a, b] : [];
+    return a && b ? (c.lineType === "infinite" ? acrossDrawing(sk, a, b) : [a, b]) : [];
   }
   const ctr = pointAt(sk, c.center);
   if (!ctr) return [];

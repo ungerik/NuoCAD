@@ -96,8 +96,6 @@ describe("demos", () => {
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   // Paste lands the look appearance.copy (a read) kept, and a demo holds no read: the appearances recording calls it.
   "appearance.paste",
-  // No tool in the app draws with it: agents and the import of solidcraft designs do (tests/sessions/insert-geometry).
-  "sketch.insert_geometry",
 ]);
 
 /** Commands no demo needs to show: reads, which a demo cannot hold; what lands another command's entry, which is shown

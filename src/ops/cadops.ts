@@ -45,6 +45,7 @@ import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import type { SketchClip } from "../sketch/replace.js";
 import { convertBlends } from "./agent/convertBlend.js";
+import { pasteSketch, type PasteSketchParams } from "./agent/sketchCopy.js";
 import { editFeatures, paste, renameBody, renameFeatures, type EditParams, type PasteParams } from "./agent/recipe.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
@@ -114,7 +115,7 @@ import { EDGE_PLACES, EDGES_NOW, movedPlaces, placeFor, recordedPlaces, type Edg
 import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
-import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
 import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, type PathPiece } from "./engrave.js";
@@ -160,9 +161,9 @@ import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from 
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand, BOM_TYPES } from "./metadata.js";
-import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, noValue, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import type { BoundFormula } from "./equation.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, fieldReads, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type ExprField } from "./exprFields.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, fieldReads, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type BoundWords, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { defaultUnit, definition, evaluate, type Kind, kindOf, references, rustDisplay, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { COMPONENT_METADATA_SET, componentMetadataCall, isVirtual } from "./partprops.js";
@@ -579,7 +580,7 @@ export interface ProfileView {
 export interface SketchView {
   readonly stepId: string;
   readonly frame: Frame;
-  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string }[];
+  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string; /** One of a text's outline. */ readonly text?: true }[];
   readonly curves: readonly SketchCurve[];
   readonly constraints: readonly SketchConstraint[];
   /** What its linked curves and points were projected from (sketch/link.ts), when it has any. */
@@ -652,7 +653,7 @@ export interface SketchEditParams extends CheckedEdits {
   "sketch.polygon.edge": { p0: [number, number]; p1: [number, number]; sides?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.spline.fit_point": { points: ([number, number] | string)[]; periodic?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   /** `periodic` is refused as true: only a cubic fit point spline closes smoothly (upstream Periodic<false>). */
-  "sketch.spline.control_point": { points: ([number, number] | string)[]; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.spline.control_point": { points: ([number, number] | string)[]; degree?: number; control_polygon?: boolean; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
   /** `minor`: a point the ellipse passes through on the minor side, or `minor_radius`; `axes` (default true) adds its
    *  axes as construction lines. */
   "sketch.ellipse": { center: [number, number]; major: [number, number]; minor?: [number, number]; minor_radius?: number; axes?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
@@ -3826,7 +3827,7 @@ export class DesignOps implements CadOps {
   /** What a parameter's name reads now: the design's parameter values at the end of the path. */
   private paramLookup(state: ReplayState = this.draft?.state ?? this.state): Lookup {
     const ev = parameterValues(state);
-    return (name) => ev.values.get(name) ?? { error: ev.errors.get(name) ?? `unknown parameter \`${name}\`` };
+    return (name) => ev.values.get(name) ?? noValue(ev, name);
   }
 
   /** `f` with each hand-written tool's expressions as the numbers they come to (an expression that does not evaluate is
@@ -6820,6 +6821,7 @@ export class DesignOps implements CadOps {
         case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
         case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
         case CONVERT_BLEND_COMMAND: return convertBlends(this.agentHost(), params as unknown as Parameters<typeof convertBlends>[1], meta);
+        case "sketch.paste": return pasteSketch(this.agentHost(), params as unknown as PasteSketchParams, meta);
         case "body.rename": return renameBody(this.agentHost(), params as { body: string; name: string }, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
@@ -8193,6 +8195,7 @@ export class DesignOps implements CadOps {
     if (!rows.ok) return rows;
     const found = rows.value.filter((r) => r.link === p.link), row = found[0];
     if (!row || found.length > 1) return fail(badParams(id, row ? "/sketch" : "/link", row ? "the sketch the link is in: more than one has a link of that id" : "a link of the sketch, by id (sketch.references lists them)", row ? p.sketch : p.link));
+    if (row.kind === "text") return fail(sketchRefused(id, `link ${row.link} is a text, which reads nothing of the design: change what it says with timeline.edit on step ${row.step} (sketch.text)`));
     if (row.status === "frozen") return fail(sketchRefused(id, `link ${row.link} is frozen and reads nothing: retract the step that froze it, then repair it`));
     if (row.ref < 0) return fail(sketchRefused(id, `link ${row.link} is a line on the sketch's own axis: it reads nothing`));
     const step = this.folded.steps.find((s) => s.stepId === row.step)!, command = step.command as SketchEditCommand;
@@ -14136,7 +14139,7 @@ export class DesignOps implements CadOps {
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
       ...(step?.sketch?.reply ? structuredClone(step.sketch.reply) : {}),
-      ...(op?.command === "sketch.group.make" && step?.status === "ok" ? { dof: step.sketch?.report?.dof ?? null } : {}),
+      ...((op?.command === "sketch.group.make" || op?.command === "sketch.group.edit") && step?.status === "ok" ? { dof: step.sketch?.report?.dof ?? null } : {}),
       ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
       ...(step?.sketch?.linked?.noTrace.length ? { projects_to_nothing: [...step.sketch.linked.noTrace] } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
@@ -14627,7 +14630,7 @@ interface ExprText {
   readonly pointer: string;
   readonly text: string;
   readonly kind: ExprField["kind"];
-  readonly value: number | BoundFormula;
+  readonly value: number | BoundFormula | BoundWords;
 }
 
 /** An entry of the call `x` is running with the expression texts in place of the numbers they came to (expressed). A
@@ -14641,7 +14644,7 @@ function withTexts(entry: Entry, x: { readonly command: string; readonly stepId:
   const put: { pointer: string; value: unknown }[] = [];
   for (const f of x.fields) {
     const v = valueAt(params, f.pointer);
-    if (v === f.value || (f.kind === "formula" && v !== undefined)) put.push({ pointer: f.pointer, value: f.text });
+    if (v === f.value || ((f.kind === "formula" || f.kind === "words") && v !== undefined)) put.push({ pointer: f.pointer, value: f.text });
     else if (typeof v === "number" && typeof f.value === "number" && f.value !== 0 && v === -f.value) {
       // A preview still holds a definition whole (`w = 10`): it is the expression that is turned over.
       const value = `-(${definition(f.text)?.expression ?? withoutFormulaMarker(f.text)})`, r = evaluateField(value, f.kind, lookup);
@@ -15395,6 +15398,8 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);
     if (typeof v === "string") {
+      // What a text says is no id and no snapped point: its schema bounds it.
+      if (id === "sketch.text" && path.startsWith("/text")) return null;
       if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
       // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
       const xy = snaps && (v.startsWith("on:") || v.startsWith("x:")) ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
@@ -15520,7 +15525,9 @@ function editParamsError(id: Exclude<SketchEditCommand, RegistrySketchEdit>, p: 
       const badPoint = pts.findIndex((x) => !(inRangeVec(x, 2) || typeof x === "string"));
       if (badPoint >= 0) return badParams(id, `/points/${badPoint}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", pts[badPoint]);
       if (id === "sketch.spline.control_point" && p["periodic"] === true) return badParams(id, "/periodic", "false or absent: only a cubic fit point spline closes smoothly (sketch.spline.fit_point)", p["periodic"]);
-      return flags("periodic", "construction", "connect");
+      const k = p["degree"];
+      if (k !== undefined && !(Number.isInteger(k) && (k as number) >= 1 && (k as number) <= MAX_BEZIER_DEGREE)) return badParams(id, "/degree", `a whole number from 1 to ${MAX_BEZIER_DEGREE}`, k);
+      return flags("periodic", "control_polygon", "construction", "connect");
     }
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? length("width") ?? flags("construction", "connect");

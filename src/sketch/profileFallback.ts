@@ -4,7 +4,7 @@
 // exactly those curves any more. The region is then the pieces inside the outline, without the holes it had and without
 // what lay beside it: the step records both with its pick, and this finds the pieces.
 
-import type { SketchCurve, SketchModel } from "./model.js";
+import { drawnLinks, type SketchCurve, type SketchModel } from "./model.js";
 import { findProfiles, insideLoop, outerCurves, pointInside, profileByCurves, type Profile } from "./profiles.js";
 import type { Vec2 } from "../kernel/types.js";
 
@@ -70,7 +70,7 @@ export function keptPicks(m: SketchModel, found: readonly Profile[], picked: rea
 
 function outlinesBeside(m: SketchModel, found: readonly Profile[], picked: readonly Profile[]): string[][] {
   if (!picked.length || found.length > MAX_PROFILES) return [];
-  const sections = new Set((m.links ?? []).filter((l) => l.kind === "intersect").map((l) => l.id));
+  const sections = drawnLinks(m);
   const drawn = new Map([...drawnCurves(m)].filter(([, c]) => c.link === undefined || sections.has(c.link)));
   const own = picked.map((p) => new Set(outerCurves(p)));
   const ofHoles = new Set(picked.flatMap((p) => p.holes.flatMap((h) => h.segments.map((s) => s.curveId))));

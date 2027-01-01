@@ -30,7 +30,7 @@ export const splineById = (m: SketchModel, id: string): SketchSpline => {
 export const splineOfHandle = (m: SketchModel, id: string): SketchSpline | undefined => m.curves.find((c): c is SketchSpline => c.type === "spline" && c.handles?.includes(id) === true);
 
 /** The construction line from fit point `i` of `s` to its handle, where it is still there. */
-function guideOf(m: SketchModel, s: SketchSpline, i: number): SketchLine | undefined {
+export function guideOf(m: SketchModel, s: SketchSpline, i: number): SketchLine | undefined {
   const p = s.points[i]!, h = s.handles![i]!;
   return m.curves.find((c): c is SketchLine => c.type === "line" && c.construction && ((c.start === p && c.end === h) || (c.start === h && c.end === p)));
 }
@@ -130,7 +130,7 @@ export function reverseHandles(m: SketchModel, s: SketchSpline): readonly string
   return s.periodic ? [back[n - 1]!, ...back.slice(0, n - 1)] : back;
 }
 
-function isLocked(m: SketchModel, id: string): boolean {
+export function isLocked(m: SketchModel, id: string): boolean {
   const q = pointById(m, id);
   return q.fixed || q.link !== undefined || m.constraints.some((k) => k.kind.kind === "fix" && k.kind.point === id);
 }

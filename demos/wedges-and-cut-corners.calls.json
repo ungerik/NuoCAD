@@ -1,7 +1,7 @@
 {
  "title": "Wedges and cut corners",
  "group": "Solid modeling",
- "order": 4.6,
+ "order": 4.65,
  "description": "A door stop from a wedge: its end pulled straight out, its corners cut by flat faces, and a round edge made a bevel without picking it again.",
  "calls": [
   {

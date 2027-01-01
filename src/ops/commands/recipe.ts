@@ -13,6 +13,7 @@ import { componentNameOf } from "../occurrences.js";
 import { badParams, fail, ok } from "../errors.js";
 import { evaluateField, exprFields } from "../exprFields.js";
 import { extensionSchema } from "../paramops.js";
+import { noValue } from "../parameters.js";
 import { parameterValues } from "../replay.js";
 import { defineCommand } from "../registry.js";
 import { anyObject, array, count, describe, flag, integer, literal, nullable, number, object, oneOf, openObject, optional, point3, record, string, text } from "../schema.js";
@@ -65,7 +66,7 @@ export const timelineInspect = defineCommand({
       warning: optional(string()),
       group: optional(string("the name of its group in the timeline")),
       definition: anyObject("its values as they are recorded: what timeline.edit changes"),
-      inputs: array(object({ value: string("which one, as timeline.edit's `set` names it"), step: string("the step that holds it: the feature's, or an edit of its sketch"), expression: string(), is: nullable(number(), "what it comes to, in mm or degrees; null: it does not"), error: optional(string()) }), {}, "the values given as expressions"),
+      inputs: array(object({ value: string("which one, as timeline.edit's `set` names it"), step: string("the step that holds it: the feature's, or an edit of its sketch"), expression: string(), is: nullable(number(), "what it comes to, in mm or degrees; null: it does not"), says: optional(string("of a text: its words")), error: optional(string()) }), {}, "the values given as expressions"),
       steps: array(object({ step: string(), command: string() }), {}, "the steps behind it: a sketch's edits, an import's bodies"),
       uses: array(named, {}, "the features it builds on"),
       used_by: array(named, {}, "the features that build on it"),
@@ -103,8 +104,8 @@ export const timelineInspect = defineCommand({
           inputs: group.flatMap((s) => {
             const st = stored.get(s)!;
             return exprFields(st.command, st.params, extensionSchema).map((x) => {
-              const v = evaluateField(x.text, x.kind, (n) => lookedUp(values, n), x.variable);
-              return { value: x.pointer.slice(1).replace(/\//g, "."), step: s, expression: x.text, is: v.ok && typeof v.value === "number" ? v.value : null, ...(v.ok ? {} : { error: v.error }) };
+              const v = evaluateField(x.text, x.kind, (n) => values.values.get(n) ?? noValue(values, n), x.variable);
+              return { value: x.pointer.slice(1).replace(/\//g, "."), step: s, expression: x.text, is: v.ok && typeof v.value === "number" ? v.value : null, ...(v.ok && typeof v.value === "object" && "words" in v.value ? { says: v.value.words } : {}), ...(v.ok ? {} : { error: v.error }) };
             });
           }),
           steps: group.map((s) => ({ step: s, command: stored.get(s)!.command })),
@@ -214,9 +215,3 @@ export const bodyRename = defineCommand({
   supported: ["a body of any step that names what it makes: solids, surfaces, imports, pieces of a split, one copy of a pattern"],
   rejected: ["one placement of a body: occurrence names are component.rename's"],
 });
-
-/** A parameter's value as the expressions look it up. */
-function lookedUp(values: ReturnType<typeof parameterValues>, name: string): never {
-  const v = values.values.get(name);
-  return (v === undefined ? (values.errors.has(name) ? { error: values.errors.get(name)! } : undefined) : v) as never;
-}

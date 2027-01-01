@@ -16,6 +16,8 @@ import { DIMENSION_ROLES, MAX_FEATURE_COUNT } from "../../sketch/annotation.js";
 import { BLEND_ORDERS } from "../../sketch/blend.js";
 import { CURVE_MODES, LENGTH_MODES, LINE_MODES, OFFSET_MODES, SECOND_CURVE_MODES } from "../../sketch/constructionLine.js";
 import { MAX_GROUP_NAME } from "../../sketch/groups.js";
+import type { ShapeEdit } from "./sketchShapes.js";
+import { ids, made, place, revision, sketch } from "./sketchParts.js";
 import { MAX_DIVIDED_CURVES, MAX_DIVIDING_POINTS, MAX_SEGMENTS, SCALE_RANGE } from "../../sketch/reshape.js";
 import { COORDINATES, MAX_FORMULA } from "../equation.js";
 import { MAX_HELIX_TURNS } from "../helix.js";
@@ -24,15 +26,6 @@ import type { SketchAgentEdit } from "./sketchAgentEdits.js";
 import { MAX_MERGED_LINES } from "../../sketch/rejoin.js";
 import { FIT_TOLERANCE, MAX_FITTED_POINTS } from "../../sketch/toleranceFit.js";
 
-const sketch = optional(sketchRef("the sketch being edited, or with none open a finished one, by step id or name, which is opened and finished again around the edit (default: the sketch being edited)"));
-const revision = integer("the design's revision after the change");
-const feature = string("the step's id");
-const ids = (description: string) => array(text(), {}, description);
-const created = openObject({ points: ids("new points"), curves: ids("new curves"), constraints: ids("new constraints"), dimensions: ids("those of them that are dimensions") }, "what the step added, by id");
-/** What a sketch edit answers beside its own keys. */
-const made = { revision, feature, created };
-
-const place = union([point2(), text()], "[x, y] in mm, or a point by id (`l1.end`, `p3`)", "[x, y] in mm, or a point of the sketch by id (`l1.end`, `p3`), which the curve then shares");
 const curveOrAxis = (what: string) => text(undefined, `${what}: a curve's id, or \`x\` or \`y\` for the sketch's own axes`);
 
 const named = {
@@ -54,29 +47,41 @@ export const sketchMergeLines = defineCommand({
   rejected: ["lines apart, overlapping, or off one straight line by more than 1e-6 mm", "construction and drawn lines together", "projected lines, offset copies and lines a pattern repeats"],
 });
 
+const somewhere = (description: string) => union([point2("on the sketch plane, [x, y] in mm"), point3("in space, [x, y, z] in mm, in the design's coordinates")], "[x, y] on the sketch plane, or [x, y, z] in space", description);
+
 export const sketchMovePoints = defineCommand({
   id: "sketch.move_points",
   effects: "mutating",
   runs: "sketch",
-  summary: "Moves points of a sketch to given places as far as its constraints let them, and says where each ended.",
+  summary: "Moves points of a sketch to given places, or by given distances, as far as its constraints let them, and says where each ended.",
   params: object({
     moves: array(
-      object({ point: optional(text(undefined, "the point, by id")), near: optional(point2("a place: the point nearest it, [x, y] in mm")), to: point2("where it goes, [x, y] in mm") }, "one point to move, named by `point` or found by `near`"),
+      object(
+        {
+          point: optional(text(undefined, "the point, by id or as a curve names it; a point of a 3D curve as `w1.start`, `w1.end`, `w1.through` or `w1.<n>`, counted from 0")),
+          near: optional(somewhere("a place: the point nearest it, a 3D curve's for [x, y, z]")),
+          to: optional(somewhere("where it goes; [x, y, z] for a point of a 3D curve")),
+          by: optional(somewhere("how far it goes, instead of `to`")),
+        },
+        "one point to move, named by `point` or found by `near`",
+      ),
       { min: 1, max: 1000 },
-      "the moves, made one after the other; every point is found before the first moves",
+      "the moves; every point is found before the first moves. Points on the plane move one after the other, those of 3D curves together",
     ),
     tolerance: optional(length("how far from `near` a point may be, in mm (default 0.1)")),
     sketch,
   }),
   result: openObject({
     ...made,
-    moved: array(object({ point: nullable(text(undefined, "the point's id; null when it is gone")), to: point2("where it was to go"), at: nullable(point2("where it is now")), reached: flag("whether it got there, within 1e-6 mm") }), {}, "each move, in order"),
+    moved: array(object({ point: nullable(text(undefined, "the point's id; null when it is gone")), to: somewhere("where it was to go"), at: nullable(somewhere("where it is now")), reached: flag("whether it got there, within 1e-6 mm") }), {}, "each move, in order"),
   }),
-  supported: ["each point dragged like with sketch.drag: constraints hold, and the move goes as far as they allow"],
-  rejected: ["a place two points are equally near", "a point of an offset's copy, which follows its source"],
+  supported: ["each point dragged like with sketch.drag: constraints hold, and the move goes as far as they allow", "points of 3D curves, with the ends joined to them; a 3D blend curve follows"],
+  rejected: ["a place two points are equally near", "a point of an offset's copy, which follows its source", "the inner control points of a 3D blend curve, which its curves set", "[x, y, z] for a point on the sketch plane: sketch.move with `z` takes it off the plane"],
   check: (p) => {
     const i = p.moves.findIndex((m) => (m.point === undefined) === (m.near === undefined));
     if (i >= 0) return badParams("sketch.move_points", `/moves/${i}`, "either `point` or `near`", p.moves[i]);
+    const j = p.moves.findIndex((m) => (m.to === undefined) === (m.by === undefined));
+    if (j >= 0) return badParams("sketch.move_points", `/moves/${j}`, "either `to` or `by`", p.moves[j]);
     return p.tolerance !== undefined && !(p.tolerance > 0) ? badParams("sketch.move_points", "/tolerance", "a length above 0", p.tolerance) : null;
   },
 });
@@ -146,15 +151,15 @@ export const sketchBlendCurve = defineCommand({
   runs: "sketch",
   summary: "Draws a smooth curve from the end of one curve to the end of another that runs on from both.",
   params: object({
-    a: text(undefined, "where it starts: an end of a line, an arc or an open spline (`l1.end`)"),
-    b: text(undefined, "where it ends, as `a`"),
+    a: text(undefined, "where it starts: an end of a line, an arc or an open spline (`l1.end`), or of a 3D curve (`w1.end`)"),
+    b: text(undefined, "where it ends, as `a`: both on the sketch plane, or both of 3D curves"),
     continuity: optional(oneOf(Object.keys(BLEND_ORDERS) as (keyof typeof BLEND_ORDERS)[], "how much it shares with each curve: g1 (default) the direction, g2 the curvature too, g3 how fast that changes, g4 one order more")),
-    construction: optional(flag("true: a construction curve (default false)")),
+    construction: optional(flag("true: a construction curve (default false; not for 3D curves)")),
     sketch,
   }),
   result: openObject({ ...made, curve: string("the spline between them") }),
-  supported: ["g1: a cubic held tangent to both curves, which follows them", "g2 to g4: one Bézier curve of degree 5, 7 or 9 on the two ends, shaped as the curves are now; it does not follow a later change of their shape"],
-  rejected: ["ends that coincide", "circles, ellipses and closed splines, which have no ends"],
+  supported: ["on the plane with g1: a cubic held tangent to both curves, which follows them", "on the plane with g2 to g4: one Bézier curve of degree 5, 7 or 9 on the two ends, shaped as the curves are now; it does not follow a later change of their shape", "between 3D curves, those that follow the design (sketch.intersection_curve, sketch.project_to_surface, sketch.helix) among them: a 3D control point spline of degree 3, 5, 7 or 9 that is made again whenever they move, at every continuity"],
+  rejected: ["ends that coincide", "one end on the plane and one of a 3D curve", "circles, ellipses and closed splines, which have no ends"],
 });
 
 export const sketchConstructionLine = defineCommand({
@@ -175,11 +180,12 @@ export const sketchConstructionLine = defineCommand({
     alternate: optional(flag("where several lines fit: true takes the second")),
     length: optional(length("with horizontal, vertical, angle, parallel or perpendicular: how long it is, held by a dimension (default: across the drawing, 10 mm at least)")),
     construction: optional(flag("false: a drawn line, which needs `length` (default true)")),
+    infinite: optional(flag("true: it runs on past both ends across the drawing, and cuts and stops other curves anywhere along it; not with `length` (default false)")),
     sketch,
   }),
   result: openObject({ ...made, line: string("the line"), solutions: integer("how many lines fit what was asked"), solution: integer("which of them it is, from 0") }),
-  supported: ["the line is held by constraints to what it was placed by, so it follows a later change"],
-  rejected: ["endless lines: a line without `length` ends at the size of the drawing", "what no line fits: a point inside the circle, concentric circles, parallel lines to bisect"],
+  supported: ["the line is held by constraints to what it was placed by, so it follows a later change", "without `length` or `infinite` it ends at the size of the drawing", "crosshairs: mode horizontal and mode vertical at \"origin\" with `infinite`, then sketch.constraint.fix on both"],
+  rejected: ["`infinite` with `length` or with a drawn line", "what no line fits: a point inside the circle, concentric circles, parallel lines to bisect"],
   check: (p) => {
     const mode = p.mode ?? "free", bad = (key: string, expected: string) => badParams("sketch.construction_line", `/${key}`, expected, (p as Record<string, unknown>)[key]);
     if (mode === "free" && (p.at === undefined || p.through === undefined)) return bad(p.at === undefined ? "at" : "through", "two places the line runs through: `at` and `through`");
@@ -191,6 +197,7 @@ export const sketchConstructionLine = defineCommand({
     if ((mode === "angle") !== (p.angle !== undefined)) return bad("angle", mode === "angle" ? "the angle, in degrees" : `absent: mode ${mode} takes none`);
     if (p.offset !== undefined && !(OFFSET_MODES.has(mode) && p.offset > 0)) return bad("offset", "a length above 0, with mode horizontal, vertical or parallel");
     if (p.length !== undefined && !(LENGTH_MODES.has(mode) && p.length > 0)) return bad("length", "a length above 0, with mode horizontal, vertical, angle, parallel or perpendicular");
+    if (p.infinite && (p.length !== undefined || p.construction === false)) return bad("infinite", "absent with `length` and with construction: false");
     if (p.construction === false && p.length === undefined) return bad("construction", "true (the default) for a line without `length`");
     if ([p.near, p.solution, p.alternate === true ? true : undefined].filter((v) => v !== undefined).length > 1) return bad("near", "one of `near`, `solution` and `alternate`");
     return null;
@@ -245,7 +252,7 @@ export const sketchFreezeLink = defineCommand({
   summary: "Holds projected, intersected or included geometry as it is now: it no longer follows its source.",
   params: object({ ...named, sketch }),
   result: openObject({ ...made, frozen: ids("the links held") }),
-  supported: ["the link stays: its geometry cannot be edited and still says what it came from", "a source that is removed later is no conflict", "sketch.update_references with reproject reads it once more", "to let it follow again, retract this step"],
+  supported: ["the link stays: its geometry cannot be edited and still says what it came from", "a source that is removed later is no conflict", "sketch.update_references with reproject reads it once more", "to let it follow again, retract this step, or amend its `links` when it froze others too; sketch.references names it in `frozen_by` (a projection made with `frozen: true` is amended to false)"],
   rejected: ["the lines of the sketch's own axes, which follow nothing"],
   check: someLink("sketch.freeze_link"),
 });
@@ -545,7 +552,7 @@ export const sketchProjectToSurface = defineCommand({
 });
 
 /** The commands above that edit one sketch in a step of their own. */
-export type RegistrySketchEdit = SketchAgentEdit | "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
+export type RegistrySketchEdit = SketchAgentEdit | ShapeEdit | "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
 
 export type RepairLinkParams = Infer<(typeof sketchRepairLink)["params"]>;
 export type UpdateReferencesParams = Infer<(typeof sketchUpdateReferences)["params"]>;

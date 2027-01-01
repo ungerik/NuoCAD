@@ -12,7 +12,7 @@ import { constraintError } from "./constraint-error.js";
 import { MAX_SPLINE_POINTS } from "./curves.js";
 import { ellipseAxisLines } from "./ellipse.js";
 import { scaledDimension, withGroups } from "./groups.js";
-import { addConstraint, addPoint, arcAngles, constraintName, constraintRefs, curveById, curvePoints, dist, isAngle, isDimension, MODEL_RANGE_MM, ORIGIN, pointById, radiusInRange, radiusOf, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
+import { addConstraint, addPoint, arcAngles, constraintName, constraintRefs, curveById, curvePoints, dist, isAngle, isDimension, MODEL_RANGE_MM, ORIGIN, pointById, refuseEndless, radiusInRange, radiusOf, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { refuseMovingCopies } from "./offset.js";
 import { followPatternSeeds } from "./pattern.js";
 import { splinePieces } from "./spline.js";
@@ -244,6 +244,7 @@ function stretchable(m: SketchModel, c: SketchCurve, ellipses: { id: string; o: 
 
 /** Upstream divide: points at equal lengths along each curve, each held at its share of the curve's length. */
 export function divideCurves(m: SketchModel, ids: readonly string[], segments: number): { points: string[]; constraints: string[] } {
+  refuseEndless(m, ids, "it has no length to divide");
   const curves = [...new Set(ids)].map((id) => curveById(m, id));
   const closed = (c: SketchCurve) => c.type === "circle" || c.type === "ellipse" || (c.type === "spline" && c.periodic);
   const total = curves.reduce((n, c) => n + segments - (closed(c) ? 0 : 1), 0);

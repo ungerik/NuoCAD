@@ -23,7 +23,7 @@
 // - No configurations: parameters.change switches no features (`switched` is always empty).
 
 import { clip } from "./errors.js";
-import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, typedProblem, unitInfo, unitProblem, valueInUnit, type Lookup, type ParamDef, type Value } from "./expr.js";
+import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReferences, roundReported, typedProblem, unitInfo, unitProblem, valueInUnit, type Lookup, type NoValue, type ParamDef, type Value } from "./expr.js";
 import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReferences, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
 
 /** Most parameters, and most groups, one design holds (upstream MAX_PARAMS). */
@@ -290,6 +290,12 @@ function userNamespace(t: ParamTable, name: string): { group: number | null } | 
 /** The number parameters as the evaluator takes them. */
 export function numberDefs(t: ParamTable): ParamDef[] {
   return t.params.filter((p) => !isText(p)).map((p) => ({ name: p.name, expression: p.expression, unit: p.unit }));
+}
+
+/** Why `name` gives no number: what is wrong with it, that it is a text parameter, or that there is none of that name. */
+export function noValue(ev: Evaluated, name: string): NoValue {
+  const text = ev.texts.get(name);
+  return { error: ev.errors.get(name) ?? (text !== undefined ? `\`${name}\` is a text parameter: a number reads none` : `unknown parameter \`${name}\``), ...(text !== undefined ? { text } : {}) };
 }
 
 /** Every parameter's value (lengths mm, angles degrees, masses g) and error, and every text parameter's text. `driven`

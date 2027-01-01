@@ -214,6 +214,16 @@ describe("the command definitions", () => {
       "timeline.paste",
       "body.rename",
       "solid.convert_blend",
+      "sketch.line_type",
+      "sketch.circle.tangent",
+      "sketch.slot.arc",
+      "sketch.rectangle.edge_center",
+      "sketch.offset.break",
+      "sketch.group.edit",
+      "sketch.spline.edit",
+      "sketch.text",
+      "sketch.copy",
+      "sketch.paste",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

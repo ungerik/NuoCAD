@@ -62,6 +62,7 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
       n = addArc(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, s).pos, ref: s }, { pos: pointById(m, e).pos, ref: e }, flips ? !c.reversed : c.reversed);
     }
     n.construction = construction ?? c.construction;
+    if (n.type === "line" && c.type === "line" && c.lineType && n.construction) n.lineType = c.lineType;
     made.push(n.id);
   }
   for (const q of points) image(q);

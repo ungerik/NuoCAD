@@ -15,7 +15,8 @@ import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { splineCourse } from "./spline.js";
-import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, keepsPlace, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
+import { addDrawnArc, addDrawnWire, addMovedWire, blendsFollow, isPointWire, joinDrawnEnds, keepsPlace, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
+import { refuseBlendInside } from "./wireBlend.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
 /** sketch.move's `spatial` object, read. */
@@ -316,9 +317,11 @@ function applyPicks(m: SketchModel, picks: Picks, copy: boolean, hooks: SpatialH
       const w = wireById(m, id)!;
       w.fit.forEach((q, index) => moves.push({ wire: id, index, to: f.point(q) }));
     }
+    for (const sp of picks.subpoints) if (!whole.has(sp.wire)) refuseBlendInside(m, sp.wire, sp.index);
     for (const sp of picks.subpoints) if (!whole.has(sp.wire)) moves.push({ ...sp, to: f.point(wireById(m, sp.wire)!.fit[sp.index]!) });
     if (moves.length) hooks.moveDrawn(moves);
     m.wires = wiresOf(m).map((w) => (whole.has(w.id) && (w.fit.length === 0 || w.exact?.length) ? mapWire(w, f) : w));
+    blendsFollow(m);
     const before = m.constraints.map((c) => [c.id, c.kind] as const);
     if (picks.curves.length || picks.points.length) hooks.remove([...picks.curves, ...picks.points]);
     released = releasedSince(m, before);
@@ -424,6 +427,7 @@ export function liftMove(m: SketchModel, p: Record<string, unknown>, z: number, 
     for (const d of drawn.values()) {
       const w = wireById(m, d.wire)!;
       if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not an editable drawn 3D curve`);
+      if (d.index !== undefined) refuseBlendInside(m, w.id, d.index);
       const at = d.index === undefined ? w.fit.map((_, i) => i) : [d.index];
       for (const i of at) moves.push({ wire: w.id, index: i, to: map(w.fit[i]!) });
       if (!out.includes(w.id)) out.push(w.id);

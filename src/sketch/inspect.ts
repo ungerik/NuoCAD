@@ -7,7 +7,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import { annotationRow } from "./annotation.js";
-import { constraintName, curveById, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel, type SketchSpline } from "./model.js";
+import { constraintName, curveById, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type LineKind, type SketchModel, type SketchSpline } from "./model.js";
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
@@ -19,6 +19,8 @@ import { toWorld } from "../geom/frame.js";
 export type InspectedCurve = {
   readonly id: string;
   readonly construction: boolean;
+  /** A line that is a centerline, or that runs on past both its points without end. */
+  readonly line_type?: LineKind;
   /** Locked (upstream curve_locked): linked, or every point of it fixed (a curve is fixed through its points). An
    *  offset's copy is not: it follows its sources. */
   readonly fixed: boolean;
@@ -190,7 +192,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     };
     switch (c.type) {
       case "line":
-        return { ...held, type: "line", start: c.start, end: c.end, start_at: at(c.start), end_at: at(c.end) };
+        return { ...held, ...(c.lineType ? { line_type: c.lineType } : {}), type: "line", start: c.start, end: c.end, start_at: at(c.start), end_at: at(c.end) };
       case "circle":
         return { ...held, type: "circle", center: c.center, center_at: at(c.center), radius: c.r };
       case "arc": {

@@ -215,6 +215,7 @@ describe("read(id, params)", () => {
         "inspect.curvature_comb",
         "timeline.inspect",
         "timeline.export_script",
+        "sketch.copy",
         "solid.loft.handles",
         "component.copies",
         "component.metadata",

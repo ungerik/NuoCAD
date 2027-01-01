@@ -87,7 +87,7 @@ import { limitsOf, unlessStopped } from "../kernel/limits.js";
 import { crashesOf, type Crashes } from "../kernel/restarts.js";
 import { pieceEnd, pieceStart, pieceTangent, reversePiece } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
-import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, noValue, type Evaluated, type ParamTable } from "./parameters.js";
 import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, takesTexts } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
@@ -12571,7 +12571,7 @@ function parameterLookup(ctx: Ctx): Lookup {
   }).join(",");
   if (!ctx.paramValues || ctx.paramValues.known !== known) ctx.paramValues = { known, ev: evaluateTable(ctx.parameters, driven) };
   const ev = ctx.paramValues.ev;
-  return (name) => ev.values.get(name) ?? { error: ev.errors.get(name) ?? `unknown parameter \`${name}\`` };
+  return (name) => ev.values.get(name) ?? noValue(ev, name);
 }
 
 /** A dimension step's decision with its value as its expression comes to now: a value edit records the decided

@@ -1,0 +1,260 @@
+{
+ "description": "Texts in sketches and copies between sketches (docs/plans/2027-01-01-shared-agent-operations.md): sketch.text with words and a height from parameters, changed by its step, curves pasted with their dimensions within a sketch, into another one and out of it (cut), a fragment from sketch.copy's place, and refusals.",
+ "calls": [
+  {
+   "intent": "a name",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "tag",
+     "expression": "A7",
+     "unit": "text"
+    }
+   }
+  },
+  {
+   "intent": "a size",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "size",
+     "expression": "8 mm"
+    }
+   }
+  },
+  {
+   "intent": "a plate",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "length": 80,
+     "width": 30,
+     "height": 4,
+     "name": "Plate"
+    }
+   }
+  },
+  {
+   "intent": "a sketch on top",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": {
+      "face": {
+       "step": "$2",
+       "role": "+z"
+      }
+     },
+     "name": "Marks"
+    }
+   }
+  },
+  {
+   "intent": "the name on it",
+   "call": {
+    "op": "execute",
+    "id": "sketch.text",
+    "params": {
+     "text_expression": "tag + '-OK'",
+     "at": [
+      40,
+      15
+     ],
+     "height": "size",
+     "align": "center",
+     "vertical_align": "middle"
+    }
+   }
+  },
+  {
+   "intent": "a text is moved by its step",
+   "call": {
+    "op": "execute",
+    "id": "sketch.move",
+    "params": {
+     "entities": [
+      "l1"
+     ],
+     "translate": [
+      1,
+      0
+     ]
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "a screw hole",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.center",
+    "params": {
+     "center": [
+      6,
+      6
+     ],
+     "radius": 2
+    }
+   }
+  },
+  {
+   "intent": "its size by an expression",
+   "call": {
+    "op": "execute",
+    "id": "sketch.dimension",
+    "params": {
+     "entities": [
+      "$6.created.curves.0"
+     ],
+     "value": "size / 2"
+    }
+   }
+  },
+  {
+   "intent": "the same at the other side",
+   "call": {
+    "op": "execute",
+    "id": "sketch.paste",
+    "params": {
+     "entities": [
+      "$6.created.curves.0"
+     ],
+     "translate": [
+      68,
+      18
+     ]
+    }
+   }
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "raised letters and pins",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "distance": 1,
+     "operation": "join"
+    }
+   }
+  },
+  {
+   "intent": "another sketch",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "Side"
+    }
+   }
+  },
+  {
+   "intent": "the hole again there",
+   "call": {
+    "op": "execute",
+    "id": "sketch.paste",
+    "params": {
+     "entities": [
+      "$6.created.curves.0"
+     ],
+     "from": "$3",
+     "at": [
+      20,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a curve that is not there",
+   "call": {
+    "op": "execute",
+    "id": "sketch.paste",
+    "params": {
+     "entities": [
+      "c99"
+     ],
+     "from": "$3"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the second screw hole into the side sketch for good",
+   "call": {
+    "op": "execute",
+    "id": "sketch.paste",
+    "params": {
+     "entities": [
+      "$8.created.curves.0"
+     ],
+     "from": "$3",
+     "sketch": "$11",
+     "cut": true,
+     "at": [
+      40,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "another name",
+   "call": {
+    "op": "execute",
+    "id": "parameters.change",
+    "params": {
+     "name": "tag",
+     "expression": "B12"
+    }
+   }
+  },
+  {
+   "intent": "and larger, holes as well",
+   "call": {
+    "op": "execute",
+    "id": "parameters.change",
+    "params": {
+     "name": "size",
+     "expression": "10 mm"
+    }
+   }
+  },
+  {
+   "read": "timeline.inspect",
+   "params": {
+    "features": [
+     "$3"
+    ]
+   },
+   "intent": "what the text says now"
+  },
+  {
+   "read": "sketch.inspect",
+   "params": {
+    "sketch": "$11"
+   },
+   "intent": "what the side sketch holds"
+  }
+ ]
+}

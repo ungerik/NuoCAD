@@ -329,7 +329,8 @@ export function editFeatures(h: AgentHost, p: EditParams, meta: Meta): Result<Op
     const step = f ? stored.get(f.id)! : key!, was = step.params, change: Record<string, unknown> = {};
     if (rows.some((r) => r.step === step.stepId)) return fail(badParams(id, `/edits/${i}/feature`, "each feature once: put its changes together", e.feature));
     if (e.definition) {
-      for (const k of Object.keys(was)) if (!(k in e.definition)) change[k] = null;
+      // Which sketch a curve is in is where the step stands, not one of its values: it can't change, so it may be left out.
+      for (const k of Object.keys(was)) if (!(k in e.definition) && !(k === "sketch" && step.command.startsWith("sketch."))) change[k] = null;
       Object.assign(change, e.definition);
     } else {
       let next: Record<string, unknown> = was;

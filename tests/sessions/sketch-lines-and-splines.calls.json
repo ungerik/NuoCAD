@@ -1,0 +1,463 @@
+{
+ "description": "Sketch tools for agents (docs/plans/2027-01-01-shared-agent-operations.md): infinite lines and centerlines (sketch.line_type), circles by tangents, arc slots, a rectangle from a side's middle, an offset let go, a group edited, splines with points and handles added and taken, constrained lines halving and touching, and refusals.",
+ "calls": [
+  {
+   "intent": "a sketch",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Layout"
+    }
+   }
+  },
+  {
+   "intent": "two edges",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line",
+    "params": {
+     "points": [
+      [
+       60,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       60
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "both run on across the drawing",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line_type",
+    "params": {
+     "curves": "$1.created.curves",
+     "type": "infinite"
+    }
+   }
+  },
+  {
+   "intent": "several circles would fit",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.tangent",
+    "params": {
+     "curves": "$1.created.curves",
+     "radius": 5
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "the one in the corner",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.tangent",
+    "params": {
+     "curves": "$1.created.curves",
+     "radius": 5,
+     "near": [
+      5,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a line that touches it at 45 degrees",
+   "call": {
+    "op": "execute",
+    "id": "sketch.construction_line",
+    "params": {
+     "mode": "bisector",
+     "curve": "$1.created.curves.0",
+     "curve2": "$1.created.curves.1",
+     "near": [
+      20,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "drawn as an axis",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line_type",
+    "params": {
+     "curves": [
+      "$5.created.curves.0"
+     ],
+     "type": "centerline"
+    }
+   }
+  },
+  {
+   "intent": "a slot about the corner",
+   "call": {
+    "op": "execute",
+    "id": "sketch.slot.arc",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "start": [
+      40,
+      8
+     ],
+     "sweep": 60,
+     "width": 6
+    }
+   }
+  },
+  {
+   "intent": "too wide a slot",
+   "call": {
+    "op": "execute",
+    "id": "sketch.slot.arc",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "start": [
+      2,
+      0
+     ],
+     "sweep": 90,
+     "width": 6
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "a wider slot",
+   "call": {
+    "op": "amend",
+    "stepId": "$7",
+    "params": {
+     "width": 8
+    }
+   }
+  },
+  {
+   "intent": "a circle",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.center",
+    "params": {
+     "center": [
+      90,
+      20
+     ],
+     "radius": 6
+    }
+   }
+  },
+  {
+   "intent": "a margin round it",
+   "call": {
+    "op": "execute",
+    "id": "sketch.offset",
+    "params": {
+     "curves": [
+      "$10.created.curves.0"
+     ],
+     "distance": 2,
+     "side": [
+      100,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the margin let go",
+   "call": {
+    "op": "execute",
+    "id": "sketch.offset.break",
+    "params": {
+     "curve": "$11.created.curves.0"
+    }
+   }
+  },
+  {
+   "intent": "no offset any more",
+   "call": {
+    "op": "execute",
+    "id": "sketch.offset.break",
+    "params": {
+     "curve": "$11.created.curves.0"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "both as a group",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.make",
+    "params": {
+     "curves": [
+      "$10.created.curves.0",
+      "$11.created.curves.0"
+     ],
+     "name": "Port"
+    }
+   }
+  },
+  {
+   "intent": "a wider margin in the group",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.open",
+    "params": {
+     "group": "$14.group",
+     "edits": [
+      {
+       "command": "sketch.dimension",
+       "params": {
+        "entities": [
+         "c3"
+        ],
+        "value": 20
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "without the port's own circle",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.edit",
+    "params": {
+     "group": "$14.group",
+     "remove": [
+      "$10.created.curves.0"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "and with it again",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.edit",
+    "params": {
+     "group": "$14.group",
+     "add": [
+      "$10.created.curves.0"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "another name",
+   "call": {
+    "op": "execute",
+    "id": "sketch.group.edit",
+    "params": {
+     "group": "$14.group",
+     "name": "Cable port",
+     "scale": "fixed"
+    }
+   }
+  },
+  {
+   "intent": "a block centred on a side",
+   "call": {
+    "op": "execute",
+    "id": "sketch.rectangle.edge_center",
+    "params": {
+     "anchor": [
+      110,
+      0
+     ],
+     "corner": [
+      130,
+      10
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a spline",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       80
+      ],
+      [
+       20,
+       95
+      ],
+      [
+       40,
+       78
+      ],
+      [
+       60,
+       90
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "one point more, one on",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.edit",
+    "params": {
+     "curve": "$20.created.curves.0",
+     "insert": [
+      {
+       "at": [
+        30,
+        90
+       ]
+      },
+      {
+       "at": [
+        80,
+        84
+       ],
+       "end": "end"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "level where it starts",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.handles",
+    "params": {
+     "curve": "$20.created.curves.0",
+     "set": [
+      {
+       "point": "$20.created.points.0",
+       "direction": 0,
+       "strength": 1.2
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "one point out again",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.edit",
+    "params": {
+     "curve": "$20.created.curves.0",
+     "remove": [
+      "$20.created.points.1"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "no handles, all smooth",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.handles",
+    "params": {
+     "curve": "$20.created.curves.0",
+     "remove": true
+    }
+   }
+  },
+  {
+   "intent": "a spline of degree 5 by its control points",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.control_point",
+    "params": {
+     "points": [
+      [
+       0,
+       110
+      ],
+      [
+       15,
+       130
+      ],
+      [
+       35,
+       105
+      ],
+      [
+       55,
+       130
+      ],
+      [
+       70,
+       110
+      ],
+      [
+       85,
+       118
+      ]
+     ],
+     "degree": 5
+    }
+   }
+  },
+  {
+   "intent": "with the lines between its control points",
+   "call": {
+    "op": "execute",
+    "id": "sketch.spline.edit",
+    "params": {
+     "curve": "$25.created.curves.0",
+     "control_polygon": true
+    }
+   }
+  },
+  {
+   "read": "sketch.inspect",
+   "params": {
+    "sketch": "$0"
+   },
+   "intent": "what the sketch holds"
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the slot and the block as solids",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "distance": 5,
+     "name": "Parts"
+    }
+   }
+  }
+ ]
+}

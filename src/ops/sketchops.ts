@@ -17,17 +17,17 @@ import { BLEND_ORDERS, blendControls, type Continuity } from "../sketch/blend.js
 import { CURVE_MODES, drawConstructionLine, SECOND_CURVE_MODES, type LineMode } from "../sketch/constructionLine.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { editGroup, type GroupEditCall } from "./groupEdit.js";
-import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups, type SketchGroup } from "../sketch/groups.js";
+import { changeGroup, groupGuard, makeGroup, pruneGroups, ungroup, withGroups, type SketchGroup } from "../sketch/groups.js";
 import { clearContents, keepSplits, middleOf as curveMiddle, renamedOffset, renamedPattern, replaceContents, setValues, type Replaced, type ReplaceMatch, type SketchClip } from "../sketch/replace.js";
 import { conicWeights, divideCurves, transformEntities } from "../sketch/reshape.js";
 import { equationOf, fitEquation, placeEquationAgain, placeEquationAgain3 } from "./equation.js";
 import { detachPoint, mergeLines, unlinkCurveGroup } from "../sketch/rejoin.js";
 import { FIT_TOLERANCE, fitWithinTolerance } from "../sketch/toleranceFit.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
-import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
+import { cosSin, followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
-import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
+import { applyOffset, breakOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
 import { INSERT_GEOMETRY_KEYS, insertGeometry, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
@@ -38,6 +38,9 @@ import type { Through } from "../sketch/throughPlane.js";
 import { drawSection } from "../sketch/sectionDraw.js";
 import type { FitCurves } from "../sketch/sectionFit.js";
 import { MissesFace } from "./spaceCurves.js";
+import type { LineTypeName } from "./commands/sketchShapes.js";
+import { controlPolygon, insertSplinePoint, removeSplinePoint } from "../sketch/splineEdit.js";
+import { drawTouchingCircle } from "../sketch/tangentCircle.js";
 import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, refJson, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
@@ -48,12 +51,13 @@ import { tieLooseEnds } from "../sketch/looseTies.js";
 import type { Judge } from "../sketch/tries.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
-import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { apart, ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineCurve, splineDefect, splinePositions } from "../sketch/spline.js";
 import { addHandles, fitTangents, guidesOf, isNatural, removeHandles, reverseHandles, setHandles, splineById, splineOfHandle, type HandleSet } from "../sketch/splineHandles.js";
 import { meeting } from "../sketch/constraint-error.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
+import { angleOf } from "./joints/exact.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
 import type { DrawingGeom } from "../sketch/svg.js";
 import {
@@ -68,6 +72,7 @@ import {
   addPoint,
   centerOf,
   circumcircle,
+  setConstruction,
   coincidentGroups,
   canMergePoints,
   connectPoints,
@@ -113,6 +118,7 @@ import {
   type SketchCurve,
   type SketchEllipse,
   type SketchLink,
+  type SketchLine,
   type SketchModel,
   type SketchPoint,
   isAngle,
@@ -124,9 +130,11 @@ import type { Frame, Vec3 } from "../geom/types.js";
 import { frameLocal, framePoint } from "../geom/frame.js";
 import { hasWirePick, liftMove, readSpatial, spatialMove, type SpatialMoved } from "../sketch/spatialMove.js";
 import { spatialMotion, type Motion } from "../sketch/wireGeom.js";
-import { addDrawnArc, addDrawnControl, addDrawnWire, addWireConstraint, isLineWire, joinDrawnEnds, mapWireConstraint, moveDrawnPoints, needsWireSolve, NEEDS_3D, placeWire, placeWireConstraint, removeWires, SPACE_PLANES, wireById, wireConstraintsOf, wireConstraintWires, wirePointAt, wiresOf, type SketchWire, type WireConstraint, type WireMoves, type WirePlane } from "../sketch/wire.js";
+import { addText, cleanText, DEFAULT_TEXT_HEIGHT, LINE_SPACING, MAX_LETTER_SPACING, MAX_TEXT_CHARS, MAX_TEXT_HEIGHT, placeText, shapedCharacter, type SketchText } from "../sketch/text.js";
+import { addBlendWire, addDrawnArc, addDrawnControl, addDrawnWire, addWireConstraint, blendsFollow, isLineWire, joinDrawnEnds, mapWireConstraint, MEET, moveDrawnPoints, needsWireSolve, NEEDS_3D, placeWire, placeWireConstraint, removeWires, SPACE_PLANES, wireById, wireConstraintsOf, wireConstraintWires, wirePointAt, wiresOf, type SketchWire, type WireConstraint, type WireMoves, type WirePlane } from "../sketch/wire.js";
+import { refuseBlendInside, wireBlendControls, wireEndAt, type WireBlend } from "../sketch/wireBlend.js";
 import { spacePlane } from "./spaceRefs.js";
-import { inRange3, MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
+import { dist3, inRange3, MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
 
 /** How replay solves the sketch after the edit. */
 export interface SketchEdit {
@@ -211,7 +219,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.polygon.circumscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
   "sketch.spline.fit_point": ["points", "periodic", "construction", "connect", "sketch"],
-  "sketch.spline.control_point": ["points", "periodic", "construction", "connect", "sketch"],
+  "sketch.spline.control_point": ["points", "degree", "periodic", "control_polygon", "construction", "connect", "sketch"],
   "sketch.ellipse": ["center", "major", "minor", "minor_radius", "axes", "construction", "connect", "sketch"],
   "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
@@ -280,7 +288,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.spline.reverse": ["curve", "sketch"],
   "sketch.spline.fit_tolerance": ["points", "tolerance", "periodic", "construction", "sketch"],
   "sketch.blend_curve": ["a", "b", "continuity", "construction", "sketch"],
-  "sketch.construction_line": ["mode", "at", "through", "curve", "curve2", "angle", "offset", "near", "solution", "alternate", "length", "construction", "sketch"],
+  "sketch.construction_line": ["mode", "at", "through", "curve", "curve2", "angle", "offset", "near", "solution", "alternate", "length", "construction", "infinite", "sketch"],
   "sketch.dimension_tolerance": ["dimension", "tolerance", "role", "count", "sketch"],
   "sketch.conic": ["start", "end", "apex", "rho", "construction", "sketch"],
   "sketch.equation_curve": ["x", "y", "z", "explicit", "coordinates", "start", "end", "tolerance", "construction", "variable_unit", "sketch"],
@@ -289,7 +297,15 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.group.ungroup": ["group", "sketch"],
   "sketch.group.open": ["group", "edits", "broken", "sketch"],
   "sketch.replace": ["from", "map", "match", "values", "breaking", "sketch"],
+  "sketch.group.edit": ["group", "name", "scale", "add", "remove", "show_constraints", "sketch"],
   "sketch.transform": ["entities", "factor", "scale_x", "scale_y", "angle", "center", "translate", "sketch"],
+  "sketch.line_type": ["curves", "type", "sketch"],
+  "sketch.circle.tangent": ["curves", "radius", "diameter", "near", "solution", "construction", "sketch"],
+  "sketch.slot.arc": ["center", "start", "end", "sweep", "through", "width", "construction", "sketch"],
+  "sketch.rectangle.edge_center": ["anchor", "corner", "line", "direction", "construction", "sketch"],
+  "sketch.offset.break": ["curve", "sketch"],
+  "sketch.text": ["text", "text_expression", "at", "height", "angle", "align", "vertical_align", "letter_spacing", "line_spacing", "italic", "sketch"],
+  "sketch.spline.edit": ["curve", "insert", "remove", "control_polygon", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
   "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "construction", "sketch"],
@@ -448,7 +464,7 @@ export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
 /** The edits that change only what their params name, so that they make no id. */
-const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.toggle_driven", "sketch.toggle_diameter", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
+const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.line_type", "sketch.toggle_driven", "sketch.toggle_diameter", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
@@ -460,7 +476,7 @@ export function mints(command: SketchStepCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.group.open", "sketch.transform", "sketch.spline.handles"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.group.open", "sketch.transform", "sketch.spline.handles", "sketch.offset.break", "sketch.group.edit", "sketch.spline.edit"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -601,6 +617,8 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   for (const w of (wires ?? []) as SketchWire[]) placeWire(m, w, (id) => idTaken(m, id));
   const heldOn = command === "sketch.constraint.on_plane" ? heldPlane(p, read) : undefined;
   for (const c of (wireCons ?? []) as WireConstraint[]) placeWireConstraint(m, heldOn && c?.kind?.type === "on_plane" ? { ...c, kind: { ...c.kind, plane: heldOn } } : c, (id) => idTaken(m, id));
+  const blends = ((wires ?? []) as SketchWire[]).filter((w) => w.blend).map((w) => w.id);
+  if (blends.length) blendsFollow(m, new Set(blends));
   // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
   if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
   if (command === "sketch.equation_curve") followEquation(m, p, d, held);
@@ -615,6 +633,11 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     }
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
+      // A text is set again from what its step says now: it reads nothing of the design but parameters.
+      if (l.kind === "text") {
+        placeText(m, l.id, sketchText(p));
+        continue;
+      }
       // A sketch axis's line depends on nothing outside the sketch: it stays on its axis.
       const axis = sketchAxisOf(l);
       if (axis) {
@@ -720,6 +743,24 @@ export function namedPlaces(said: readonly unknown[], curve: string, spatial: bo
 }
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+
+/** What a sketch.text step draws, its expressions worked out; what it leaves out is as a new text has it. */
+function sketchText(p: Record<string, unknown>): SketchText {
+  const said = p["text"] ?? (p["text_expression"] as { words?: unknown } | undefined)?.words, number = (key: string, or: number) => (typeof p[key] === "number" ? p[key] : or);
+  const text = cleanText(str(said, "text")), stuck = shapedCharacter(text), height = number("height", DEFAULT_TEXT_HEIGHT), spacing = number("line_spacing", 1);
+  if (!text.trim()) throw new RangeError("the text says nothing");
+  if ([...text].length > MAX_TEXT_CHARS) throw new RangeError(`a text has at most ${MAX_TEXT_CHARS} characters`);
+  if (stuck !== null) throw new RangeError(`\`${stuck}\` is of a script whose letters join or run from the right, which sketch.text cannot set: insert the text as a drawing (sketch.insert_svg, its text made outlines)`);
+  if (!(height > 0 && height < MAX_TEXT_HEIGHT)) throw new RangeError(`height must be more than 0 and less than ${MAX_TEXT_HEIGHT} mm`);
+  if (!(spacing >= LINE_SPACING.min && spacing <= LINE_SPACING.max)) throw new RangeError(`line_spacing must be from ${LINE_SPACING.min} to ${LINE_SPACING.max} times the font's own`);
+  if (!(Math.abs(number("letter_spacing", 0)) <= MAX_LETTER_SPACING)) throw new RangeError(`letter_spacing must be at most ${MAX_LETTER_SPACING} mm either way`);
+  return {
+    text, at: vec2(p["at"], "at"), height, angle: number("angle", 0),
+    align: (p["align"] as SketchText["align"] | undefined) ?? "left", vertical_align: (p["vertical_align"] as SketchText["vertical_align"] | undefined) ?? "baseline",
+    letter_spacing: number("letter_spacing", 0), line_spacing: spacing, italic: p["italic"] === true,
+  };
+}
 
 /** An equation curve's recorded points put where its formulas place them with the parameters as they are (upstream
  *  apply_equation_values), with more between them where those no longer keep it within its tolerance: an amend of the step
@@ -1124,6 +1165,8 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
+    const owner = changed && [...m.curves, ...m.points].find((x) => x.id === changed[0])?.link;
+    if (owner !== undefined && linksOf(m).some((l) => l.id === owner && l.kind === "text")) throw new RangeError(`\`${changed![0]}\` is part of the text ${owner}, which changes as a whole with the step that made it (timeline.edit: \`at\`, \`angle\`, \`height\`…); sketch.break_link makes it ordinary curves`);
     if (changed) throw new RangeError(`\`${changed[0]}\` is projected from the model — use Break Link on it, then ${action} again`);
   }
   return edit;
@@ -1303,7 +1346,12 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       return draw(...regularPolygon(m, on.c, on.rv, on.start, n, true));
     }
     case "sketch.spline.fit_point": return draw([drawSpline(m, p, false)]);
-    case "sketch.spline.control_point": return draw([drawSpline(m, p, true)]);
+    case "sketch.spline.control_point": {
+      const id = drawSpline(m, p, true);
+      if (p["control_polygon"] !== true) return draw([id]);
+      const sides = controlPolygon(m, id);
+      return { ...draw([id]), reply: () => ({ control_polygon: sides }) };
+    }
     // Construction marks the ellipse (draw marks the curves it is given): its axes are construction lines anyway.
     case "sketch.ellipse": return draw([drawEllipse(m, p)[0]!]);
     case "sketch.slot.center_to_center":
@@ -1645,9 +1693,58 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const ids = p["curves"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("curves must list curve ids");
       const cs = ids.map((id, i) => curveById(m, str(id, `curves[${i}]`)));
-      const to = typeof p["value"] === "boolean" ? p["value"] : !cs.every((c) => c.construction);
-      for (const c of cs) c.construction = to;
+      const to = typeof p["value"] === "boolean" ? p["value"] : !cs.every(isConstruction);
+      for (const c of cs) setConstruction(c, to);
       return { created: created(), strict: false };
+    }
+    case "sketch.line_type": {
+      const type = p["type"] as LineTypeName, switched: string[] = [];
+      const lines = [...new Set((p["curves"] as unknown[]).map((v, i) => curveRef(m, v, `curves[${i}]`)))].map((id) => curveById(m, id));
+      for (const c of lines) {
+        if (c.type !== "line") throw new RangeError(`\`${c.id}\` is not a line: ${type === "normal" || type === "construction" ? "sketch.construction switches it" : `only a line can be ${type === "infinite" ? "infinite" : "a centerline"}`}`);
+        if ((c.lineType ?? (c.construction ? "construction" : "normal")) === type) continue;
+        switched.push(c.id);
+        setConstruction(c, type !== "normal");
+        if (type === "centerline" || type === "infinite") c.lineType = type;
+        else delete c.lineType;
+      }
+      return { created: created(), strict: false, reply: () => ({ switched }) };
+    }
+    case "sketch.circle.tangent": {
+      const r = p["radius"] ?? (typeof p["diameter"] === "number" ? p["diameter"] / 2 : undefined);
+      const made = drawTouchingCircle(m, {
+        curves: (p["curves"] as unknown[]).map((v, i) => curveRef(m, v, `curves[${i}]`)),
+        ...(typeof r === "number" ? { radius: r } : {}),
+        ...(p["near"] !== undefined ? { near: vec2(p["near"], "near") } : {}),
+        ...(typeof p["solution"] === "number" ? { solution: p["solution"] } : {}),
+      });
+      return { ...draw([made.curve]), strict: true, reply: () => ({ ...made }) };
+    }
+    case "sketch.slot.arc": {
+      const made = arcSlot(m, slotArc(p), widthArg(p));
+      return { ...draw(made.curves, made.held), reply: () => ({ curves: made.curves, centre_arc: made.centreArc, middle: made.middle, width: made.width }) };
+    }
+    case "sketch.rectangle.edge_center": {
+      const made = edgeCentreRectangle(m, p);
+      const [a, b, c, d] = made.lines as [string, string, string, string];
+      const corner = (line: string, end: "start" | "end") => (curveById(m, line) as SketchLine)[end];
+      return { ...draw(made.lines, made.held), reply: () => ({ sides: { anchor: a, side_a: b, far: c, side_b: d }, corners: { anchor_start: corner(a, "start"), anchor_end: corner(a, "end"), far_end: corner(c, "start"), far_start: corner(c, "end") } }) };
+    }
+    case "sketch.spline.edit": {
+      const curve = curveRef(m, p["curve"], "curve");
+      // Out before in, so that a point may take the place of one that goes.
+      const removed = ((p["remove"] as unknown[] | undefined) ?? []).map((v, i) => removeSplinePoint(m, curve, str(v, `remove[${i}]`)));
+      const inserted = ((p["insert"] as { at: unknown; end?: "start" | "end" }[] | undefined) ?? []).map((v, i) => insertSplinePoint(m, curve, vec2(v.at, `insert[${i}].at`), v.end));
+      const sides = p["control_polygon"] === true ? controlPolygon(m, curve) : undefined;
+      return { created: created(), strict: false, reply: () => ({ curve, inserted, removed, ...(sides ? { control_polygon: sides } : {}) }) };
+    }
+    case "sketch.text": {
+      const made = addText(m, sketchText(p));
+      return { created: created(), strict: false, reply: () => ({ link: made.link, text: sketchText(p).text, widths: made.widths, missing: made.missing }) };
+    }
+    case "sketch.offset.break": {
+      const curves = breakOffset(m, curveRef(m, p["curve"], "curve"));
+      return { created: created(), strict: false, reply: () => ({ curves }) };
     }
     case "sketch.toggle_driven": {
       // Upstream toggle_driven: a dimension becomes a reference (driven) or drives again at the value it measures now. A
@@ -1920,6 +2017,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     }
     case "sketch.freeze_link": {
       const links = namedLinks(m, p), axis = linksOf(m).find((l) => links.includes(l.id) && sketchAxisOf(l) !== null);
+      const text = linksOf(m).find((l) => links.includes(l.id) && l.kind === "text");
+      if (text) throw new RangeError(`${text.id} is a text: it follows its own step, and sketch.break_link makes it ordinary curves`);
       if (axis) throw new RangeError(`${axis.id} is a line on the sketch's own axis: it follows nothing that could move`);
       markFrozen(m, links, true);
       return { created: created(), strict: false, reply: () => ({ frozen: links }) };
@@ -1950,7 +2049,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     }
     case "sketch.move_points":
       if (!solve) throw new RangeError("sketch.move_points needs the solver");
-      return movePoints(m, p, solve);
+      return movePoints(m, p, solve, owner);
     case "sketch.detach_point": {
       const curve = curveRef(m, p["curve"], "curve");
       const { point, detached } = detachPoint(m, curve, pointRef(m, p["point"], "point"), {
@@ -2007,6 +2106,10 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       return { ...draw([curve]), reply: () => ({ curve, points: fit.chosen.length, deviation: fit.deviation }) };
     }
     case "sketch.blend_curve": {
+      if (hasWirePick(m, [p["a"], p["b"]])) {
+        const curve = blendCurve3d(m, p);
+        return { created: created(), strict: false, reply: () => ({ curve }) };
+      }
       const made = blendCurve(m, p);
       // Its inner control points tie to nothing they happen to lie on.
       if (p["construction"] === true) curveById(m, made).construction = true;
@@ -2052,6 +2155,16 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         ...(p["show_constraints"] === true ? { show: true } : {}),
       });
       return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.group.edit": {
+      const names = (k: "add" | "remove") => (p[k] === undefined ? {} : { [k]: (p[k] as unknown[]).map((v, i) => curveRef(m, v, `${k}[${i}]`)) });
+      const made = changeGroup(m, str(p["group"], "group"), {
+        ...(typeof p["name"] === "string" ? { name: p["name"] } : {}),
+        ...(p["scale"] !== undefined ? { scale: p["scale"] === "free" ? "free" : "fixed" } : {}),
+        ...names("add"), ...names("remove"),
+        ...(typeof p["show_constraints"] === "boolean" ? { show: p["show_constraints"] } : {}),
+      });
+      return { created: created(), strict: true, reply: () => ({ ...made }) };
     }
     case "sketch.group.ungroup": {
       const made = ungroup(m, str(p["group"], "group"));
@@ -2197,31 +2310,105 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
   return { created: createdBetween(before, m), strict: false, dragged: { ...dragged, snap: kept }, ...(solved ? { solved } : {}) };
 }
 
-/** Upstream move_points: each point a move names (by reference, or the one nearest a place) dragged to where the move
- *  puts it, one after another as far as the constraints let it. Every point is found before any moves. */
-function movePoints(m: SketchModel, p: Record<string, unknown>, solve: Solve): SketchEdit {
+/** How often points of 3D curves are aimed again at their places. */
+const MAX_MOVE_ROUNDS = 20;
+const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const inner = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Upstream move_points and move3d: each point a move names (by reference, or the one nearest a place) dragged to where the
+ *  move puts it, as far as the constraints let it; points of 3D curves go there together, with what is joined to them. */
+function movePoints(m: SketchModel, p: Record<string, unknown>, solve: Solve, owner?: Frame): SketchEdit {
   const before = sketchIds(m), moves = p["moves"], tolerance = typeof p["tolerance"] === "number" ? p["tolerance"] : 0.1;
-  if (!Array.isArray(moves) || !moves.length) throw new RangeError("moves must be a list of {point | near, to}");
-  if (moves.length > m.points.length) throw new RangeError("moves lists more moves than the sketch has points");
-  const picked = moves.map((v: Record<string, unknown>, k) => {
-    const to = vec2(v["to"], `moves[${k}].to`);
-    if (v["near"] === undefined) return { id: pointRef(m, v["point"], `moves[${k}].point`), to };
-    const near = vec2(v["near"], `moves[${k}].near`);
-    const by = m.points.map((q) => ({ id: q.id, d: dist(q.pos, near) })).sort((a, b) => a.d - b.d);
-    const [best, next] = by;
-    if (!best || best.d > tolerance) throw new RangeError(`moves[${k}]: no sketch point within ${tolerance} mm of \`near\` [${near.join(", ")}]`);
-    if (next && next.d - best.d <= 1e-9) throw new RangeError(`moves[${k}]: two sketch points are as close to \`near\` [${near.join(", ")}]: ${best.id} and ${next.id}; name the point`);
-    return { id: best.id, to };
+  if (!Array.isArray(moves) || !moves.length) throw new RangeError("moves must be a list of {point | near, to | by}");
+  const spatial = wiresOf(m).flatMap((w) => w.fit.map((_, index) => ({ wire: w.id, index })));
+  if (moves.length > m.points.length + spatial.length) throw new RangeError("moves lists more moves than the sketch has points");
+  const inside = (q: Vec3): Vec3 => (owner ? frameLocal(owner, q) : q), outside = (q: Vec3): Vec3 => (owner ? framePoint(owner, q) : q);
+  const three = (v: unknown): boolean => Array.isArray(v) && v.length === 3;
+  const nearest = <T>(all: readonly T[], off: (x: T) => number, name: (x: T) => string, k: number, near: unknown): T => {
+    const [best, next] = all.map((x) => ({ x, d: off(x) })).sort((a, b) => a.d - b.d);
+    const at = (near as number[]).join(", ");
+    if (!best || best.d > tolerance) throw new RangeError(`moves[${k}]: no sketch point within ${tolerance} mm of \`near\` [${at}]`);
+    if (next && next.d - best.d <= 1e-9) throw new RangeError(`moves[${k}]: two sketch points are as close to \`near\` [${at}]: ${name(best.x)} and ${name(next.x)}; name the point`);
+    return best.x;
+  };
+  const planar: { k: number; id: string; to: Vec2 }[] = [], drawn: { k: number; wire: string; index: number; to: Vec3 }[] = [];
+  moves.forEach((v: Record<string, unknown>, k) => {
+    const near = v["near"], name = v["point"];
+    const in3d = near !== undefined ? three(near) : typeof name === "string" && resolvePoint(m, name) === null && hasWirePick(m, [name]);
+    const given = v["to"] !== undefined ? "to" : "by", place = v[given], what = `moves[${k}].${given}`;
+    if (!in3d) {
+      const id = near === undefined ? pointRef(m, name, `moves[${k}].point`) : nearest(m.points, (q) => dist(q.pos, vec2(near, `moves[${k}].near`)), (q) => q.id, k, near).id;
+      if (three(place)) throw new RangeError(`${what}: ${id} lies on the sketch plane, so it goes to [x, y]; sketch.move with \`z\` takes it off the plane`);
+      const to = vec2(place, what), from = pointById(m, id).pos;
+      planar.push({ k, id, to: given === "to" ? to : [from[0] + to[0], from[1] + to[1]] });
+      return;
+    }
+    const at = (w: { wire: string; index: number }): Vec3 => wireById(m, w.wire)!.fit[w.index]!;
+    let point: { wire: string; index: number };
+    if (near === undefined) point = wirePointAt(m, name as string);
+    else {
+      // Joined ends are one place: the first of them stands for it.
+      const from = inside(vec3(near, `moves[${k}].near`)), places = spatial.filter((w, i) => !spatial.slice(0, i).some((x) => dist3(at(x), at(w)) < MEET));
+      point = nearest(places, (w) => dist3(at(w), from), (w) => `${w.wire}.${w.index}`, k, near);
+    }
+    refuseBlendInside(m, point.wire, point.index);
+    const to = vec3(place, what), o = inside([0, 0, 0]), q = inside(to), from = at(point);
+    drawn.push({ k, ...point, to: given === "to" ? q : [from[0] + q[0] - o[0], from[1] + q[1] - o[1], from[2] + q[2] - o[2]] });
   });
-  refuseMovingCopies(m, [], picked.map((x) => x.id));
-  for (const { id, to } of picked) dragEntity(m, { entity: id, to }, solve);
+  refuseMovingCopies(m, [], planar.map((x) => x.id));
+  for (const { id, to } of planar) dragEntity(m, { entity: id, to }, solve);
+  if (drawn.length) {
+    // The solver gives way at the moved points as much as at the others, so a point a constraint ties to another comes only
+    // part of the way: it is aimed past its place by as much as it fell short, until it is there or gets no nearer.
+    const at = () => drawn.map((x) => wireById(m, x.wire)!.fit[x.index]!);
+    const far = (now: readonly Vec3[]) => Math.max(...now.map((q, i) => dist3(q, drawn[i]!.to)));
+    let was = at(), aim = drawn.map((x) => x.to);
+    for (let round = 0; round < MAX_MOVE_ROUNDS; round++) {
+      const kept = m.wires, off = far(was);
+      try {
+        moveWirePoints(m, drawn.map(({ wire, index }, i) => ({ wire, index, to: aim[i]! })), solve);
+      } catch (e) {
+        if (round && e instanceof RangeError) break;
+        throw e;
+      }
+      const now = at();
+      if (round && !(far(now) < off)) {
+        if (kept) m.wires = kept;
+        break;
+      }
+      if (far(now) < 1e-10) break;
+      aim = now.map((q, i) => {
+        const asked = minus(aim[i]!, was[i]!), went = minus(q, was[i]!), share = Math.min(Math.max(inner(went, asked) / inner(asked, asked) || 0, 0.05), 1), left = minus(drawn[i]!.to, q);
+        return [q[0] + left[0] / share, q[1] + left[1] / share, q[2] + left[2] / share];
+      });
+      was = now;
+    }
+  }
   const reply = (now: SketchModel) => ({
-    moved: picked.map(({ id, to }) => {
-      const at = now.points.find((q) => q.id === id)?.pos;
-      return at ? { point: id, to, at, reached: dist(at, to) <= 1e-6 } : { point: null, to, at: null, reached: false };
-    }),
+    moved: [
+      ...planar.map(({ k, id, to }) => {
+        const at = now.points.find((q) => q.id === id)?.pos;
+        return { k, row: at ? { point: id, to, at, reached: dist(at, to) <= 1e-6 } : { point: null, to, at: null, reached: false } };
+      }),
+      ...drawn.map(({ k, wire, index, to }) => {
+        const w = wireById(now, wire), at = w?.fit[index];
+        return { k, row: at ? { point: w!.fit.length === 1 ? wire : `${wire}.${index}`, to: outside(to), at: outside(at), reached: dist3(at, to) <= 1e-6 } : { point: null, to: outside(to), at: null, reached: false } };
+      }),
+    ].sort((a, b) => a.k - b.k).map((x) => x.row),
   });
   return { created: createdBetween(before, m), strict: false, reply };
+}
+
+/** sketch.blend_curve between ends of 3D curves (upstream blend_curve3d): a 3D control point spline joined to both, which
+ *  is made again whenever they move. */
+function blendCurve3d(m: SketchModel, p: Record<string, unknown>): string {
+  if (!isThreeD(m)) throw new RangeError(NEEDS_3D);
+  if (p["construction"] === true) throw new RangeError("a 3D curve is never construction geometry: leave out `construction`");
+  const a = wireEndAt(m, String(p["a"]), "a"), b = wireEndAt(m, String(p["b"]), "b");
+  const blend: WireBlend = { a, b, continuity: (p["continuity"] as Continuity | undefined) ?? "g1" };
+  const mint = (prefix: string) => fresh(m, prefix), made = addBlendWire(m, mint, wireBlendControls(m, blend), blend);
+  joinDrawnEnds(m, mint, [made.id]);
+  return made.id;
 }
 
 /** The curve a blend leaves at a named end (`l1.end`, or a point a curve ends at) and that end: the curve the name gives,
@@ -2255,6 +2442,9 @@ function blendCurve(m: SketchModel, p: Record<string, unknown>): string {
 }
 
 /** sketch.construction_line: the request read (an axis name becomes the axis's line, degrees become radians) and drawn. */
+/** Whether a curve is plain construction geometry; a centerline is a kind of its own (upstream Curve.construction). */
+const isConstruction = (c: SketchCurve) => c.construction && !(c.type === "line" && c.lineType === "centerline");
+
 function constructionLine(m: SketchModel, p: Record<string, unknown>): { line: string; solutions: number; solution: number } {
   const mode = (p["mode"] as LineMode | undefined) ?? "free";
   const number = (k: string) => (typeof p[k] === "number" ? { [k]: p[k] } : {});
@@ -2274,6 +2464,7 @@ function constructionLine(m: SketchModel, p: Record<string, unknown>): { line: s
     ...(p["near"] !== undefined ? { near: vec2(p["near"], "near") } : {}),
     ...(p["alternate"] === true ? { alternate: true } : {}),
     construction: p["construction"] !== false,
+    infinite: p["infinite"] === true,
   }, (point) => (of ? leavingDir(m, of, point) : null));
 }
 
@@ -2734,7 +2925,7 @@ export function frozenToggle(command: SketchEditCommand, p: Record<string, unkno
     }
     if (command === "sketch.construction" && typeof p["value"] !== "boolean" && Array.isArray(p["curves"]) && p["curves"].length) {
       const cs = p["curves"].map((id, i) => curveById(m, str(id, `curves[${i}]`)));
-      return { ...p, value: !cs.every((c) => c.construction) };
+      return { ...p, value: !cs.every(isConstruction) };
     }
   } catch {
     // Unknown entities: the edit itself refuses them.
@@ -2859,6 +3050,78 @@ function angleArg(p: Record<string, unknown>, key: string): number | null {
   if (v === undefined) return null;
   if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError(`${key} must be a number of degrees`);
   return v;
+}
+
+/** The arc along the middle of a curved slot: its centre, its radius, and its angle from `from` counter-clockwise through
+ *  `sweep` (upstream arc_slot_center and arc_slot_three). */
+function slotArc(p: Record<string, unknown>): { o: Vec2; r: number; from: number; sweep: number } {
+  const s = vec2(p["start"], "start"), turn = 2 * Math.PI;
+  const span = (from: number, to: number) => (((to - from) % turn) + turn) % turn;
+  if (p["through"] !== undefined) {
+    const t = vec2(p["through"], "through"), e = vec2(p["end"], "end"), cc = circumcircle(s, t, e);
+    if (!cc) throw new RangeError("the three points lie on one line");
+    const at = (q: Vec2) => angleOf(q[1] - cc.center[1], q[0] - cc.center[0]);
+    // Counter-clockwise from the start it must pass the place between; otherwise it runs from the end.
+    const ahead = span(at(s), at(t)) < span(at(s), at(e));
+    return { o: cc.center, r: cc.r, from: at(ahead ? s : e), sweep: ahead ? span(at(s), at(e)) : span(at(e), at(s)) };
+  }
+  const o = vec2(p["center"], "center"), r = apart(o, s);
+  if (r < 1e-9) throw new RangeError("the start must differ from the centre");
+  const from = angleOf(s[1] - o[1], s[0] - o[0]);
+  if (typeof p["sweep"] === "number") return { o, r, from, sweep: (p["sweep"] * Math.PI) / 180 };
+  const e = vec2(p["end"], "end");
+  if (dist(o, e) < 1e-9) throw new RangeError("the end must differ from the centre");
+  return { o, r, from, sweep: span(from, angleOf(e[1] - o[1], e[0] - o[0])) };
+}
+
+/** Upstream arc_slot: two sides and a construction arc between them about one centre, and two round ends tangent to both
+ *  sides, which makes them equal. A point stays at the middle of the construction arc, as far from one end as from the
+ *  other. The width is the diameter of a round end. */
+function arcSlot(m: SketchModel, { o, r, from, sweep }: { o: Vec2; r: number; from: number; sweep: number }, w: number): { curves: string[]; held: string[]; centreArc: string; middle: string; width: string } {
+  const h = w / 2, to = from + sweep;
+  if (h >= r - 1e-9) throw new RangeError("the slot is as wide as its arc's diameter or wider");
+  if (!(sweep > 1e-6 && sweep < 2 * Math.PI - 1e-6)) throw new RangeError("the slot's arc needs a length, less than a whole turn");
+  const at = (t: number, rr: number) => { const [cos, sin] = cosSin(t); return addPoint(m, [o[0] + cos * rr, o[1] + sin * rr]); };
+  const on = (q: SketchPoint) => ({ pos: q.pos, ref: q.id });
+  const centre = addPoint(m, o), ps = at(from, r), pe = at(to, r), mid = at(from + sweep / 2, r);
+  const os = at(from, r + h), is = at(from, r - h), oe = at(to, r + h), ie = at(to, r - h);
+  const outer = addArc(m, on(centre), on(os), on(oe)), inner = addArc(m, on(centre), on(is), on(ie));
+  const far = addArc(m, on(pe), on(oe), on(ie)), near = addArc(m, on(ps), on(is), on(os));
+  const along = addArc(m, on(centre), on(ps), on(pe));
+  along.construction = true;
+  const held = ([[outer, far], [inner, far], [outer, near], [inner, near]] as const).map(([a, b]) => addConstraint(m, { kind: "tangent", a: a.id, b: b.id }).id);
+  held.push(addConstraint(m, { kind: "point_on_curve", point: mid.id, curve: along.id }).id);
+  held.push(addConstraint(m, { kind: "equal", a: addLine(m, mid.id, ps.id, true).id, b: addLine(m, mid.id, pe.id, true).id }).id);
+  const width = addConstraint(m, { kind: "diameter", curve: far.id, value: w }).id;
+  return { curves: [outer.id, far.id, inner.id, near.id], held, centreArc: along.id, middle: mid.id, width };
+}
+
+/** Upstream rect_edge_center: a rectangle with `anchor` at the middle of its first side and `corner` on the opposite one. */
+function edgeCentreRectangle(m: SketchModel, p: Record<string, unknown>): { lines: string[]; held: string[] } {
+  const along = p["line"] ?? (typeof p["anchor"] === "string" && p["anchor"].startsWith("mid:") ? p["anchor"].slice(4) : undefined);
+  const anchor = pointArg(m, p["anchor"], "anchor"), a = anchor.pos, k = vec2(p["corner"], "corner");
+  let d: Vec2 = p["direction"] !== undefined ? vec2(p["direction"], "direction") : [1, 0];
+  if (along !== undefined) {
+    const l = curveById(m, curveOrAxisRef(m, along, "line"));
+    if (l.type !== "line") throw new RangeError(`\`${l.id}\` is not a line`);
+    d = sub(pointById(m, l.end).pos, pointById(m, l.start).pos);
+  }
+  const len = Math.sqrt(d[0] ** 2 + d[1] ** 2);
+  if (!(len > 1e-9)) throw new RangeError("the direction has no length");
+  d = [d[0] / len, d[1] / len];
+  const n: Vec2 = [-d[1], d[0]], rel = sub(k, a), w = rel[0] * n[0] + rel[1] * n[1], h = Math.abs(rel[0] * d[0] + rel[1] * d[1]);
+  const least = 1e-9 * Math.max(Math.hypot(...a), Math.hypot(...k), 1);
+  if (!(Math.abs(w) >= least && h >= least)) throw new RangeError("the corner must be off the anchored side's line and not straight across from the anchor");
+  const at = (s: number, t: number): Vec2 => [a[0] + d[0] * s + n[0] * t, a[1] + d[1] * s + n[1] * t];
+  const { lines } = polygonLines(m, [at(-h, 0), at(h, 0), at(h, w), at(-h, w)]);
+  const [l0, l1, l2, l3] = lines as [string, string, string, string];
+  const across = Math.abs(d[1]) < 1e-12, up = Math.abs(d[0]) < 1e-12;
+  const kinds: ConstraintKind[] = across || up
+    ? [{ kind: across ? "horizontal" : "vertical", curve: l0 }, { kind: across ? "horizontal" : "vertical", curve: l2 }, { kind: across ? "vertical" : "horizontal", curve: l1 }, { kind: across ? "vertical" : "horizontal", curve: l3 }]
+    : [{ kind: "perpendicular", a: l0, b: l1 }, { kind: "parallel", a: l0, b: l2 }, { kind: "parallel", a: l1, b: l3 }];
+  const held = kinds.map((kind) => addConstraint(m, kind).id);
+  held.push(addConstraint(m, { kind: "midpoint", point: anchor.ref ?? addPoint(m, a).id, curve: l0 }).id);
+  return { lines, held };
 }
 
 /** A slot's `width` (upstream slot_width): a positive number below 1e9 mm (expressions are not ported). */
@@ -3613,7 +3876,7 @@ function drawSpline(m: SketchModel, p: Record<string, unknown>, control: boolean
     for (const k of Object.keys(m.counters)) if (!(k in made.counters)) delete m.counters[k];
     Object.assign(m.counters, made.counters);
   } else args.push(last);
-  return addSpline(m, args, control, SPLINE_DEGREE, periodic).id;
+  return addSpline(m, args, control, control && typeof p["degree"] === "number" ? p["degree"] : SPLINE_DEGREE, periodic).id;
 }
 
 /** Upstream sketch_create.rs ellipse: centre, the end of the major axis, and the minor radius or a point it passes

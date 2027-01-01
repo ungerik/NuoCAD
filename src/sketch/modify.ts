@@ -14,7 +14,7 @@ import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, rang
 import { smoothEnd } from "./spline.js";
 import { guidesOf } from "./splineHandles.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, refuseEndless, resolvePoint, sub, type ConstraintKind, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -134,7 +134,11 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
   if (c.type === "line") {
     const chain = [c.start, ...points, c.end];
     replaceCurve(m, id, { ...c, end: chain[1]! });
-    for (let i = 1; i < chain.length - 1; i++) pieces.push(addLine(m, chain[i]!, chain[i + 1]!, c.construction).id);
+    for (let i = 1; i < chain.length - 1; i++) {
+      const piece = addLine(m, chain[i]!, chain[i + 1]!, c.construction);
+      if (c.lineType) piece.lineType = c.lineType;
+      pieces.push(piece.id);
+    }
     return { pieces, points };
   }
   // New pieces run anticlockwise, a clockwise arc's too, as upstream split_at builds them (`reversed: false`).
@@ -278,6 +282,7 @@ export function trimPiece(m: SketchModel, id: string, at: Vec2): Vec2[] {
  * released, tangencies at its ends follow the piece that keeps that end, and the pieces kept stay one curve.
  */
 export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
+  refuseEndless(m, [id], "it has no end to trim to");
   releaseForTrim(m, id); // an offset's copy, or a source, is released first (offset.ts)
   const c = curveById(m, id);
   const sh = shapeOf(m, c);
@@ -533,6 +538,7 @@ function separateEnd(m: SketchModel, id: string, end: string): void {
  * At an end another curve meets, it separates the two instead (#7410).
  */
 export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: readonly Vec2[] | null): string[] {
+  refuseEndless(m, [id], "it cannot be broken");
   const shared = at && !points ? sharedEndAt(m, id, at) : null;
   if (shared !== null) {
     separateEnd(m, id, shared);
@@ -865,6 +871,7 @@ function growArc(m: SketchModel, id: string, a: ArcAim, solve: Solve | undefined
  * geometry or a constraint stays, and the extension is a new line or arc from it. Returns the point at the stop.
  */
 export function extendCurve(m: SketchModel, id: string, at: Vec2, solve?: Solve): string {
+  refuseEndless(m, [id], "it has no end to extend");
   const c = curveById(m, id);
   if (c.type === "spline" || c.type === "ellipse") throw new RangeError(SPLINE_UNCUT);
   requireSolved(m, solve);
@@ -970,6 +977,7 @@ function reachTo(m: SketchModel, id: string, toward: Vec2, q: Vec2): { grow: Gro
  * does not grow. Returns the joined end's id.
  */
 export function extendPair(m: SketchModel, ids: readonly [string, string], ats: readonly [Vec2, Vec2] | null, solve?: Solve): string {
+  refuseEndless(m, ids, "it has no end to extend");
   const cs = ids;
   if (cs[0] === cs[1]) throw new RangeError("`curves` names the same curve twice: give two different curves");
   requireSolved(m, solve);

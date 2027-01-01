@@ -73,45 +73,45 @@ is named), `blocked` (with the reason).
 | `inspect.curvature_comb` | built | `read inspect.curvature_comb`: teeth with the curvature at each place; drawn with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` | A measure at samples, which it says |
 | `inspect.overhang` | built | `read inspect.overhang {direction, angle}`: area and regions per face; coloured with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` | The lying area of a curved face is measured on its mesh |
 | `inspect.surface_types` | built | `read inspect.surface_types`; coloured with `screenshot {analysis}` | `tests/mcp-agent-looks.test.ts` |  |
-| `sketch.auto_project` | todo |  |  |  |
-| `sketch.blend_curve3d` | todo |  |  |  |
-| `sketch.centerline` | todo |  |  |  |
-| `sketch.circle.three_tangent` | todo |  |  |  |
-| `sketch.circle.two_tangent` | todo |  |  |  |
-| `sketch.constraint.horizontal` | todo |  |  |  |
-| `sketch.constraint.vertical` | todo |  |  |  |
-| `sketch.construction_line.angle` | todo |  |  |  |
-| `sketch.construction_line.bisector` | todo |  |  |  |
-| `sketch.construction_line.horizontal` | todo |  |  |  |
-| `sketch.construction_line.parallel` | todo |  |  |  |
-| `sketch.construction_line.perpendicular` | todo |  |  |  |
-| `sketch.construction_line.tangent_at` | todo |  |  |  |
-| `sketch.construction_line.tangent_external` | todo |  |  |  |
-| `sketch.construction_line.tangent_two` | todo |  |  |  |
-| `sketch.construction_line.vertical` | todo |  |  |  |
-| `sketch.copy` | todo |  |  |  |
-| `sketch.crosshairs` | todo |  |  |  |
-| `sketch.cut` | todo |  |  |  |
-| `sketch.edit_text` | todo |  |  |  |
-| `sketch.equation_curve.edit` | todo |  |  |  |
-| `sketch.finish_auto_constrain` | todo |  |  |  |
-| `sketch.group.close` | todo |  |  |  |
-| `sketch.group.properties` | todo |  |  |  |
-| `sketch.infinite` | todo |  |  |  |
-| `sketch.move3d` | todo |  |  |  |
-| `sketch.move_point` | todo |  |  |  |
-| `sketch.offset.break` | todo |  |  |  |
-| `sketch.paste` | todo |  |  |  |
-| `sketch.rectangle.edge_center` | todo |  |  |  |
-| `sketch.resume_link` | todo |  |  |  |
-| `sketch.scale` | todo |  |  |  |
-| `sketch.slot.arc_center` | todo |  |  |  |
-| `sketch.slot.arc_three_point` | todo |  |  |  |
-| `sketch.spline.control_point_5` | todo |  |  |  |
-| `sketch.spline.control_polygon` | todo |  |  |  |
-| `sketch.spline.insert_point` | todo |  |  |  |
-| `sketch.spline.remove_point` | todo |  |  |  |
-| `sketch.spline.reset_handles` | todo |  |  |  |
+| `sketch.auto_project` | existed | `sketch.create {plane: {face}, project_edges: true}`; `sketch.project {refs: [{face}], outline: true}` in a sketch that is open | `tests/mcp-agent-sketch-copy.test.ts` | Asked for with each sketch: no preference that is on or off |
+| `sketch.blend_curve3d` | built | `sketch.blend_curve {a, b, continuity}` with ends of 3D curves, g1 to g4 | `tests/mcp-agent-curves3d.test.ts` | It always follows its two curves. A model edge off the sketch plane comes in by `sketch.intersection_curve` of its two faces, not by `sketch.include_3d` |
+| `sketch.centerline` | built | `sketch.line_type {curves, type: "centerline"}` | `tests/mcp-agent-constructions.test.ts` | A dimension to it is no diameter by itself: write `d / 2`. Drawn dashed like construction, without the long dash |
+| `sketch.circle.three_tangent` | built | `sketch.circle.tangent {curves: [a, b, c], solution | near}`; several circles that fit are listed in the refusal | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.circle.two_tangent` | built | `sketch.circle.tangent {curves: [a, b], radius, solution | near}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.constraint.horizontal` | existed | `sketch.constraint.horizontal_vertical {line | points, mode: "horizontal"}` | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.constraint.vertical` | existed | `sketch.constraint.horizontal_vertical {line | points, mode: "vertical"}` | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.construction_line.angle` | existed | `sketch.construction_line {mode: "angle", angle, at}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.bisector` | existed | `sketch.construction_line {mode: "bisector", curve, curve2, near}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.horizontal` | existed | `sketch.construction_line {mode: "horizontal", at | offset}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.parallel` | existed | `sketch.construction_line {mode: "parallel", curve, at | offset}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.perpendicular` | existed | `sketch.construction_line {mode: "perpendicular", curve, at}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.tangent_at` | existed | `sketch.construction_line {mode: "tangent_at", curve, at}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.tangent_external` | existed | `sketch.construction_line {mode: "tangent_external", curve, at, solution}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.tangent_two` | existed | `sketch.construction_line {mode: "tangent_two", curve, curve2, solution}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.construction_line.vertical` | existed | `sketch.construction_line {mode: "vertical", at | offset}`; `infinite: true` (new) runs it on without end | `tests/mcp-agent-constructions.test.ts` | Without `length` and `infinite` it ends at the drawing's size |
+| `sketch.copy` | built | `read sketch.copy {entities, sketch}` hands the curves out as data, with what holds them among themselves | `tests/mcp-agent-sketch-copy.test.ts` | No clipboard. What ties them to curves that stay is named in `left_behind` |
+| `sketch.crosshairs` | built | `sketch.construction_line {mode: "horizontal", at: "origin", infinite: true}` and `"vertical"`, then `sketch.constraint.fix` | `tests/mcp-agent-constructions.test.ts` | Three calls in one `batch` |
+| `sketch.cut` | built | `sketch.paste {entities, from, cut: true}`: one change, one undo | `tests/mcp-agent-sketch-copy.test.ts` | As for `sketch.paste` |
+| `sketch.edit_text` | built | `timeline.edit {edits: [{feature, set: {text, height, …}}]}` on the step of `sketch.text`, which `sketch.references` names; several texts in one call | `tests/mcp-agent-text.test.ts` | Written in Liberation Sans alone, without `font`, `bold`, a path to follow or a colour. Scripts that join letters or run from the right are refused. Agents only: no tool in the app yet |
+| `sketch.equation_curve.edit` | existed | `timeline.edit {edits: [{feature, set | definition}]}` on the curve's step | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.finish_auto_constrain` | existed | `batch` of `sketch.auto_constrain` and `sketch.finish`: one undo | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.group.close` | existed | `sketch.group.open {group, edits}`: the edits come with the call, which closes the group on its new shape | `tests/mcp-agent-constructions.test.ts`, `tests/sketch-group-open.test.ts` | The command is the other thread's, for `sketch.group.open`. No group stays open between two steps |
+| `sketch.group.properties` | built | `sketch.group.edit {group, name, scale, add, remove, show_constraints}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.infinite` | built | `sketch.line_type {curves, type: "infinite"}`; `type: "normal"` ends it again | `tests/mcp-agent-constructions.test.ts` | Its two points still count as free along it until they are held |
+| `sketch.move3d` | built | `sketch.move_points {moves: [{point: "w1.end", to: [x, y, z]}]}` for 3D curves; `sketch.move {entities, z}` lifts a point off the plane | `tests/mcp-agent-curves3d.test.ts` |  |
+| `sketch.move_point` | existed | `sketch.move_points {moves: [{point | near, to | by}]}`; it says where each point ended | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.offset.break` | built | `sketch.offset.break {curve}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.paste` | built | `sketch.paste {entities, from, translate | at}`, or `{fragment, values}` from `sketch.copy`, also of another design | `tests/mcp-agent-sketch-copy.test.ts` | Offsets, pattern copies and fixed places arrive as plain curves. Upstream's step aside at each further paste is left out: `translate` says where |
+| `sketch.rectangle.edge_center` | built | `sketch.rectangle.edge_center {anchor, corner, line | direction}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.resume_link` | existed | `retract` the step that froze the link, or `amend` it; `sketch.references` names it in `frozen_by` (new) | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.scale` | existed | `sketch.transform {entities, factor, center}`; dimensions and their formulas are scaled along | `tests/mcp-agent-sketch-copy.test.ts` |  |
+| `sketch.slot.arc_center` | built | `sketch.slot.arc {center, start, end | sweep, width}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.slot.arc_three_point` | built | `sketch.slot.arc {start, through, end, width}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.spline.control_point_5` | built | `sketch.spline.control_point {points, degree: 5, control_polygon}` | `tests/mcp-agent-constructions.test.ts` | Not closed. Fewer than six points take the highest degree they allow |
+| `sketch.spline.control_polygon` | built | `sketch.spline.edit {curve, control_polygon: true}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.spline.insert_point` | built | `sketch.spline.edit {curve, insert: [{at, end}]}`, on the curve or past an end | `tests/mcp-agent-constructions.test.ts` | Of splines through points: a control point spline takes no further point. With tangent handles the points beside the new one keep their direction and strength, where upstream keeps the handles' places |
+| `sketch.spline.remove_point` | built | `sketch.spline.edit {curve, remove: [point]}` | `tests/mcp-agent-constructions.test.ts` |  |
+| `sketch.spline.reset_handles` | existed | `sketch.spline.handles {curve, remove: true}` | `tests/mcp-agent-constructions.test.ts`, `tests/sketch-spline-handles.test.ts` | The command is the other thread's, for `sketch.spline.handles` |
 | `solid.convert_blend` | built | `solid.convert_blend {features, to}`, several as one change | `tests/mcp-agent-solids.test.ts` | A chamfer of two distances is refused: NuoCAD's fillet has one radius |
 | `solid.press_pull` | built | by what is pulled: a flat face `solid.offset_face {sides: "straight"}`, a round one `solid.offset_face`, an edge `solid.fillet`, a round's own face `timeline.edit` of the fillet its role names | `tests/mcp-agent-solids.test.ts` | The choice is the agent's: no command guesses it from what was picked |
 | `solid.vertex_chamfer` | built | `solid.vertex_chamfer {vertices, distance, distance2, distance3}`, corners by reference | `tests/vertex-chamfer.test.ts` | A corner of three straight edges; upstream keeps the picked points, here the corners follow edits |

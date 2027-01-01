@@ -5,8 +5,10 @@
 import { badParams, fail, ok, type Result } from "./errors.js";
 import { linkParts, linksOf, sketchAxisOf } from "../sketch/link.js";
 import type { SketchLink } from "../sketch/model.js";
+import type { SketchText } from "../sketch/text.js";
 import { describeRef, parseLinkRef, refEntity } from "./projectedGeometry.js";
 import { spaceSource } from "./spaceRefs.js";
+import type { FoldedStep } from "../log/document.js";
 import { sketchesOnPath, sketchOf, type ReadContext } from "./registry.js";
 import { sketchDecision } from "./sketchops.js";
 
@@ -21,6 +23,8 @@ export interface LinkRow {
   /** Which of that step's references it is; -1 for a line on a sketch axis. */
   ref: number;
   status: "current" | "frozen" | "lost";
+  /** The steps that froze it: with all of them retracted, or its own amended to `frozen: false`, it follows again. */
+  frozen_by?: string[];
   curves: string[];
   points: string[];
   /** Its 3D curves. */
@@ -33,6 +37,7 @@ export interface LinkRow {
 
 /** What a link reads, in words. */
 function said(l: SketchLink): string {
+  if (l.kind === "text") return `its own text ${JSON.stringify((l.source as SketchText).text)}`;
   const axis = sketchAxisOf(l);
   if (axis) return `the sketch's ${axis} axis`;
   const one = (v: unknown) => {
@@ -67,6 +72,11 @@ export function linkRows(id: string, key: string | undefined, doc: Pick<ReadCont
   const names = new Map(sketchesOnPath(doc).map((s) => [s.id, s.name ?? s.id]));
   const built = new Map(doc.state.steps.map((s) => [s.stepId, s]));
   const rows: LinkRow[] = [];
+  /** The steps that hold a link as it was: its own, made frozen, and each Freeze Link that named it. */
+  const holders = (sketch: string, step: FoldedStep, link: string) => [
+    ...(step.params["frozen"] === true ? [step.stepId] : []),
+    ...doc.folded.steps.filter((s) => s.command === "sketch.freeze_link" && s.params["sketch"] === sketch && ((built.get(s.stepId)?.sketch?.reply?.["frozen"] as string[] | undefined) ?? []).includes(link)).map((s) => s.stepId),
+  ];
   for (const sketch of sketches.value) {
     const m = doc.state.sketches.get(sketch)!.model, now = new Map(linksOf(m).map((l) => [l.id, l]));
     for (const step of doc.folded.steps) {
@@ -86,6 +96,7 @@ export function linkRows(id: string, key: string | undefined, doc: Pick<ReadCont
           step: step.stepId,
           ref: was.ref,
           status: !l ? "lost" : l.frozen ? "frozen" : "current",
+          ...(l?.frozen ? { frozen_by: holders(sketch, step, was.id) } : {}),
           curves: [...parts.curves],
           points: [...parts.points],
           wires: [...(parts.wires ?? [])],

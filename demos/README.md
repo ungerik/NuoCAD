@@ -70,9 +70,8 @@ digits and fail the re-record check.
 
 Every command that changes a design must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
-shows yet, each with its reason: `sketch.insert_geometry`, which agents and
-the conversion of solidcraft designs use (no tool in the app draws with it), and `appearance.paste`, which lands the look
-the `appearance.copy` read kept, and a demo holds no read. The list may only shrink.
+shows yet, each with its reason: `appearance.paste`, which lands the look the `appearance.copy` read kept, and a demo
+holds no read. The list may only shrink.
 
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
@@ -94,6 +93,11 @@ move is meant and say why in the commit.
 | `section-on-its-path` | Constraints and dimensions | Spline, Finish Sketch, Circle, Pierce on the spline, Sweep, an edit of the spline that the section and the sweep follow: a handrail |
 | `tidying-a-sketch` | Sketch editing | Line by eye, a parameter, Tie Loose Ends, a distance from the axis shown as a diameter, Auto Constrain from a datum, Finish Sketch, Revolve, a larger bearing: a shaft with a bearing seat |
 | `a-group-edited-in-place` | Sketch editing | 2-Point Rectangle, Group, Transform of the group, Edit Group Contents (a wider window, Fillet of its corners), Transform in its new shape, Extrude: a plate with a slanted window |
+| `words-on-a-part` | Sketch drawing | Edge Center Rectangle, a parameter with words, Text written from it, Extrude of raised letters, a hole and its dimension pasted, the words changed: a name plate |
+| `constraints` | Constraints and dimensions | a sketch on XY, Line, Tangent Arc, Fix/Unfix, Sketch Dimension (radius, angle, length, diameter, a horizontal distance), Control Point Spline, Horizontal/Vertical, Collinear, Tangent, Curvature, Perpendicular, Normal/Construction, Symmetry, Toggle Driven Dimension, Drag Sketch Geometry, AutoConstrain, Polygon, Coincident, Parallel, Draw Dimensioned Sketch Geometry, Concentric, MidPoint, Equal, Finish Sketch, Extrude: a spanner-like lever with a hex socket |
+| `sketch-editing` | Sketch editing | a sketch on XY, 2-Point Rectangle, Fillet, the three Chamfers, Line, Trim Along Path, Trim, Extend, Break, Delete, 3-Point Arc, Circular Pattern, Rounded Rectangle, Move/Copy, Offset, Normal/Construction, Mirror, Rectangular Pattern, Finish Sketch, Extrude: a mounting plate with a notch, a keyhole, an ear, a bolt circle, a window, mirrored slots and vents |
+| `refining-a-sketch` | Sketch editing | Merge Lines, Detach Point, Move Points, Blend Curve, Equal and Unlink, a diameter with an H7 fit, a tangent construction line, Project, Freeze and Remove Link, a spline within a tolerance of measured points, Reverse: a lever with a smooth back and a grip |
+| `curved-slots-and-margins` | Sketch editing | a spline with a point taken out and tangent handles set, an offset let go, infinite lines and a centerline, a circle by two tangents, a construction line halving a corner, Arc Slot, a group renamed, a rectangle from the middle of an edge: a corner bracket |
 | `curves-from-formulas` | Sketch editing | Equation Curve with a parameter, a conic, Group, Transform and Ungroup, Divide, a circle stretched to an oval: a cam that follows its lift |
 | `basic-solids` | Solid modeling | Box, Cylinder, Torus and Sphere each joined to the last, Fillet of the box's upright edges, a Cylinder cut, Edit Feature on the sphere under all of that: a drawer knob |
 | `wedges-and-cut-corners` | Solid modeling | Wedge, its end pulled straight out by Offset Face, two corners cut by Corner Chamfer, an edge rounded and the round made a bevel by Convert Blend: a door stop |

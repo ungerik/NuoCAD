@@ -257,7 +257,15 @@ describe("execute as the generic entry", () => {
       "sketch.group.ungroup",
       "sketch.group.open",
       "sketch.replace",
+      "sketch.group.edit",
       "sketch.transform",
+      "sketch.line_type",
+      "sketch.circle.tangent",
+      "sketch.slot.arc",
+      "sketch.rectangle.edge_center",
+      "sketch.offset.break",
+      "sketch.text",
+      "sketch.spline.edit",
       "sketch.pattern.rectangular",
       "sketch.pattern.circular",
       "sketch.offset",
@@ -547,6 +555,8 @@ describe("execute as the generic entry", () => {
       "timeline.paste",
       "body.rename",
       "solid.convert_blend",
+      "sketch.copy",
+      "sketch.paste",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

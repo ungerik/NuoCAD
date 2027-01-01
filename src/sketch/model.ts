@@ -37,9 +37,15 @@ export interface SketchLine {
   readonly start: string; // point id
   readonly end: string; // point id
   construction: boolean;
+  /** A centerline, or a line that runs on past both its points without end; either is construction geometry too, so it
+   *  bounds no profile (upstream Curve.centerline and Curve.infinite, which there replace its construction flag). */
+  lineType?: LineKind;
   /** The link whose reference geometry the curve is (link.ts). */
   readonly link?: string;
 }
+
+/** What a construction line is besides one (SketchLine.lineType). */
+export type LineKind = "centerline" | "infinite";
 
 export interface SketchCircle {
   readonly id: string;
@@ -264,7 +270,8 @@ export interface SketchConstraint {
  *  and points carry its id (`link`). `source` is the reference as the step resolved it (sketch/link.ts, ops/projectedGeometry.ts). */
 export interface SketchLink {
   readonly id: string;
-  readonly kind: "project" | "include" | "intersect";
+  /** What made it; `text` is not read from the design but set from its own step's values (text.ts). */
+  readonly kind: "project" | "include" | "intersect" | "text";
   readonly source: unknown;
   /** The index of the reference in the step's `refs` that made the link. */
   readonly ref: number;
@@ -278,6 +285,9 @@ export interface SketchLink {
    *  known again by. */
   readonly crossing?: ThroughRecord;
 }
+
+/** The links whose curves count as drawn here: a section of a body, and a text. */
+export const drawnLinks = (m: { readonly links?: readonly SketchLink[] }): ReadonlySet<string> => new Set((m.links ?? []).filter((l) => l.kind === "intersect" || l.kind === "text").map((l) => l.id));
 
 export interface SketchModel {
   points: SketchPoint[];
@@ -475,6 +485,22 @@ export function addLine(m: SketchModel, start: string, end: string, construction
   const l: SketchLine = { id: curveId(m, "l", id), type: "line", start, end, construction };
   m.curves.push(l);
   return l;
+}
+
+/** Whether `c` is a line without ends. */
+export const isEndless = (c: SketchCurve): boolean => c.type === "line" && c.lineType === "infinite";
+
+/** Refuses an endless line where a command works on a curve's ends or its length; `why` says which it lacks. */
+export function refuseEndless(m: SketchModel, ids: readonly string[], why: string): void {
+  const c = m.curves.find((x) => ids.includes(x.id) && isEndless(x));
+  if (c) throw new RangeError(`\`${c.id}\` is an infinite line: ${why} (sketch.line_type makes it a construction line that ends at its points)`);
+}
+
+/** Makes a curve construction geometry or drawn: drawn, a line is no centerline and has ends; construction, it is no
+ *  centerline, and an endless line stays one (upstream sketch.construction). */
+export function setConstruction(c: SketchCurve, to: boolean): void {
+  c.construction = to;
+  if (c.type === "line" && (c.lineType === "centerline" || (!to && c.lineType))) delete c.lineType;
 }
 
 /** A line from `a` to `b`, each an existing point or a position for the line's own new point (upstream add_line). */

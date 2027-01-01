@@ -11,6 +11,7 @@
  "components",
  "constraints",
  "construction-planes",
+ "curved-slots-and-margins",
  "curves-from-formulas",
  "edited-where-it-is-used",
  "embossing-and-engraving",
@@ -52,5 +53,6 @@
  "trimming-surfaces",
  "turning-profiles",
  "webs",
- "wedges-and-cut-corners"
+ "wedges-and-cut-corners",
+ "words-on-a-part"
 ]

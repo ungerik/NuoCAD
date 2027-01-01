@@ -11,7 +11,7 @@
 // 1e-4 mm apart, or up to 1e-3 mm where each lies on the other curve), and the curves are made to meet there.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { arcAngles, coincidentGroups, drawnLinks, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSelfCrossings, freeSub, type FreeCurve } from "./profiles-freeform.js";
 import { splineCourse } from "./spline.js";
@@ -783,11 +783,11 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
 
 /**
  * The profiles of the drawn geometry only (upstream find_drawn_profiles): reference curves a Project or an Include made
- * are left out, an Intersect's section curves count as drawn. `found` (the sketch's own profiles) when the sketch has no
+ * are left out, an Intersect's section curves and a text's letters count as drawn. `found` (the sketch's own profiles) when the sketch has no
  * such reference curve.
  */
 export function drawnProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
-  const sections = new Set((m.links ?? []).filter((l) => l.kind === "intersect").map((l) => l.id));
+  const sections = drawnLinks(m);
   const reference = (c: SketchCurve) => c.link !== undefined && !sections.has(c.link);
   if (!m.curves.some((c) => !c.construction && reference(c))) return found.profiles;
   return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }).profiles;

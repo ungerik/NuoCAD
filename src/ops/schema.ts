@@ -102,6 +102,12 @@ export function formula(max: number, description?: string): Schema<number | stri
   return make("formula", (v, at) => (finite(v) || (typeof v === "string" && v.trim().length > 0 && v.length <= max) || bound(v) ? null : fail(at, `a number, or a formula of at most ${max} characters`, v)), () => ({ anyOf: [{ type: "number" }, { type: "string", minLength: 1, maxLength: max }] }), description);
 }
 
+/** What a text says, built from parameters (words.ts): an expression's text until the parameters are put in. */
+export function wordsExpression(max: number, description?: string): Schema<string> {
+  const bound = (v: unknown) => v !== null && typeof v === "object" && typeof (v as { words?: unknown }).words === "string";
+  return make("text", (v, at) => ((typeof v === "string" && v.trim().length > 0 && v.length <= max) || bound(v) ? null : fail(at, `a text built from parameters, of at most ${max} characters`, v)), () => ({ type: "string", minLength: 1, maxLength: max }), description);
+}
+
 /** Any string (results: a file's text, an error). */
 export function string(description?: string): Schema<string> {
   return make("text", (v, at) => (typeof v === "string" ? null : fail(at, "a string", v)), () => ({ type: "string" }), description);

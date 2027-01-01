@@ -791,7 +791,7 @@ export interface LinkedRefs {
 /** `what`, a reference refused as already in the sketch, with the links that show it there (upstream shown_as, #34661):
  *  "edge e3 of step s1 (in this sketch as projected reference j1 from face top of step s1)". */
 function shownAs(m: SketchModel, what: string, links: readonly string[]): string {
-  const verb = { project: "projected", include: "included", intersect: "intersected" } as const;
+  const verb = { project: "projected", include: "included", intersect: "intersected", text: "written" } as const;
   const named = links.flatMap((id) => {
     const l = m.links?.find((x) => x.id === id);
     if (!l) return [];
