@@ -245,16 +245,34 @@ export interface Settled {
 export function settled(m: Mechanism, asked: readonly Fixed[] = []): Settled {
   const short = turnedTo(m, asked, () => false);
   if (short.ok || !short.round.length) return short;
-  // Something else may bar the shorter way of some of them: the longer way is tried for one, then for two together and so on.
-  const count = Math.min(short.round.length, MOST_WAYS), masks = Array.from({ length: 2 ** count - 1 }, (_, k) => k + 1), ones = (k: number) => k.toString(2).replaceAll("0", "").length;
-  for (const mask of masks.sort((a, b) => ones(a) - ones(b) || a - b)) {
-    const long = new Set(short.round.filter((_, k) => k < count && (mask >> k) & 1)), r = turnedTo(m, asked, (k) => long.has(k));
-    if (r.ok) return r;
+  // Something else may bar the shorter way of some of them. What no joint connects is looked at by itself: the longer way is
+  // tried for one of its angles, then for two together and so on.
+  const chains = chainsOf(m), long = new Set<number>();
+  for (const chain of new Set(short.round.map((k) => chains[asked[k]!.link]!))) {
+    const mine = asked.flatMap((f, k) => (chains[f.link] === chain ? [k] : [])), only = mine.map((k) => asked[k]!);
+    const way = waysOf(mine.filter((k) => short.round.includes(k))).find((w) => turnedTo(m, only, (i) => w.includes(mine[i]!)).ok);
+    if (!way) return short;
+    for (const k of way) long.add(k);
   }
-  return short;
+  const r = turnedTo(m, asked, (k) => long.has(k));
+  return r.ok ? r : short;
 }
-/** Angles of one call whose longer way is tried in every combination. */
+/** Angles of one chain whose longer way is tried in every combination; of more, each alone and all of them together as well. */
 const MOST_WAYS = 4;
+
+/** Which of `angles` go the longer way, in the order to try: none, one, two together and so on. */
+function waysOf(angles: readonly number[]): readonly (readonly number[])[] {
+  const few = angles.slice(0, MOST_WAYS), rest = angles.slice(MOST_WAYS);
+  const all = Array.from({ length: 2 ** few.length }, (_, mask) => few.filter((_, k) => (mask >> k) & 1)).sort((a, b) => a.length - b.length);
+  return [...all, ...rest.map((k) => [k]), ...(rest.length ? [angles] : [])];
+}
+
+/** Per joint, a number for what it is connected to by others over bodies that can move. */
+function chainsOf(m: Mechanism): readonly number[] {
+  const root = m.held.map((_, k) => k), top = (k: number): number => (root[k] === k ? k : top(root[k]!)), free = (l: Link) => [l.a, l.b].filter((k) => k >= 0 && !m.held[k]);
+  for (const l of m.links) { const [a, b] = free(l); if (a !== undefined && b !== undefined) root[top(a)] = top(b); }
+  return m.links.map((l, k) => { const [a] = free(l); return a === undefined ? -1 - k : top(a); });
+}
 
 /** `settled` with the angles that nothing limits turned the shorter way, or the longer one where `long` says so of their place in
  *  `asked`. `round`: the places of those that have two ways. */

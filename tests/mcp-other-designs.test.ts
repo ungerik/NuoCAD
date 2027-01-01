@@ -232,10 +232,10 @@ describe("component.edit_in_place over files", () => {
     const [computer, pid, turn] = held.split(" ");
     expect([pid, turn?.length]).toEqual([String(process.pid), 36]);
     const aged = new Date(Date.now() - 60_000), next = { ...edit(9), expected_definition: contentOf(file) };
-    write(lock, `${computer} ${pid} another`);
+    write(lock, `${computer} ${process.ppid} another`);
     fs.utimesSync(lock, aged, aged);
     expect((await whole.change("execute", { id: "component.edit_in_place", params: next }))["error"].what).toContain("another program is writing it");
-    write(lock, `${computer} 99999999 another`);
+    write(lock, `${computer} ${pid} another`);
     fs.utimesSync(lock, aged, aged);
     await whole.run("component.edit_in_place", next);
     expect(fs.existsSync(lock)).toBe(false);

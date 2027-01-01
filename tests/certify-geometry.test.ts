@@ -183,6 +183,14 @@ describe("document.certify_geometry", () => {
     // Past a corner by more than past either side: no proof, whatever the tolerance.
     const at = (k: number) => 5 + 5 + 0.042 * (k ? Math.sin(Math.PI / 8) : Math.cos(Math.PI / 8));
     run(ops, "solid.cylinder", { diameter: 0.118, height: 1, base: [at(0), at(1), 9], name: "Dot" });
+    run(ops, "solid.box", { corner: [0.08, 0, 0.08], length: 10, width: 10, height: 10, name: "Aside" });
+    const aside = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Aside"), from: up("A"), distance: 0 }] }).claims[0];
+    expect(aside).toMatchObject({ outcome: "disproven", off_at_least: expect.closeTo(0.08 * Math.SQRT2, 6) });
+    // A tolerance below rounding asks for no less.
+    run(ops, "solid.box", { corner: [-5, -5, 100], length: 10, width: 10, height: 10, name: "Turned" });
+    run(ops, "solid.move", { bodies: ["Turned"], axis: [0, 0, 1], angle: 22.5 });
+    run(ops, "solid.cylinder", { diameter: 10.0000000016, height: 1, base: [0, 0, 109], name: "Hair" });
+    expect(certify(ops, { tolerance_mm: 1e-10, claims: [{ kind: "offset", face: up("Hair"), from: up("Turned"), distance: 0 }] }).all_proven).not.toBe(true);
     const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
     expect(dot.all_proven).not.toBe(true);
     expect(dot.claims[0].outcome).not.toBe("proven");

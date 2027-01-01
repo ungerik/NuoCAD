@@ -111,7 +111,7 @@ describe("history commands through the MCP server", () => {
     await part.save({});
     const e = (await s.change(tool, { ...args, operationId: "once" }))["error"];
     expect(e).toMatchObject({ code: "Conflict", context: { pointer: "/operationId", revision: landed["revision"] } });
-    expect(e.recovery).toMatch(/nothing is left to send/);
+    expect(e.recovery).toMatch(/if that is this call, nothing is left to send; another call takes a fresh operationId/);
     fs.rmSync(path.join(dir, "bar.nuocad"));
     for (const [with_, id] of [[args, "once"], [{ ...args, expected_files: undefined }, "once"]] as const) expect((await s.change(tool, { ...with_, operationId: id }))["error"]).toMatchObject({ code: "Conflict", context: { pointer: "/operationId" } });
     expect((await s.change(tool, { ...args, operationId: "never" }))["error"]).toMatchObject({ code: "BadParams" });

@@ -832,7 +832,8 @@ function putInPlace(tmp: string, target: string): void {
  *  ended, in ms. Nothing slow is done under it. */
 const LOCK_WAIT_MS = 2000, LOCK_STALE_MS = 30_000;
 /** One whose writer still runs on this computer is not left behind, only slow (a program that was stopped for a while), until
- *  this much later: another program may have got its number by then. */
+ *  this much later: another program may have got its number by then. A writer stopped for longer than that between its last look
+ *  and the replacing itself would still undo what another one wrote meanwhile: a file system has no way to do both at once. */
 const LOCK_HELD_MS = 600_000;
 /** What this computer is called in a lock: no name that says anything to others. */
 const HERE = digestOf(new TextEncoder().encode(os.hostname())).slice(0, 12);
@@ -885,9 +886,10 @@ function staleText(lock: string): string | null {
   return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid)) ? null : text;
 }
 
-/** Whether a program of that number runs on this computer. */
+/** Whether another program of that number runs on this computer: this one holds no lock while it looks at one, so a lock in its
+ *  name is of an earlier program that had its number. */
 function runs(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   try {
     process.kill(pid, 0);
     return true;
