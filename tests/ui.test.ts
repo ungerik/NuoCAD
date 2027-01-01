@@ -1616,11 +1616,16 @@ describe("app state and sketch tools", () => {
     const handle = rt.handle.bind(rt);
     /** When set, the runtime answers every preview `failed` (a defect, or a worker that died). */
     let failing = false;
+    /** The limits the previews were sent with, in place of which they get `limit` when it is set. */
+    const limits = new Set<number | undefined>();
+    let limit: number | null = null;
     const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
       if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance as number);
       if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
-      return handle(req);
+      if (req.kind !== "preview") return handle(req);
+      limits.add(req.limitMs);
+      return handle(limit === null ? req : { ...req, limitMs: limit });
     };
     const extrude = (distance: number): OpCall => ({ op: "solid.extrude", params: { distance } });
     const settle = async () => {
@@ -1663,6 +1668,18 @@ describe("app state and sketch tools", () => {
     s.openDialog(null);
     await settle();
     expect([sent.at(-1), useStore.getState().previewError]).toEqual([8, null]);
+    // One that takes too long is stopped. That is no error: OK stays on, and builds it without a limit.
+    failing = false;
+    limit = 1e-9;
+    s.requestPreview(extrude(11));
+    await settle();
+    const { previewError, previewStopped, previewFor, preview } = useStore.getState();
+    expect([...limits]).toEqual([30_000]);
+    expect({ previewError, preview }).toEqual({ previewError: null, preview: null });
+    expect(previewStopped).toContain("longer than 30 s");
+    expect(okState(previewFor, previewFor, false, previewError, previewStopped !== null)).toEqual({ enabled: true, current: true });
+    s.openDialog(null);
+    expect(useStore.getState().previewStopped).toBeNull();
   });
 
   // Value: protects=values typed into the centre arc's value boxes over its stages land with the arc as one

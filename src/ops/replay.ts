@@ -70,6 +70,7 @@ import { followSplits } from "../sketch/modify.js";
 import { collinearRefusal } from "../sketch/refusal.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
+import { limitsOf, unlessStopped } from "../kernel/limits.js";
 import { crashesOf, type Crashes } from "../kernel/restarts.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
@@ -978,6 +979,7 @@ export class Replayer {
         const passed = waiting.filter((w) => still(w) && ctx.order.get(w.stepId)! < at && changesModel(w) && ctx.onPath.has(w.stepId));
         if (passed.length) (ctx.readEarly ??= new Map()).set(step.stepId, { passed });
       }
+      limitsOf(this.kernel)?.stopWhenOver();
       try {
         const done = paramResults.get(step.stepId);
         if (done) r = { result: done };
@@ -997,6 +999,7 @@ export class Replayer {
           if (given && "step" in given && given.taken.length) r = { ...r, result: { ...r.result, taken: given.taken } };
         }
       } catch (e) {
+        unlessStopped(e);
         // A step never throws out of replay: it lands as failed.
         r = stepFailed(step, describe(e), faultOf(e));
       }
@@ -1006,7 +1009,8 @@ export class Replayer {
         try {
           const now = this.crashes.knows(own) ? { edgesLost: "unknown" as const } : this.crashes.during(own, () => this.presentEdges(step, folded, ctx));
           if (now) r = { ...r, result: { ...r.result, ...now } };
-        } catch {
+        } catch (e) {
+          unlessStopped(e);
           // They stay as they were picked; the step says already why it is not built.
           r = { ...r, result: { ...r.result, edgesLost: "unknown" } };
         }
@@ -1340,7 +1344,8 @@ export class Replayer {
         if (Math.abs(v - ms.volume_mm3) > 1e-6 * Math.max(1, ms.volume_mm3)) return false;
       }
       return true;
-    } catch {
+    } catch (e) {
+      unlessStopped(e);
       return false;
     }
   }
@@ -1376,7 +1381,8 @@ export class Replayer {
         try {
           const r = this.readRefs(step, step.command as SketchEditCommand, target, folded, now);
           return "result" in r ? read.geom.map(() => null) : r.read.geom;
-        } catch {
+        } catch (e) {
+          unlessStopped(e);
           return null;
         } finally {
           now.order.set(id, own);
@@ -6255,6 +6261,7 @@ export class Replayer {
       this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
     } catch (e) {
+      unlessStopped(e);
       const result: StepResult = { ...stepFailed(step, describe(e), faultOf(e)).result, ...(e instanceof NotPorted ? { cause: "not_ported" as const } : {}) };
       this.memoSet(step.stepId, memoKey, { result, names, gen: this.gen });
       return { result };
@@ -8681,7 +8688,8 @@ export class Replayer {
     const holds = (piece: Body) => olds.some((old) => {
       try {
         return this.kernel.take({ op: "boolean", operation: "intersect", target: { body: piece, faceRoles: [] }, tools: [{ body: old, faceRoles: [] }] }).body !== null;
-      } catch {
+      } catch (e) {
+        unlessStopped(e);
         return true;
       }
     });
@@ -8970,7 +8978,8 @@ export class Replayer {
   private lookFaces(state: ReplayState, ctx: Ctx, name: string, body: Body, f: FaceLook): number[] {
     try {
       return this.faceLookIndices(state, ctx, name, body, f);
-    } catch {
+    } catch (e) {
+      unlessStopped(e);
       return [];
     }
   }
@@ -9380,6 +9389,8 @@ export class Replayer {
   }
 
   private memoSet(stepId: string, key: string, m: Memo): void {
+    // Made of what was left after a stop, it is no result of the step.
+    if (limitsOf(this.kernel)?.stopped) return;
     const k = `${stepId}\u0000${key}`;
     this.memo.delete(k);
     this.memo.set(k, m);
@@ -11004,6 +11015,7 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
   try {
     return make();
   } catch (e) {
+    unlessStopped(e);
     throw why ? new RangeError(why) : e;
   }
 }

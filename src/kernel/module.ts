@@ -3,6 +3,7 @@
 // again after a crash.
 
 import type { BodyLedger, KeepsBodies } from "./keeps.js";
+import { KernelStopped, type Limits } from "./limits.js";
 import type { Reports } from "./reports.js";
 import type { Restarts } from "./restarts.js";
 import { triangleCount, type TriMesh } from "../mesh/trimesh.js";
@@ -28,6 +29,9 @@ class ModuleBody implements BodyId {
  *  it, and so did its own registry (`gone`), which then frees none of them; this one outlives every kernel. */
 const dropped = new FinalizationRegistry<KernelSession>((session) => session.close());
 
+/** The longest deadline a request carries, in ms: a longer limit is none to it. */
+const MAX_DEADLINE = 2 ** 31;
+
 /** How a kernel is made. */
 export interface ModuleKernelOptions {
   /** As KernelInstance.open has it. */
@@ -38,7 +42,7 @@ export interface ModuleKernelOptions {
   readonly reload?: () => Promise<KernelInstance>;
 }
 
-export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports {
+export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports, Limits {
   private running!: KernelInstance;
   private session!: KernelSession;
   /** The bodies of the instance that runs, and their ids in the ledgers: one from before a restart has a number that another
@@ -48,6 +52,8 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports {
   private gone: FinalizationRegistry<{ readonly id: BodyId; readonly ledger: BodyLedger | null }> | null = null;
   /** Whose bodies are being made. */
   private maker: BodyLedger | null = null;
+  /** The limit of the call that runs, and whether it stopped something. */
+  private limit: { readonly ms: number; readonly ends: number; hit: boolean } | null = null;
   private starts = 0;
   private starting: Promise<void> | null = null;
 
@@ -104,6 +110,34 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports {
     } finally {
       this.maker = before;
     }
+  }
+
+  within<T>(ms: number, f: () => T): T {
+    if (this.limit) return f();
+    const limit = (this.limit = { ms, ends: performance.now() + ms, hit: false });
+    try {
+      const made = f();
+      if (!limit.hit) return made;
+    } catch (e) {
+      // What came of the stop on the way here is the stop.
+      if (!limit.hit) throw e;
+    } finally {
+      this.limit = null;
+    }
+    throw new KernelStopped(ms);
+  }
+
+  get stopped(): boolean {
+    return this.limit?.hit === true;
+  }
+
+  stopWhenOver(): void {
+    if (this.limit && (this.limit.hit || performance.now() >= this.limit.ends)) this.stop();
+  }
+
+  private stop(): never {
+    this.limit!.hit = true;
+    throw new KernelStopped(this.limit!.ms);
   }
 
   takeOver(ledger: BodyLedger, bodies: ReadonlySet<Body>): void {
@@ -222,9 +256,17 @@ export class ModuleKernel implements Kernel, KeepsBodies, Restarts, Reports {
     throw KernelFailure.of(r.failure);
   }
 
-  /** `input` and `name` are what a crash in the call names; the module names them itself in any other failure. */
+  /** `input` and `name` are what a crash in the call names; the module names them itself in any other failure. The limit of
+   *  the call that runs holds here too, and throws where it stops the request. */
   private told<R extends Request>(request: R, budget: Budget | undefined, name: string, input: string): KernelResult<AnswerTo<R>> {
+    const limit = this.crashed === null ? this.limit : null;
+    if (limit) {
+      this.stopWhenOver();
+      const left = Math.max(1, Math.ceil(limit.ends - performance.now()));
+      if (left < (budget?.deadlineMs ?? MAX_DEADLINE)) budget = { ...budget, deadlineMs: left };
+    }
     const r = this.session.run(request, budget, input);
+    if (limit && !r.ok && r.failure.kind.type === "stopped" && performance.now() >= limit.ends - 1) this.stop();
     return r.ok || r.failure.kind.type !== "crashed" ? r : { ok: false, failure: { ...r.failure, operation: name } };
   }
 

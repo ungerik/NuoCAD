@@ -76,7 +76,14 @@ booleans, meshing, offsets, sewing (`nk_sewn` in `sheets.cpp`), the plane cuts o
 fillets, chamfers, prisms, sweeps, lofts and revolves; an outline can stop only between its stages. So a stop can come late
 or not at all: `spent.asked` says how often the kernel looked (`0` where it could not have stopped), and for a stopped
 request `afterMs` of the failure kind `stopped` says how long it ran. A stopped step has not failed: replay sets no
-deadline, or what a design builds would hang on how fast the machine is.
+deadline by itself, or what a design builds would hang on how fast the machine is.
+
+**A time limit for a whole call** ([`src/kernel/limits.ts`](../src/kernel/limits.ts)): `within(ms, f)` runs `f`, and every
+request in it gets the time that is left as its deadline. One that is stopped, or would begin too late, throws a
+`KernelStopped`. That is no `KernelFailure`, so the code that gets over a failure lets it through. `within` throws it too where
+`f` got over it some other way, no step's memo is written after it, and a change that met it is taken back as one that crashed
+the kernel is. `CadRuntime` sets a limit only where the request names one (`limitMs`): an agent may, with any call, and the app
+does for a preview.
 
 ## Bodies: who holds one, and when it goes
 

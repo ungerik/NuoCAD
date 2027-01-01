@@ -131,10 +131,17 @@ const FILE_IO: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, i
 /** An external command runs outside NuoCAD (an analysis in another process): what it reaches is the host's. */
 const EXTERNAL: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 
+/** The longest limit a call may give, in seconds: a day. */
+const MAX_LIMIT_S = 86_400;
+const LIMIT_PROPERTY = {
+  limit_s: { type: "number", exclusiveMinimum: 0, maximum: MAX_LIMIT_S, description: "Optional: stop after this many seconds, refused as Stopped with nothing changed. The kernel looks at the clock only at some points, so the answer can come later" },
+} as const;
+
 const META_PROPERTIES = {
   intent: { type: "string", description: "Why: one line, kept in the design's history" },
   expected_revision: { type: "integer", minimum: 0, description: "The revision the call was decided on (from the last result or get_state); a stale one is refused as a Conflict" },
   operationId: { type: "string", description: "Optional: an id for this call, so a retry after a lost answer returns the committed result instead of acting twice" },
+  ...LIMIT_PROPERTY,
 } as const;
 
 /** Whether a server built with these options runs the command: inside the pick, and a file-io or external one only
@@ -183,6 +190,12 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     return null;
   };
 
+  /** `limit_s` of a call in ms, or what is wrong with it. */
+  const limitOf = (tool: string, args: Record<string, unknown>): Result<{ readonly limitMs?: number }> => {
+    const s = args["limit_s"];
+    if (s === undefined) return { ok: true, value: {} };
+    return typeof s === "number" && s > 0 && s <= MAX_LIMIT_S ? { ok: true, value: { limitMs: s * 1000 } } : { ok: false, error: badParams(tool, "/limit_s", `a number of seconds above 0 and at most ${MAX_LIMIT_S}, or absent`, s) };
+  };
   const metaOf = (ctx: ToolContext, tool: string, args: Record<string, unknown>): ToolMeta | ErrorBase => {
     const intent = args["intent"];
     const rev = args["expected_revision"];
@@ -190,7 +203,9 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     if (typeof intent !== "string" || !intent.trim()) return badParams(tool, "/intent", "a line saying why", intent);
     if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 0) return badParams(tool, "/expected_revision", "the revision of the last result or get_state", rev);
     if (op !== undefined && (typeof op !== "string" || !op)) return badParams(tool, "/operationId", "a non-empty string, or absent", op);
-    const meta = ctx.meta(intent, rev);
+    const limit = limitOf(tool, args);
+    if (!limit.ok) return limit.error;
+    const meta = { ...ctx.meta(intent, rev), ...limit.value };
     return typeof op === "string" ? { ...meta, operationId: op } : meta;
   };
   const isError = (v: ToolMeta | ErrorBase): v is ErrorBase => "code" in v;
@@ -379,11 +394,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   const defaults: Record<DefaultToolName, { description: Description; inputSchema: Record<string, unknown>; annotations: ToolAnnotations; handler: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolResult> }> = {
     read: {
       description: (c) => `Run a read-only command: it answers from the design and changes nothing. Its params' schema: describe_command. Commands: ${ids(c, "read-only")}.`,
-      inputSchema: { type: "object", properties: { id: { type: "string", description: "A read-only command id" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "A read-only command id" }, params: { type: "object", description: "The command's params" }, ...LIMIT_PROPERTY }, required: ["id"], additionalProperties: false },
       annotations: READ_ONLY,
       async handler(args, ctx) {
         const bad = await lookUp(ctx, args["id"], "read-only", nameOf("read"));
         if (bad) return refusal(bad);
+        const limit = limitOf(nameOf("read"), args);
+        if (!limit.ok) return refusal(limit.error);
         const params = paramsOf(nameOf("read"), args);
         if (!params.ok) return refusal(params.error);
         // An export given a file to write goes to the file tool, which writes it (the read itself writes nothing).
@@ -399,7 +416,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const withDesigns = await withDesignFiles(ctx, args["id"], withAsset.value.params);
         if (!withDesigns.ok) return refusal(withDesigns.error);
         try {
-          const r = await ctx.read(args["id"] as string, withDesigns.value.params);
+          const r = await ctx.read(args["id"] as string, withDesigns.value.params, limit.value.limitMs);
           // The host says what it finds of each linked file (step A3a), as upstream's component.links does.
           if (r.ok && args["id"] === "component.links" && options.linkFiles) return withImages({ ...r.value, value: { links: withLinkStates((r.value.value as { links?: LinkEntry[] }).links ?? [], options.linkFiles) } });
           return r.ok ? withImages(r.value) : refusal(r.error);

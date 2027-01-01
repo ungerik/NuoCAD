@@ -35,6 +35,8 @@ export interface ToolMeta {
   readonly intent: string;
   readonly expectedRevision: number;
   readonly operationId: string;
+  /** How long it may take, in ms (Mutation.limitMs). */
+  readonly limitMs?: number;
 }
 
 /** A read's value and the revision it answered for. */
@@ -46,8 +48,8 @@ export interface ReadAnswer {
 export interface ToolContext {
   /** A protocol request, as it is. */
   request(req: Request): Promise<Response>;
-  /** A read-only command by id. */
-  read(id: string, params?: unknown): Promise<Result<ReadAnswer>>;
+  /** A read-only command by id, for at most `limitMs`. */
+  read(id: string, params?: unknown, limitMs?: number): Promise<Result<ReadAnswer>>;
   /** A mutating command by id (through the runtime's `execute`). */
   execute(id: string, params: Record<string, unknown>, meta: ToolMeta): Promise<Result<OpResult>>;
   /** A mutation the protocol names otherwise (amend, retract, resolve, undo, redo). */
@@ -112,7 +114,7 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
     for (const listen of listeners) listen(p);
   });
   const mutate = async (call: OpCall, meta: ToolMeta): Promise<Result<OpResult>> => {
-    const r = await endpoint.request({ kind: "apply", mutation: { call, intent: meta.intent, expectedRevision: meta.expectedRevision, operationId: meta.operationId } });
+    const r = await endpoint.request({ kind: "apply", mutation: { call, intent: meta.intent, expectedRevision: meta.expectedRevision, operationId: meta.operationId, ...(meta.limitMs !== undefined ? { limitMs: meta.limitMs } : {}) } });
     if (r.kind !== "applied") return { ok: false, error: failed(r) };
     seen(r.revision);
     return r.ok ? { ok: true, value: r.result } : { ok: false, error: r.error };
@@ -127,8 +129,8 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
       if (req.kind === "apply" && r.kind === "applied") seen(r.revision);
       return r;
     },
-    async read(id, params) {
-      const r = await endpoint.request({ kind: "read", id, params: params ?? {} });
+    async read(id, params, limitMs) {
+      const r = await endpoint.request({ kind: "read", id, params: params ?? {}, ...(limitMs !== undefined ? { limitMs } : {}) });
       if (r.kind !== "read") return { ok: false, error: failed(r) };
       if (!r.ok) return r;
       seen(r.revision);

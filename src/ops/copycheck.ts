@@ -9,6 +9,7 @@
 // independent copy, decision 64 on PR #87) is to call it too, keeping a body the copied history does not rebuild as an
 // imported body rather than refusing (the caller decides what to do with a refusal; this module only says what failed).
 
+import { unlessStopped } from "../kernel/limits.js";
 import type { FoldedStep } from "../log/document.js";
 import type { Body, Measures, PrintTessellation, Vec3 } from "../kernel/types.js";
 import type { ReplayState, StepResult } from "./replay.js";
@@ -116,6 +117,7 @@ export function bodyDiffers(original: Body, copy: Body, reads: CopyReads): null 
     meshA = probeMesh(reads.printMesh(original, tolA));
     meshB = probeMesh(reads.printMesh(copy, tolB));
   } catch (e) {
+    unlessStopped(e);
     return { error: e instanceof Error ? e.message : String(e) };
   }
   if (copyCheckWork(meshA.count, meshB.count) > COPY_CHECK_WORK) return "work"; // before any probe runs

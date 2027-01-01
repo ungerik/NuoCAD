@@ -198,6 +198,7 @@ never thrown across the interface or the MCP boundary:
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read), or a change would make an earlier join or Combine use up a body whose component was placed again since, or join it to a target placed less often (2026-12-23), or the kernel crashed on the call twice: it was started again and the design is as it was (2026-12-30) | none | `id`, optional `cause`, `crash` for how it crashed (`src/ops/errors.ts`; draft `spec/cad-api.ts` planned `operation`, `inputSummary`, `detail`, `traceId`) |
 | `EvaluationFailed` | the step is unbuildable on replay (committed for a single op; rolled back inside a `batch`) | committed (none in a rolled-back `batch`) | `stepId`, `command`, `detail`; recovery `amend | retract` |
+| `Stopped` | the call ran into the time limit its caller gave it (`limit_s`, §2), so it has not failed: with more time it may land (2027-01-01) | none | `id`, `limit_s`; the same call again gets further, because what was built before the limit is kept |
 | `Internal` | anything else | unknown (or `none` for read/pre-commit MCP failures) | usually `detail` plus top-level `traceId` (`src/ops/errors.ts`; some MCP-layer failures omit them); reconcile by `operationId` |
 | `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20), `view.highlight` timed out waiting for the tab or was superseded, or `user.ask`/`user.withdraw` hit another open request, a replay, a starting runtime, another design opening, or a Done already landing (2026-12-27) | none | recovery: call again in a moment; `pending` for the call still running |
 | `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
@@ -562,6 +563,10 @@ upstream at `b01cd951`):
   `double: true`. A left-button `ui.drag` from empty space draws a selection box. The tool is off unless development
   mode or the user's "Let the agent use the mouse and keyboard" is on (`Disabled` otherwise), and `Unavailable`
   without a tab. Differs: no `ui.move`, `ui.scroll` or chord yet. `ui.intent` takes a command by name.
+- `limit_s` (built 2027-01-01; NuoCAD's own): `execute`, `batch`, `amend`, `retract`, `resolve` and `read` take
+  a time limit in seconds. A call past it is refused as `Stopped` and changes nothing. The kernel looks at the clock before
+  each request and at some points inside one, never in a fillet, a sweep or a loft, so the answer can come later than the
+  limit. Without it a call runs to its end. In the app a preview stops after 30 s, and OK still builds the change, without a limit.
 - `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
@@ -742,7 +747,7 @@ per step, and `"$0"` / `"$3"` references; driving a size by a named parameter in
 ## 9. What the pilot settled and what is still draft
 
 Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts` and `tests/replay.test.ts`: the `Meta` triad, results as values, the error codes with their
-`sideEffects` (originally six of eight in the pilot, now all 11 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+`sideEffects` (originally six of eight in the pilot, now all 12 codes in §3's table including `Unavailable`, `Busy` and `Running`, with `KernelFailed` used across reads/exports and refused joins and `Internal` returned for unexpected defects; a kernel exception in a committed step is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
 enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
 0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; a command implemented by hand keeps its own
 checks, which the overlay's `paramsSchema` describes, §1), `amend` checked against the merged params (a

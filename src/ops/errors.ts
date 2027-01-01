@@ -29,6 +29,8 @@ export type ErrorCode =
   | "UnresolvedReference"
   | "KernelFailed"
   | "EvaluationFailed"
+  /** The call ran into the time limit its caller gave it. It has not failed: with more time it may succeed. */
+  | "Stopped"
   | "Internal"
   /** A command registered but run by nothing here (an external or file-io command its host passed no handler for). */
   | "Unavailable"
@@ -93,11 +95,11 @@ export function disabled(id: string, precondition: string, satisfiedBy: string):
   };
 }
 
-/** The kernel could not do what the command asked of a body (a mesh that does not close, say): `what` says why. */
 /** What the kernel says of the failure behind an error that kernelFailed made, for the report of it (failures.ts). */
 const faults = new WeakMap<ErrorBase, Fault>();
 export const faultBehind = (e: ErrorBase): Fault | null => faults.get(e) ?? null;
 
+/** The kernel could not do what the command asked of a body (a mesh that does not close, say): `what` says why. */
 export function kernelFailed(id: string, what: string, fix: string, cause?: string | KernelFailure): ErrorBase {
   const fault = faultOf(cause);
   const error: ErrorBase = {
@@ -122,6 +124,18 @@ export function kernelCrashed(id: string, crash: string): ErrorBase {
     recovery: "nothing was changed, and the design is as it was before",
     sideEffects: "none",
     context: { id, crash },
+  };
+}
+
+/** `id` ran into its caller's time limit of `ms`. */
+export function stoppedAtLimit(id: string, ms: number): ErrorBase {
+  return {
+    code: "Stopped",
+    what: `${id}: stopped at its time limit of ${ms / 1000} s`,
+    fix: "send it again with a longer limit, or with none",
+    recovery: "nothing was changed; what was built before the limit is kept, so the same call gets further the next time",
+    sideEffects: "none",
+    context: { id, limit_s: ms / 1000 },
   };
 }
 

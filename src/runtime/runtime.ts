@@ -6,10 +6,11 @@ import type { Kernel } from "../kernel/kernel.js";
 import type { Body, DisplayTessellation, FaceSurface, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { keepsBodies, type BodyLedger, type KeepsBodies } from "../kernel/keeps.js";
+import { KernelStopped, limitsOf, unlessStopped } from "../kernel/limits.js";
 import { crashesOf, crashOf, restartsOf } from "../kernel/restarts.js";
 import { heldBodies } from "../ops/held.js";
 import { bodySteps, loadableCommands, loadedParamsError, DesignOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type AxisView, type PlaneView, type PointView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
-import { badParams, designNotBuilt, disabled, internal, kernelCrashed, type ErrorBase, type Result } from "../ops/errors.js";
+import { badParams, designNotBuilt, disabled, internal, kernelCrashed, stoppedAtLimit, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type EntityRef, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
@@ -525,21 +526,25 @@ export class CadRuntime {
       case "operation":
         return { kind: "operation", operation: typeof req.operationId === "string" ? this._ops.getOperation(req.operationId) : { status: "unknown" } };
       case "mutate": {
-        const r = this.mutation(req.mutation);
+        const r = this.within(req, req.mutation.limitMs, () => this.mutation(req.mutation));
         session.activeComponent = this._ops.activeComponent;
         const snapshot = this.snapshot(session);
         return r.ok ? { kind: "mutated", ok: true, result: r.value, snapshot } : { kind: "mutated", ok: false, error: r.error, snapshot };
       }
       case "apply": {
-        const r = this.mutation(req.mutation);
+        const r = this.within(req, req.mutation.limitMs, () => this.mutation(req.mutation));
         session.activeComponent = this._ops.activeComponent;
         const revision = this._ops.revision;
         return r.ok ? { kind: "applied", ok: true, result: r.value, revision } : { kind: "applied", ok: false, error: r.error, revision };
       }
       case "preview": {
-        const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
-        if (!r.ok) return { kind: "preview", ok: false, error: r.error };
-        const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
+        const drawn = this.within(req, req.limitMs, () => {
+          const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
+          return r.ok ? { ok: true, value: { made: r.value, views: this.views(r.value.bodies, session, false, r.value.placements) } } : r;
+        });
+        if (!drawn.ok) return { kind: "preview", ok: false, error: drawn.error };
+        const r = { value: drawn.value.made };
+        const { bodies, meshes } = drawn.value.views;
         const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), ...(r.value.broken ? { broken: r.value.broken } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
@@ -552,7 +557,7 @@ export class CadRuntime {
         return r.ok ? { kind: "sketch.inspected", ok: true, report: r.value } : { kind: "sketch.inspected", ok: false, error: r.error };
       }
       case "read": {
-        const r = this.guard(() => this.viewFor(session).read(req.id, req.params));
+        const r = this.within(req, req.limitMs, () => this.guard(() => this.viewFor(session).read(req.id, req.params)));
         return r.ok ? { kind: "read", ok: true, value: r.value, revision: this._ops.revision } : { kind: "read", ok: false, error: r.error };
       }
       case "commands":
@@ -764,6 +769,18 @@ export class CadRuntime {
     }
   }
 
+  /** Runs `run`, which answers `req`, for at most `ms` (Limited). */
+  private within<T>(req: Request, ms: number | undefined, run: () => Result<T>): Result<T> {
+    const limits = ms !== undefined && ms > 0 ? limitsOf(this.kernel) : null;
+    if (!limits) return run();
+    try {
+      return limits.within(ms!, run);
+    } catch (e) {
+      if (!(e instanceof KernelStopped)) throw e;
+      return { ok: false, error: stoppedAtLimit(nameOfRequest(req), e.limit) };
+    }
+  }
+
   /** A bug in the runtime or the ops must not kill the worker: it comes back as an Internal error value. */
   private guard<T>(run: () => Result<T>): Result<T> {
     try {
@@ -832,7 +849,8 @@ export class CadRuntime {
   private surfacesOf(body: Body): readonly FaceSurface[] {
     try {
       return this.unlessItCrashes("faces", body, () => this.kernel.take({ op: "faceSurfaces", body }));
-    } catch {
+    } catch (e) {
+      unlessStopped(e);
       return [];
     }
   }
@@ -872,7 +890,8 @@ export class CadRuntime {
       let mesh: DisplayTessellation;
       try {
         mesh = this.unlessItCrashes(`mesh ${tolerance}`, body, () => this.kernel.take({ op: "tessellate", body, purpose: "display", tolerance }));
-      } catch {
+      } catch (e) {
+        unlessStopped(e);
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
         mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
       }

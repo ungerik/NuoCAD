@@ -52,10 +52,10 @@ import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
- *  these fields on this design has answered with an error; `current` once that preview has answered. */
-export function okState(key: string | null, previewFor: string | null, hasPreview: boolean, previewError: string | null): { enabled: boolean; current: boolean } {
+ *  these fields on this design has answered with an error (a preview `stopped` at its time limit is none); `current` once that preview has answered. */
+export function okState(key: string | null, previewFor: string | null, hasPreview: boolean, previewError: string | null, stopped = false): { enabled: boolean; current: boolean } {
   const current = key !== null && previewFor === key;
-  return { enabled: key !== null && (!current || (hasPreview && !previewError)), current };
+  return { enabled: key !== null && (!current || stopped || (hasPreview && !previewError)), current };
 }
 
 /** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
@@ -65,8 +65,9 @@ export function useApply(call: OpCall | string, apply: () => void): { enabled: b
   const previewFor = useStore((x) => x.previewFor);
   const previewError = useStore((x) => x.previewError);
   const hasPreview = useStore((x) => x.preview !== null);
+  const stopped = useStore((x) => x.previewStopped !== null);
   const key = typeof call === "string" ? null : previewKey(call, design);
-  const state = okState(key, previewFor, hasPreview, previewError);
+  const state = okState(key, previewFor, hasPreview, previewError, stopped);
   const [waiting, setWaiting] = useState<string | null>(null);
   useEffect(() => {
     if (waiting === null) return;
@@ -103,6 +104,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   // A preview error belongs to the fields it answered: hidden while the current fields' preview is out.
   const storeError = useStore((s) => s.dialogError ?? (props.ok?.current === false ? null : s.previewError));
   const error = win ? win.error : storeError;
+  const stopped = useStore((s) => (win || props.ok?.current === false ? null : s.previewStopped));
   // While an edit is in flight OK waits: a second click or Enter would queue the same command again.
   const busy = useStore((s) => s.busy);
   const okEnabled = Boolean(props.ok?.enabled) && !busy;
@@ -133,6 +135,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
           <div className="body">
             {props.children}
             {error && <div className={`${missingPick(error) ? "hint" : "error"} full`}>{error}</div>}
+            {stopped && !error && <div className="hint full" role="status">{stopped}</div>}
           </div>
           <div className="footer">
             <span className="info" aria-hidden="true" title={props.title}>i</span>

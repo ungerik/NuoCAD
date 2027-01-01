@@ -634,6 +634,9 @@ export interface AppState {
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, DisplayTessellation> } | null;
   readonly previewError: string | null;
+  /** What to say of a preview that was stopped at its time limit (PREVIEW_LIMIT_MS): nothing is wrong with the call, and OK
+   *  builds it without one. */
+  readonly previewStopped: string | null;
   /** What the shown preview or preview error answers (previewKey): a dialog commits only what it has seen previewed. */
   readonly previewFor: string | null;
   readonly theme: ThemeName;
@@ -844,6 +847,9 @@ let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
 /** Each preview request overtakes the ones before it; closing or clearing the preview (a null call) does too. */
 const previews = overtaking();
+/** How long a preview may take: one that takes longer holds up every other request. What the user confirms has no limit. */
+const PREVIEW_LIMIT_MS = 30_000;
+const PREVIEW_STOPPED = `The preview took longer than ${PREVIEW_LIMIT_MS / 1000} s and was stopped. OK still builds it, however long it takes.`;
 /** Each replay show overtakes the ones before it, and the end overtakes them all: an answer to an older show is dropped. */
 const replayShows = overtaking();
 /** A replay.show request is with the runtime, its answer not back yet. */
@@ -943,7 +949,7 @@ export const useStore = create<AppState>()((set, get) => {
       tool: sketching ? s.tool : null,
       selection: stillSelected(s.selection, from, snap),
       // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
-      ...(s.replay?.ended ? { replay: null, dialog: null, selection: [], hover: null, preview: null, previewError: null, previewFor: null } : {}),
+      ...(s.replay?.ended ? { replay: null, dialog: null, selection: [], hover: null, preview: null, previewError: null, previewStopped: null, previewFor: null } : {}),
       ...also?.(s),
     }));
     if (orphaned) get().cancelDialog();
@@ -968,15 +974,15 @@ export const useStore = create<AppState>()((set, get) => {
   const runPreview = (call: OpCall | null): void => {
     const current = previews.begin();
     if (!call || !client) {
-      set({ preview: null, previewError: null, previewFor: null });
+      set({ preview: null, previewError: null, previewStopped: null, previewFor: null });
       return;
     }
     const answers = previewKey(call, designNow(get().snapshot?.state));
     // Once the current inputs make the feature fail, nothing is previewed: the last good geometry would contradict them
     // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
-    const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
+    const failed = (what: string) => set({ previewError: what, previewStopped: null, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
     previewInFlight = true;
-    void client.request({ kind: "preview", call: asShown(call) }).then((r: Response) => {
+    void client.request({ kind: "preview", call: asShown(call), limitMs: PREVIEW_LIMIT_MS }).then((r: Response) => {
       previewInFlight = false;
       if (r.kind === "preview" && current()) {
         const ev = r.ok ? r.preview.result.evaluation : null;
@@ -986,8 +992,9 @@ export const useStore = create<AppState>()((set, get) => {
         } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
-          set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
-        } else failed(r.error.what);
+          set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewStopped: null, previewFor: answers });
+        } else if (r.error.code === "Stopped") set({ preview: null, previewError: null, previewStopped: PREVIEW_STOPPED, previewFor: answers });
+        else failed(r.error.what);
       } else if (r.kind === "failed" && current()) failed(r.error.what);
       flushPreview();
     });
@@ -1009,6 +1016,7 @@ export const useStore = create<AppState>()((set, get) => {
     meshes: new Map(),
     preview: null,
     previewError: null,
+    previewStopped: null,
     previewFor: null,
     theme: "dark",
     themeId: DEFAULT_THEME_ID,
@@ -1151,7 +1159,7 @@ export const useStore = create<AppState>()((set, get) => {
 
     async dryRun(call) {
       if (!client || get().replay) return null;
-      return client.request({ kind: "preview", call: asShown(call) });
+      return client.request({ kind: "preview", call: asShown(call), limitMs: PREVIEW_LIMIT_MS });
     },
 
     requestPreview(call) {
@@ -1508,7 +1516,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (fraction === null || !c || !rp) {
         // A growth still in flight is dropped when it answers.
         replayGrowths.cancel();
-        set({ preview: null, previewError: null, previewFor: null });
+        set({ preview: null, previewError: null, previewStopped: null, previewFor: null });
         return false;
       }
       // A growth overtakes nothing: a later show, a clear or the end overtakes it.
@@ -1517,7 +1525,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!shown() || !kept() || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
       const meshes = new Map(get().meshes);
       for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
-      set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: null });
+      set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewStopped: null, previewFor: null });
       return true;
     },
 

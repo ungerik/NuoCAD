@@ -45,6 +45,7 @@ import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mi
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
+import { limitsOf } from "../kernel/limits.js";
 import { restartsOf } from "../kernel/restarts.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -8463,6 +8464,7 @@ export class DesignOps implements CadOps {
     // What a crash of the kernel left of a change is no change: nothing of it lands.
     const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
     const back = kernel && kernel.crashed === null ? this.wayBack() : null;
+    const limits = limitsOf(this.kernel);
     if (outermost) {
       this.fault = null;
       this.rawFolded = this.folded;
@@ -8485,6 +8487,11 @@ export class DesignOps implements CadOps {
       const error = kernelCrashed(id, crash);
       this.refused = { command: id, params: structuredClone(request), what: error.what, fault: this.fault ?? { crash } };
       return fail(error);
+    }
+    if (limits?.stopped) {
+      // Whatever it came to, it came to it without all it asked for.
+      back?.();
+      limits.stopWhenOver();
     }
     if (threw) {
       // Its entry can be in the log already.
