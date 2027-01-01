@@ -3,8 +3,9 @@
 // group.rs and curves.rs, crates/engine/src/cmd/sketch_create.rs, sketch_divide.rs, sketch_group.rs, sketch_modify.rs and
 // crates/doc/src/sketch_equation.rs); the numbers are worked out by hand.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DesignOps, type OpResult } from "../src/ops/cadops.js";
+import { sampleEquation } from "../src/ops/equation.js";
 import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
 
 type P = Record<string, unknown>;
@@ -495,6 +496,22 @@ describe("sketch.equation_curve", () => {
     const ys = (curve(ops, r["curve"])["points_at"] as V[]).map((p) => p[1]);
     expect(Math.max(...ys)).toBeGreaterThan(0.5);
     expect(no(ops, "sketch.equation_curve", { explicit: true, y: "sin(2048 * 180 * x)", start: 0, end: 1 }).what).toMatch(/stray/);
+  });
+
+  it("gives the same points where an engine rounds the last digit of a cosine another way", () => {
+    const formula = (text: string) => ({ formula: text, values: {} });
+    const coil = { x: formula("(20 mm + t / 180) * cos(t)"), y: formula("(20 mm + t / 180) * sin(t)"), z: formula("t / 90"), start: 0, end: 720, coordinates: "cartesian", tolerance: 0.01, unit: "number" } as const;
+    const round = { ...coil, x: formula("20"), y: formula("t"), coordinates: "cylindrical" } as const, ball = { ...round, coordinates: "spherical" } as const;
+    const points = () => [coil, round, ball].map((eq) => sampleEquation(eq, 50).points), here = points();
+    const { sin, cos } = Math;
+    vi.spyOn(Math, "sin").mockImplementation((x) => sin(x) * (1 + Number.EPSILON));
+    vi.spyOn(Math, "cos").mockImplementation((x) => cos(x) * (1 - Number.EPSILON));
+    try {
+      expect(Math.cos(1)).not.toBe(cos(1));
+      expect(points()).toEqual(here);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("draws a 3D curve a pipe follows", () => {

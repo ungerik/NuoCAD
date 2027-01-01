@@ -61,7 +61,8 @@ function readAll(k: Kernel, body: Body): void {
 }
 
 describe("every operation", () => {
-  it("answers as in the module that ships", async () => {
+  // With the address sanitizer it took 330 s on GitHub's machines, and some of those are half as fast.
+  it("answers as in the module that ships", { timeout: 900_000 }, async () => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
     everyCall(pair(ships, second, watch), stepFile());
     expect(watch.take()).toBeNull();

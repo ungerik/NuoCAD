@@ -122,6 +122,10 @@ function rangeOf(eq: Equation): [number, number] {
   return [a.at, b.at];
 }
 
+/** `v` to the nearest picometre (1e-9 mm). The points are recorded, and Math.sin, Math.exp and the like differ in
+ *  the last digit between JavaScript engines and processors: rounded, they come out the same on all of them. */
+const settled = (v: number): number => Math.round(v * 1e9) / 1e9 + 0;
+
 /** The curve's point where its variable is `at`, in mm. */
 function pointAt(eq: Equation, at: number): Vec3 {
   const variable = eq.x === undefined ? "x" : "t", value: Value = eq.unit === "range" ? valueOfKind("length", at) : valueOfKind("unitless", at);
@@ -134,10 +138,10 @@ function pointAt(eq: Equation, at: number): Vec3 {
   };
   const a = eq.x === undefined ? at : one(eq.x, 0), b = one(eq.y, 1), c = eq.z === undefined ? 0 : one(eq.z, 2);
   if (Math.abs(a) >= MODEL_RANGE_MM) refuse(`at x = ${short(at)}: the curve goes out of range`);
-  if (eq.coordinates === "cylindrical") return [a * Math.cos(b), a * Math.sin(b), c];
+  if (eq.coordinates === "cylindrical") return [settled(a * Math.cos(b)), settled(a * Math.sin(b)), settled(c)];
   // How high, and how far from the z axis; then where about it.
-  if (eq.coordinates === "spherical") return [a * Math.sin(b) * Math.cos(c), a * Math.sin(b) * Math.sin(c), a * Math.cos(b)];
-  return [a, b, c];
+  if (eq.coordinates === "spherical") return [settled(a * Math.sin(b) * Math.cos(c)), settled(a * Math.sin(b) * Math.sin(c)), settled(a * Math.cos(b))];
+  return [settled(a), settled(b), settled(c)];
 }
 
 const apart = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
