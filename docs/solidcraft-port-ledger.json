@@ -3173,11 +3173,11 @@
       "id": "sketch.blend_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:254",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.blend_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one Bézier of degree 3 to 9; g1 is held by Tangents and follows, g2 to g4 are exact when drawn and do not follow a later change of the curves, as upstream"
     },
     {
       "id": "sketch.blend_curve3d",
@@ -3233,11 +3233,11 @@
       "id": "sketch.chain",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:509",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.chain",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; names the curves, selects nothing"
     },
     {
       "id": "sketch.chamfer.distance_angle",
@@ -3533,11 +3533,11 @@
       "id": "sketch.construction_line",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.construction_line",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: drawn across the sketch where no length is given; upstream's lines are endless"
     },
     {
       "id": "sketch.construction_line.angle",
@@ -3693,11 +3693,11 @@
       "id": "sketch.detach_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:428",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.detach_point",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream; the Coincidents of an end only they tie are taken away and listed"
     },
     {
       "id": "sketch.dimension",
@@ -3723,11 +3723,11 @@
       "id": "sketch.dimension_tolerance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:484",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.dimension_tolerance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: deviations may be expressions; a dimension is named by its constraint id"
     },
     {
       "id": "sketch.drag",
@@ -3893,11 +3893,11 @@
       "id": "sketch.freeze_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:62",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.freeze_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the geometry is kept in the step; undone by taking the step back; sketch.project's frozen does the same from the start"
     },
     {
       "id": "sketch.glyphs",
@@ -4113,11 +4113,11 @@
       "id": "sketch.loose_ends",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_ends.rs:19",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.loose_ends",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over the sketch's own ends (src/sketch/ends.ts); construction curves and linked geometry left out"
     },
     {
       "id": "sketch.loose_ends.tie",
@@ -4133,11 +4133,11 @@
       "id": "sketch.merge_lines",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_merge_lines.rs:35",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.merge_lines",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's rejoin in TypeScript; no frame members to carry over, as designs have none"
     },
     {
       "id": "sketch.mirror",
@@ -4183,11 +4183,11 @@
       "id": "sketch.move_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:447",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.move_points",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: points the constraints hold back are reported with reached false; one change, one solve"
     },
     {
       "id": "sketch.offset",
@@ -4393,31 +4393,31 @@
       "id": "sketch.references",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:36",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.references",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read of every sketch or of one; sources named by step and role (decision D7), not by points in space"
     },
     {
       "id": "sketch.remove_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:81",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.remove_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream; names the points it keeps"
     },
     {
       "id": "sketch.repair_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.repair_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: amends the step that made the link, in an open or finished sketch; refused for a frozen link (upstream unfreezes it); the source is a reference by step and role"
     },
     {
       "id": "sketch.replace",
@@ -4603,11 +4603,11 @@
       "id": "sketch.spline.fit_tolerance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.spline.fit_tolerance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: deviation measured at the given points, as upstream; at most 500 points in the spline"
     },
     {
       "id": "sketch.spline.handles",
@@ -4653,11 +4653,11 @@
       "id": "sketch.spline.reverse",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:240",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.spline.reverse",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: its points keep their ids, so a point named by the start it was made with is then at the end"
     },
     {
       "id": "sketch.spline3d",
@@ -4753,21 +4753,21 @@
       "id": "sketch.unlink_curve_group",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:434",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.unlink_curve_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream: what the curve tied together gets a constraint of its own"
     },
     {
       "id": "sketch.update_references",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:50",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.update_references",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: current links follow by themselves, so only frozen ones are read again; upstream's capture and files are left out"
     },
     {
       "id": "solid.align",

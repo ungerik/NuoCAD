@@ -50,6 +50,8 @@ import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
+import { sketchBlendCurve, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchFreezeLink, sketchMergeLines, sketchMovePoints, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
+import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
@@ -164,6 +166,22 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   componentReplaceWithLink,
   componentExtract,
   filePackage,
+  sketchChain,
+  sketchLooseEnds,
+  sketchReferences,
+  sketchMergeLines,
+  sketchMovePoints,
+  sketchDetachPoint,
+  sketchUnlinkCurveGroup,
+  sketchSplineReverse,
+  sketchSplineFitTolerance,
+  sketchBlendCurve,
+  sketchConstructionLine,
+  sketchDimensionTolerance,
+  sketchFreezeLink,
+  sketchRemoveLink,
+  sketchRepairLink,
+  sketchUpdateReferences,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

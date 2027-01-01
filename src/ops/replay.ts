@@ -62,7 +62,7 @@ import { planeOf, type PatternWay } from "./pathPattern.js";
 import { featureRefusal, isSolidPattern, MAX_SOLID_INSTANCES, patternFaces, patternFeatures, namesByPlace, patternGrid, patternIndex, patternMaker, solidPatternError, patternEdges, patternSketch, patternSketchId, patternSlots, patternSource, SOLID_PATTERNS, sourceNumbers, type PatternProblem, type PatternSlot, type PatternSpace, type SolidPatternCommand } from "./bodyPattern.js";
 import { makerStep, PLACE_MARK, roleParts } from "./roles.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { featureCurves, freedAt, freedBy, isFreed, OUTLINE_BEFORE, placeFreed, type LinkGeom } from "../sketch/link.js";
+import { areLinkShapes, featureCurves, freedAt, freedBy, isFreed, linkShapes, linksMeant, OUTLINE_BEFORE, placeFreed, placeLinkShapes, type LinkGeom } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefOf, sketchAxis, sketchCentrePlane, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
@@ -205,7 +205,7 @@ export interface StepResult {
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs };
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs; /** What the command answers beside (SketchEdit.reply). */ readonly reply?: Readonly<Record<string, unknown>> };
   /** canvas.straighten: the turn it made, in radians. */
   readonly turned?: number;
   /** A surface extrude, engrave, pipe or sweep whose listed curves a later Break or Trim cut: the curves it swept or cut,
@@ -5307,7 +5307,10 @@ export class Replayer {
     // Break Link records where it left what it freed (link.ts placeFreed); its record keys the run.
     const freedRec = command === "sketch.break_link" && isFreed(record?.["freed"]) ? record["freed"] : undefined;
     const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
-    const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : undefined;
+    // Freeze Link records the whole geometry of its links, and puts it back on every replay (link.ts placeLinkShapes).
+    const held = command === "sketch.freeze_link" ? record?.["shapes"] : undefined, shapesRec = areLinkShapes(held) ? held : undefined;
+    const shaping = command === "sketch.freeze_link" && !shapesRec;
+    const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : shapesRec;
     // What a trial traced keys its run as the floor does: the append that records the decision finds the trial's memo.
     const tracedKey = traced === undefined ? undefined : hash(traced);
     // The 3D drawing commands and a world move read where the sketch and its component are.
@@ -5367,8 +5370,9 @@ export class Replayer {
     if (hit) {
       if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
       if (freedIds && hit.model && hit.result.status === "ok") ctx.decided.set(step.stepId, { freed: freedAt(hit.model, freedIds) });
+      if (shaping && hit.model && hit.result.status === "ok") ctx.decided.set(step.stepId, { shapes: linkShapes(hit.model, frozenBy(hit.result)) });
       if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
-      if (command === "sketch.project" && hit.model && hit.result.status === "ok") ctx.projected.set(step.stepId, hit.model);
+      if (read && hit.model && hit.result.status === "ok") ctx.projected.set(step.stepId, hit.model);
       markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = hit.model;
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
@@ -5410,7 +5414,7 @@ export class Replayer {
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
       const model = ok ? target.model : undefined;
-      if (command === "sketch.project" && model) ctx.projected.set(step.stepId, model);
+      if (read && model) ctx.projected.set(step.stepId, model);
       if (!aborted) {
         const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, ...(from.length ? { from } : {}), gen: this.gen };
         this.memoSet(step.stepId, key, memo);
@@ -5434,6 +5438,7 @@ export class Replayer {
     if (target.model.splits?.some((x) => x.step === undefined)) target.model.splits = target.model.splits.map((x) => (x.step === undefined ? { ...x, step: step.stepId } : x));
     if (freedRec) placeFreed(target.model, freedRec);
     else if (freedIds) ctx.decided.set(step.stepId, { freed: freedAt(target.model, freedIds) });
+    if (shapesRec) placeLinkShapes(target.model, shapesRec);
     let report: SolveReport;
     try {
       report = this.solveEdit(target.model, edit, solve, solved);
@@ -5526,7 +5531,8 @@ export class Replayer {
     // kept, as any redundant constraint is.
     const determined = !decided && p["if_redundant"] === "refuse" && command.startsWith("sketch.constraint.") && report.status === "ok" && free !== undefined && free < (edit.removes ?? 1);
     const landRefusal = closed ? COLLAPSES : determined ? "that would over-constrain the sketch (it is already determined by other constraints)" : undefined;
-    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}) }, memoHit: false }, trim);
+    if (shaping && edit.reply) ctx.decided.set(step.stepId, { shapes: linkShapes(target.model, edit.reply(target.model)["frozen"] as string[]) });
+    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}), ...(edit.reply ? { reply: edit.reply(target.model) } : {}) }, memoHit: false }, trim);
   }
 
   /**
@@ -6157,12 +6163,8 @@ export class Replayer {
     const broken = new Map<string, string>();
     const sketch = step.params["sketch"];
     for (const s of folded.steps.slice(folded.steps.indexOf(step) + 1)) {
-      if (s.command !== "sketch.break_link" || s.params["sketch"] !== sketch || !ctx.onPath.has(s.stepId)) continue;
-      const freed = new Set<string>();
-      if (typeof s.params["link"] === "string") freed.add(s.params["link"]);
-      const entities = s.params["entities"];
-      if (Array.isArray(entities)) for (const e of entities) if (typeof e === "string" && owner.has(e)) freed.add(owner.get(e)!);
-      for (const l of freed) if (!broken.has(l)) broken.set(l, s.stepId);
+      if (!LETS_GO.has(s.command) || s.params["sketch"] !== sketch || !ctx.onPath.has(s.stepId)) continue;
+      for (const l of linksMeant(s.params, (e) => owner.get(e))) if (!broken.has(l)) broken.set(l, s.stepId);
     }
     const out = new Map<number, string[]>();
     list.forEach((_, i) => {
@@ -11069,6 +11071,12 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   }
   return { kept, users };
 }
+
+/** The steps after which a link no longer follows its source, so that losing it is no conflict (detachedRefs). */
+const LETS_GO: ReadonlySet<string> = new Set(["sketch.break_link", "sketch.freeze_link", "sketch.remove_link"]);
+
+/** The links a Freeze Link step froze, as it answered. */
+const frozenBy = (r: StepResult): string[] => (r.sketch?.reply?.["frozen"] as string[] | undefined) ?? [];
 
 /** Whether a sketch.project step is frozen (`frozen: true`, upstream Link.frozen): its links keep the geometry the step
  *  recorded. A step that has recorded nothing yet reads its sources once. */

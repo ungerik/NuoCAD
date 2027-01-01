@@ -127,6 +127,22 @@ describe("the command definitions", () => {
       "component.replace_with_link",
       "component.extract",
       "file.package",
+      "sketch.chain",
+      "sketch.loose_ends",
+      "sketch.references",
+      "sketch.merge_lines",
+      "sketch.move_points",
+      "sketch.detach_point",
+      "sketch.unlink_curve_group",
+      "sketch.spline.reverse",
+      "sketch.spline.fit_tolerance",
+      "sketch.blend_curve",
+      "sketch.construction_line",
+      "sketch.dimension_tolerance",
+      "sketch.freeze_link",
+      "sketch.remove_link",
+      "sketch.repair_link",
+      "sketch.update_references",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

@@ -76,6 +76,7 @@ const linkSchema = object({
   kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"),
   source: linkSource,
   ref: integer("the index of the reference in that step's refs"),
+  frozen: optional(literal(true, "its geometry stays as it is and no longer follows its source (sketch.freeze_link, or a projection made `frozen`)")),
   reference: optional(literal(true, "the geometry is there to draw against (the outline of the sketch's face, or an edge or corner a constraint or dimension names): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn")),
 });
 

@@ -75,6 +75,12 @@ function richer(): { ops: DesignOps; dimension: string } {
   must(ops.canvas.insert({ path: PIC, plane: "XY", center: [100, 100], width: 20, name: "Pic" }, meta(ops, "a reference image, Pic")));
   // 3D Sketch on, so the 3D drawing commands' seeds land (it changes nothing the planar commands read).
   must(ops.sketch.options({ sketch_3d: true }, meta(ops, "3D Sketch on")));
+  // For the edits that want more than these: two lines in a row, a spline, and a circle as large as c1.
+  const row = must(ops.sketch.line({ points: [[200, 0], [210, 0], [220, 0]], connect: false }, meta(ops, "two lines in a row"))).created!.curves;
+  const spline = must(ops.sketch.splineFitPoint({ points: [[200, 20], [210, 25], [220, 20]] }, meta(ops, "a spline"))).created!.curves[0]!;
+  const circle = must(ops.sketch.circleCenter({ center: [200, 50], radius: 2 }, meta(ops, "another circle"))).created!.curves[0]!;
+  must(ops.sketch.constraintEqual({ a: "c1", b: circle }, meta(ops, "as large as c1")));
+  expect([...row, spline]).toEqual(["l9", "l10", "s1"]);
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -145,6 +151,17 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.intersect": () => ({ refs: ["Z"] }),
   "sketch.include_3d": () => ({ refs: ["X"] }),
   "sketch.break_link": () => ({ link: "j1" }),
+  "sketch.merge_lines": () => ({ curves: ["l9", "l10"] }),
+  "sketch.move_points": () => ({ moves: [{ point: "l5.end", to: [22, 24] }], tolerance: 0.1 }),
+  "sketch.detach_point": () => ({ curve: "l7", point: "l7.start", distance: 1 }),
+  "sketch.unlink_curve_group": () => ({ curve: "c1", kind: "equal" }),
+  "sketch.spline.reverse": () => ({ curve: "s1" }),
+  "sketch.spline.fit_tolerance": () => ({ points: [[0, 120], [5, 122], [10, 120]], tolerance: 0.01 }),
+  "sketch.blend_curve": () => ({ a: "l5.end", b: "l6.start", continuity: "g1" }),
+  "sketch.construction_line": () => ({ mode: "angle", at: [60, 20], angle: 30, length: 10 }),
+  "sketch.dimension_tolerance": (dimension) => ({ dimension, tolerance: { plus: 0.1, minus: 0.05 }, count: 2 }),
+  "sketch.freeze_link": () => ({ link: "j1" }),
+  "sketch.remove_link": () => ({ link: "j1" }),
   "sketch.redefine": () => ({ sketch: "Hostile", plane: "XZ" }),
   // Package 5 (#23); sketch.inspect and sketch.solve are reads (agent-call.ts).
   "sketch.constraint.polygon": () => ({ lines: ["l1", "l2", "l3", "l4"] }),

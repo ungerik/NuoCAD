@@ -5,6 +5,7 @@
 // own points are `<curve>.start`, `.end`, `.center`; every constraint, dimensions included, is `k1`…. Ids are
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
+import type { DimensionRole, DimensionTolerance } from "./annotation.js";
 import type { Vec2 } from "../kernel/types.js";
 import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
@@ -237,6 +238,10 @@ export interface SketchConstraint {
   readonly driven: boolean;
   /** A dimension's text position (sketch coordinates) when placed by hand. */
   readonly textAt?: Vec2;
+  /** What a dimension says beside its value (annotation.ts): a tolerance or fit, its role, how many features it counts. */
+  readonly tolerance?: DimensionTolerance;
+  readonly role?: Exclude<DimensionRole, "normal">;
+  readonly count?: number;
 }
 
 /** Linked reference geometry's record (upstream Link): what made it, from which reference of the step's params. Its curves
@@ -251,6 +256,8 @@ export interface SketchLink {
    *  body's edge or corner a constraint or dimension names. A feature that names no curves or points leaves it out while
    *  anything else is drawn (link.ts featureCurves, ops/hole.ts). */
   readonly reference?: true;
+  /** sketch.freeze_link, or a projection made `frozen`: the geometry stays as it is and no longer follows its source. */
+  readonly frozen?: true;
 }
 
 export interface SketchModel {

@@ -1,0 +1,28 @@
+{
+  "description": "The links of a sketch for agents (upstream at ca999a7d): sketch.references of two projections; sketch.freeze_link, past a longer box; sketch.update_references with reproject, which reads the frozen one again; sketch.remove_link with a line that stands on a corner of it; a source retracted, which leaves its link lost, and sketch.repair_link onto another body, with the dimension on its curves kept. Refused: a link that is not there, a repair of a frozen link.",
+  "calls": [
+    {"intent": "a box", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 20, "width": 10, "height": 5, "name": "Box"}}},
+    {"intent": "another", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 40, 0], "length": 30, "width": 10, "height": 5, "name": "Other"}}},
+    {"intent": "a spare one", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 80, 0], "length": 26, "width": 10, "height": 5, "name": "Spare"}}},
+    {"intent": "a sketch", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Plan"}}},
+    {"intent": "the first one's top", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"face": {"step": "$0", "role": "+z"}}]}}},
+    {"intent": "the other's", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"face": {"step": "$1", "role": "+z"}}]}}},
+    {"intent": "no such link", "call": {"op": "sketch.edit", "command": "sketch.freeze_link", "params": {"link": "j9"}}, "refused": "BadParams"},
+    {"intent": "the first stays as it is", "call": {"op": "sketch.edit", "command": "sketch.freeze_link", "params": {"link": "j1"}}},
+    {"intent": "a length of the other", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$5.created.curves.0"], "driven": true}}},
+    {"intent": "finish it", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a longer box", "call": {"op": "amend", "stepId": "$0", "params": {"length": 25}}},
+    {"intent": "one frozen, one current", "read": "sketch.references", "params": {"sketch": "Plan"}, "expect": {"references": [{"link": "j1", "status": "frozen"}, {"link": "j2", "status": "current"}]}},
+    {"intent": "the frozen one read again", "call": {"op": "execute", "id": "sketch.update_references", "params": {"reproject": true}}},
+    {"intent": "frozen links are not repaired", "call": {"op": "execute", "id": "sketch.repair_link", "params": {"sketch": "Plan", "link": "j1", "ref": {"face": {"step": "$2", "role": "+z"}}}}, "refused": "BadParams"},
+    {"intent": "a third sketch", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Marks"}}},
+    {"intent": "the first one's top", "call": {"op": "sketch.edit", "command": "sketch.project", "params": {"refs": [{"face": {"step": "$0", "role": "+z"}}]}}},
+    {"intent": "a line from a corner of it", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[25, 10], [50, 50]]}}},
+    {"intent": "the outline goes, the corner stays", "call": {"op": "sketch.edit", "command": "sketch.remove_link", "params": {"link": "j1"}}},
+    {"intent": "finish it", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the other box goes", "call": {"op": "retract", "stepId": "$1"}},
+    {"intent": "its link is lost", "read": "sketch.references", "params": {"sketch": "Plan"}, "expect": {"references": [{"link": "j1", "status": "frozen"}, {"link": "j2", "status": "lost"}]}},
+    {"intent": "the spare one in its place", "call": {"op": "execute", "id": "sketch.repair_link", "params": {"sketch": "Plan", "link": "j2", "ref": {"face": {"step": "$2", "role": "+z"}}}}},
+    {"intent": "it reads the spare one", "read": "sketch.references", "params": {"sketch": "Plan"}, "expect": {"references": [{"link": "j1", "status": "frozen"}, {"link": "j2", "status": "current"}]}}
+  ]
+}

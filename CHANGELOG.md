@@ -54,8 +54,21 @@ every command with what differs from solidcraft.
   (`component.copies`) and make them placements of it (`component.replace_with_link`).
 - **One file to send.** `file.package` saves a copy of a design with everything it links inside, with the features or as finished
   bodies only.
+- **Agents can refine a sketch they or somebody else drew.** `sketch.merge_lines` makes one line of pieces, `sketch.move_points` and
+  `sketch.detach_point` move and open corners, `sketch.unlink_curve_group` takes a curve out of a group of equal ones, and
+  `sketch.chain` and `sketch.loose_ends` say what is connected and where a gap is.
+- **Smooth curves for agents.** `sketch.blend_curve` joins two ends with a curve that shares their curvature, and
+  `sketch.spline.fit_tolerance` puts a spline through measured points, as close to them as asked. `sketch.spline.reverse` turns one.
+- **Construction lines by what they touch** (`sketch.construction_line`): at an angle, parallel, tangent to one or two circles, or
+  halving the angle of two lines.
+- **Tolerances on a dimension.** `sketch.dimension_tolerance` adds deviations, an ISO fit such as H7 or a count, and the sketch shows
+  them beside the value.
+- **Agents can look after projected geometry.** `sketch.references` says what each projection reads and whether it is lost,
+  `sketch.freeze_link` keeps it as it is, `sketch.repair_link` gives it another source, `sketch.remove_link` takes it out, and
+  `sketch.update_references` reads frozen ones again.
 - **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
-- **Four demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, and Linked designs.
+- **Five demos:** Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked designs, and Refining a
+  sketch.
 
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 

@@ -293,8 +293,8 @@ export function replaceAt(params: Readonly<Record<string, unknown>>, values: rea
 /** Whether a registry command's numbers take an expression (decision 49): a builder step's (an extension step's,
  *  file.insert_step's) and a read's. The parameters' own reads, expr.evaluate and the reads that try parameter values
  *  (inspect.parameter_sweep, inspect.parameter_variants) take their expressions as text. */
-export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown; readonly runs?: string }): boolean {
-  if (def.build || def.runs === "step") return true;
+export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown; readonly runs?: string; readonly expressions?: boolean }): boolean {
+  if (def.build || def.runs === "step" || def.expressions) return true;
   return def.effects === "read-only" && !def.id.startsWith("parameters.") && !def.id.startsWith("inspect.parameter_") && def.id !== "expr.evaluate";
 }
 

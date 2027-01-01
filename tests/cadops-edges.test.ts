@@ -228,6 +228,17 @@ describe("execute as the generic entry", () => {
       "sketch.intersect",
       "sketch.include_3d",
       "sketch.break_link",
+      "sketch.freeze_link",
+      "sketch.remove_link",
+      "sketch.merge_lines",
+      "sketch.move_points",
+      "sketch.detach_point",
+      "sketch.unlink_curve_group",
+      "sketch.spline.reverse",
+      "sketch.spline.fit_tolerance",
+      "sketch.blend_curve",
+      "sketch.construction_line",
+      "sketch.dimension_tolerance",
       "sketch.pattern.rectangular",
       "sketch.pattern.circular",
       "sketch.offset",
@@ -459,14 +470,19 @@ describe("execute as the generic entry", () => {
       "component.replace_with_link",
       "component.extract",
       "file.package",
+      "sketch.chain",
+      "sketch.loose_ends",
+      "sketch.references",
+      "sketch.repair_link",
+      "sketch.update_references",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
       // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
-      // sketch.create3d and edit.checkpoint, whose params are all optional), never on UnknownCommand
+      // sketch.create3d, edit.checkpoint and sketch.update_references, whose params are all optional), never on UnknownCommand
       const r = new DesignOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      if (!["component.create", "sketch.create3d", "edit.checkpoint"].includes(id)) expect(r.ok).toBe(false);
+      if (!["component.create", "sketch.create3d", "edit.checkpoint", "sketch.update_references"].includes(id)) expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 

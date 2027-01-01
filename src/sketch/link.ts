@@ -150,6 +150,17 @@ export function markReference(m: SketchModel, ids: readonly string[], on: boolea
   });
 }
 
+/** Marks links `ids` as frozen (SketchLink.frozen), or takes the mark off. */
+export function markFrozen(m: SketchModel, ids: readonly string[], on: boolean): void {
+  if (!linksOf(m).some((l) => ids.includes(l.id) && (l.frozen === true) !== on)) return;
+  m.links = linksOf(m).map((l) => {
+    if (!ids.includes(l.id)) return l;
+    const { frozen: _was, ...rest } = l;
+    void _was;
+    return on ? { ...rest, frozen: true as const } : rest;
+  });
+}
+
 /** The links whose geometry is there to draw against. */
 export function referenceLinks(m: { readonly links?: readonly SketchLink[] }): ReadonlySet<string> {
   return new Set((m.links ?? []).filter((l) => l.reference).map((l) => l.id));
@@ -299,16 +310,94 @@ export interface Freed {
   readonly radii: Readonly<Record<string, number>>;
 }
 
+/** The links a link command names (upstream named_links): `link`, `links` and the links of the curves and points in
+ *  `entities`, each once. Throws for a name that is no link, for an entity that is not linked and for none at all. */
+export function namedLinks(m: SketchModel, p: Record<string, unknown>): string[] {
+  const ids = new Set<string>();
+  const text = (v: unknown, what: string): string => {
+    if (typeof v !== "string" || !v) throw new RangeError(`${what} must be an id`);
+    return v;
+  };
+  if (p["link"] !== undefined) ids.add(text(p["link"], "link"));
+  const list = p["links"], es = p["entities"];
+  if (list !== undefined) {
+    if (!Array.isArray(list) || !list.length) throw new RangeError("links must list link ids");
+    list.forEach((v, i) => ids.add(text(v, `links[${i}]`)));
+  }
+  for (const id of ids) if (!linksOf(m).some((l) => l.id === id)) throw new RangeError(`no link ${id}`);
+  if (es !== undefined) {
+    if (!Array.isArray(es) || !es.length) throw new RangeError("entities must list linked curves or points");
+    for (const [i, v] of es.entries()) {
+      const id = text(v, `entities[${i}]`);
+      const of = m.curves.find((c) => c.id === id) ?? m.points.find((q) => q.id === id);
+      if (of === undefined) throw new RangeError(`unknown sketch entity ${id}`);
+      if (of.link === undefined) throw new RangeError(`${id} is not linked geometry`);
+      ids.add(of.link);
+    }
+  }
+  if (!ids.size) throw new RangeError("give link (a link id) or entities (linked curves or points)");
+  return [...ids];
+}
+
+/** What a step that frees, removes or freezes links names in its params, read without checking: the link ids, and the
+ *  entities whose links it means (`owner`: the link of an entity). */
+export function linksMeant(p: Record<string, unknown>, owner: (entity: string) => string | undefined): Set<string> {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const ids = [p["link"], ...list(p["links"]), ...list(p["entities"]).map((e) => (typeof e === "string" ? owner(e) : undefined))];
+  return new Set(ids.filter((x): x is string => typeof x === "string"));
+}
+
 /** The points and circles a sketch.break_link step frees (its `link`, or the links of its `entities`), as the sketch is
  *  before it; none when the params name nothing linked (the step then fails on them). */
 export function freedBy(m: SketchModel, p: Record<string, unknown>): { points: string[]; circles: string[] } {
-  const links = new Set<string>();
-  if (typeof p["link"] === "string") links.add(p["link"]);
-  for (const id of Array.isArray(p["entities"]) ? p["entities"] : []) {
-    const owner = m.curves.find((c) => c.id === id)?.link ?? m.points.find((q) => q.id === id)?.link;
-    if (owner !== undefined) links.add(owner);
-  }
+  const links = linksMeant(p, (id) => (m.curves.find((c) => c.id === id) ?? m.points.find((q) => q.id === id))?.link);
   return { points: m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id), circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
+}
+
+/** One link's geometry as a Freeze Link step records it: what the link's curves and points are, under their ids. */
+export interface LinkShape {
+  readonly link: string;
+  readonly points: readonly SketchPoint[];
+  readonly curves: readonly SketchCurve[];
+}
+
+/** The geometry of links `ids` in `m` now. */
+export function linkShapes(m: SketchModel, ids: readonly string[]): LinkShape[] {
+  return ids.map((link) => structuredClone({ link, points: m.points.filter((q) => q.link === link), curves: m.curves.filter((c) => c.link === link) }));
+}
+
+/** A recorded list of link shapes, when it has that form (a log written by hand may carry anything). */
+export function areLinkShapes(v: unknown): v is LinkShape[] {
+  const at = (x: unknown) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number" && Number.isFinite(n));
+  const text = (x: unknown) => typeof x === "string" && x.length > 0;
+  return Array.isArray(v) && v.every((s) => {
+    const { link, points, curves } = (s ?? {}) as { link?: unknown; points?: unknown; curves?: unknown };
+    if (!text(link) || !Array.isArray(points) || !Array.isArray(curves)) return false;
+    const known = new Set(points.map((q) => (q as SketchPoint | null)?.id));
+    if (!points.every((q) => text((q as SketchPoint | null)?.id) && at(q.pos) && q.link === link)) return false;
+    return curves.every((c: SketchCurve | null) => text(c?.id) && c!.link === link && (c!.type === "line" || c!.type === "arc" || (c!.type === "circle" && radiusInRange(c!.r))) && curvePoints(c!).every((q) => known.has(q)));
+  });
+}
+
+/** Puts links back as recorded, however their sources moved since: what a link still has under the recorded ids moves and
+ *  keeps its construction switch, what it lacks comes back, and what the record does not have goes, with the constraints on
+ *  it. */
+export function placeLinkShapes(m: SketchModel, shapes: readonly LinkShape[]): void {
+  for (const s of shapes) {
+    if (!linksOf(m).some((l) => l.id === s.link)) continue;
+    const points = new Map(s.points.map((q) => [q.id, q])), curves = new Map(s.curves.map((c) => [c.id, c]));
+    const taken = new Set([...m.points, ...m.curves].filter((x) => x.link !== s.link).map((x) => x.id));
+    const now = new Map(m.curves.map((c) => [c.id, c]));
+    m.points = m.points.filter((q) => q.link !== s.link || points.has(q.id)).map((q) => (q.link === s.link ? { ...q, pos: [...points.get(q.id)!.pos] as Vec2 } : q));
+    m.points.push(...structuredClone(s.points.filter((q) => !taken.has(q.id) && !m.points.some((x) => x.id === q.id))));
+    m.curves = m.curves.filter((c) => c.link !== s.link || curves.has(c.id)).map((c) => (c.link === s.link ? { ...structuredClone(curves.get(c.id)!), construction: c.construction } : c));
+    m.curves.push(...structuredClone(s.curves.filter((c) => !taken.has(c.id) && !now.has(c.id))));
+  }
+  const ids = new Set([...m.points.map((q) => q.id), ...m.curves.map((c) => c.id)]);
+  m.constraints = m.constraints.filter((k) => {
+    const r = constraintRefs(k.kind);
+    return [...r.points, ...r.curves].every((x) => ids.has(x));
+  });
 }
 
 /** What `ids` are in `m` now, as a Break Link step records them. */

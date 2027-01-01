@@ -5,7 +5,8 @@
 // the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { annotated } from "../../sketch/annotation";
+import { arcAngles, constraintName, constraintRefs, curvePoints, isAngle, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, planeOnScreen, pointAt, type P2, type Projector } from "../../sketch/geom";
 import { patternGlyphs } from "./patterns";
 import { angleText, lengthNumber, prefs, type Prefs } from "../prefs";
@@ -352,7 +353,7 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
     } catch {
       return null;
     }
-    const text = dimensionText(k, c.driven, value, p);
+    const text = annotated(dimensionText(k, c.driven && c.role !== "auxiliary", value, p), c, isAngle(k) ? (v) => (v * 180) / Math.PI : undefined);
     const half = { w: (text.length * 7.6 * scale) / 2 + 3, h: 10 * scale };
     /** How far across its measured line a linear dimension's unplaced text sits: 22 px, or more when its box (drawn
      *  level on screen) reaches further across than that, so it keeps 8 px clear (dims.rs linear_offset, #12482). */

@@ -162,7 +162,7 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
 /** A split hands a curve's own points (`l1.end`) to other pieces, and resolvePoint takes a literal point id before a
  *  curve role, so `l1.end` would name another curve's end. Each point of `curve`'s own name that is no longer the
  *  point that role names is renamed `pN`, so the name follows the curve (as cutCorner renames a corner `cornerN`). */
-function renameStrayOwnPoints(m: SketchModel, curve: string): void {
+export function renameStrayOwnPoints(m: SketchModel, curve: string): void {
   const c = m.curves.find((x) => x.id === curve);
   if (!c) return;
   for (const role of ["start", "end", "center"]) {

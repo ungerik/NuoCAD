@@ -152,10 +152,12 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
   /** NuoCAD's own mutating commands without a `build`, which cadops.ts runs (runs.ts): `step` lands a step of this
    *  command, which the replay builds and an amend changes, its values checked by `params` and `check` and free to hold
-   *  expressions; `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `others`
+   *  expressions; `sketch` lands a step that edits a sketch (sketchops.ts SKETCH_EDIT_KEYS); `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `others`
    *  lands steps of other commands, or amends them, so a log never names it; `session` changes what the session remembers
    *  and lands nothing. */
-  readonly runs?: "step" | "entry" | "others" | "session";
+  readonly runs?: "step" | "sketch" | "entry" | "others" | "session";
+  /** A command with `runs: "sketch"` whose numbers may be expressions (a sketch's places stay numbers, decision 49). */
+  readonly expressions?: true;
   /** The values an `entry` command's op holds in the log, where they are not the call's. */
   readonly logged?: ObjectSchema<unknown>;
   /** Whether an extension step (mutating) builds in a component of its own (`"own"`) or in the active component
@@ -325,7 +327,7 @@ export const BUILDER_RESULT = openObject(
 /** A definition as the registry takes it. A builder step that declares an empty result (`object({})`, the reply it
  *  never has) answers BUILDER_RESULT instead, so describe_command states what it returns. */
 export function defineCommand<P, R>(def: CommandDef<P, R>): CommandDef<P, R> {
-  if (def.runs === "step") textsBySchema(def.id, def.params as unknown as ObjectSchema<unknown>);
+  if (def.runs === "step" || def.expressions) textsBySchema(def.id, def.params as unknown as ObjectSchema<unknown>);
   const json = def.result?.kind === "object" ? def.result.json() : null;
   const empty = json !== null && json["additionalProperties"] === false && Object.keys((json["properties"] as object | undefined) ?? {}).length === 0;
   return def.build && empty ? { ...def, result: BUILDER_RESULT as unknown as Schema<R> } : def;

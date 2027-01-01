@@ -51,7 +51,9 @@ import { limitsOf } from "../kernel/limits.js";
 import { restartsOf } from "../kernel/restarts.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
-import { featureCurves, OUTLINE_BEFORE } from "../sketch/link.js";
+import { areLinkShapes, featureCurves, linkParts, linkShapes, OUTLINE_BEFORE, type LinkShape } from "../sketch/link.js";
+import { linkRows, type LinkRow } from "./sketchLinks.js";
+import type { RegistrySketchEdit, RepairLinkParams, UpdateReferencesParams } from "./commands/sketchEdits.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
@@ -597,7 +599,11 @@ export interface CornerParams {
 export type ModelOperandRef = { edge: EntityRef } | { vertex: EntityRef } | { axis: "X" | "Y" | "Z" };
 /** A sketch entity id, or model geometry. */
 type Operand = string | ModelOperandRef;
-export interface SketchEditParams {
+/** The sketch edits whose params their definitions check (src/ops/commands/sketchEdits.ts). */
+const isCheckedEdit = (id: string): id is RegistrySketchEdit => REGISTRY.get(id)?.runs === "sketch";
+type CheckedEdits = { [K in RegistrySketchEdit]: Record<string, unknown> };
+
+export interface SketchEditParams extends CheckedEdits {
   "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; through?: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
@@ -1831,7 +1837,7 @@ export class DesignOps implements CadOps {
     dimension: this.editOp("sketch.dimension"),
     drawDimensioned: this.editOp("sketch.draw.dimensioned"),
     construction: this.editOp("sketch.construction"),
-    toggleDriven: this.toggleDriven(),
+    toggleDriven: this.editOrReopen("sketch.toggle_driven"),
     delete: this.editOp("sketch.delete"),
     drag: this.editOp("sketch.drag"),
     trim: this.editOp("sketch.trim"),
@@ -6519,9 +6525,10 @@ export class DesignOps implements CadOps {
         if (id === "component.apply_link_update") return this.component.applyLinkUpdate(params, meta);
         if (id === "component.break_link") return this.component.breakLink(params, meta);
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (def?.runs === "sketch" && isSketchEdit(id)) return this.editOrReopen(id)(params as never, meta);
         if (def?.runs) return this.runOwn(def, params, meta);
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
-        if (id === "sketch.toggle_driven") return this.toggleDriven()(params as never, meta);
+        if (id === "sketch.toggle_driven") return this.editOrReopen(id)(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (id === "selection.delete") return this.selection.delete(params, meta);
         if (id === "document.metadata.set") return this.document.metadataSet(params, meta);
@@ -6587,6 +6594,8 @@ export class DesignOps implements CadOps {
         case "component.extract": return this.extractComponent(params as Parameters<DesignOps["extractComponent"]>[0], meta);
         case "component.link_mode": return this.setLinkMode(params as Parameters<DesignOps["setLinkMode"]>[0], meta);
         case "occurrence.bom_type": return this.typeOccurrence(params as Parameters<DesignOps["typeOccurrence"]>[0], meta);
+        case "sketch.repair_link": return this.repairLink(params as RepairLinkParams, meta);
+        case "sketch.update_references": return this.updateReferences(params as UpdateReferencesParams, meta);
         default: return BODY_STEPS.has(def.id) ? this.bodyStep(def.id, params, meta) : fail(unknownCommand(def.id, null));
       }
     }));
@@ -7886,24 +7895,145 @@ export class DesignOps implements CadOps {
       }));
   }
 
-  /** sketch.toggle_driven: of the open sketch, as any sketch edit. With no sketch open, `sketch` may name a finished one: it
-   *  is opened, its dimension changed and the sketch finished as one unit, one undo (upstream's parameters.change takes a
-   *  dimension of any sketch, open or not). Every later step rebuilds from it, as after an Edit Sketch. */
-  private toggleDriven(): (params: SketchEditParams["sketch.toggle_driven"], meta: Meta) => Result<OpResult> {
-    const edit = this.editOp("sketch.toggle_driven");
+  /** An edit of the open sketch, as any sketch edit (sketch.toggle_driven, and those with `runs: "sketch"`). With no sketch
+   *  open, `sketch` may name a finished one: it is opened, changed and finished as one unit, one undo (upstream's commands
+   *  take any sketch by id, open or not). Every later step rebuilds from it, as after an Edit Sketch. */
+  private editOrReopen<C extends SketchEditCommand>(command: C): (params: SketchEditParams[C], meta: Meta) => Result<OpResult> {
+    const edit = this.editOp(command);
     return (params, meta) => {
-      const named = params !== null && typeof params === "object" && !this.state.openSketch && typeof params.sketch === "string" ? this.sketchByKey(params.sketch) : null;
+      const key = params !== null && typeof params === "object" ? (params as { sketch?: unknown }).sketch : undefined;
+      const named = !this.state.openSketch && typeof key === "string" ? this.sketchByKey(key) : null;
       if (!named || !this.state.sketches.get(named)?.closed) return edit(params, meta);
-      return this.mutate("sketch.toggle_driven", params, meta, () =>
+      return this.mutate(command, params, meta, () =>
         this.unitOrPreview(meta, (next) => {
           const opened = this.sketch.edit({ sketch: named }, next());
           if (!opened.ok) return opened;
           const set = edit({ ...params, sketch: named }, next());
           if (!set.ok) return set;
           const done = this.sketch.finish({}, next());
-          return done.ok ? ok({ ...set.value, ...done.value, feature: set.value.feature, operationId: meta.operationId }) : done;
+          // What the finish rebuilt, with what the edit itself answered.
+          return done.ok ? ok({ ...set.value, ...done.value, ...(set.value.created ? { created: set.value.created } : {}), feature: set.value.feature, operationId: meta.operationId }) : done;
         }));
     };
+  }
+
+  /** sketch.repair_link: the step that made the link reads `ref` in the place of what it read. Its record stays, so the
+   *  link's curves keep their ids where the new source has curves like them (link.ts followLink), as upstream relinks it. */
+  private repairLink(p: RepairLinkParams, meta: Meta): Result<OpResult> {
+    const id = "sketch.repair_link";
+    const rows = linkRows(id, p.sketch, { state: this.state, folded: this.folded, activeComponent: this._activeComponent });
+    if (!rows.ok) return rows;
+    const found = rows.value.filter((r) => r.link === p.link), row = found[0];
+    if (!row || found.length > 1) return fail(badParams(id, row ? "/sketch" : "/link", row ? "the sketch the link is in: more than one has a link of that id" : "a link of the sketch, by id (sketch.references lists them)", row ? p.sketch : p.link));
+    if (row.status === "frozen") return fail(sketchRefused(id, `link ${row.link} is frozen and reads nothing: retract the step that froze it, then repair it`));
+    if (row.ref < 0) return fail(sketchRefused(id, `link ${row.link} is a line on the sketch's own axis: it reads nothing`));
+    const step = this.folded.steps.find((s) => s.stepId === row.step)!, command = step.command as SketchEditCommand;
+    const parsed = parseLinkRef(p.ref);
+    if (typeof parsed === "string") return fail(badParams(id, "/ref", parsed, p.ref));
+    const named = this.namedRef(id, "/ref", parsed, this.stepComponentOf(row.step));
+    if (!named.ok) return named;
+    const source = refJson(named.value);
+    const params: Record<string, unknown> = {};
+    if (isLinkCommand(command)) params["refs"] = (step.params["refs"] as unknown[]).map((v, i) => (i === row.ref ? source : v));
+    else {
+      const operands = modelOperands(command, step.params), o = Array.isArray(operands) ? operands[row.ref] : undefined;
+      if (!o) return fail(sketchRefused(id, `link ${row.link} is not read from the design`));
+      if (!isModelOperand(source) || (named.value.kind === "vertex") !== (o.ref.kind === "vertex")) return fail(badParams(id, "/ref", o.ref.kind === "vertex" ? "{vertex: {step, role}}, as what it stands for is a point" : "{edge: {step, role}} or {axis}, as what it stands for is a line", p.ref));
+      const v = o.midpoint ? { midpoint: source } : source;
+      params[o.key] = o.index === undefined ? v : (step.params[o.key] as unknown[]).map((x, i) => (i === o.index ? v : x));
+    }
+    const was = this.state.sketches.get(row.sketch)!.model;
+    const record = this.projectionNow(step) ?? sketchDecision(step)!;
+    const decided = { ...step.decided, sketch: { ...record, links: (record.links ?? []).map((l) => (l.id === row.link ? { ...l, source } : l)) } };
+    const entry: Entry = { kind: "amend", stepId: row.step, params: json(params), decided: json(decided), ...this.entryMeta(meta) };
+    const tried = this.trial(command, () => this.appendEntry(entry, meta, row.step), row.step, false, row.sketch);
+    if ("error" in tried) return fail(tried.error);
+    const landed = this.appendEntry(entry, meta, row.step);
+    if (!landed.ok) return landed;
+    const now = this.state.sketches.get(row.sketch)!.model, parts = linkParts(now, row.link);
+    const left = new Set(now.constraints.map((c) => c.id));
+    return ok({
+      ...landed.value,
+      link: row.link,
+      rebuilt: canonical([...parts.curves].sort()) !== canonical([...(row.status === "lost" ? record.curves.filter((c) => c.link === row.link).map((c) => c.id) : row.curves)].sort()),
+      curves: [...parts.curves],
+      points: [...parts.points],
+      dropped_constraints: was.constraints.filter((c) => !left.has(c.id)).map((c) => c.id),
+    } as unknown as OpResult);
+  }
+
+  /** sketch.update_references: every link of the sketches named, and with `reproject` the frozen ones read once more. */
+  private updateReferences(p: UpdateReferencesParams, meta: Meta): Result<OpResult> {
+    const id = "sketch.update_references";
+    const rows = linkRows(id, p.sketch, { state: this.state, folded: this.folded, activeComponent: this._activeComponent });
+    if (!rows.ok) return rows;
+    const frozen = p.reproject ? rows.value.filter((r) => r.status === "frozen") : [];
+    const { shapes, lost } = frozen.length ? this.readFrozen(frozen) : { shapes: new Map<string, LinkShape>(), lost: new Map<string, string>() };
+    const key = (r: { sketch: string; link: string }) => `${r.sketch} ${r.link}`;
+    const differs = (r: LinkRow): boolean => {
+      const now = shapes.get(key(r));
+      return now !== undefined && canonical(json(now)) !== canonical(json(linkShapes(this.state.sketches.get(r.sketch)!.model, [r.link])[0]));
+    };
+    const changed = new Set(frozen.filter(differs).map(key));
+    const first = Math.min(...rows.value.map((r) => this.folded.steps.findIndex((s) => s.stepId === r.sketch)));
+    const said = (r: OpResult): OpResult => {
+      const failed = this.state.steps.slice(Number.isFinite(first) ? first : this.state.steps.length).filter((s) => s.status === "failed" || s.status === "conflict" || s.status === "skipped").map((s) => ({ feature: s.stepId, error: s.error ?? s.status }));
+      const links = rows.value.map((x) => {
+        const gone = lost.get(key(x)), status = gone !== undefined || x.status === "lost" ? "lost" : changed.has(key(x)) ? "changed" : x.status === "frozen" && !shapes.has(key(x)) ? "frozen" : "unchanged";
+        return { sketch: x.sketch, link: x.link, source: x.source, status, ...(status === "lost" ? { reason: gone ?? x.reason ?? "its source is gone" } : {}) };
+      });
+      return { ...r, links, failed, ok: !failed.length && !links.some((x) => x.status === "lost") } as unknown as OpResult;
+    };
+    if (!changed.size) return this.nothingChanged(meta, said);
+    // Each step that holds a frozen link's geometry records the one read now.
+    const shapeOf = (sketch: string, link: string) => (changed.has(`${sketch} ${link}`) ? shapes.get(`${sketch} ${link}`) : undefined);
+    const entries: { step: string; decided: Decided }[] = [];
+    for (const s of this.folded.steps) {
+      const sketch = String(s.params["sketch"]);
+      if (this.folded.retracted.has(s.stepId)) continue;
+      const held = s.command === "sketch.freeze_link" ? s.decided?.["shapes"] : undefined;
+      if (areLinkShapes(held)) {
+        if (held.some((h) => shapeOf(sketch, h.link))) entries.push({ step: s.stepId, decided: { ...s.decided, shapes: held.map((h) => shapeOf(sketch, h.link) ?? h) } });
+      } else if (s.command === "sketch.project" && s.params["frozen"] === true) {
+        const d = sketchDecision(s), now = (d?.links ?? []).flatMap((l) => shapeOf(sketch, l.id) ?? []);
+        if (!d || !now.length) continue;
+        const of = new Set(now.map((x) => x.link)), other = <T extends { readonly link?: string }>(xs: readonly T[]) => xs.filter((x) => x.link === undefined || !of.has(x.link));
+        entries.push({ step: s.stepId, decided: { ...s.decided, sketch: { ...d, points: [...other(d.points), ...now.flatMap((x) => x.points)], curves: [...other(d.curves), ...now.flatMap((x) => x.curves)] } } });
+      }
+    }
+    return this.unitOrPreview(meta, (next) => {
+      let last: Result<OpResult> | undefined;
+      for (const e of entries) {
+        const m = next();
+        last = this.appendEntry({ kind: "amend", stepId: e.step, params: {}, decided: json(e.decided), ...this.entryMeta(m) }, m, e.step);
+        if (!last.ok) return last;
+      }
+      return last?.ok ? ok(said({ ...last.value, operationId: meta.operationId })) : this.nothingChanged(meta, said);
+    });
+  }
+
+  /** The geometry the frozen links `rows` would have if they followed their sources, by `<sketch> <link>`, read on a copy of
+   *  the design; `lost`: those whose source is gone, with why. */
+  private readFrozen(rows: readonly LinkRow[]): { shapes: Map<string, LinkShape>; lost: Map<string, string> } {
+    const shapes = new Map<string, LinkShape>(), lost = new Map<string, string>();
+    for (let left = [...rows]; left.length; ) {
+      const thawed = new Set(left.map((r) => r.step)), of = new Map(left.map((r) => [`${r.sketch} ${r.link}`, r]));
+      const lets = (s: FoldedStep) => {
+        const held = s.command === "sketch.freeze_link" ? s.decided?.["shapes"] : undefined;
+        return areLinkShapes(held) && held.some((h) => of.has(`${String(s.params["sketch"])} ${h.link}`));
+      };
+      const steps = this.folded.steps.map((s) => (thawed.has(s.stepId) && s.params["frozen"] === true ? { ...s, params: { ...s.params, frozen: false } } : s));
+      const state = this.replayer.replay({ ...this.folded, steps, retracted: new Set([...this.folded.retracted, ...this.folded.steps.filter(lets).map((s) => s.stepId)]) }, []);
+      const by = new Map(state.steps.map((s) => [s.stepId, s]));
+      const gone = left.filter((r) => by.get(r.step)?.status !== "ok");
+      if (!gone.length) {
+        for (const r of left) shapes.set(`${r.sketch} ${r.link}`, linkShapes(state.sketches.get(r.sketch)!.model, [r.link])[0]!);
+        break;
+      }
+      for (const r of gone) lost.set(`${r.sketch} ${r.link}`, by.get(r.step)?.error ?? "its source is gone");
+      left = left.filter((r) => !gone.includes(r));
+    }
+    return { shapes, lost };
   }
 
   /** Why an Offset or MidPoint names a curve or point the edited sketch does not have but another sketch does, naming at
@@ -13481,6 +13611,7 @@ export class DesignOps implements CadOps {
       ...(op?.command === "sketch.constraint.horizontal_vertical" && step?.status === "ok" && Array.isArray(op.params["points"]) && op.params["points"].length > 2 ? { constraints: alignments(sketchDecision(op)) } : {}),
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
+      ...(step?.sketch?.reply ? structuredClone(step.sketch.reply) : {}),
       ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
       ...(step?.sketch?.linked?.noTrace.length ? { projects_to_nothing: [...step.sketch.linked.noTrace] } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
@@ -14094,6 +14225,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   const shape = shapeError(id, params);
   if (shape) return shape;
   const p = params as Record<string, unknown>;
+  if (isCheckedEdit(id)) {
+    const own = REGISTRY.get(id)!;
+    return validate(id, own.params, p) ?? own.check?.(p) ?? boundedValues(id, p);
+  }
   const listed = featureParamsError(id, p);
   if (listed) return badParams(id, listed[0], listed[1], brief(listed[2]));
   if (isDatumCommand(id) || isAutoCommand(id)) {
@@ -14781,7 +14916,7 @@ function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase |
 }
 
 /** The required keys and value kinds of the sketch edits; what the ids name is the evaluator's to check. */
-function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): ErrorBase | null {
+function editParamsError(id: Exclude<SketchEditCommand, RegistrySketchEdit>, p: Record<string, unknown>): ErrorBase | null {
   const point = (k: string) => (inRangeVec(p[k], 2) || typeof p[k] === "string" ? null : badParams(id, `/${k}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", p[k]));
   const ref = (k: string) => (typeof p[k] === "string" ? null : badParams(id, `/${k}`, "a sketch entity id", p[k]));
   /** A sketch entity id, or model geometry the step projects first (projectedGeometry.ts OPERAND_KEYS). */
@@ -14930,7 +15065,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const inner = p["params"], dims = p["dimensions"];
       if (inner === null || typeof inner !== "object" || Array.isArray(inner)) return badParams(id, "/params", `the params of ${create}`, inner);
       if (dims === null || typeof dims !== "object" || Array.isArray(dims) || !Object.values(dims).every((v) => typeof v === "number")) return badParams(id, "/dimensions", `{role: number} with roles from ${DIMENSIONED_ROLES[create]!.join(", ")}`, dims);
-      return nestedEditError(id, "/params", create as SketchEditCommand, inner as Record<string, unknown>);
+      return nestedEditError(id, "/params", create as Exclude<SketchEditCommand, RegistrySketchEdit>, inner as Record<string, unknown>);
     }
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.toggle_driven": return ref("constraint") ?? flag("driven") ?? (p["value"] === undefined || (typeof p["value"] === "number" && Number.isFinite(p["value"])) ? null : badParams(id, "/value", "a number: mm, or degrees for an angle", p["value"]));
@@ -15024,14 +15159,14 @@ function dragConstraintError(id: string, c: unknown): ErrorBase | null {
   if (c === undefined || c === null) return null;
   if (typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => k !== "command" && k !== "params")) return badParams(id, "/constraint", "{command, params}: the snap constraint to add on release", c);
   const { command, params } = c as { command?: unknown; params?: unknown };
-  if (typeof command !== "string" || !command.startsWith("sketch.constraint.") || !isSketchEdit(command)) return badParams(id, "/constraint/command", "a sketch.constraint.* command", command);
+  if (typeof command !== "string" || !command.startsWith("sketch.constraint.") || !isSketchEdit(command) || isCheckedEdit(command)) return badParams(id, "/constraint/command", "a sketch.constraint.* command", command);
   if (params === null || typeof params !== "object" || Array.isArray(params)) return badParams(id, "/constraint/params", `the params of ${command}`, params);
   return nestedEditError(id, "/constraint/params", command, params as Record<string, unknown>);
 }
 
 /** The params at `path` of a sketch edit run within `id`: only the keys `command` takes (`sketch` is the outer one's),
  *  checked as that command checks them. */
-function nestedEditError(id: string, path: string, command: SketchEditCommand, params: Record<string, unknown>): ErrorBase | null {
+function nestedEditError(id: string, path: string, command: Exclude<SketchEditCommand, RegistrySketchEdit>, params: Record<string, unknown>): ErrorBase | null {
   const allowed: readonly string[] = SKETCH_EDIT_KEYS[command];
   const extra = Object.keys(params).find((k) => !allowed.includes(k) || k === "sketch");
   if (extra) return badParams(id, `${path}/${brief(extra)}`, `absent: ${command} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, params[extra]);

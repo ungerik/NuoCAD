@@ -560,6 +560,22 @@ describe("a command's description and what it takes", () => {
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
       "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
+      "sketch.chain": [{ sketch: "Plan", curve: "l1" }],
+      "sketch.loose_ends": [{ sketch: "Plan" }],
+      "sketch.references": [{ sketch: "Plan" }],
+      "sketch.merge_lines": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.move_points": [{ sketch: "Bits", moves: [{ point: "l1.start", to: [99, 0] }] }],
+      "sketch.detach_point": [{ sketch: "Bits", curve: "l2", point: "l2.start", distance: 1 }],
+      "sketch.unlink_curve_group": [{ sketch: "Bits", curve: "c1", kind: "equal" }],
+      "sketch.spline.reverse": [{ sketch: "Bits", curve: "s1" }],
+      "sketch.spline.fit_tolerance": [{ sketch: "Bits", points: [[0, 50], [5, 52], [10, 50]] }],
+      "sketch.blend_curve": [{ sketch: "Bits", a: "l2.end", b: "l3.start" }],
+      "sketch.construction_line": [{ sketch: "Bits", at: [0, 0], through: [10, 5] }],
+      "sketch.dimension_tolerance": [{ sketch: "Plan", dimension: "HEIGHT", tolerance: { plus: 0.1, minus: 0 } }],
+      "sketch.freeze_link": [{ sketch: "Bits", link: "j1" }],
+      "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
+      "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
+      "sketch.update_references": [{ sketch: "Bits", reproject: true }],
       "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
@@ -590,11 +606,22 @@ describe("a command's description and what it takes", () => {
       run("sketch.create", { plane: "XY", name: "Ground" });
       run("sketch.line", { points: [[0, 0], [9, 0]] });
       run("sketch.finish", {});
+      // What the sketch edits change: lines in a row and one beside them, a spline, two equal circles and a projected plane.
+      if (/"Bits"/.test(JSON.stringify(calls[id]))) {
+        run("sketch.create", { plane: "XY", name: "Bits" });
+        run("sketch.line", { points: [[100, 0], [110, 0], [120, 0]], connect: false });
+        run("sketch.line", { points: [[140, 20], [140, 30]], connect: false });
+        run("sketch.spline.fit_point", { points: [[100, 40], [110, 45], [120, 40]] });
+        for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
+        run("sketch.constraint.equal", { a: "c1", b: "c2" });
+        run("sketch.project", { refs: [{ plane: "YZ" }] });
+        run("sketch.finish", {});
+      }
       if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
       const { ops, width, height, top } = drawn(id);
       const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top)) as Record<string, unknown>;

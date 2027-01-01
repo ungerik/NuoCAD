@@ -6,6 +6,7 @@
 // face and edge names. Angles are degrees, as every command takes and reports them.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
+import { annotationRow } from "./annotation.js";
 import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel } from "./model.js";
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
@@ -229,6 +230,7 @@ export function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
   // A deep copy: a row goes out on reads, change reports and refusals, and must share no array with the sketch model.
   for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? structuredClone(v) : v;
   if (isDimension(c.kind) && isAngle(c.kind)) out["value"] = c.kind.value * DEG;
+  if (isDimension(c.kind)) Object.assign(out, annotationRow(c, isAngle(c.kind)));
   if (c.textAt) out["text_at"] = [c.textAt[0], c.textAt[1]];
   return out as InspectedConstraint;
 }
