@@ -468,3 +468,8 @@ export type FaceSetTool = Held<api.FaceSetTool>;
  *  are partly a recess and partly raised (`mixed`). */
 export type FaceSetRefusal = Held<api.FaceSetRefusal>;
 
+
+/** A face's surface and borders in a form that bounds can be worked out on (faceNets; src/ops/bounds). */
+export type FaceNet = Held<api.FaceNet>;
+export type NetPatch = Held<api.NetPatch>;
+export type NetPiece = Held<api.NetPiece>;

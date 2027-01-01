@@ -233,6 +233,8 @@ requests! {
     FaceForms(OfBody) = "faceForms" in Inspection -> Vec<FaceForm>;
     /// Places spread over faces, and how each face bends there; per face that was picked, in their order.
     SampleFaces(SampleFaces) = "sampleFaces" in Inspection -> Vec<Vec<FaceSample>>;
+    /// Faces' surfaces and borders as exact polynomial patches and pieces, for bounds; per face that was picked, in their order.
+    FaceNets(FaceNets) = "faceNets" in Inspection -> Vec<FaceNet>;
     /// The smallest radius that faces and edges bend with.
     Tightest(Tightest) = "tightest" in Inspection -> TightestBends;
     /// How the faces at edges meet, place by place; null for an edge that has not two faces.

@@ -1593,11 +1593,11 @@
       "id": "document.certify_geometry",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:116",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.certify_geometry.ts#document.certify_geometry",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "document.inspect",
@@ -1983,11 +1983,11 @@
       "id": "inspect.accessibility",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:80",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.accessibility",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.analysis",
@@ -2113,11 +2113,11 @@
       "id": "inspect.curvature_map",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:87",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.curvature_map",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.distance_to_body",
@@ -2133,11 +2133,11 @@
       "id": "inspect.draft",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.draft",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.environment_map",
@@ -4993,11 +4993,11 @@
       "id": "solid.loft.handles",
       "kind": "command",
       "source": "crates/engine/src/cmd/loft_handles.rs:18",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/solid.loft.handles.ts#solid.loft.handles",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "solid.mirror",

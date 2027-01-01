@@ -5082,16 +5082,36 @@ export class Replayer {
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation as BooleanOperation);
     if (scope && "result" in scope) return scope;
     const tool = () => {
-      const { crosses, ...made } = this.kernel.take({ op: "loftProfiles", sections: sections.map(({ sketch, param }, i): LoftSection => {
-          if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
-          const picked = this.pickedProfiles(sketch, param.profiles ?? NESTED);
-          if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
-          return { frame: sketch.frame, profile: picked[0]! };
-        }) });
+      const { crosses, ...made } = this.kernel.take({ op: "loftProfiles", sections: sections.map(({ sketch, param }, i) => this.loftSection(sketch, param, i)) });
       return { ...made, ...(crosses ? { refused: LOFT_CROSSES } : {}) };
     };
     const shape = [step.stepId, ...reads];
     return this.ownBodyOrApplied(step, folded, ctx, operation as BooleanOperation | "new", scope, shape, tool);
+  }
+
+  /** A section of a solid loft as the kernel takes it. */
+  private loftSection(sketch: Readonly<SketchState>, param: LoftSectionParam, i: number): LoftSection {
+    if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
+    const picked = this.pickedProfiles(sketch, param.profiles ?? NESTED);
+    if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
+    return { frame: sketch.frame, profile: picked[0]! };
+  }
+
+  /** A loft by itself, as its sections make it, before it joins or cuts anything and before later steps (solid.loft.handles):
+   *  the sections' outlines in their planes, and the walls through them. `picks`: what the step recorded of its picks. */
+  loftAlone(state: Pick<ReplayState, "sketches">, command: "solid.loft" | "surface.loft", params: Record<string, unknown>, picks?: unknown): { readonly sections: readonly LoftOutline[]; readonly body: Body; readonly topology: Topology; readonly crosses: boolean } {
+    const given = loftSections(params)!.map((x, i) => {
+      const sketch = state.sketches.get(x.sketch), pick = Array.isArray(picks) ? picks[i] : undefined;
+      if (!sketch) throw new RangeError(`section ${i}: sketch ${x.sketch} is not in the design`);
+      return { sketch, param: pick && "profiles" in x ? { ...x, profiles: pick } : x };
+    });
+    if (command === "surface.loft") {
+      const sections = given.map(({ sketch, param }, i) => ({ frame: sketch.frame, chain: loftChain(sketch.model, this.profiles(sketch), param, i, sketch.stepId) }));
+      const made = this.kernel.take({ op: "loftSheet", sections, options: { faced: params["faced"] !== false, solid: false } });
+      return { sections: sections.map((x, i) => ({ sketch: given[i]!.sketch.stepId, frame: x.frame, loops: [x.chain] })), body: made.body, topology: made.topology, crosses: false };
+    }
+    const sections = given.map(({ sketch, param }, i) => this.loftSection(sketch, param, i)), made = this.kernel.take({ op: "loftProfiles", sections });
+    return { sections: sections.map((x, i) => ({ sketch: given[i]!.sketch.stepId, ...("point" in x ? { point: x.point } : { frame: x.frame, loops: [x.profile.outer, ...x.profile.holes].map((l) => l.segments) }) })), body: made.body, topology: made.topology, crosses: made.crosses };
   }
 
   /** A sketch a sweep's path or a loft's section is drawn in: on the path, finished, in the step's component. */
@@ -12153,6 +12173,9 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
     throw why ? new RangeError(why) : e;
   }
 }
+
+/** A loft's section: its outlines in its sketch's plane, the outer one first, or the point it closes at. */
+export type LoftOutline = { readonly sketch: string } & ({ readonly frame: Frame; readonly loops: readonly SegmentChain[] } | { readonly point: Vec3 });
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
  *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */

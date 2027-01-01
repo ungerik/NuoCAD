@@ -1,0 +1,23 @@
+{
+  "description": "What an agent measures before it calls a shape done (docs/plans/2027-01-01-agent-command-interfaces.md): inspect.curvature_map of a pocket whose corners are too tight for the cutter, amended until it holds; inspect.draft of straight walls and inspect.accessibility with that cutter, under a roof; document.certify_geometry of the fillet, with a radius it does not have disproven; solid.loft.handles of two sections, then of the loft made of them.",
+  "calls": [
+    {"intent": "the block", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 40, "width": 30, "height": 20, "operation": "new", "name": "Block"}}},
+    {"intent": "its pocket", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [10, 8, 5], "length": 20, "width": 14, "height": 15, "operation": "cut", "targets": ["Block"]}}},
+    {"intent": "rounded corners", "call": {"op": "execute", "id": "solid.fillet", "params": {"edges": [{"step": "$1", "role": "$0:$1:-x|$0:$1:-y"}, {"step": "$1", "role": "$0:$1:+y|$0:$1:-x"}, {"step": "$1", "role": "$0:$1:+x|$0:$1:-y"}, {"step": "$1", "role": "$0:$1:+x|$0:$1:+y"}], "radius": 3}}},
+    {"read": "inspect.curvature_map", "params": {"min_radius": 4}, "intent": "does an 8 mm cutter fit the corners", "expect": {"passes": false, "total": {"holds": 11, "fails": 4, "unproven": 0}}},
+    {"intent": "wider corners", "call": {"op": "amend", "stepId": "$2", "params": {"radius": 4}}},
+    {"read": "inspect.curvature_map", "params": {"min_radius": 4}, "intent": "and now", "expect": {"passes": true, "total": {"holds": 15, "fails": 0, "unproven": 0}}},
+    {"read": "inspect.draft", "params": {"pull": [0, 0, 1]}, "intent": "does it leave a mould", "expect": {"passes": false}},
+    {"read": "inspect.accessibility", "params": {"tool": {"diameter": 8, "tip": "flat"}}, "intent": "does the cutter get everywhere from above"},
+    {"read": "document.certify_geometry", "params": {}, "intent": "is the fillet what it says", "expect": {"all_proven": true}},
+    {"intent": "the loft's foot", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [100, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Foot"}}},
+    {"intent": "a square", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [-10, -10], "p1": [10, 10]}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the loft's head", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [100, 0, 30], "x_dir": [0.9396926207859084, 0.3420201433256687, 0], "y_dir": [-0.3420201433256687, 0.9396926207859084, 0]}, "name": "Head"}}},
+    {"intent": "a square, turned by its sketch", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [-10, -10], "p1": [10, 10]}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"read": "solid.loft.handles", "params": {"sections": [{"sketch": "$9"}, {"sketch": "$12"}]}, "intent": "how would they be joined"},
+    {"intent": "the loft", "call": {"op": "execute", "id": "solid.loft", "params": {"sections": [{"sketch": "$9"}, {"sketch": "$12"}], "operation": "new", "name": "Twist"}}},
+    {"read": "solid.loft.handles", "params": {"feature": "$16", "between": 0}, "intent": "how it is joined"}
+  ]
+}

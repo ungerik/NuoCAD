@@ -1,0 +1,154 @@
+// document.certify_geometry (docs/plans/2027-01-01-agent-command-interfaces.md): what blends, patches and offsets promise,
+// proven, disproven or left open over the whole of each shape, never from samples alone.
+
+import { beforeAll, describe, expect, it } from "vitest";
+import { DesignOps, type OpResult } from "../src/ops/cadops.js";
+import { expectClose, kernel, meta, must, refused, reopened, solver } from "./support.js";
+
+type Reply = OpResult & Record<string, any>;
+const ID = "document.certify_geometry";
+const fresh = () => new DesignOps(kernel, solver);
+const run = (ops: DesignOps, command: string, params: Record<string, unknown>) => must(ops.execute(command, params, meta(ops, command))) as Reply;
+const read = (ops: DesignOps, command: string, params: Record<string, unknown> = {}) => must(ops.read(command, params)) as any;
+const certify = (ops: DesignOps, params: Record<string, unknown> = {}) => read(ops, ID, params);
+const no = (ops: DesignOps, params: Record<string, unknown>, code = "BadParams") => refused(ops.read(ID, params), code as never);
+const edges = (ops: DesignOps, body: string) => read(ops, "model.edges", { body }).edges as any[];
+const faces = (ops: DesignOps, body: string) => read(ops, "model.faces", { body }).faces as any[];
+const asIs = (ops: DesignOps) => JSON.stringify([ops.entries(), ops.revision, ops.getState()]);
+const kinds = (r: any) => r.claims.map((c: any) => c.kind);
+
+/** Two cylinders across each other, Ø20 and Ø12, with 1 mm round where they meet: a blend no formula describes. */
+function tee() {
+  const ops = fresh();
+  run(ops, "solid.cylinder", { diameter: 20, height: 60, base: [0, 0, -30], name: "Tee" });
+  run(ops, "solid.cylinder", { diameter: 12, height: 30, base: [0, 0, 0], axis: [1, 0, 0], operation: "join", targets: ["Tee"] });
+  const where = edges(ops, "Tee").filter((e) => Math.hypot(e.mid[0], e.mid[1]) < 10.001 && Math.abs(e.mid[2]) < 7 && e.mid[0] > 1);
+  const round = run(ops, "solid.fillet", { edges: where.map((e) => e.edge), radius: 1 }).feature!;
+  return { ops, round };
+}
+function block(shell?: Record<string, unknown>) {
+  const ops = fresh();
+  run(ops, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, name: "Block" });
+  const up = edges(ops, "Block").filter((e) => Math.abs(e.mid[2] - 10) < 1e-6);
+  const round = run(ops, "solid.fillet", { edges: up.map((e) => e.edge), radius: 5 }).feature!;
+  const lid = faces(ops, "Block").find((f) => f.plane_normal?.[2] === 1).face;
+  const hollow = shell ? run(ops, "solid.shell", { body: "Block", faces: [lid], thickness: 2, ...shell }).feature! : null;
+  return { ops, round, hollow };
+}
+
+describe("document.certify_geometry", () => {
+  let made: ReturnType<typeof tee>;
+  beforeAll(() => { made = tee(); });
+
+  it("proves a free blend: its radius, and that it closes and runs smoothly into both sides", () => {
+    const { ops, round } = made, before = asIs(ops), r = certify(ops);
+    expect(r).toMatchObject({ all_proven: true, total: { disproven: 0, sampled: 0, indeterminate: 0 }, tolerance_mm: 0.01, tolerance_deg: 0.5, not_covered: [], not_shown: 0 });
+    expect(r.by_feature).toMatchObject([{ feature: round, command: "solid.fillet", proven: r.total.proven }]);
+    expect(new Set(kinds(r))).toEqual(new Set(["blend_radius", "seam_gap", "seam_tangency"]));
+    for (const c of r.claims) {
+      expect(c).toMatchObject({ outcome: "proven", feature: round, certain_share: 1, open: [] });
+      expect(c.off_at_most).toBeLessThanOrEqual(c.tolerance);
+      expect(c.off_at_least).toBeLessThanOrEqual(c.off_at_most);
+      expect(c.unit).toBe(c.kind === "seam_tangency" ? "deg" : "mm");
+    }
+    expect(r.claims.some((c: any) => c.kind === "blend_radius" && c.method === "bounds" && c.work > 1)).toBe(true);
+    expect(asIs(ops)).toBe(before);
+    expect(certify(reopened(ops))).toEqual(r);
+  });
+
+  it("disproves a radius that the blend does not have, with a place, and leaves open what the work did not reach", () => {
+    const { ops, round } = made, blend = certify(ops).claims.find((c: any) => c.kind === "blend_radius" && c.method === "bounds").faces[0].face;
+    expect(blend.step).toBe(round);
+    const says = (radius: number, more = {}) => certify(ops, { claims: [{ kind: "blend", face: blend, radius }], ...more }).claims[0];
+    for (const radius of [0.9, 1.1]) {
+      const c = says(radius);
+      expect(c).toMatchObject({ outcome: "disproven", feature: null, nominal: radius });
+      expectClose(c.off_at_least, 0.1, 0.02);
+      expect(c.at).toHaveLength(3);
+    }
+    // 5 µm beside the truth is within a tolerance of 10 µm, and proven to be.
+    expect(says(1.005)).toMatchObject({ outcome: "proven" });
+    const short = says(1, { work: 100 });
+    expect(short).toMatchObject({ outcome: "indeterminate" });
+    expect(short.certain_share).toBeLessThan(1);
+    expect(short.open.length).toBeGreaterThan(0);
+    expect(short.off_at_most === null || short.off_at_most > short.tolerance).toBe(true);
+    expect(certify(ops, { claims: [{ kind: "blend", face: blend, radius: 1 }], work: 100 }).all_proven).toBeNull();
+  });
+
+  it("proves a wall's thickness and the blends of a shell, by form, and lists the open ones alone", () => {
+    const { ops, round, hollow } = block({}), r = certify(ops);
+    expect(r).toMatchObject({ all_proven: true, not_covered: [] });
+    expect(r.by_feature.map((f: any) => f.feature)).toEqual(expect.arrayContaining([round, hollow]));
+    const walls = r.claims.filter((c: any) => c.kind === "offset");
+    expect(walls.length).toBeGreaterThanOrEqual(9);
+    for (const w of walls) { expect(w.feature).toBe(hollow); expect(Math.abs(w.nominal)).toBe(2); expect(w.method).toBe("closed_form"); }
+    expect(certify(ops, { show: "open" })).toMatchObject({ claims: [], not_shown: r.claims.length, all_proven: true });
+    const only = certify(ops, { features: [hollow] });
+    expect(new Set(only.claims.map((c: any) => c.feature))).toEqual(new Set([hollow]));
+    // A wall of 2 is no wall of 2.05.
+    const [a, b] = walls[0].faces.map((f: any) => f.face);
+    expect(certify(ops, { claims: [{ kind: "offset", face: a, from: b, distance: walls[0].nominal }] }).claims[0].outcome).toBe("proven");
+    const wrong = certify(ops, { claims: [{ kind: "offset", face: a, from: b, distance: walls[0].nominal * 1.025 }] });
+    expect(wrong).toMatchObject({ all_proven: false, claims: [{ outcome: "disproven" }] });
+    expectClose(wrong.claims[0].off_at_least, 0.05, 1e-9);
+  });
+
+  it("says what it does not cover of a shell to the outside", () => {
+    const r = certify(block({ direction: "outside" }).ops);
+    expect(r.total.disproven).toBe(0);
+    expect(r.not_covered.length).toBeGreaterThan(0);
+    for (const x of r.not_covered) expect(x.why.length).toBeGreaterThan(10);
+    expect(r.all_proven).toBeNull();
+  });
+
+  it("disproves that a sharp edge runs on smoothly, though it closes", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "Box" });
+    const edge = edges(ops, "Box")[0].edge, r = certify(ops, { claims: [{ kind: "seam", edge }] });
+    expect(r).toMatchObject({ all_proven: false, claims: [{ kind: "seam_gap", outcome: "proven" }, { kind: "seam_tangency", outcome: "disproven", unit: "deg" }] });
+    expectClose(r.claims[1].off_at_least, 90, 1e-6);
+    expect(kinds(certify(ops, { claims: [{ kind: "seam", edge, tangent: false }] }))).toEqual(["seam_gap"]);
+    // A design that promises nothing has nothing proven, and that is no certificate.
+    expect(certify(ops)).toMatchObject({ all_proven: null, claims: [], total: { proven: 0 } });
+    expect(certify(fresh()).all_proven).toBeNull();
+  });
+
+  it("only samples a surface without an exact form, and never calls that proven", () => {
+    const ops = fresh();
+    run(ops, "sketch.create", { plane: "XZ", name: "Half" });
+    const wave = run(ops, "sketch.spline.fit_point", { points: [[10, 0], [13, 8], [9, 16], [12, 24]] }).created!.curves[0];
+    run(ops, "sketch.finish", {});
+    run(ops, "surface.revolve", { curves: [wave], axis: "Z", angle: 360, name: "Vase" });
+    const skin = faces(ops, "Vase")[0].face;
+    run(ops, "surface.offset", { faces: [skin], distance: 1, name: "Skin" });
+    const r = certify(ops), c = r.claims.find((x: any) => x.kind === "offset");
+    expect(c.outcome).toBe("sampled");
+    expect(c).toMatchObject({ method: "samples", off_at_most: null, certain_share: 0 });
+    expect(c.why).toMatch(/form|places/);
+    expect(r.all_proven).toBeNull();
+    // Samples can disprove, though.
+    const [f, g] = c.faces.map((x: any) => x.face);
+    expect(certify(ops, { claims: [{ kind: "offset", face: f, from: g, distance: c.nominal * 1.5 }] }).claims[0]).toMatchObject({ outcome: "disproven", method: "samples" });
+  });
+
+  it("checks a patch and an offset sheet against what they were made from", () => {
+    const ops = fresh();
+    run(ops, "solid.cone", { diameter: 20, top_diameter: 12, height: 15, base: [0, 0, 0], name: "Cone" });
+    const side = faces(ops, "Cone").find((f) => f.surface_type === "cone").face;
+    const sheet = run(ops, "surface.offset", { faces: [side], distance: 1, name: "Skin" }).feature!;
+    const open = edges(ops, "Skin").filter((e) => e.curve === "circle");
+    const fill = run(ops, "surface.patch", { edges: [open[0].edge], name: "Cap" }).feature!;
+    const r = certify(ops);
+    expect(r.total).toMatchObject({ disproven: 0, indeterminate: 0 });
+    expect(r.claims.filter((c: any) => c.feature === sheet).map((c: any) => [c.kind, c.outcome])).toEqual([["offset", "proven"]]);
+    expect(r.claims.filter((c: any) => c.feature === fill).map((c: any) => [c.kind, c.outcome])).toEqual([["seam_gap", "proven"]]);
+  });
+
+  it("refuses what it can't mean", () => {
+    const { ops } = block(), [f] = faces(ops, "Block"), e = edges(ops, "Block")[0].edge;
+    for (const p of [{ tolerance_mm: 0 }, { tolerance_deg: -1 }, { work: 0 }, { claims: [] }, { claims: [{ kind: "blend", face: f.face, radius: 0 }] }, { claims: [{ kind: "offset", face: f.face, distance: 1 }] }, { claims: [{ kind: "nothing" }] }, { show: "some" }, { claims: [{ kind: "seam", edge: e, with: e }] }]) no(ops, p);
+    no(ops, { features: ["nope"] }, ops.read(ID, { features: ["nope"] }).ok ? "" : (ops.read(ID, { features: ["nope"] }) as any).error.code);
+    no(ops, { bodies: ["Nope"] }, "UnresolvedReference");
+  });
+});

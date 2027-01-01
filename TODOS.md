@@ -155,6 +155,13 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   its browser. `view.rename` is not built. `browser.show_hidden_at` has no gesture in the app either.
 - **`view.frame` and the mouse.** The standard views, Home, the compass and the pictures agents take follow the design's frame. Orbiting by
   mouse still turns about the world's Z, and the library's viewer and the gallery's thumbnails keep the world's axes.
+- **The analyses have no picture in the app.** `inspect.curvature_map`, `inspect.draft` and `inspect.accessibility` answer in numbers;
+  upstream colours the faces in its view.
+- **`document.certify_geometry` only samples** a surface turned from a spline and an offset of a free surface that shares no base with it,
+  and a blend at a tolerance near what OCCT builds blends to (some µm) stays `indeterminate`. Proving those needs exact patches of turned
+  surfaces from the kernel (`kernel/occt/shim/nets.cpp`). Joints of a fillet's faces at a corner patch are covered by their seams, not by
+  a radius.
+- **`solid.loft` takes no connectors, end angles or strengths**, so `solid.loft.handles` has none to report.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
@@ -1650,7 +1657,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Joints for flat stock: finger joint, tab and slot, dogbone, living hinge | `solid.finger_joint`, `FingerJoint` (feature), `solid.tab_slot`, `TabSlot` (feature), `solid.dogbone`, `Dogbone` (feature), `solid.living_hinge`, `LivingHinge` (feature) | 8 | — | — |
 | Lattice (cell grid) | `solid.cell_grid`, `CellGrid` (feature) | 2 | — | — |
 | CAM | `solid.cam` | 1 | — | — |
-| Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
+| Loft handles | `surface.loft.handles` | 1 | — | — |
 | Body commands | `body.rename`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces`, `body.visual_style`, `view.body_styles` | 7 | — | — |
 | Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
 | **Surfaces and meshes** | | | | |
@@ -1682,8 +1689,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |
 | Occurrence on/off, name and BOM type | `occurrence.enable`, `occurrence.rename` | 2 | — | — |
 | **Inspect** | | | | |
-| Surface quality | `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types` | 8 | — | — |
-| Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.undercuts` | 6 | — | — |
+| Surface quality | `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types` | 7 | — | — |
+| Manufacturability | `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.undercuts` | 4 | — | — |
 | Point queries and analysis | `inspect.analysis`, `inspect.terminals`, `inspect.value_at`, `inspect.check_body` | 4 | — | — |
 | Assembly checks | `inspect.where_used`, `inspect.colored_components` | 2 | — | — |
 | Measurements kept in the design | `measurement.add`, `measurement.edit`, `measurement.delete`, `measurement.list` | 4 | — | — |
@@ -1702,7 +1709,6 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
 | Open documents | `doc.open`, `doc.info` | 2 | — (`doc.recover`, `doc.recovery_list` and `doc.recovery_discard` ported 2026-12-30) | — |
-| Document units, revision, certification | `document.certify_geometry` | 1 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 
 ## P2 — Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left

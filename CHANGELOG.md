@@ -27,6 +27,12 @@ Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with inter
   design moves.
 - **Saved views that know when they are out of date.** `view.save` keeps a camera with the faces or parts it is of. When they move, the
   view goes along, and when they change, it says so. `view.normal_to` gives the camera that looks straight at a face.
+- **Agents can judge a shape before it is made.** `inspect.curvature_map` finds corners too tight for a cutter, `inspect.draft` walls that
+  will not leave a mould, and `inspect.accessibility` what a tool can't reach and what is in its way. Each names the faces and places.
+- **Blends, shells and offsets can be proven** (`document.certify_geometry`): that a fillet has its radius and runs smoothly into its faces
+  everywhere, not only where someone measured. What can't be proven is listed as such.
+- **How a loft joins its sections** (`solid.loft.handles`): which corner goes to which, how far it twists and how its walls leave the ends,
+  also before the loft is made.
 - **Results of smoothness checks stay available** (`view.status_details`), with whether they still hold for the design as it is now.
 
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts

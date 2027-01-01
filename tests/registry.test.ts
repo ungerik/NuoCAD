@@ -208,6 +208,7 @@ describe("read(id, params)", () => {
         "browser.find",
         "browser.show_hidden_at",
         "view.normal_to",
+        "solid.loft.handles",
         "component.copies",
         "component.metadata",
         "occurrence.properties",

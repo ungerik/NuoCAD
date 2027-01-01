@@ -28,6 +28,22 @@ after it are carried over.
   are called proven.
 - One change is one undo step, and a saved design gives the same result when it is opened again.
 
+## What a proof of `document.certify_geometry` stands on
+
+The kernel gives each face as what it is (`faceNets`: a plane, cylinder, cone, ball or torus by its formula, a spline as its Bezier
+patches, and the borders in the face's parameters). Nothing is fitted. `src/ops/bounds/` then bounds the deviation over whole boxes of
+parameters with interval arithmetic that rounds outward, and halves the boxes until every one is under the tolerance, a place above it is
+found, or the work runs out. That gives `proven`, `disproven` and `indeterminate`.
+
+- **A blend** of radius r: on every line across it, the circle through its ends and its middle has radius r, and the whole line lies r
+  from the middle of the ball that touches it halfway, both within the tolerance.
+- **A seam**: at each share along the edge, the two faces' points are that near each other and their normals that parallel.
+- **An offset**: each point lies the distance out of the other face.
+
+What a proof takes for granted: that the kernel's answer is the surface it built, and that an edge's two borders share their parameter,
+which OCCT keeps within the edge's tolerance. What it does not say: that the body is closed, free of self-intersections or what was wanted.
+A surface with no exact patches (one turned from a spline, or an offset of a free surface without a shared base) is `sampled`.
+
 ## Order
 
 1. `edit.try`, history and document.
@@ -54,11 +70,11 @@ Status: `todo`, `built` (with tests), `partly` (what is missing is named), `bloc
 | `view.normal_to` | built | A read that answers a camera for a face, edge, plane, sketch or axis, by reference: `side`, `up`, `focus`, distance or what fits. An edge or a curved face has no one normal: it asks for the side or the point, and lists what there is to choose. Upstream turns the window to the selection. Same tests |
 | `view.save` | built | A named camera in the design with the revision it was saved at and, for each target, its shape and place then. `view.list` (read) says of each view `current`, `moved` (with the camera that went along) or `stale` (which target is changed or missing); `view.apply {saved}` refuses a stale one unless told to use it. Replacing needs `replace`. `view.list` and `view.delete`, upstream's ids too, came along because a saved view needs them. Left: no folder for them in the app, no `view.rename` (`TODOS.md`). Same tests |
 | `view.status_details` | built | The last 32 evaluations of `inspect.continuity` in this session by id: body, revision, tolerances, how many edges and samples, findings, and `applies` or `outdated` for the design as it stands. A body that was built anew since counts as outdated even if it came out equal; undo brings the evaluated one back. It is the session's: a reopened design has none. Same tests |
-| `inspect.curvature_map` | todo | |
-| `inspect.draft` | todo | |
-| `inspect.accessibility` | todo | |
-| `solid.loft.handles` | todo | |
-| `document.certify_geometry` | todo | |
+| `inspect.curvature_map` | built | A read per face: the tightest radius hollow and bulging in mm, where it is and a radius no point of the face is below (`no_less_than_mm`); with `min_radius` a verdict (`holds`, `fails`, `unproven`) and the regions that fail, with their box and worst place. `method` says whether that stands on bounds or on places looked at. Upstream colours the faces. A mesh body is left out and named. `tests/inspect-analysis.test.ts`, `tests/bounds.test.ts`, `tests/mcp-agent-geometry.test.ts`, session `judging-a-shape` |
+| `inspect.draft` | built | A read per face: the least and greatest draft in degrees with bounds, for a `pull` given as a vector, a face or an axis; `release` says whether both mould halves, or one only, take the part. Regions that fail are `steep` or `undercut`, a face that crosses the parting says so. Same tests |
+| `inspect.accessibility` | built | A read per face: which places a straight tool reaches from up to 16 directions, with a tool's width (`ball` or `flat`) or none; what is out of reach is `no_room`, `blocked` (with the bodies and faces in the way) or `facing_away`, in regions. It is a measure at places: density, what was not reached and the assumptions (a straight shank as wide as the tip, no holder, machine or path) are in the answer. Same tests |
+| `solid.loft.handles` | built | A read of a loft in the design or of sections not lofted yet: lines that join a place of each section to the next, by curve and fraction, the turn between sections, the direction the walls leave the ends in, in the design's space. Read off the walls the kernel makes. NuoCAD's loft takes no connectors or end conditions yet, so there are none to read: the answer and the description say so. `tests/loft-handles.test.ts`, the same MCP test and session |
+| `document.certify_geometry` | built | A read, where upstream's is a switch of its kernel: what fillets, shells, thickened and offset sheets, patches and surface blends promise, or claims of the call's own, each `proven`, `disproven`, `sampled` or `indeterminate` with its bounds, method, place, tolerance and what stayed open. Proofs stand on interval bounds over the kernel's exact patches, or on the surfaces' formulas; samples never prove. `not_covered` names what the features promise and the call did not check. The section below says what a proof assumes. `tests/certify-geometry.test.ts`, `tests/bounds.test.ts`, the same MCP test and session |
 | `component.edit_in_place` | todo | |
 | `component.paste_from_design` | todo | |
 | `inspect.where_used` | todo | |

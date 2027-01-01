@@ -169,6 +169,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   call({ op: "faceForms", body: holed.body });
   call({ op: "faceForms", body: curved.body });
   call({ op: "sampleFaces", body: curved.body, faces: "all", across: 4 });
+  call({ op: "faceNets", body: curved.body, faces: "all" });
   call({ op: "tightest", body: holed.body, faces: [0, wall], edges: [rim] });
   const arris = edgeAt(softened.topology, (p) => Math.abs(p[2] - 5) < 1e-6 && Math.abs(p[0] - 30) < 1e-6 && p[1] > 10);
   call({ op: "seams", body: softened.body, edges: [arris], samples: 3 });

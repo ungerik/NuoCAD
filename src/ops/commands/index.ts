@@ -40,6 +40,9 @@ import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { modelBodyFeatures, modelEdges, modelFaces, modelMesh, modelSelect, modelThreads } from "./model.js";
 import { inspectHoles, inspectHoleStacks } from "./inspect.holes.js";
+import { solidLoftHandles } from "./solid.loft.handles.js";
+import { documentCertifyGeometry } from "./document.certify_geometry.js";
+import { inspectAccessibility, inspectCurvatureMap, inspectDraft } from "./inspect.analysis.js";
 import { inspectClassifyPoints, inspectContinuity, inspectFaceKernelInfo, inspectMinimumRadius, inspectThickness } from "./inspect.faces.js";
 import { inspectFreeOccurrences, inspectSweepClearance } from "./inspect.placed.js";
 import { inspectToleranceStack } from "./inspect.tolerance_stack.js";
@@ -156,6 +159,11 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   viewList,
   viewDelete,
   viewStatusDetails,
+  inspectCurvatureMap,
+  inspectDraft,
+  inspectAccessibility,
+  documentCertifyGeometry,
+  solidLoftHandles,
   modelFaces,
   modelEdges,
   modelSelect,

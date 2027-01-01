@@ -570,6 +570,14 @@ void nk_mesh_free(nk_mesh* mesh);
 typedef struct nk_bytes nk_bytes;
 const uint8_t* nk_bytes_data(const nk_bytes* bytes, uint32_t* length);
 void nk_bytes_free(nk_bytes* bytes);
+/* A face's surface and borders for bounds (nets.cpp), as doubles one after another. `range4`: the face's parameters.
+ * The kind of its surface, or of the one it is offset from; 1 where it is an offset, and how far along that surface's normal.
+ * 1 where it is a plane, cylinder, cone, ball or torus, its origin, x, y and axis, and two sizes: radii, a cone's radius at
+ * the origin and its half angle in radians. How many Bezier patches, and of each its range u0 u1 v0 v1, its degrees, whether it
+ * has weights, and each point, along v first, with its weight. How many edges, in the order the face has them, and of each how
+ * many pieces: 0, its share of the edge from and to, how many points, each u v and weight; or 1, the share, the centre, the
+ * vectors x and y and the angles of centre + x cos + y sin. No patch and no piece: it has no exact form of these. */
+int nk_face_net(const nk_shape* face, const double* range4, nk_bytes** out);
 /* Shapes in OCCT's binary format at version 4, without triangles, and back in their order. What they share is written once
  * and shared again; the bytes of one shape are what OCCT itself writes for it. */
 int nk_write(const nk_shape* const* shapes, uint32_t count, nk_bytes** out);

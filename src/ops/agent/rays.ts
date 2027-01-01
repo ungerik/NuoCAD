@@ -75,3 +75,21 @@ export function crossingsOf(rp: Scene["replayer"], b: WorldBody, from: Vec3, way
   }
   return { crossings: out, cut: true };
 }
+
+export interface FirstHit { readonly body: string; readonly face: number; readonly at: Vec3; readonly distance: number }
+
+/** What each ray meets first, over all of `bodies`; null where it meets none of them. */
+export function firstHits(rp: Scene["replayer"], bodies: readonly WorldBody[], rays: readonly { readonly from: Vec3; readonly way: Vec3 }[]): (FirstHit | null)[] {
+  const out: (FirstHit | null)[] = rays.map(() => null);
+  const put = (k: number, hit: FirstHit) => { if (!out[k] || hit.distance < out[k]!.distance) out[k] = hit; };
+  for (const b of bodies) {
+    const box = rp.measure(b.body).bbox, near = rays.flatMap((r, k) => (meetsBox(r.from, r.way, box) === null ? [] : [k]));
+    if (!near.length) continue;
+    if (isMeshBody(b.body)) {
+      for (const k of near) { const c = throughMesh(b.body, rays[k]!.from, rays[k]!.way)[0]; if (c) put(k, { body: b.name, face: c.face, at: c.at, distance: c.distance }); }
+      continue;
+    }
+    rp.ask({ op: "rays", body: b.body, rays: near.map((k) => rays[k]!), least: 0 }).forEach((h, i) => { if (h) put(near[i]!, { body: b.name, face: h.face, at: h.at, distance: h.distance }); });
+  }
+  return out;
+}

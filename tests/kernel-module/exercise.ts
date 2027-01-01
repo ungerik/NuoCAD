@@ -133,6 +133,7 @@ function finished(ask: Ask, block: NamedBody, drilled: NamedBody): void {
   ask({ op: "faceForms", body: drilled.body });
   ask({ op: "sampleFaces", body: drilled.body, faces: [hole], across: 3 });
   ask({ op: "tightest", body: drilled.body, faces: [top, hole], edges: [rim] });
+  ask({ op: "faceNets", body: drilled.body, faces: "all" });
   ask({ op: "seams", body: drilled.body, edges: [rim], samples: 3 });
   ask({ op: "rays", body, rays: [{ from: [3, 3, 50], way: [0, 0, -1] }, { from: [3, 3, 50], way: [0, 0, 1] }], least: 0 });
   ask({ op: "crossings", a: { body, faces: [top] }, b: { body: drilled.body, faces: [hole] } });

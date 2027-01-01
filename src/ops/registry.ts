@@ -82,6 +82,7 @@ export interface ReadContext {
   readonly replayer: Pick<
     Replayer,
     | "profiles"
+    | "loftAlone"
     | "determined"
     | "freedoms"
     | "measure"

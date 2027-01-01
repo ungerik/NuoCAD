@@ -13,6 +13,7 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         Request::SampleFaces(SampleFaces { body, faces, across }) => {
             Response::Samples(inspection::sample_faces(&session.body(op, body)?.shape, &faces, across)?)
         }
+        Request::FaceNets(FaceNets { body, faces }) => Response::Nets(inspection::face_nets(&session.body(op, body)?.shape, &faces)?),
         Request::Tightest(Tightest { body, faces, edges }) => Response::Tightest(inspection::tightest(&session.body(op, body)?.shape, &faces, &edges)?),
         Request::Seams(Seams { body, edges, samples }) => Response::Seams(inspection::seams(&session.body(op, body)?.shape, &edges, samples)?),
         Request::Rays(Rays { body, rays, least }) => Response::Hits(inspection::rays(&session.body(op, body)?.shape, &rays, least)?),

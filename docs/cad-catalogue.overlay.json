@@ -20637,14 +20637,983 @@
       "toolName": "document_certify_geometry",
       "method": "ops.document.certifyGeometry",
       "namespace": "document",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "solid.fillet and surface.fillet: the radius and the seams with the faces they round and with corner balls",
+        "surface.patch and surface.blend: closed, and smooth where they were to be, sewn in or as sheets of their own",
+        "surface.offset, solid.shell and surface.thicken: the distance from the face they come from",
+        "flat and round surfaces, splines and their offsets by bounds; surfaces of revolution and other forms by samples, and told as such"
+      ],
+      "rejectedModes": [
+        "upstream's `on`, a switch that builds the design by proving builders: NuoCAD's kernel builds one way, so the check is a read of what was built",
+        "a verdict over the whole design: whatever is not listed as a claim is not spoken of",
+        "mesh bodies, chamfers, draft and solid.offset_face"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 18664,
+              "x-kind": "text",
+              "description": "a body"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only what is on these bodies, by name; default every exact body"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "x-kind": "text",
+              "description": "a step id"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only what these features promise, by step id"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "blend",
+                      "x-kind": "literal",
+                      "description": "a face is what a ball of this radius leaves that rolls along"
+                    },
+                    "face": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 18664,
+                              "x-kind": "text",
+                              "description": "the body it is on"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "expression",
+                                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                                }
+                              ],
+                              "description": "its place in the body's order"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "index"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "the round face"
+                    },
+                    "radius": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "mm, above 0"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "face",
+                    "radius"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "seam",
+                      "x-kind": "literal",
+                      "description": "two faces close onto each other along an edge, and run smoothly on"
+                    },
+                    "edge": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 18664,
+                              "x-kind": "text",
+                              "description": "the body it is on"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "expression",
+                                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                                }
+                              ],
+                              "description": "its place in the body's order"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "index"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "the edge, between two faces of one body, or an open edge of a sheet"
+                    },
+                    "with": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 18664,
+                              "x-kind": "text",
+                              "description": "the body it is on"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "expression",
+                                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                                }
+                              ],
+                              "description": "its place in the body's order"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "index"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "the edge of another body it lies on"
+                    },
+                    "tangent": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "false: only that they close; default true"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "edge"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "offset",
+                      "x-kind": "literal",
+                      "description": "every point of a face lies this far from another face"
+                    },
+                    "face": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 18664,
+                              "x-kind": "text",
+                              "description": "the body it is on"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "expression",
+                                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                                }
+                              ],
+                              "description": "its place in the body's order"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "index"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "the face that was offset"
+                    },
+                    "from": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 18664,
+                              "x-kind": "text",
+                              "description": "the body it is on"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096,
+                                  "x-kind": "expression",
+                                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                                }
+                              ],
+                              "description": "its place in the body's order"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "index"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union",
+                      "description": "the face it lies off"
+                    },
+                    "distance": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "mm along the outward normal of `from`; negative: into the material"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "face",
+                    "from",
+                    "distance"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a claim"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "x-kind": "array",
+            "description": "check these instead of what the features promise"
+          },
+          "tolerance_mm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far a radius, a gap or a distance may be off, mm, above 0; default 0.01"
+          },
+          "tolerance_deg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far the faces of a smooth seam may turn against each other, degrees, above 0; default 0.5"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how many boxes of parameters to bound one claim with, 100 to 200000, before it stays undecided; default 20000"
+          },
+          "show": {
+            "enum": [
+              "all",
+              "open"
+            ],
+            "x-kind": "one-of",
+            "description": "open: list only the claims that are not proven; default all"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "proven": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "disproven": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "sampled": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "indeterminate": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "proven",
+              "disproven",
+              "sampled",
+              "indeterminate"
+            ],
+            "x-kind": "object"
+          },
+          "all_proven": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "true: every claim is proven and nothing of `not_covered` is left; false: one is disproven; null: some are only sampled, undecided or not covered, or there is no claim"
+          },
+          "by_feature": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "in the timeline"
+                },
+                "command": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "proven": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "disproven": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "sampled": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "indeterminate": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "command",
+                "proven",
+                "disproven",
+                "sampled",
+                "indeterminate"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the claims by feature"
+          },
+          "tolerance_mm": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "tolerance_deg": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the step that promises it; null: a claim of the call"
+                },
+                "kind": {
+                  "enum": [
+                    "blend_radius",
+                    "seam_gap",
+                    "seam_tangency",
+                    "offset"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "blend_radius: every line across the blend is an arc of that radius, and lies on a ball of it; seam_gap: the two faces close; seam_tangency: they run smoothly on; offset: every point lies that far from the other face"
+                },
+                "faces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its body"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "its place in the body's order of faces"
+                      },
+                      "face": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "the step that built the body"
+                              },
+                              "role": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "its name on that step"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "role"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable",
+                        "description": "its reference; null: no name leads to it alone"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "index",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "the faces it is about; of an offset the offset one first"
+                },
+                "edge": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "its place in the body's order of edges"
+                    },
+                    "edge": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "the step that built the body"
+                            },
+                            "role": {
+                              "type": "string",
+                              "x-kind": "text",
+                              "description": "its name on that step"
+                            }
+                          },
+                          "required": [
+                            "step",
+                            "role"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "index",
+                    "edge"
+                  ],
+                  "x-kind": "object",
+                  "description": "the seam"
+                },
+                "nominal": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "what it should be: mm, or degrees for seam_tangency"
+                },
+                "tolerance": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "what it may be off by, in the same unit"
+                },
+                "unit": {
+                  "enum": [
+                    "mm",
+                    "deg"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "outcome": {
+                  "enum": [
+                    "proven",
+                    "disproven",
+                    "sampled",
+                    "indeterminate"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "proven: no point is off by more than the tolerance; disproven: a place is, and is told; sampled: no place looked at is, and nothing is known between them; indeterminate: the work ran out before either was shown"
+                },
+                "method": {
+                  "enum": [
+                    "closed_form",
+                    "bounds",
+                    "samples"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "closed_form: by comparing the formulas of two surfaces; bounds: interval bounds of the exact surfaces over the whole seam or face; samples: at places"
+                },
+                "off_at_least": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far off it is at the worst place found"
+                },
+                "off_at_most": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "no point is further off; null: nothing bounds it"
+                },
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the worst place found; null: none was looked at, or it is off alike everywhere"
+                },
+                "certain_share": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the share of the seam or face, by its parameters, over which it is shown to hold"
+                },
+                "open": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3"
+                      },
+                      "within_mm": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "within_mm"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "indeterminate: round where it is not shown, a few places at most"
+                },
+                "work": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "boxes bounded, or places looked at"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it could not be bounded"
+                },
+                "note": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what may have changed it on purpose"
+                }
+              },
+              "required": [
+                "feature",
+                "kind",
+                "faces",
+                "nominal",
+                "tolerance",
+                "unit",
+                "outcome",
+                "method",
+                "off_at_least",
+                "off_at_most",
+                "at",
+                "certain_share",
+                "open",
+                "work"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a claim"
+          },
+          "not_shown": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "claims left out by show"
+          },
+          "not_covered": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "what": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "feature",
+                "what",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what features promise that was not checked, and why"
+          },
+          "covers": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what the answer speaks of, and what it does not"
+          }
+        },
+        "required": [
+          "total",
+          "all_proven",
+          "by_feature",
+          "tolerance_mm",
+          "tolerance_deg",
+          "claims",
+          "not_shown",
+          "not_covered",
+          "covers"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.inspect": {
       "canonicalId": "document.inspect",
@@ -25975,12 +26944,934 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "lines of sight against the exact faces of solids and surfaces and the triangles of meshes",
+        "walls along the direction count as reached where nothing stands over them",
+        "a ball tip by its exact distance from every solid, and its shaft by lines round it"
+      ],
+      "rejectedModes": [
+        "a proof: the places are samples, and so are the lines round a shaft",
+        "the tool's holder, its length, how it gets in and cutting forces: the answer's assumptions say so",
+        "an edge as a direction: it runs both ways",
+        "upstream's colours in the view"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 18664,
+              "x-kind": "text",
+              "description": "a body"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only these bodies, by name; default every exact body of the design"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that built the body"
+                    },
+                    "role": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name on that step"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 18664,
+                      "x-kind": "text",
+                      "description": "the body it is on"
+                    },
+                    "index": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "its place in the body's order"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a face"
+            },
+            "minItems": 1,
+            "maxItems": 2000,
+            "x-kind": "array",
+            "description": "only these faces; with `bodies`, the one body they are on"
+          },
+          "samples": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how many places across each face, each way, 2 to 64; default 10. Fewer are taken where the faces are too many; the answer says how many"
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "a vector in the world"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "the step that built the body"
+                        },
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000,
+                          "x-kind": "text",
+                          "description": "the face's or edge's name on that step"
+                        },
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        },
+                        "face": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096,
+                              "x-kind": "expression",
+                              "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                            }
+                          ],
+                          "description": "a face's place in the body's order: it does not survive edits"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "face"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        },
+                        "edge": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096,
+                              "x-kind": "expression",
+                              "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                            }
+                          ],
+                          "description": "an edge's place in the body's order: it does not survive edits"
+                        }
+                      },
+                      "required": [
+                        "body",
+                        "edge"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a body, by its world name"
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sketch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a sketch, by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "sketch"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "plane": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "plane"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "axis": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "X, Y, Z, or a construction axis by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "axis"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "a construction point by step id or name"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "in this placement: occurrence ids from the design down; default its component's first"
+                        }
+                      },
+                      "required": [
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "occurrence": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text",
+                            "description": "an occurrence id"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "x-kind": "array",
+                          "description": "a placement: occurrence ids from the design down"
+                        }
+                      },
+                      "required": [
+                        "occurrence"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "what it is of"
+                }
+              ],
+              "x-kind": "union",
+              "description": "from the part toward where the tool comes from"
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "x-kind": "array",
+            "description": "the directions to reach it from, each from the part toward the tool; a place counts as reached when one of them reaches it; default [[0, 0, 1]], from above"
+          },
+          "tool": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "diameter": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm, above 0"
+              },
+              "tip": {
+                "enum": [
+                  "ball",
+                  "flat"
+                ],
+                "x-kind": "one-of",
+                "description": "ball: a ball-end cutter or a probe; flat: an end mill, which touches with its rim or its flat end. Default ball"
+              }
+            },
+            "required": [
+              "diameter"
+            ],
+            "x-kind": "object",
+            "description": "a straight round tool; without it a line of sight is enough"
+          },
+          "obstacles": {
+            "anyOf": [
+              {
+                "enum": [
+                  "design",
+                  "own_body"
+                ],
+                "x-kind": "one-of"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 18664,
+                  "x-kind": "text",
+                  "description": "a body"
+                },
+                "minItems": 1,
+                "maxItems": 1000,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "what can stand in the way: every body of the design (the default), only the body the face is on, or these bodies and the one it is on"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "direction": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "of length 1"
+                },
+                "places": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "places it reaches"
+                },
+                "whole_faces": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "faces it reaches all over"
+                }
+              },
+              "required": [
+                "direction",
+                "places",
+                "whole_faces"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "what each direction reaches, in the order given"
+          },
+          "samples": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "places across each face, each way"
+          },
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "places": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "reachable": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "no_room": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "blocked": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "facing_away": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "places",
+              "reachable",
+              "no_room",
+              "blocked",
+              "facing_away"
+            ],
+            "x-kind": "object",
+            "description": "places over all faces"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its body"
+                },
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its place in the body's order of faces"
+                },
+                "face": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step that built the body"
+                        },
+                        "role": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name on that step"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its reference; null: no name leads to it alone"
+                },
+                "surface": {
+                  "enum": [
+                    "plane",
+                    "cylinder",
+                    "cone",
+                    "sphere",
+                    "torus",
+                    "spline",
+                    "other"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "reachable",
+                        "partly",
+                        "unreachable"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "at the places looked at"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: no place on it could be looked at"
+                },
+                "places": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "places looked at"
+                },
+                "reachable": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "no_room": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "blocked": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "facing_away": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "by_direction": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "x-kind": "array",
+                  "description": "places each direction reaches"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "why": {
+                        "enum": [
+                          "no_room",
+                          "blocked",
+                          "facing_away"
+                        ],
+                        "x-kind": "one-of",
+                        "description": "no_room: in sight, but the tool does not fit there; blocked: something stands between it and where the tool comes from; facing_away: it looks away from every direction given"
+                      },
+                      "places": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "places in it"
+                      },
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "one of them"
+                      },
+                      "span": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "min": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          },
+                          "max": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "x-kind": "object",
+                        "description": "the box round its places, mm"
+                      },
+                      "blockers": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "body": {
+                              "type": "string",
+                              "x-kind": "text"
+                            },
+                            "face": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "step": {
+                                      "type": "string",
+                                      "x-kind": "text",
+                                      "description": "the step that built the body"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "x-kind": "text",
+                                      "description": "its name on that step"
+                                    }
+                                  },
+                                  "required": [
+                                    "step",
+                                    "role"
+                                  ],
+                                  "x-kind": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable",
+                              "description": "null: a mesh has no faces with names, or no name leads to it"
+                            },
+                            "index": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "x-kind": "integer",
+                                  "description": "its place in the body's order of faces; null: of a mesh"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "x-kind": "nullable"
+                            },
+                            "places": {
+                              "type": "integer",
+                              "x-kind": "integer",
+                              "description": "places it is the first thing in the way of"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "face",
+                            "index",
+                            "places"
+                          ],
+                          "x-kind": "object"
+                        },
+                        "x-kind": "array",
+                        "description": "what is in the way, by how many places; each place counts the first thing met from the first direction it looks to"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "places",
+                      "at",
+                      "span",
+                      "blockers"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "what is not reached, the largest first, 16 at most"
+                },
+                "regions_cut": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "regions not told"
+                }
+              },
+              "required": [
+                "body",
+                "index",
+                "face",
+                "surface",
+                "status",
+                "places",
+                "reachable",
+                "no_room",
+                "blocked",
+                "facing_away",
+                "by_direction",
+                "regions"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a face, in the bodies' order"
+          },
+          "incomplete": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what was not checked, and why"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "body",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "bodies that were not looked at, as they have no exact faces"
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what is taken for granted of the tool and the way it comes"
+          }
+        },
+        "required": [
+          "from",
+          "samples",
+          "total",
+          "faces",
+          "incomplete",
+          "left_out",
+          "assumptions"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.analysis": {
       "canonicalId": "inspect.analysis",
@@ -29996,12 +31887,796 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "flat, round and spline faces: bounds over the whole face",
+        "other faces (of revolution, offset from a spline): the tightest place the kernel's search finds",
+        "open surface bodies, whose outside is the side their normals look to"
+      ],
+      "rejectedModes": [
+        "a mesh body",
+        "upstream's colours in the view and the range they run over"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 18664,
+              "x-kind": "text",
+              "description": "a body"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only these bodies, by name; default every exact body of the design"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that built the body"
+                    },
+                    "role": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name on that step"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 18664,
+                      "x-kind": "text",
+                      "description": "the body it is on"
+                    },
+                    "index": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "its place in the body's order"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a face"
+            },
+            "minItems": 1,
+            "maxItems": 2000,
+            "x-kind": "array",
+            "description": "only these faces; with `bodies`, the one body they are on"
+          },
+          "samples": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how many places across each face, each way, 2 to 64; default 10. Fewer are taken where the faces are too many; the answer says how many"
+          },
+          "min_radius": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the tightest radius that is allowed, mm, above 0; without it only the radii are told"
+          },
+          "side": {
+            "enum": [
+              "any",
+              "hollow",
+              "bulging"
+            ],
+            "x-kind": "one-of",
+            "description": "the bends `min_radius` is about, as seen from outside: hollow (an inner fillet, what a cutter must fit into), bulging (an outer one), or any, the default"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "places across each face, each way"
+          },
+          "passes": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "with min_radius: true: every point of every face asked holds, by bounds; false: a place fails; null: not known for all of them"
+          },
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "holds": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "fails": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "unproven": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "holds",
+              "fails",
+              "unproven"
+            ],
+            "x-kind": "object",
+            "description": "faces by verdict"
+          },
+          "tightest": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "hollow": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its body"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "its place in the body's order of faces"
+                      },
+                      "face": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "the step that built the body"
+                              },
+                              "role": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "its name on that step"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "role"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable",
+                        "description": "its reference; null: no name leads to it alone"
+                      },
+                      "surface": {
+                        "enum": [
+                          "plane",
+                          "cylinder",
+                          "cone",
+                          "sphere",
+                          "torus",
+                          "spline",
+                          "other"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "radius_mm": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "at": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "index",
+                      "face",
+                      "surface",
+                      "radius_mm",
+                      "at"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "bulging": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "its body"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "its place in the body's order of faces"
+                      },
+                      "face": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "step": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "the step that built the body"
+                              },
+                              "role": {
+                                "type": "string",
+                                "x-kind": "text",
+                                "description": "its name on that step"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "role"
+                            ],
+                            "x-kind": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable",
+                        "description": "its reference; null: no name leads to it alone"
+                      },
+                      "surface": {
+                        "enum": [
+                          "plane",
+                          "cylinder",
+                          "cone",
+                          "sphere",
+                          "torus",
+                          "spline",
+                          "other"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "radius_mm": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "at": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "index",
+                      "face",
+                      "surface",
+                      "radius_mm",
+                      "at"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              }
+            },
+            "required": [
+              "hollow",
+              "bulging"
+            ],
+            "x-kind": "object",
+            "description": "the tightest radius found over all faces, and on which"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its body"
+                },
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its place in the body's order of faces"
+                },
+                "face": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step that built the body"
+                        },
+                        "role": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name on that step"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its reference; null: no name leads to it alone"
+                },
+                "surface": {
+                  "enum": [
+                    "plane",
+                    "cylinder",
+                    "cone",
+                    "sphere",
+                    "torus",
+                    "spline",
+                    "other"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "hollow": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "radius_mm": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "the tightest radius found, mm"
+                        },
+                        "at": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": false,
+                              "x-kind": "point3"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "where; null: it is known from the surface's own sizes alone"
+                        },
+                        "no_less_than_mm": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "no point of the face bends with a smaller radius; null: nothing bounds it, it is the tightest place found"
+                        }
+                      },
+                      "required": [
+                        "radius_mm",
+                        "at",
+                        "no_less_than_mm"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: it does not bend to this side, or no place looked at does (`method` samples)"
+                },
+                "bulging": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "radius_mm": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "the tightest radius found, mm"
+                        },
+                        "at": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": false,
+                              "x-kind": "point3"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "where; null: it is known from the surface's own sizes alone"
+                        },
+                        "no_less_than_mm": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "no point of the face bends with a smaller radius; null: nothing bounds it, it is the tightest place found"
+                        }
+                      },
+                      "required": [
+                        "radius_mm",
+                        "at",
+                        "no_less_than_mm"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: it does not bend to this side, or no place looked at does (`method` samples)"
+                },
+                "method": {
+                  "enum": [
+                    "bounds",
+                    "samples"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "bounds: over the whole extent of the face; samples: at the places only"
+                },
+                "places": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "places looked at"
+                },
+                "verdict": {
+                  "enum": [
+                    "holds",
+                    "fails",
+                    "unproven"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "with min_radius. holds: every point of the face is within the limit, by bounds over its whole extent; fails: a place is not, and is told; unproven: no place looked at fails, but nothing is known between them"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "side": {
+                        "enum": [
+                          "hollow",
+                          "bulging"
+                        ],
+                        "x-kind": "one-of"
+                      },
+                      "places": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "places in it that bend too tightly; 0: between the places, found by the bounds"
+                      },
+                      "worst_radius_mm": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "where that is"
+                      },
+                      "span": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "min": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          },
+                          "max": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "x-kind": "object",
+                        "description": "the box round its places, mm"
+                      }
+                    },
+                    "required": [
+                      "side",
+                      "places",
+                      "worst_radius_mm",
+                      "at",
+                      "span"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "with min_radius: where it bends tighter, the largest first, 16 at most"
+                },
+                "regions_cut": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "regions not told"
+                },
+                "note": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "what is not known of it"
+                }
+              },
+              "required": [
+                "body",
+                "index",
+                "face",
+                "surface",
+                "hollow",
+                "bulging",
+                "method",
+                "places"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a face, in the bodies' order"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "body",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "bodies that were not looked at, as they have no exact faces"
+          },
+          "sampling": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what the measure can miss"
+          }
+        },
+        "required": [
+          "samples",
+          "tightest",
+          "faces",
+          "left_out",
+          "sampling"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.distance_to_body": {
       "canonicalId": "inspect.distance_to_body",
@@ -30157,12 +32832,1031 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "flat, round and spline faces: bounds over the whole face",
+        "other faces: at places spread over them, which proves no pass",
+        "a pull by vector, flat face, plane, axis or sketch"
+      ],
+      "rejectedModes": [
+        "a mesh body",
+        "undercuts hidden behind other faces, which lean the right way and still can't come out: inspect.accessibility finds those",
+        "an edge as the pull: it runs both ways",
+        "upstream's colours in the view"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 18664,
+              "x-kind": "text",
+              "description": "a body"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "only these bodies, by name; default every exact body of the design"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that built the body"
+                    },
+                    "role": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "its name on that step"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "role"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 18664,
+                      "x-kind": "text",
+                      "description": "the body it is on"
+                    },
+                    "index": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "x-kind": "integer"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-kind": "expression",
+                          "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                        }
+                      ],
+                      "description": "its place in the body's order"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union",
+              "description": "a face"
+            },
+            "minItems": 1,
+            "maxItems": 2000,
+            "x-kind": "array",
+            "description": "only these faces; with `bodies`, the one body they are on"
+          },
+          "samples": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how many places across each face, each way, 2 to 64; default 10. Fewer are taken where the faces are too many; the answer says how many"
+          },
+          "pull": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "a vector in the world"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the step that built the body"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "x-kind": "text",
+                        "description": "the face's or edge's name on that step"
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "the body it is on, where several have it (a further place of a component's body by its world name)"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "role"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "face": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ],
+                        "description": "a face's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      },
+                      "edge": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ],
+                        "description": "an edge's place in the body's order: it does not survive edits"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "edge"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a body, by its world name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sketch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a sketch, by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "sketch"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "plane": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "XY, XZ, YZ, or a construction plane by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "plane"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "X, Y, Z, or a construction axis by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "axis"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "point": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a construction point by step id or name"
+                      },
+                      "path": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "in this placement: occurrence ids from the design down; default its component's first"
+                      }
+                    },
+                    "required": [
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "occurrence": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text",
+                          "description": "an occurrence id"
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "x-kind": "array",
+                        "description": "a placement: occurrence ids from the design down"
+                      }
+                    },
+                    "required": [
+                      "occurrence"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "what it is of"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the way the part or the mould half is pulled off, pointing away from the part; default [0, 0, 1]"
+          },
+          "min_draft": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the draft wanted, degrees, 0 to 89; default 1"
+          },
+          "release": {
+            "enum": [
+              "either",
+              "along",
+              "against"
+            ],
+            "x-kind": "one-of",
+            "description": "either: each place may come out with the pull or against it, as in a mould of two halves, so that only its angle counts; along: every face must lean with the pull, as in an open die; against: every face must lean the other way. Default either"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pull": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the way pulled, of length 1"
+          },
+          "min_draft_deg": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "release": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "samples": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "places across each face, each way"
+          },
+          "passes": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "true: every point of every face asked holds, by bounds; false: a place fails; null: not known for all of them"
+          },
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "holds": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "fails": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "unproven": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "holds",
+              "fails",
+              "unproven"
+            ],
+            "x-kind": "object",
+            "description": "faces by verdict"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "its body"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "x-kind": "integer",
+                    "description": "its place in the body's order of faces"
+                  },
+                  "face": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step that built the body"
+                          },
+                          "role": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "its name on that step"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable",
+                    "description": "its reference; null: no name leads to it alone"
+                  },
+                  "surface": {
+                    "enum": [
+                      "plane",
+                      "cylinder",
+                      "cone",
+                      "sphere",
+                      "torus",
+                      "spline",
+                      "other"
+                    ],
+                    "x-kind": "one-of"
+                  },
+                  "deg": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "its draft as `release` counts it: below the draft wanted it fails"
+                  },
+                  "at": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  }
+                },
+                "required": [
+                  "body",
+                  "index",
+                  "face",
+                  "surface",
+                  "deg",
+                  "at"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the place with the least draft; null: no place could be looked at"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its body"
+                },
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its place in the body's order of faces"
+                },
+                "face": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the step that built the body"
+                        },
+                        "role": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "its name on that step"
+                        }
+                      },
+                      "required": [
+                        "step",
+                        "role"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its reference; null: no name leads to it alone"
+                },
+                "surface": {
+                  "enum": [
+                    "plane",
+                    "cylinder",
+                    "cone",
+                    "sphere",
+                    "torus",
+                    "spline",
+                    "other"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "least": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "deg": {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        "at": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": false,
+                              "x-kind": "point3"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable"
+                        },
+                        "bound_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "no point of the face has less; null: nothing bounds it between the places"
+                        }
+                      },
+                      "required": [
+                        "deg",
+                        "at",
+                        "bound_deg"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the smallest draft angle on it: 90 where the face looks along the pull, 0 where it runs along it, negative where it looks back; null: no place could be looked at"
+                },
+                "most": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "deg": {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        "at": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": false,
+                              "x-kind": "point3"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable"
+                        },
+                        "bound_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "no point of the face has more; null: nothing bounds it between the places"
+                        }
+                      },
+                      "required": [
+                        "deg",
+                        "at",
+                        "bound_deg"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the largest; null: no place could be looked at"
+                },
+                "leans": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "along",
+                        "against",
+                        "steep",
+                        "mixed"
+                      ],
+                      "x-kind": "one-of",
+                      "description": "along: comes out with the pull with at least the draft wanted everywhere that was looked at; against: with the other half; steep: too little draft everywhere; mixed: differs over the face"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: no place could be looked at"
+                },
+                "method": {
+                  "enum": [
+                    "bounds",
+                    "samples"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "bounds: over the whole extent of the face; samples: at the places only"
+                },
+                "places": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "places looked at"
+                },
+                "verdict": {
+                  "enum": [
+                    "holds",
+                    "fails",
+                    "unproven"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "holds: every point of the face is within the limit, by bounds over its whole extent; fails: a place is not, and is told; unproven: no place looked at fails, but nothing is known between them"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "why": {
+                        "enum": [
+                          "steep",
+                          "undercut"
+                        ],
+                        "x-kind": "one-of",
+                        "description": "steep: less draft than wanted; undercut: it looks the other way from the side it has to come out of"
+                      },
+                      "places": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "places in it; 0: between the places, found by the bounds"
+                      },
+                      "worst_deg": {
+                        "type": "number",
+                        "x-kind": "number",
+                        "description": "the draft where it is least"
+                      },
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "where that is"
+                      },
+                      "span": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "min": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          },
+                          "max": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": false,
+                            "x-kind": "point3"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "x-kind": "object",
+                        "description": "the box round its places, mm"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "places",
+                      "worst_deg",
+                      "at",
+                      "span"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "where it fails, the largest first, 16 at most"
+                },
+                "regions_cut": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "regions not told"
+                },
+                "crosses_parting": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "with release either: parts of it lean each way, so a parting line has to cross it"
+                }
+              },
+              "required": [
+                "body",
+                "index",
+                "face",
+                "surface",
+                "least",
+                "most",
+                "leans",
+                "method",
+                "places",
+                "verdict",
+                "regions"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "one entry a face, in the bodies' order"
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "body",
+                "why"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "bodies that were not looked at, as they have no exact faces"
+          },
+          "sampling": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "what the measure can miss"
+          }
+        },
+        "required": [
+          "pull",
+          "min_draft_deg",
+          "release",
+          "samples",
+          "passes",
+          "total",
+          "worst",
+          "faces",
+          "left_out",
+          "sampling"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.environment_map": {
       "canonicalId": "inspect.environment_map",
@@ -69872,14 +73566,696 @@
       "toolName": "solid_loft_handles",
       "method": "ops.solid.loftHandles",
       "namespace": "solid",
-      "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "solid.loft and surface.loft, of two sections or more, with holes, closing at a point",
+        "sections that are not lofted yet",
+        "the exact walls of the loft by itself, before it joined or cut a body and before later features"
+      ],
+      "rejectedModes": [
+        "moving a handle: change the sections' sketches or the loft's params (amend)",
+        "connectors, end angles and strengths, which solid.loft does not take yet"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the loft, solid or surface, by step id or name"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "{sketch, profiles?} or, first or last, {sketch, point}"
+            },
+            "minItems": 2,
+            "maxItems": 50,
+            "x-kind": "array",
+            "description": "instead: the sections as solid.loft takes them, to see how they would be joined before lofting"
+          },
+          "between": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "lines to give across each wall beside those at its two edges, evenly along it, 0 to 16; default 1"
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "section": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ],
+                  "description": "its place in the loft, from 0"
+                },
+                "curve": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a curve of that section's sketch"
+                },
+                "fraction": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-kind": "expression",
+                      "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                    }
+                  ],
+                  "description": "how far along that curve, 0 to 1"
+                }
+              },
+              "required": [
+                "section",
+                "curve",
+                "fraction"
+              ],
+              "x-kind": "object"
+            },
+            "minItems": 1,
+            "maxItems": 32,
+            "x-kind": "array",
+            "description": "also the lines through these places"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the loft's step id; null for sections given"
+          },
+          "ruled": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "straight from section to section, as a loft of two is; false: one smooth run through all"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sketch": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its sketch, by step id"
+                },
+                "closes_at_a_point": {
+                  "type": "boolean",
+                  "x-kind": "flag"
+                },
+                "center": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the middle of its outer outline (of the line, not of the area), in the design's space"
+                },
+                "normal": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "square to it, the way the loft goes; null: a point"
+                },
+                "curves": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "curve": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "in the sketch"
+                      },
+                      "loop": {
+                        "type": "integer",
+                        "x-kind": "integer",
+                        "description": "0 the outer outline, then the holes"
+                      },
+                      "from": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "where it starts as the outline goes round"
+                      },
+                      "to": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3"
+                      }
+                    },
+                    "required": [
+                      "curve",
+                      "loop",
+                      "from",
+                      "to"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "the outline's pieces in order"
+                }
+              },
+              "required": [
+                "sketch",
+                "closes_at_a_point",
+                "center",
+                "normal",
+                "curves"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name on the loft: side:<curve of the first section it starts on>"
+                },
+                "loop": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "0 the outer outline, then the holes"
+                }
+              },
+              "required": [
+                "role",
+                "loop"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the loft's walls, in the kernel's order"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "edge",
+                    "between",
+                    "asked"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "edge: where two walls meet, or a round wall closes; between: inside a wall; asked: through a place of `through`"
+                },
+                "wall": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its place in `walls`"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "in the design's space"
+                      },
+                      "curve": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable",
+                        "description": "the sketch curve it lies on; null: the loft closes at a point"
+                      },
+                      "fraction": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable",
+                        "description": "how far along that curve, 0 to 1, as the outline goes round"
+                      },
+                      "corner": {
+                        "type": "boolean",
+                        "x-kind": "flag",
+                        "description": "whether two curves of the section meet there"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "curve",
+                      "fraction",
+                      "corner"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "one a section, in order"
+                },
+                "turn_deg": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  },
+                  "x-kind": "array",
+                  "description": "how far it turns about the loft's way from each section to the next, counter-clockwise looking back from where the loft goes; null to or from a point"
+                },
+                "leaves": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3",
+                          "description": "of length 1, the way the loft goes"
+                        },
+                        "off_normal_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the angle to the section's normal: 0 square to the section; null: the loft closes at a point there"
+                        },
+                        "outward_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the same lean seen across the wall: above 0 the loft widens there, below 0 it narrows; null as above"
+                        }
+                      },
+                      "required": [
+                        "direction",
+                        "off_normal_deg",
+                        "outward_deg"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "how it leaves the first section; null: it stands still there"
+                },
+                "arrives": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "direction": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3",
+                          "description": "of length 1, the way the loft goes"
+                        },
+                        "off_normal_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the angle to the section's normal: 0 square to the section; null: the loft closes at a point there"
+                        },
+                        "outward_deg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable",
+                          "description": "the same lean seen across the wall: above 0 the loft widens there, below 0 it narrows; null as above"
+                        }
+                      },
+                      "required": [
+                        "direction",
+                        "off_normal_deg",
+                        "outward_deg"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "how it comes into the last one"
+                }
+              },
+              "required": [
+                "kind",
+                "wall",
+                "points",
+                "turn_deg",
+                "leaves",
+                "arrives"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the lines, 400 at most"
+          },
+          "twist": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "least_deg": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "most_deg": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "mean_deg": {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  },
+                  "required": [
+                    "least_deg",
+                    "most_deg",
+                    "mean_deg"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-kind": "nullable"
+            },
+            "x-kind": "array",
+            "description": "the turn of the outer outline's lines from each section to the next; mean 0 with a spread is a change of shape, a mean off 0 a twist of the loft"
+          },
+          "ends": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "condition": {
+                "enum": [
+                  "free"
+                ],
+                "x-kind": "one-of",
+                "description": "nothing holds the walls' direction at the ends: NuoCAD's loft takes no end angle or strength"
+              },
+              "first": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "least_deg": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "most_deg": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "least_deg",
+                      "most_deg"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "the range of outward_deg of the lines there"
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "least_deg": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "most_deg": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "least_deg",
+                      "most_deg"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              }
+            },
+            "required": [
+              "condition",
+              "first",
+              "last"
+            ],
+            "x-kind": "object"
+          },
+          "walls_cross": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "flat walls pass through each other between sections: solid.loft refuses such a loft"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the pairing follows from and what would change it"
+          }
+        },
+        "required": [
+          "feature",
+          "ruled",
+          "sections",
+          "walls",
+          "lines",
+          "twist",
+          "ends",
+          "walls_cross",
+          "notes"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "solid.mirror": {
       "canonicalId": "solid.mirror",

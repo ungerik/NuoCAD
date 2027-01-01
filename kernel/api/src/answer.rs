@@ -65,6 +65,7 @@ pub enum Response {
     EdgeShapes(Vec<EdgeShape>),
     FaceForms(Vec<FaceForm>),
     Samples(Vec<Vec<FaceSample>>),
+    Nets(Vec<FaceNet>),
     Tightest(TightestBends),
     Seams(Vec<Option<Seam>>),
     Hits(Vec<Option<RayHit>>),

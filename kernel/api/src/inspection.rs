@@ -138,6 +138,83 @@ pub struct FaceSample {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct FaceNets {
+    pub body: BodyId,
+    pub faces: FacePick,
+}
+
+/// A face's surface and borders in a form that says something of every point of them, for bounds. Nothing in it is fitted: a
+/// surface or a border that has no such form comes without.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct FaceNet {
+    /// The kind of its surface, or of the one that it is offset from.
+    pub kind: FormKind,
+    /// Whether the face looks the other way than its surface does, whose normal is that along u × that along v.
+    pub reversed: bool,
+    /// The range of the parameters that the face takes up: along u, along v.
+    pub domain: [[f64; 2]; 2],
+    /// How far the face lies from the surface told here, along that surface's normal: of an offset surface.
+    pub offset: Option<f64>,
+    /// Of a plane, cylinder, cone, ball or torus.
+    pub place: Option<SurfacePlace>,
+    /// Of a spline, a Bezier surface and a spline that is swept straight: the patches that the face's range overlaps.
+    pub patches: Vec<NetPatch>,
+    pub borders: Vec<NetBorder>,
+}
+
+/// Where a round or flat surface is, with OCCT's own parameters: u turns about `axis` from `x` toward `y` or runs along `x` on a
+/// plane; v runs along `y` on a plane, along the axis of a cylinder, along the side of a cone, and turns up from the middle on
+/// a ball and a torus.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SurfacePlace {
+    pub origin: Vec3,
+    pub x: Vec3,
+    pub y: Vec3,
+    pub axis: Vec3,
+    /// A radius; a cone's at its origin and its half angle in radians; a torus's larger and smaller one.
+    pub sizes: [f64; 2],
+}
+
+/// One Bezier patch.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct NetPatch {
+    /// The surface's parameters it spans.
+    pub u: [f64; 2],
+    pub v: [f64; 2],
+    pub degree: [u32; 2],
+    /// Its control points, those along v first.
+    pub points: Vec<Vec3>,
+    /// Empty: all alike.
+    pub weights: Vec<f64>,
+}
+
+/// An edge in the parameters of a face: a closed surface's seam comes twice.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct NetBorder {
+    /// By its place in the body's order.
+    pub edge: u32,
+    /// Empty: it has no exact form here, or is no curve.
+    pub pieces: Vec<NetPiece>,
+}
+
+/// A piece of a border over a share of its edge, `from` to `to` of 0 to 1. The point of the surface at a share is the edge's
+/// point there, within the edge's tolerance.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub enum NetPiece {
+    /// By control points; `weights` empty: all alike.
+    Bezier { from: f64, to: f64, points: Vec<[f64; 2]>, weights: Vec<f64> },
+    /// `center` + `x` cos + `y` sin, from the angle `start` to `end`, in radians.
+    Round { from: f64, to: f64, center: [f64; 2], x: [f64; 2], y: [f64; 2], start: f64, end: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct Tightest {
     pub body: BodyId,
     pub faces: Vec<u32>,

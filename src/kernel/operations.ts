@@ -766,6 +766,10 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   /** Places spread over faces with their two principal curvatures (1/mm), positive where the face is hollow as seen from
    *  outside. At least one place of every face that has a normal anywhere. */
   sampleFaces: { input: (r) => `${facesWord(r.faces)}, ${r.across} across`, refused: (r, check) => picked(r.body, r.faces, check) },
+  /** Faces as exact patches (or the place of a flat or round surface) with their edges in the surface's own parameters, so that
+   *  a caller can bound them over their whole extent (src/ops/bounds). A surface of revolution, and one offset from it, has
+   *  no patches; an edge without an exact form, or one that is not drawn alike on both its faces, no pieces. */
+  faceNets: { input: (r) => facesWord(r.faces), refused: (r, check) => picked(r.body, r.faces, check) },
   /** The smallest radius of curvature of faces and edges, and where: looked for on a grid and then closed in on, so a dip
    *  narrower than a 24th of a face or a 128th of an edge may be missed. Null for what is straight or flat. */
   tightest: {

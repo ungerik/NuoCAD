@@ -344,6 +344,7 @@ unsafe extern "C" {
     pub fn nk_mesh_free(mesh: *mut nk_mesh);
     pub fn nk_bytes_data(bytes: *const nk_bytes, length: *mut u32) -> *const u8;
     pub fn nk_bytes_free(bytes: *mut nk_bytes);
+    pub fn nk_face_net(face: *const nk_shape, range4: *const f64, out: *mut *mut nk_bytes) -> c_int;
     pub fn nk_write(shapes: *const *const nk_shape, count: u32, out: *mut *mut nk_bytes) -> c_int;
     pub fn nk_read(data: *const u8, length: u32, out: *mut *mut nk_shapes) -> c_int;
     pub fn nk_step_read(data: *const u8, length: u32, readable: *mut c_int, whole: *mut *mut nk_shape, out: *mut *mut nk_step) -> c_int;
