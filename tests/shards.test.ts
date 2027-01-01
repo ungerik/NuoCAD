@@ -52,6 +52,15 @@ describe("the suite's shards", () => {
     expect(runs.flat().filter((f) => OTHERS.includes(f)).sort()).toEqual([...OTHERS].sort());
   });
 
+  // Value: protects=every shard gets some of the long tests of a list that alternates between short and long ones, as the demos'
+  // in tests/sessions.test.ts do; fails_when=a shard takes every count-th test only, which for an even count are all of one kind;
+  // why_new=found in a review, 2027-01-01: four of CI's eight shards drew all the demos' pictures; seam=shardOf; no_claim=how long
+  // a share takes.
+  it.each([2, 4, 6, 8])("share out a list that alternates between two kinds, split in %i", (count) => {
+    const list = Array.from({ length: count * 4 }, (_, i) => i);
+    for (const s of shards(count)) expect(shardOf(list, s).filter((i) => i % 2), `shard ${s.index}`).toHaveLength(2);
+  });
+
   // Value: protects=each test of a divided file runs in exactly one shard, with the hooks of its suite, and is reported as
   // skipped in the others; fails_when=tests/shard-runner.ts leaves a test out of every shard, or a vitest update no longer calls
   // it or no longer heeds what it marks; why_new=files are divided by test since 2027-01-01; seam=none, vitest itself on
@@ -106,7 +115,7 @@ describe("the suite's shards", () => {
       for (const part of named.length ? named : lane(args)) (started[part] ??= []).push(shard);
     }
     expect(Object.keys(started).sort()).toEqual(lane(variant === "release" ? [] : ["--checked", variant]).sort());
-    for (const [part, of] of Object.entries(started)) expect(of.sort(), part).toEqual(of.map((_, i) => `${i + 1}/${of.length}`));
+    for (const [part, of] of Object.entries(started)) expect(of.sort((a, b) => parseInt(a) - parseInt(b)), part).toEqual(of.map((_, i) => `${i + 1}/${of.length}`));
   });
 
   it("give the whole suite without a shard", () => {

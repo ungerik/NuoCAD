@@ -6,8 +6,8 @@
 // the shard that got it, however many shards there are. So the long files go to every shard, and each runs its share of them:
 //
 //   the recorded sessions' (tests/sessions-<part>.test.ts)   of the recordings (tests/sessions-recorded.ts)
-//   the longest of the others (LONGEST)                      of the tests, every nth one
-//   the kernel module's own checks (*.check.ts), all         of the tests, every nth one
+//   the longest of the others (LONGEST)                      of the tests, one in n
+//   the kernel module's own checks (*.check.ts), all         of the tests, one in n
 //
 // Every other file runs whole in one shard, by vitest's split. So nobody has to enter a new test or a new file anywhere: one
 // that turns out long is entered in LONGEST to make the shards even again.
@@ -56,11 +56,13 @@ export function turnOf(file: string): number {
   return at >= 0 ? at : isRecordedPart(file) ? long.length : long.length + 1;
 }
 
-/** A shard's share of `items`, every count-th one, so neighbours of a kind (the surface recordings) are spread out. Of
- *  another file `of` a shard takes others: a list that is longest at its start, and a recording that is long in every part,
- *  do not go to the same shard each time. */
+/** A shard's share of `items`, one of every `count` in a row, so neighbours of a kind (the surface recordings) are spread out.
+ *  From one such row to the next the place moves on by one: of a list that alternates between short and long tests (the demos'
+ *  in tests/sessions.test.ts) every second shard would otherwise get all the long ones. Of another file `of` a shard takes
+ *  others: a list that is longest at its start, and a recording that is long in every part, do not go to the same shard each
+ *  time. */
 export function shardOf<T>(items: readonly T[], shard: Shard | null | undefined, of = ""): T[] {
   if (!shard) return [...items];
   const from = [...nameOf(of)].reduce((sum, c) => sum + c.charCodeAt(0), 0);
-  return items.filter((_, i) => (i + from) % shard.count === shard.index - 1);
+  return items.filter((_, i) => (i + Math.floor(i / shard.count) + from) % shard.count === shard.index - 1);
 }
