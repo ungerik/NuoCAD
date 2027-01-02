@@ -3,7 +3,7 @@
 // hold; a click selects it, a double-click edits it, a right-click opens its menu. Beside them the notice that names the
 // joints an edit left open, with Solve Joints, and what stops a part that is dragged.
 
-import { useEffect, useReducer, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { applyDir, applyPoint, mulMat, type Mat34 } from "../../geom/placement";
 import type { Vec3 } from "../../geom/types";
 import { ROOT_COMPONENT } from "../../log/document";
@@ -68,7 +68,7 @@ export function JointSymbols() {
   const snap = useStore((s) => s.snapshot), selection = useStore((s) => s.selection), hover = useStore((s) => s.hover), sketching = useStore((s) => s.snapshot?.state.activeSketch != null);
   const busy = useStore((s) => s.dialog !== null || s.tool !== null);
   const joints = useJoints((j) => j.joints), hidden = useJoints((j) => j.hidden), carry = usePartDrag((d) => d.carry);
-  const [, tick] = useReducer((n: number) => n + 1, 0), [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [, tick] = useReducer((n: number) => n + 1, 0), [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null), press = useRef<{ x: number; y: number } | null>(null);
   const any = joints.length > 0;
   useEffect(() => (any ? camera.subscribe(tick) : undefined), [any]);
   if (!snap || !any || sketching) return null;
@@ -80,18 +80,20 @@ export function JointSymbols() {
           const sel = { kind: "joint", id: j.joint } as const, selected = selection.some((x) => x.kind === "joint" && x.id === j.joint), lit = hover?.kind === "joint" && hover.id === j.joint;
           return (
             <g key={key} data-joint={j.joint} className={`joint-symbol ${j.state} ${selected ? "selected" : ""} ${lit ? "lit" : ""} ${held?.held.has(j.joint) ? "stops" : ""}`} transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onPointerUp={(e) => e.stopPropagation()}
+              // The left button is the symbol's; the others navigate from here as from anywhere, and the right one opens the menu
+              // where it did not move.
+              onPointerDown={(e) => { press.current = { x: e.clientX, y: e.clientY }; if (e.button === 0) e.stopPropagation(); }}
+              onPointerMove={(e) => { if (!e.buttons) e.stopPropagation(); }}
+              onPointerUp={(e) => {
+                if (e.button !== 2 || !press.current || Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 4) return;
+                if (!selected) s.select(sel);
+                setMenu({ x: e.clientX, y: e.clientY, items: [{ heading: j.name }, ...jointMenuItems(j)] });
+              }}
               onPointerEnter={() => s.setHover(sel)}
               onPointerLeave={() => s.setHover(null)}
               onClick={(e) => (e.stopPropagation(), s.select(sel, e.shiftKey || e.ctrlKey || e.metaKey ? "toggle" : "replace"))}
               onDoubleClick={(e) => (e.stopPropagation(), void editJoint(j.joint))}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (!selected) s.select(sel);
-                setMenu({ x: e.clientX, y: e.clientY, items: [{ heading: j.name }, ...jointMenuItems(j)] });
-              }}>
+              onContextMenu={(e) => e.preventDefault()}>
               <title>{`${j.name}\n${jointTitle(j)}`}</title>
               <circle r="13" className="disc" />
               <g className="mark" transform={`rotate(${turn.toFixed(1)})`}>{MARKS[j.kind]}</g>

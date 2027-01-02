@@ -32,6 +32,8 @@ export interface JointRow {
   readonly state: "holds" | "open" | "broken";
   readonly why?: string;
   readonly values: readonly { readonly name: string; readonly value: number; readonly unit: "deg" | "mm"; readonly limits: readonly [number | null, number | null] | null; readonly at_limit: "from" | "to" | null }[];
+  /** Of a broken joint, which has no values: the limits it will have again. */
+  readonly limits?: readonly (readonly [number | null, number | null] | null)[];
   /** Its frame in its component's coordinates; absent when side a is lost. */
   readonly axis?: { readonly origin: V3; readonly z: V3; readonly x: V3 };
 }
@@ -185,11 +187,19 @@ export async function deletePosition(p: Pick<PositionRow, "name" | "component">)
 }
 
 const dialogs = () => import("./dialogs/joint");
+/** An open sketch is finished first, as for the other commands on placed parts. */
+function inSketch(): boolean {
+  const s = useStore.getState(), open = s.snapshot?.state.activeSketch != null;
+  if (open) s.say("Joints: finish the open sketch first", true);
+  return open;
+}
 export async function editJoint(id: string): Promise<void> {
+  if (inSketch()) return;
   const j = jointRow(id), d = await dialogs();
   if (j) useStore.getState().openDialog(d.editJointDialog(j, useStore.getState().snapshot!));
 }
 export async function driveJoint(id: string): Promise<void> {
+  if (inSketch()) return;
   const j = jointRow(id), d = await dialogs();
   if (j?.values.length) useStore.getState().openDialog(d.newDriveJoint(j));
 }

@@ -265,7 +265,7 @@ export function installKeys(): () => void {
         // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
         // and Edit Feature would finish the sketch. Held, it opens the dialog once.
         const joint = selectedJoints()[0];
-        if (joint && !e.repeat && !s.dialog) return void editJoint(joint);
+        if (joint && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) return void editJoint(joint);
         const f = s.selection.find(isStepSel);
         if (f && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;

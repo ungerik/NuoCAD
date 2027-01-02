@@ -8,7 +8,7 @@ import { Input } from "../components/ui/index.js";
 import { KIND_NAMES, KIND_TIPS, valueFields } from "../joints";
 import { designNow, useStore } from "../store";
 import { Chip, Frame, useApply } from "./Dialogs";
-import { captureCall, driveCall, freeJointName, JOINT_TYPES, jointCall, moverOf, rigidGroupCall, withType, type CapturePositionState, type DriveJointState, type JointDialogState, type JointSidePick, type RigidGroupState } from "./joint";
+import { captureCall, driveCall, freeJointName, JOINT_TYPES, jointCall, moverOf, rigidGroupCall, withMoves, withType, type CapturePositionState, type DriveJointState, type JointDialogState, type JointSidePick, type RigidGroupState } from "./joint";
 
 /** A live preview of `call`, and OK that lands it and closes the dialog. `say`: a call's missing part shown as an error. */
 function useCall(call: OpCall | string, intent: string, say = false) {
@@ -50,7 +50,7 @@ export function JointDialog({ d }: { d: JointDialogState }) {
       {d.a && d.b && (
         <>
           <span className="lbl">Moves</span>
-          <select value={d.moves ?? mover ?? "none"} title="the part that goes to the other; a grounded part stays" onChange={(e) => patch({ moves: e.target.value as "a" | "b" | "none" })}>
+          <select value={d.moves ?? mover ?? "none"} title="the part that goes to the other; a grounded part stays" onChange={(e) => patch(withMoves(d, e.target.value as "a" | "b" | "none"))}>
             <option value="a">{partName("a")}</option>
             <option value="b">{partName("b")}</option>
             <option value="none">Neither: join them where they are</option>

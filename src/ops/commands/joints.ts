@@ -115,6 +115,7 @@ const jointRow = object({
   why: optional(string("with open and broken")),
   gap: optional(gap),
   values: array(object({ name: string("turn, slide, slide_x or slide_y"), value: number("0 where the parts stood when the joint was made"), unit: oneOf(["deg", "mm"]), limits: nullable(array(nullable(number()), { min: 2, max: 2 })), at_limit: nullable(oneOf(["from", "to"])) })),
+  limits: optional(array(nullable(array(nullable(number()), { min: 2, max: 2 })), {}, "of a broken joint, which has no values: the limits it keeps")),
   axis: optional(object({ origin: point3(), z: point3(), x: point3() }, "the joint's frame on side a, in its component's coordinates")),
 });
 export const jointList = defineCommand({
@@ -152,6 +153,7 @@ export const jointList = defineCommand({
         ...("why" in st ? { why: st.why } : {}),
         ...(st.state === "open" ? { gap: { mm: st.gap.mm, deg: st.gap.rad / DEG } } : {}),
         values: at.map((value, i) => { const l = limits[i], v = st as { values: readonly number[] }; return { name: VALUES[kind][i]!.name, value, unit: VALUES[kind][i]!.kind === "angle" ? "deg" as const : "mm" as const, limits: j.limits?.[i] ? [...j.limits[i]!] : null, at_limit: l && l[0] !== null && v.values[i]! <= l[0] + 1e-6 ? "from" as const : l && l[1] !== null && v.values[i]! >= l[1] - 1e-6 ? "to" as const : null }; }),
+        ...(st.state === "broken" && j.limits ? { limits: j.limits.map((l) => (l ? [...l] : null)) } : {}),
         ...(w ? { axis: { origin: [w[3]!, w[7]!, w[11]!] as const, z: [w[2]!, w[6]!, w[10]!] as const, x: [w[0]!, w[4]!, w[8]!] as const } } : {}),
       };
     }).filter((r) => p.state === undefined || r.state === p.state);

@@ -53,6 +53,8 @@ interface Grab {
   error: string | null;
 }
 let grab: Grab | null = null;
+/** Let go, with its last step still asked for: a new press or a click leaves it alone until it has landed. */
+let landing = false;
 /** How far a part may be led, in distances of the eye from the pivot. */
 const FARTHEST = 5;
 const along = (x: number, y: number): V3 => { const d = rayAt(x, y).direction; return [d.x, d.y, d.z]; };
@@ -98,6 +100,7 @@ export function moveOf(path: readonly string[], moves: ReadonlyMap<string, Mat34
 
 /** A press with no tool, dialog or sketch open on a part that joints leave free takes hold of it. */
 export function partDragPress(x: number, y: number): boolean {
+  if (landing) return false;
   grab = null;
   const s = useStore.getState(), snap = s.snapshot, { parts, joints } = useJoints.getState();
   if (!snap || !parts.length || s.tool || s.dialog || s.replay || s.busy || snap.state.activeSketch) return false;
@@ -108,7 +111,7 @@ export function partDragPress(x: number, y: number): boolean {
   grab = { snap, ...part, at: [hit.point.x, hit.point.y, hit.point.z], normal: back(camera.get()), from: [], next: null, reached: null, asking: null, error: null };
   return true;
 }
-export const partDragging = (): boolean => grab !== null;
+export const partDragging = (): boolean => grab !== null && !landing;
 
 const params = (g: Grab, { to, along }: Target): Record<string, unknown> => ({ occurrence: [...g.path], at: [...g.at], to: [...to], along: [...along], ...(g.from.length ? { from: g.from } : {}) });
 
@@ -140,7 +143,7 @@ async function ask(g: Grab): Promise<void> {
 /** The pointer moved with a part held: the parts follow as their joints let them. */
 export function partDragMove(x: number, y: number): boolean {
   const g = grab;
-  if (!g) return false;
+  if (!g || landing) return false;
   // The design changed under it (an agent's edit): what is held is not what is drawn any more.
   if (useStore.getState().snapshot !== g.snap) return partDragCancel();
   const to = onPlane(x, y, g.at, g.normal);
@@ -154,18 +157,26 @@ export function partDragMove(x: number, y: number): boolean {
 export async function partDragRelease(x: number, y: number): Promise<boolean> {
   const g = grab;
   if (!g) return false;
+  if (landing) return false;
   partDragMove(x, y);
+  landing = true;
   while (grab === g && g.asking) await g.asking;
-  if (grab !== g) return true;
+  landing = false;
+  if (grab !== g) return true; // another design was opened
   grab = null;
-  if (g.reached && g.from.length) await useStore.getState().mutate({ op: "execute", id: "occurrence.drag", params: params(g, g.reached) }, `move ${g.name} within its joints`);
+  // An agent's edit came between: the way was worked out for another design.
+  if (useStore.getState().snapshot !== g.snap) useStore.getState().say(`Move ${g.name}: the design changed meanwhile, so the part stays`, true);
+  else if (g.reached && g.from.length) await useStore.getState().mutate({ op: "execute", id: "occurrence.drag", params: params(g, g.reached) }, `move ${g.name} within its joints`);
   if (!grab) usePartDrag.setState({ carry: null });
   return true;
 }
 
 /** Drops the drag: the parts stand where they did. Whether there was one. */
 export function partDragCancel(): boolean {
-  if (!grab) return false;
+  if (!grab || landing) return false;
+  return drop();
+}
+function drop(): boolean {
   grab = null;
   usePartDrag.setState({ carry: null });
   return true;
@@ -192,7 +203,7 @@ export function Carried({ view, children }: { view: BodyView; children: ReactNod
 useStore.subscribe((s, prev) => {
   if (grab && ((s.tool && !prev.tool) || (s.dialog && !prev.dialog) || (s.replay && !prev.replay))) partDragCancel();
 });
-onDesignLeft(() => void partDragCancel());
+onDesignLeft(() => void drop());
 
 // It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
 reloadOnHotUpdate(import.meta.hot);

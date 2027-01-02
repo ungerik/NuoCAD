@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { selectionItem } from "../src/view/selection.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { IMPLEMENTED, panelCommands } from "../src/ui/commands.js";
-import { captureCall, driveCall, editJointDialog, freeJointName, jointCall, newDriveJoint, rigidGroupCall, withType, type JointDialogState } from "../src/ui/dialogs/joint.js";
-import { applyPosition, hasRigid, jointMenuItems, jointRow, openedSince, openNotice, positionMenuItems, refreshJoints, renameJoint, solveJoints, toggleJoints, unlock, useJoints } from "../src/ui/joints.js";
+import { captureCall, driveCall, editJointDialog, freeJointName, jointCall, newDriveJoint, rigidGroupCall, withMoves, withType, type JointDialogState } from "../src/ui/dialogs/joint.js";
+import { applyPosition, editJoint, hasRigid, jointMenuItems, jointRow, openedSince, openNotice, positionMenuItems, refreshJoints, renameJoint, solveJoints, toggleJoints, unlock, useJoints } from "../src/ui/joints.js";
 import { useStore, type Dialog, type Sel } from "../src/ui/store.js";
 import { takeJointPick } from "../src/ui/viewport/jointPicks.js";
 import { symbolsOf } from "../src/ui/viewport/JointSymbols.js";
@@ -108,8 +108,68 @@ describe("the Joint dialog", () => {
     await mutated(jointCall({ ...d, values: ["120"], limits: [["100", "150"]] }, snap()) as any, "another range");
     await refreshJoints();
     expect(jointRow(d.editing!)).toMatchObject({ state: "holds", values: [{ value: expect.closeTo(120, 6), limits: [100, 150] }] });
-    expect(withType(d as JointDialogState, "cylindrical")).toMatchObject({ values: ["0", "0"], limits: [["", ""], ["", ""]] });
+    expect(withType(d as JointDialogState, "cylindrical")).toMatchObject({ values: ["0", "0"], limits: [["-45", "90"], ["", ""]] });
     expect(freeJointName("pin_slot", snap())).toBe("Pin slot 1");
+  });
+});
+
+describe("editing a joint that stands somewhere", () => {
+  /** A hinge on two rims, driven to 30°, as the dialog has it. */
+  const at30 = async (limits?: [number, number]) => {
+    await parts(["Frame", [0, 0, 0]], ["Arm", [0, 0, 5]]);
+    const on = async (body: string) => { const e = (await rim(body)) as { index: number }; return { occurrence: `${body}:1`, on: snap().bodies.find((b) => b.name === body)!.edges[e.index]!.ref }; };
+    const { joint } = await run("joint.create", { kind: "revolute", a: await on("Frame"), b: await on("Arm"), bring: "b", name: "Hinge", ...(limits ? { limits: [limits] } : {}) });
+    await run("joint.solve", { values: [{ joint, values: [30] }] });
+    await refreshJoints();
+    return { joint, edit: () => editJointDialog(jointRow(joint)!, snap()) };
+  };
+
+  it("joins the parts where they are with Neither, and turns nothing a second time", async () => {
+    const { joint, edit } = await at30([-45, 90]), was = turned("Arm:1"), d = edit();
+    await mutated(jointCall({ ...d, ...withMoves(d, "none") }, snap()) as any, "here");
+    await refreshJoints();
+    expect(turned("Arm:1")).toBeCloseTo(was, 9);
+    expect(jointRow(joint)).toMatchObject({ state: "holds", values: [{ value: expect.closeTo(0, 9), limits: null }] });
+  });
+
+  it("keeps the angle over a change of type, and sets another one when asked", async () => {
+    const { joint, edit } = await at30(), d = edit(), next = { ...d, ...withType(d, "cylindrical") };
+    expect(next.values).toEqual(["30", "0"]);
+    await mutated(jointCall(next, snap()) as any, "also along");
+    await refreshJoints();
+    expect(jointRow(joint)).toMatchObject({ kind: "cylindrical", state: "holds", values: [{ value: expect.closeTo(30, 6) }, { value: expect.closeTo(0, 6) }] });
+    const e = edit();
+    await mutated(jointCall({ ...e, ...withType(e, "revolute"), values: ["0"] }, snap()) as any, "straight");
+    await refreshJoints();
+    expect(jointRow(joint)).toMatchObject({ kind: "revolute", values: [{ value: expect.closeTo(0, 6) }] });
+  });
+
+  it("shows a broken joint's limits, and renames it", async () => {
+    const { joint, edit } = await at30([-45, 90]);
+    await run("timeline.delete", { features: [snap().state.steps.filter((s) => s.command === "solid.cylinder")[1]!.stepId], dependents: "keep_failing" });
+    await refreshJoints();
+    expect(jointRow(joint)).toMatchObject({ state: "broken", values: [], limits: [[-45, 90]] });
+    expect(edit()).toMatchObject({ values: ["0"], limits: [["-45", "90"]] });
+    await renameJoint(joint, "Old hinge");
+    await refreshJoints();
+    expect(jointRow(joint)).toMatchObject({ name: "Old hinge", state: "broken", limits: [[-45, 90]] });
+  });
+
+  it("joins two grounded parts where they are, and waits for an open sketch", async () => {
+    await parts(["Frame", [0, 0, 0]], ["Arm", [0, 0, 5]]);
+    await run("occurrence.ground", { occurrence: "Arm:1", grounded: true });
+    await start("joint.create");
+    takeJointPick(await rim("Arm"));
+    takeJointPick(await rim("Frame"));
+    const call = jointCall(dialog("joint"), snap()) as any;
+    expect(call.params.bring).toBeUndefined();
+    const { joint } = (await mutated(call, "as built")) as any;
+    store().openDialog(null);
+    await refreshJoints();
+    expect(jointRow(joint)).toMatchObject({ state: "holds" });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await editJoint(joint);
+    expect(store().dialog).toBeNull();
   });
 });
 
@@ -205,6 +265,33 @@ describe("moving parts within their joints", () => {
     expect(usePartDrag.getState().carry).toBeNull();
     await mutated({ op: "undo" }, "undo");
     expect(turned("Arm:1")).toBeCloseTo(0, 9);
+  });
+
+  it("lands a drag that was let go with a step still asked for, whatever is pressed meanwhile", async () => {
+    await parts(["Frame", [0, 0, 0]], ["Arm", [0, 0, 5]]);
+    await hinge();
+    await refreshJoints();
+    const from = along(0), to = along(50);
+    partDragPress(from.x, from.y);
+    partDragMove(to.x, to.y);
+    const landed = partDragRelease(to.x, to.y);
+    expect([partDragPress(from.x, from.y), partDragCancel(), partDragging()]).toEqual([false, false, false]);
+    await landed;
+    expect(Math.abs(turned("Arm:1"))).toBeCloseTo(50, 3);
+    expect(usePartDrag.getState().carry).toBeNull();
+  });
+
+  it("leaves the part where it is when the design changed during the drag", async () => {
+    await parts(["Frame", [0, 0, 0]], ["Arm", [0, 0, 5]]);
+    await hinge();
+    await refreshJoints();
+    const from = along(0), to = along(50);
+    partDragPress(from.x, from.y);
+    partDragMove(to.x, to.y);
+    await run("component.create", { name: "Other", parent: "root" });
+    await partDragRelease(to.x, to.y);
+    expect(turned("Arm:1")).toBeCloseTo(0, 9);
+    expect([partDragging(), usePartDrag.getState().carry]).toEqual([false, null]);
   });
 
   it("leaves a grounded part, and one without joints, to the other gestures", async () => {

@@ -49140,6 +49140,37 @@
                   },
                   "x-kind": "array"
                 },
+                "limits": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "x-kind": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "x-kind": "nullable"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "x-kind": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  },
+                  "x-kind": "array",
+                  "description": "of a broken joint, which has no values: the limits it keeps"
+                },
                 "axis": {
                   "type": "object",
                   "additionalProperties": false,
@@ -54469,7 +54500,8 @@
         "a part without joints, which goes all the way",
         "a mechanism with loops: each step on the way is a place where every joint holds",
         "`hold` for a part of a free chain that is to stay, so that the rest turns about it",
-        "one undo for all that moved"
+        "one undo for all that moved",
+        "a way of many points as one change: each tried with `from` the one before, and the last one made (edit.try tries without changing anything)"
       ],
       "rejectedModes": [
         "a grounded part, and one that rigid joints hold to one",
@@ -54542,6 +54574,25 @@
             "items": false,
             "x-kind": "point3",
             "description": "where that point is to go; the part may turn on the way there, in the world, mm"
+          },
+          "along": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "with `to`: a direction in the world; the point may end anywhere on the line through `to` that runs this way, as what a view from there shows at one spot"
           },
           "translate": {
             "type": "array",
@@ -54651,6 +54702,57 @@
             "type": "boolean",
             "x-kind": "flag",
             "description": "true: refuse, and move nothing, where the part can't get there; default false: go as near as it can"
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "occurrence": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "maxItems": 64,
+                      "x-kind": "array"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "a placement of its chain"
+                },
+                "transform": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "x-kind": "array",
+                  "description": "where it stands in its component: a row-major 3×4, a rotation and a translation in mm"
+                }
+              },
+              "required": [
+                "occurrence",
+                "transform"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "with `at` and `to`: where the drag goes on from, as an earlier answer's `moved` gives it, for a part led along a way point by point; its joints hold there. `at` stays the point as the design has it, and `moved` counts from the design"
           }
         },
         "required": [
@@ -54942,6 +55044,11 @@
             },
             "x-kind": "array",
             "description": "the parts of its chain that stay"
+          },
+          "from": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many placements it went on from elsewhere"
           },
           "as_one": {
             "type": "boolean",

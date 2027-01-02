@@ -3,7 +3,7 @@
 // what each holds, what a pick becomes in it, and the calls it makes. A joint's own values come out at 0 where it is made,
 // so values typed for it are a second step of the same change (joint.solve), and limits that leave 0 out a third.
 
-import type { JointKind } from "../../ops/joints/solve";
+import { VALUES, type JointKind } from "../../ops/joints/solve";
 import { ROOT_COMPONENT } from "../../log/document";
 import type { BatchStep } from "../../ops/cadops";
 import type { OpCall, Snapshot } from "../../runtime/protocol";
@@ -78,7 +78,7 @@ const limitText = (l: readonly [number | null, number | null] | null): readonly 
 export function editJointDialog(j: JointRow, snap: Snapshot): JointDialogState {
   const head = j.component === ROOT_COMPONENT ? [] : (snap.state.instances?.[j.component]?.[0]?.path ?? []);
   const side = (e: JointEnd): JointSidePick => ({ path: [...head, ...e.path], on: e.on, label: e.name });
-  const had = { a: side(j.a), b: side(j.b), type: j.kind, values: j.values.map((v) => text(v.value)), limits: j.values.map((v) => limitText(v.limits)), name: j.name };
+  const had = { a: side(j.a), b: side(j.b), type: j.kind, values: j.values.length ? j.values.map((v) => text(v.value)) : zeros(j.kind), limits: j.values.length ? j.values.map((v) => limitText(v.limits)) : valueFields(j.kind).map((_, k) => limitText(j.limits?.[k] ?? null)), name: j.name };
   return { kind: "joint", ...had, active: null, moves: null, flip: false, editing: j.joint, had };
 }
 export const newDriveJoint = (j: JointRow): DriveJointState => {
@@ -92,11 +92,13 @@ export function newCapturePosition(component: string, snap: Pick<Snapshot, "stat
   return { kind: "capturePosition", name: `Position ${k}`, component };
 }
 
-/** Another Type: the fields of its values start empty, but those of the same unit in the same place stay. */
+/** Another Type: a value that it has too keeps its number and its limits, as the parts stay where they are; the others start at 0. */
 export function withType(d: JointDialogState, type: JointKind): Partial<JointDialogState> {
-  const was = valueFields(d.type), now = valueFields(type), keep = now.length === was.length && now.every((f, k) => f.unit === was[k]!.unit);
-  return keep ? { type } : { type, values: zeros(type), limits: open(type) };
+  const at = VALUES[type].map((v) => VALUES[d.type].findIndex((w) => w.name === v.name));
+  return { type, values: at.map((k) => d.values[k] ?? "0"), limits: at.map((k) => d.limits[k] ?? ["", ""]) };
 }
+/** Another part to move. Joined where they are, the parts stand at 0 by what the joint is made of then, whatever it had. */
+export const withMoves = (d: JointDialogState, moves: "a" | "b" | "none"): Partial<JointDialogState> => (moves === "none" ? { moves, flip: false, values: zeros(d.type), limits: open(d.type) } : { moves });
 
 /* ------------------------------------------------------------- picks ------------------------------------------------------------ */
 
@@ -186,12 +188,13 @@ export function jointCall(d: JointDialogState, snap: Snapshot): OpCall | string 
   if (d.editing !== undefined) params["joint"] = d.editing;
   if (!had || d.type !== had.type) params["kind"] = d.type;
   if (sides) {
-    if (d.moves === null && mover === null) return `pick a part that can move: both are grounded, or belong to the design itself`;
     Object.assign(params, { a: given(d.a), b: given(d.b, mover === null) }, mover ? { bring: mover, ...(d.flip ? { flip: true } : {}) } : {});
   }
   if (!had || name !== had.name) params["name"] = name;
   // What the values start from: 0 where a joint is made, what it has where it is only changed.
-  const from = sides || !had || had.type !== d.type ? fields.map(() => 0) : had.values.map(Number), drives = values.map((v, k) => (Math.abs(v - from[k]!) > 1e-9 ? v : null));
+  // A ball says nothing of how far its parts are turned: what is shown is then set, also 0.
+  const names = had && VALUES[had.type].map((v) => v.name), from = sides || !had ? fields.map(() => 0) : VALUES[d.type].map((v) => (had.type === "ball" && d.type !== "ball" ? NaN : Number(had.values[names!.indexOf(v.name)] ?? 0)));
+  const drives = values.map((v, k) => (Math.abs(v - from[k]!) <= 1e-9 ? null : v));
   const bounded = limits.some((l) => l !== null), limitsChange = !had || had.type !== d.type ? bounded : JSON.stringify(d.limits) !== JSON.stringify(had.limits);
   const key = d.editing ?? name, steps: BatchStep[] = [];
   const execute = (id: string, p: Record<string, unknown>): BatchStep => ({ command: id, params: p });

@@ -1198,6 +1198,7 @@ export function Viewport() {
       return;
     }
     if (d.button === 2 && !d.moved) {
+      if ((e.target as Element | null)?.closest?.(".joint-symbol")) return; // it has a menu of its own (JointSymbols.tsx)
       if (s.tool) return toolEscape(); // right-click ends the pending shape (tools.rs:542-562)
       openContextMenu(e.clientX, e.clientY, x, y);
     }

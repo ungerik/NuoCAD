@@ -160,10 +160,13 @@ export function createJoint(h: AgentHost, p: CreateParams, meta: Meta): Result<O
     joint = { id: old?.id ?? h.mintStep(), name, kind, component: made.value.component, a: made.value.a, b: made.value.b, ...limits };
   }
   joint = JSON.parse(JSON.stringify(joint)) as StoredJoint;
+  // Another name alone changes nothing that could hold or not: an open or broken joint takes one as well.
+  const named = old !== null && Object.keys(p).every((k) => k === "joint" || k === "name" || p[k as keyof CreateParams] === undefined);
   const now = jointsNow(s, [joint])[0]!, st = statusOf(s, now, moved);
-  if (st.state === "broken") return fail(disabled(id, `the joint would be broken: ${st.why}`, "sides that are there"));
-  if (!holds(st.gap)) return wrong(id, "/kind", `a kind whose frames meet where the parts are: as a ${kind} joint ${"why" in st ? st.why : ""}`, kind, { gap: said(st.gap) });
-  if (st.state === "open") return wrong(id, "/limits", `limits with the place the parts have now within them (a joint made now stands at 0): ${"why" in st ? st.why : ""}`, p.limits, { values: shown(kind, st.values) });
+  if (named) { /* as it is */ }
+  else if (st.state === "broken") return fail(disabled(id, `the joint would be broken: ${st.why}`, "sides that are there"));
+  else if (!holds(st.gap)) return wrong(id, "/kind", `a kind whose frames meet where the parts are: as a ${kind} joint ${"why" in st ? st.why : ""}`, kind, { gap: said(st.gap) });
+  else if (st.state === "open") return wrong(id, "/limits", `limits with the place the parts have now within them (a joint made now stands at 0): ${"why" in st ? st.why : ""}`, p.limits, { values: shown(kind, st.values) });
   const others = jointsNow(s).filter((n) => n.joint.id !== joint.id), lost = opened(s, others, moved);
   if (lost.length) return fail(withContext(disabled(id, `bringing ${p.bring} there would open ${list(lost.map((l) => l.joint.name))}`, "occurrence.drag first, which moves it with its joints, or `bring` with the other side"), { joints: lost.map((l) => l.joint.id) }));
 
@@ -177,7 +180,7 @@ export function createJoint(h: AgentHost, p: CreateParams, meta: Meta): Result<O
     name,
     kind,
     component: joint.component,
-    values: shown(kind, st.values),
+    values: "values" in st ? shown(kind, st.values) : [],
     moved: movedRows(s, moved),
     freedom: ends.map((o) => ({ occurrence: o, name: occurrenceLabel(s.doc, o), before: before.get(o)!, after: after.get(o)! })),
     repeated: freedoms(assemblyOf(then, joint.component, all).m).repeated,
