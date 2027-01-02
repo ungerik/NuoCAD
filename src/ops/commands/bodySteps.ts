@@ -81,8 +81,9 @@ export const solidOffsetFace = step({
   params: object({
     faces: faces("move"),
     distance: coordinate("how far, mm: positive out of the material, negative into it (a hole's wall moved out makes the hole smaller); 0 leaves them"),
+    sides: optional(oneOf(["follow", "straight"], "follow (the default): the faces beside them run on to meet them, slanted ones slanting on; straight: each flat face's outline is pulled out of the body, or pushed into it, square to the face, as an extrude of the face")),
   }),
-  supported: ["flat, cylindrical, conical, spherical and torus faces, several at once", KEEPS, "a distance of 0, which a parameter may pass through"],
+  supported: ["sides: straight, upstream's Press Pull of a flat face: new walls square to it, named `<step>:side(<the edge each rises from>)`, and no neighbour moves", "flat, cylindrical, conical, spherical and torus faces, several at once", KEEPS, "a distance of 0, which a parameter may pass through"],
   rejected: [ONE_BODY, "a face that runs smoothly into another, such as one beside a round: move both, or the round's neighbours first", "a distance at which the faces beside it no longer reach"],
 });
 
@@ -137,6 +138,21 @@ export const solidSplitFace = step({
   }),
   supported: ["faces of several bodies at once", "the pieces keep the face's role (`top`, `top#2` and on, in the order of their places)", "a sketch of several curves"],
   rejected: ["a tool that crosses none of a face", "a cut that ends inside a face", "two tools in one call"],
+});
+
+const along = (which: string) => optional(length(`how far along ${which}, mm; default \`distance\``));
+
+export const solidVertexChamfer = step({
+  id: "solid.vertex_chamfer",
+  summary: "Cuts corners of a body off by a plane, each through a point on the three straight edges that meet there, leaving a flat triangle.",
+  params: object({
+    vertices: array(ref("corner"), { min: 1, max: MAX_FACES }, "the corners to cut off, all of one body"),
+    distance: length("how far along each edge from the corner the cut goes, mm; with distance2 or distance3, along the edge that runs most along X"),
+    distance2: along("the one of the other two edges that runs most along Y"),
+    distance3: along("the last edge"),
+  }),
+  supported: ["corners that point outward, where exactly three straight edges and flat faces meet", "a distance as long as its edge, and two cuts that meet on the edge between them", KEEPS, "the triangle is `<step>:blend(<the corner>)`"],
+  rejected: ["corners of more than one body in one call", "an inner corner, one of other than three edges, and one with a curved edge or face", "a distance longer than its edge, and cuts that overlap"],
 });
 
 const sound = object({
@@ -259,4 +275,4 @@ export const solidSolidSweep = step({
   rejected: ["a face that leads on one side and trails on the other, where its surface gives no place between", "a whole ring carried across its axis", "a screw that runs into its own last turn", "a path along a body's edges: project them into a sketch"],
 });
 
-export const BODY_STEP_COMMANDS = [solidOffsetFace, solidTransformFace, solidReplaceFace, faceDelete, solidSplitFace, bodyRepair, solidScale, solidAlign, solidBoundingSolid, solidBoundaryFill, solidSolidSweep] as const;
+export const BODY_STEP_COMMANDS = [solidOffsetFace, solidTransformFace, solidReplaceFace, faceDelete, solidSplitFace, bodyRepair, solidScale, solidAlign, solidBoundingSolid, solidBoundaryFill, solidSolidSweep, solidVertexChamfer] as const;

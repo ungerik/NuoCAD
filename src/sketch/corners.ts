@@ -10,7 +10,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { checkCornerCurves, cornerOf, END_TOL, filletCorner, keepCorner, replaceCurve, weldPoint } from "./modify.js";
 import { intersectionsWithin, onBounded, paramOf, shapeOf, type Shape } from "./shape.js";
 import { prunePatterns } from "./pattern.js";
-import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, isEndless, MODEL_RANGE_MM, ORIGIN, pointById, refuseEndless, resolvePoint, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 /** A corner as sketch.fillet and the chamfers take it: a point two curves end at, or the two curves. */
 export interface CornerPick {
@@ -223,6 +223,8 @@ export function roundCorner(m: SketchModel, p: CornerPick, r: number, opened?: O
  *  prepared, they change nothing. */
 export function prepareCorner(m: SketchModel, p: CornerPick): void {
   checkCornerCurves(m, p);
+  const there = p.point === undefined ? [] : m.curves.filter((c) => endsOf(c).includes(resolvePoint(m, p.point!) ?? ""));
+  refuseEndless(m, p.point === undefined ? [p.a ?? "", p.b ?? ""] : there.length === 2 ? there.filter(isEndless).map((c) => c.id) : [], "it has no corner to cut");
   weldCorner(m, p);
   meetLines(m, p);
 }

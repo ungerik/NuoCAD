@@ -5,8 +5,10 @@
 
 import type { Folded } from "../../log/document.js";
 import type { Measures } from "../../kernel/types.js";
+import { withContext } from "./host.js";
 import { worldOf, type Scene } from "../entities.js";
 import { jointScene, jointsNow, statusOf } from "../joints/model.js";
+import { badParams, type ErrorBase } from "../errors.js";
 import { bodyChanges, requirementChanges } from "../changed.js";
 import type { Replayer, ReplayState } from "../replay.js";
 import { array, integer, nullable, number, object, oneOf, optional, point3, string, type Infer } from "../schema.js";
@@ -193,3 +195,9 @@ function placementRows(before: ReplayState, after: ReplayState): Impact["placeme
 
 /** Whether a change leaves something worse than it was: what an agent looks at before it applies one. */
 export const harmOf = (i: Impact): boolean => i.features.breaking.length > 0 || i.features.other_steps_breaking.length > 0 || i.conflicts.opened.length > 0 || i.joints.some((j) => j.after === "open" || j.after === "broken") || i.requirements.some((r) => r.after !== undefined && r.after !== "pass" && r.after !== "inert" && r.after !== r.before);
+
+/** The refusal of a change that breaks something of the design; `does`: what the call does all the same with allow_errors. */
+export function harmRefused(id: string, impact: Impact, does: string, given: boolean | undefined): ErrorBase {
+  const broken = impact.features.breaking.map((b) => `${b.name} (${b.error})`);
+  return withContext(badParams(id, "/allow_errors", `true, which ${does} all the same: with it ${broken.length ? `${broken.slice(0, 5).join(", ")} would fail` : "a reference, a joint or a requirement would no longer hold"}`, given), { impact });
+}

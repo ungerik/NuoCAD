@@ -40,10 +40,13 @@ import { toBase64 } from "../util/base64.js";
 import type { CenterOfMassParams, CenterOfMassResult } from "./commands/inspect.center_of_mass.js";
 import type { BodyWeight, MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
-import { parseLog, serializeLog } from "../log/file.js";
+import { entryError, parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
 import type { SketchClip } from "../sketch/replace.js";
+import { convertBlends } from "./agent/convertBlend.js";
+import { pasteSketch, type PasteSketchParams } from "./agent/sketchCopy.js";
+import { editFeatures, paste, renameBody, renameFeatures, type EditParams, type PasteParams } from "./agent/recipe.js";
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
 import { retain, type Retained } from "./agent/retained.js";
@@ -58,7 +61,7 @@ import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
 import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
 import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
 import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
-import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint, RENAME_COMMAND, CONVERT_BLEND_COMMAND, firstMade } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -80,7 +83,7 @@ import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canHaveBodies, FEATURE_SELECTIONS, featureIds, featureParamsError, namesTargets, type FeatureFrame } from "./featureBodies.js";
 import { bodiesOwner, FEATURE_KEYS } from "../log/stepOrder.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, noSheetProfile, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, sessionRetracted, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, type TrialStart, resolvedStep, targetsDamaged, namesBody, recordedTargets } from "./replay.js";
-import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveSaidTwice, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, TOOL_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type ConeParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams, type WedgeParams } from "./primitives.js";
 import { KernelFailure, MAX_TWIST_DEG } from "../kernel/types.js";
 import { RIB_KEYS, RIB_REFUSED_KEYS, ribParamsError, WALL_COMMANDS, type RibParams, type WallCommand as WallCommandId } from "./rib.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, coilSaidTwice, movedCoil, type CoilParams } from "./coil.js";
@@ -112,7 +115,7 @@ import { EDGE_PLACES, EDGES_NOW, movedPlaces, placeFor, recordedPlaces, type Edg
 import { FILLET_KEYS, fullRoundError, isFullRound, type SolidFilletParams } from "./fullRound.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
-import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
 import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, type PathPiece } from "./engrave.js";
@@ -134,12 +137,13 @@ import type { EdgesParams, EdgesResult } from "./commands/inspect.edges.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
+import { nameKey, partFile } from "./partFiles.js";
 import { ancestors, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
 import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, isFeature, moveOf, movesNothing, newlyBroken, suppressedSteps, usedBy, warningChanges, type Feature } from "./timeline.js";
-import { entityRefsIn, heldRefs, importNow, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importNow, importsBehind, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
@@ -153,14 +157,14 @@ import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody
 import { linkedDesignOf } from "./linkedRead.js";
 import { copiedStep, firstNamed, narrowedSaying, rolesChanged, type CopyMap } from "./historyCopy.js";
 import { carriedJoints, renamedSides, type Carried } from "./joints/carry.js";
-import { designSteps, MAX_LINK_PARAMETERS, type InsertDesignParams, type Packaged, type PackageParams } from "./commands/linked.js";
+import { designSteps, MAX_LINK_PARAMETERS, type ExtractParams, type InsertDesignParams, type Packaged, type PackageParams } from "./commands/linked.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand, BOM_TYPES } from "./metadata.js";
-import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, givenParams, isParameterCommand, MAX_EXPRESSION_BYTES, nameTaken, noValue, PARAMETER_KEYS, readsOf, recordedCall, reported, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import type { BoundFormula } from "./equation.js";
-import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, fieldReads, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type ExprField } from "./exprFields.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, fieldReads, HAND_FIELDS, mistyped, overlong, registryTakesExpressions, renameInStep, renamer, replaceAt, stepReads, takesTexts, valueAt, type BoundWords, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply, type Rebuilt } from "./paramops.js";
 import { defaultUnit, definition, evaluate, type Kind, kindOf, references, rustDisplay, valueOfKind, withoutFormulaMarker, type Lookup, type Value } from "./expr.js";
 import { COMPONENT_METADATA_SET, componentMetadataCall, isVirtual } from "./partprops.js";
@@ -577,7 +581,7 @@ export interface ProfileView {
 export interface SketchView {
   readonly stepId: string;
   readonly frame: Frame;
-  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string }[];
+  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string; /** One of a text's outline. */ readonly text?: true }[];
   readonly curves: readonly SketchCurve[];
   readonly constraints: readonly SketchConstraint[];
   /** What its linked curves and points were projected from (sketch/link.ts), when it has any. */
@@ -650,7 +654,7 @@ export interface SketchEditParams extends CheckedEdits {
   "sketch.polygon.edge": { p0: [number, number]; p1: [number, number]; sides?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.spline.fit_point": { points: ([number, number] | string)[]; periodic?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   /** `periodic` is refused as true: only a cubic fit point spline closes smoothly (upstream Periodic<false>). */
-  "sketch.spline.control_point": { points: ([number, number] | string)[]; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.spline.control_point": { points: ([number, number] | string)[]; degree?: number; control_polygon?: boolean; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
   /** `minor`: a point the ellipse passes through on the minor side, or `minor_radius`; `axes` (default true) adds its
    *  axes as construction lines. */
   "sketch.ellipse": { center: [number, number]; major: [number, number]; minor?: [number, number]; minor_radius?: number; axes?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
@@ -1436,6 +1440,9 @@ export interface OpsOptions {
 /** The commands the pilot implements itself. A log may also name the registry's builder steps (file.insert_step, extension
  *  steps): parse a log with loadableCommands(), not with these alone. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
+
+/** The refusal of a step that a design file could not be read back with. */
+const unopenable = (command: string, reason: string): ErrorBase => ({ code: "BadParams", what: `${reason}: a design file cannot hold this, so it would not open again`, recovery: "change the request (a shorter name or expression); nothing was changed", sideEffects: "none", context: { command, reason } });
 
 /** The commands a log may name now: COMMAND_IDS and the extension steps registered in this process. An extension whose
  *  steps a file uses but which is not registered is refused by the loader, naming the command. */
@@ -2387,7 +2394,7 @@ export class DesignOps implements CadOps {
      */
     web: (params: RibParams, meta: Meta): Result<OpResult> => this.wall("solid.web", params, meta),
     /**
-     * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
+     * Upstream solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus and solid.wedge: a basic solid in one step, by its sizes and its
      * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
      * intersect apply it to `targets` as an extrude's tool. Tried first: one that would not build is refused, and nothing
      * lands.
@@ -2397,6 +2404,7 @@ export class DesignOps implements CadOps {
     cone: (params: ConeParams, meta: Meta): Result<OpResult> => this.primitive("solid.cone", params, meta),
     sphere: (params: SphereParams, meta: Meta): Result<OpResult> => this.primitive("solid.sphere", params, meta),
     torus: (params: TorusParams, meta: Meta): Result<OpResult> => this.primitive("solid.torus", params, meta),
+    wedge: (params: WedgeParams, meta: Meta): Result<OpResult> => this.primitive("solid.wedge", params, meta),
     /**
      * Upstream solid.thread: a screw thread on the round wall of a hole or a shaft (`face`), of the size named or the one
      * that fits the wall. Cosmetic, it is recorded on the body and changes no geometry (`State.threads`); `modeled: true`
@@ -3823,7 +3831,7 @@ export class DesignOps implements CadOps {
   /** What a parameter's name reads now: the design's parameter values at the end of the path. */
   private paramLookup(state: ReplayState = this.draft?.state ?? this.state): Lookup {
     const ev = parameterValues(state);
-    return (name) => ev.values.get(name) ?? { error: ev.errors.get(name) ?? `unknown parameter \`${name}\`` };
+    return (name) => ev.values.get(name) ?? noValue(ev, name);
   }
 
   /** `f` with each hand-written tool's expressions as the numbers they come to (an expression that does not evaluate is
@@ -5050,7 +5058,7 @@ export class DesignOps implements CadOps {
           }
           const s = item.copy;
           const own = given.get(s.stepId);
-          let { source, recorded } = copiedLists(s, own?.params ?? s.params, own ? own.decided : s.decided);
+          let { source, recorded } = copiedLists(s, own?.params ?? s.params, own ? own.decided : this.movedSketch(s));
           if (snapNow.size || fold.dropped.size) {
             const rp = rebindRefs(source, rebinding);
             const rd = recorded ? rebindRefs(recorded, rebinding) : { value: undefined };
@@ -5206,7 +5214,7 @@ export class DesignOps implements CadOps {
       }
       if (isPrimitive(s.command)) {
         const { params, turn } = movedPrimitive(s.command, p, turnOf(d), (v) => applyPoint(m, v), (v) => applyDir(m, v));
-        for (const [k, v] of Object.entries(params)) p[k] = [...tidyMat(v as Vec3)];
+        for (const [k, v] of Object.entries(params)) p[k] = typeof v === "number" ? v : [...tidyMat(v as Vec3)];
         const { turn: _was, ...rest } = d ?? {};
         void _was;
         d = turn ? { ...rest, turn } : rest;
@@ -5638,6 +5646,7 @@ export class DesignOps implements CadOps {
     const id = "component.move_features";
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
+    if (params["to_parts"] === true) return this.sketchesToParts(params, meta);
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     let dest = this._activeComponent;
     if (params["component"] !== undefined) {
@@ -5669,9 +5678,14 @@ export class DesignOps implements CadOps {
       }
     }
     const toMove = resolvedSteps.filter((s) => this.stepComponentOf(s.stepId) !== dest);
+    const sketchFrames: Record<string, "own" | "live" | Mat34> = {}, kept = params["keep_coordinates"] === true;
+    if (kept && toMove.some((s) => s.command !== "sketch.create")) return fail(componentRefused(id, "/keep_coordinates", "`keep_coordinates` is for sketches alone: bodies and construction geometry would move", kept));
     for (const s of toMove) {
-      const placed = this.placementsDiffer(this.stepComponentOf(s.stepId), dest);
-      if (placed) return fail(componentRefused(id, "/features", placed, s.stepId));
+      // A sketch on a face stays on it, wherever the two components stand (upstream component_sketches_to_parts.rs reauthor).
+      const on = this.carriedSketch(s, dest);
+      if (on) sketchFrames[s.stepId] = on;
+      const placed = on === "own" || kept ? null : this.placementsDiffer(this.stepComponentOf(s.stepId), dest);
+      if (placed && !(on && this.placedOnce(dest) && this.placedOnce(this.stepComponentOf(s.stepId)))) return fail(componentRefused(id, "/features", `${placed}${s.command === "sketch.create" ? "; keep_coordinates: true takes a sketch along with the numbers it has" : ""}`, s.stepId));
     }
     if (!toMove.length) {
       const destName = dest === ROOT_COMPONENT ? this.state.rootName : (this.state.components.get(dest)?.name ?? dest);
@@ -5703,7 +5717,96 @@ export class DesignOps implements CadOps {
     }
     const cross = this.crossComponentMoveError(moving, dest, liveSteps, namesById);
     if (cross) return fail(cross);
-    return this.appendOp(id, { features: toMove.map((s) => s.stepId), component: dest }, meta, this.mintStep(), undefined, dest);
+    return this.appendOp(id, { features: toMove.map((s) => s.stepId), component: dest }, meta, this.mintStep(), Object.keys(sketchFrames).length ? { sketch_frames: sketchFrames } : undefined, dest);
+  }
+
+  private placedOnce(component: string): boolean {
+    return component === ROOT_COMPONENT || (this.instancesOf().get(component) ?? []).length <= 1;
+  }
+
+  /** How a sketch on a flat face is taken into component `dest` so that it stays on it: "own" for the face's own component,
+   *  "live" for the design itself, which reads every face where it stands, else the placement of the face's component in
+   *  `dest` (replay.ts sketchAfter); null for a sketch on no face. */
+  private carriedSketch(s: FoldedStep, dest: string): "own" | "live" | Mat34 | null {
+    const sk = s.command === "sketch.create" ? this.state.sketches.get(s.stepId) : undefined, on = sk?.drawnOn;
+    if (!sk || on?.what !== "face") return null;
+    if (on.component === dest) return "own";
+    if (dest === ROOT_COMPONENT) return "live";
+    const between = mulMat(invertRigid(worldOf(this.state.occurrences, dest)), worldOf(this.state.occurrences, sk.component));
+    return tidyMat(on.by ? mulMat(between, on.by) : between);
+  }
+
+  /** What a sketch.create holds for one that was moved to another component, for a copy of it that stands there from the
+   *  start: the placement its plane is read through now. */
+  private movedSketch(s: FoldedStep): Decided | undefined {
+    if (s.command !== "sketch.create") return s.decided;
+    const sk = this.state.sketches.get(s.stepId), { placement: _was, ...rest } = s.decided ?? {};
+    void _was;
+    if (!sk && this.folded.suppressed?.has(s.stepId)) {
+      // A suppressed one is not built: what its last move recorded says it.
+      const how = this.folded.steps.reduce<unknown>((last, m) => (m.command === "component.move_features" && !this.folded.retracted.has(m.stepId) ? ((m.decided?.["sketch_frames"] as Record<string, unknown> | undefined)?.[s.stepId] ?? last) : last), undefined);
+      return how === undefined ? s.decided : how === "live" ? rest : { ...rest, placement: how === "own" ? [...IDENTITY_MAT] : how } as Decided;
+    }
+    if (!sk?.drawnOn || sk.component === (s.component ?? ROOT_COMPONENT)) return s.decided;
+    return sk.component === ROOT_COMPONENT ? rest : { ...rest, placement: [...(sk.drawnOn.by ?? IDENTITY_MAT)] };
+  }
+
+  /** `s` with what movedSketch says. */
+  private standing(s: FoldedStep): FoldedStep {
+    const decided = this.movedSketch(s);
+    return decided === s.decided ? s : { ...s, decided: decided! };
+  }
+  /** The answered steps, each sketch where it stands now: what a recipe copies, read from here or carried elsewhere. */
+  private standingAnswers(): ReadonlyMap<string, FoldedStep> {
+    return new Map([...this.answeredSteps(this.rawFolded ?? this.folded)].map(([k, v]) => [k, this.standing(v)]));
+  }
+
+  /** component.move_features with `to_parts` (upstream component_sketches_to_parts.rs to_parts): each sketch on a flat face
+   *  of a part's body goes to that part, as one undo step. */
+  private sketchesToParts(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "component.move_features";
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const live = this.folded.steps.filter((s) => s.command === "sketch.create" && this.state.sketches.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+    const names = featureNamesOf(this.folded, this.state.deletedSteps), find = this.featureFinder(live, names);
+    const chosen: FoldedStep[] = [];
+    for (const [i, raw] of ((params["features"] as string[] | undefined) ?? live.map((s) => s.stepId)).entries()) {
+      const found = find(raw);
+      if (found.length !== 1) return fail(componentRefused(id, `/features/${i}`, found.length ? `ambiguous sketch \`${clip(raw)}\`; use its step id` : `no sketch \`${clip(raw)}\`: \`to_parts\` moves sketches`, raw));
+      if (!chosen.includes(found[0]!)) chosen.push(found[0]!);
+    }
+    const sketches: { sketch: string; name: string; component: string; part: string }[] = [], stayed: { sketch: string; name: string; code: string; reason: string }[] = [];
+    for (const s of chosen) {
+      const name = names.get(s.stepId) ?? s.stepId, sk = this.state.sketches.get(s.stepId)!;
+      const stay = (code: string, reason: string) => stayed.push({ sketch: s.stepId, name, code, reason });
+      if (sk.drawnOn?.what !== "face") stay("not_on_face", "it is not on a face");
+      else {
+        const component = this.faceComponent(s);
+        if (component === ROOT_COMPONENT) stay("design_body", "its face is on a body of the design itself, not of a part");
+        else if (component === sk.component) stay("already_in_part", "it is in its part already");
+        else if (this.linkedFile(component)) stay("linked_part", `${this.componentNameOf(component)} is linked to a file: component.edit_in_place changes what is in it`);
+        else sketches.push({ sketch: s.stepId, name, component, part: this.componentNameOf(component) });
+      }
+    }
+    const prior = this.state, report = { sketches, stayed };
+    if (!sketches.length) return ok({ ...this.unitReply(meta, prior, ""), ...report });
+    return this.inUnit(meta, (next) => {
+      let feature = "";
+      for (const component of new Set(sketches.map((k) => k.component))) {
+        const group = sketches.filter((k) => k.component === component);
+        const r = this.moveFeaturesComponent({ features: group.map((k) => k.sketch), component }, next(`${meta.intent} (${group[0]!.part})`));
+        if (!r.ok) return r;
+        feature = r.value.feature;
+      }
+      return ok({ ...this.unitReply(meta, prior, feature), moved: sketches.map((k) => k.name), ...report });
+    });
+  }
+
+  /** The component that holds the body of the face a sketch is drawn on, as the design stands. */
+  private faceComponent(s: FoldedStep): string {
+    const face = parseFacePlane(s.params["plane"]), key = face ?? planeRefOf(s.params["plane"]);
+    const answer = key ? this.folded.resolutions.get(conflictKey(s.stepId, key)) : undefined;
+    const ref = answer && "rebind" in answer ? answer.rebind : face;
+    return ref ? this.refComponent(ref, "faces") : ROOT_COMPONENT;
   }
 
   /** The steps of `live` a feature is named by: the one with that id, else each one of that name (featureNamesOf). */
@@ -6345,7 +6448,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { stored: () => this.rawFolded ?? this.folded, answered: () => this.standingAnswers(), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6460,6 +6563,11 @@ export class DesignOps implements CadOps {
       now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
       stored: () => this.rawFolded ?? this.folded,
       head: () => (this.draft?.log ?? this.log).head,
+      answered: () => this.standingAnswers(),
+      importsOf: (key) => {
+        const look = this.sourceLookup(), now = importNow(look, key);
+        return now === null ? importsBehind({ step: key.split("/")[0]!, role: "f1" }, look) : { [key]: now };
+      },
       revision: () => this.log.revision,
       entries: () => (this.draft?.log ?? this.log).all(),
       path: () => (this.draft?.log ?? this.log).path(),
@@ -6593,7 +6701,7 @@ export class DesignOps implements CadOps {
   private inspectRead(params: { sketch?: string }): Result<SketchInspected> {
     const sk = this.readSketch("sketch.inspect", params);
     if (!sk.ok) return sk;
-    return ok(withReadFields(this.inspectOf(sk.value), { replayer: this.replayer }, sk.value));
+    return ok(withReadFields(this.inspectOf(sk.value), { replayer: this.replayer, state: this.state }, sk.value));
   }
 
   /** sketch.solve with #23's checks (its definition sets ownChecks). */
@@ -6688,6 +6796,7 @@ export class DesignOps implements CadOps {
       case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
       case "solid.cone": return this.solid.cone(params as unknown as ConeParams, meta);
       case "solid.torus": return this.solid.torus(params as unknown as TorusParams, meta);
+      case "solid.wedge": return this.solid.wedge(params as unknown as WedgeParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
       case "solid.shell": return this.solid.shell(params as unknown as SolidShellParams, meta);
       case "solid.split_body": return this.solid.splitBody(params as unknown as SolidSplitBodyParams, meta);
@@ -6806,18 +6915,24 @@ export class DesignOps implements CadOps {
         case "joint.solve": return solveJoints(this.agentHost(), params as unknown as Parameters<typeof solveJoints>[1], meta);
         case "occurrence.drag": return dragOccurrence(this.agentHost(), params as unknown as DragParams, meta);
         case POSITION_CAPTURE_COMMAND: return capturePosition(this.agentHost(), params as unknown as CaptureParams, meta);
-        case "component.apply_position": return applyPosition(this.agentHost(), params as { name: string; component?: string }, meta);
+        case "component.apply_position": return applyPosition(this.agentHost(), params as { name: string; component?: string; occurrences?: string[] }, meta);
         case POSITION_DELETE_COMMAND: return deletePosition(this.agentHost(), params as { name: string; component?: string }, meta);
         case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
         case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
         case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
+        case "timeline.paste": return paste(this.agentHost(), () => ({ state: this.state, folded: this.folded, stored: this.rawFolded ?? this.folded, answered: this.standingAnswers() }), params as unknown as PasteParams, meta);
+        case "timeline.edit": return editFeatures(this.agentHost(), params as unknown as EditParams, meta);
+        case RENAME_COMMAND: return renameFeatures(this.agentHost(), params as unknown as Parameters<typeof renameFeatures>[1], meta);
+        case CONVERT_BLEND_COMMAND: return convertBlends(this.agentHost(), params as unknown as Parameters<typeof convertBlends>[1], meta);
+        case "sketch.paste": return pasteSketch(this.agentHost(), params as unknown as PasteSketchParams, meta);
+        case "body.rename": return renameBody(this.agentHost(), params as { body: string; name: string }, meta);
         case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
         case "occurrence.align": return this.alignOccurrences(params, meta);
         case "component.set_link_parameters": return this.setLinkParameters(params as Parameters<DesignOps["setLinkParameters"]>[0], meta);
         case "component.replace_with_link": return this.replaceWithLink(params as Parameters<DesignOps["replaceWithLink"]>[0], meta);
-        case "component.extract": return this.extractComponent(params as Parameters<DesignOps["extractComponent"]>[0], meta);
+        case "component.extract": return this.extractComponents(params as ExtractParams, meta);
         case "component.link_mode": return this.setLinkMode(params as Parameters<DesignOps["setLinkMode"]>[0], meta);
         case "occurrence.bom_type": return this.typeOccurrence(params as Parameters<DesignOps["typeOccurrence"]>[0], meta);
         case "sketch.repair_link": return this.repairLink(params as RepairLinkParams, meta);
@@ -8183,6 +8298,7 @@ export class DesignOps implements CadOps {
     if (!rows.ok) return rows;
     const found = rows.value.filter((r) => r.link === p.link), row = found[0];
     if (!row || found.length > 1) return fail(badParams(id, row ? "/sketch" : "/link", row ? "the sketch the link is in: more than one has a link of that id" : "a link of the sketch, by id (sketch.references lists them)", row ? p.sketch : p.link));
+    if (row.kind === "text") return fail(sketchRefused(id, `link ${row.link} is a text, which reads nothing of the design: change what it says with timeline.edit on step ${row.step} (sketch.text)`));
     if (row.status === "frozen") return fail(sketchRefused(id, `link ${row.link} is frozen and reads nothing: retract the step that froze it, then repair it`));
     if (row.ref < 0) return fail(sketchRefused(id, `link ${row.link} is a line on the sketch's own axis: it reads nothing`));
     const step = this.folded.steps.find((s) => s.stepId === row.step)!, command = step.command as SketchEditCommand;
@@ -8964,8 +9080,49 @@ export class DesignOps implements CadOps {
     });
   }
 
-  /** component.extract (upstream component_extract.rs extract). */
-  private extractComponent(p: { component: string; path: string; link?: LinkRecord | null }, meta: Meta): Result<OpResult> {
+  /** component.extract: one component, or several as one change (upstream split_files.rs save_part and split_all). */
+  private extractComponents(p: ExtractParams, meta: Meta): Result<OpResult> {
+    const id = "component.extract", held = new Set<string>(), folder = p.folder === undefined ? "" : `${p.folder.replace(/[/\\]+$/, "")}/`;
+    const named = (c: string, path: string | undefined): string => path ?? `${folder}${partFile(this.componentNameOf(c), (f) => !held.has(nameKey(f)))}`;
+    if (p.component !== undefined) {
+      const c = resolveComponent(this.state, p.component);
+      return this.extractComponent({ component: p.component, path: named("error" in c ? ROOT_COMPONENT : c.id, p.path), ...(p.link ? { link: p.link } : {}) }, meta);
+    }
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and this changes several", "the call itself"));
+    const every = p.components === "all", skip = every || p.skip_refused === true;
+    const rows: { component: string; path?: string; link?: LinkRecord | null }[] = [];
+    for (const [i, x] of (p.components === "all" ? [...this.state.components.values()].filter((c) => c.parent === ROOT_COMPONENT && !this.linkedFile(c.id)).map((c) => c.id) : p.components!).entries()) {
+      const row = typeof x === "string" ? { component: x } : x, c = resolveComponent(this.state, row.component);
+      if ("error" in c) return fail(badParams(id, `/components/${i}`, c.error, row.component));
+      if (rows.some((r) => r.component === c.id)) return fail(badParams(id, `/components/${i}`, "each component once", row.component));
+      rows.push({ ...row, component: c.id });
+    }
+    if (!rows.length) return fail(badParams(id, "/components", "components at the top of the design that are not linked: there are none", p.components));
+    const prior = this.state, parts: Record<string, unknown>[] = [], kept: { component: string; name: string; why: string }[] = [], files: string[] = [];
+    const r = this.inUnit(meta, (next) => {
+      let feature = "";
+      for (const [i, row] of rows.entries()) {
+        const name = this.componentNameOf(row.component), path = named(row.component, row.path);
+        held.add(nameKey(path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)));
+        const one = this.extractComponent({ component: row.component, path, ...(row.link ? { link: row.link } : {}) }, next(`${meta.intent} (${name})`), false);
+        if (one.ok) {
+          const { component, path: at, file, feature: step, bodies, notices } = one.value as unknown as Record<string, unknown>;
+          parts.push({ component, name, path: at, file, feature: step, bodies, notices });
+          files.push(String(file));
+          feature = String(step);
+        } else if (skip && (one.error.code === "BadParams" || one.error.code === "Disabled")) kept.push({ component: row.component, name, why: one.error.what });
+        else return fail({ ...one.error, context: { ...one.error.context, pointer: `/components/${i}` } });
+      }
+      if (!parts.length) return fail(badParams(id, "/components", `a component that can go into a file of its own: ${kept.map((k) => k.why).join("; ")}`, p.components));
+      return ok({ ...this.unitReply(meta, prior, feature), parts, kept } as unknown as OpResult);
+    });
+    if (!r.ok) for (const f of files) this.dropAsset(f);
+    return r;
+  }
+
+  /** component.extract of one component (upstream component_extract.rs extract); `copies`: whether to look for its copies. */
+  private extractComponent(p: { component: string; path: string; link?: LinkRecord | null }, meta: Meta, lookForCopies = true): Result<OpResult> {
     const id = "component.extract";
     if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
     if (this.draft) return fail(disabled(id, "a preview shows one step, and this changes several", "the call itself"));
@@ -9023,7 +9180,7 @@ export class DesignOps implements CadOps {
       const changed = this.changedSince(prior, names, new Set([...gone, ...entries.flatMap((e) => (e.kind === "retract" ? [e.stepId] : []))]), makers);
       if (changed !== null) return fail(disabled(id, changed, "a change of that step first"));
       if (!p.link) notices.push(`no file was written to ${p.path}: this design alone holds the new one, as ${file}`);
-      const copies = structure ? [] : this.copiesOf(c.id);
+      const copies = structure || !lookForCopies ? [] : this.copiesOf(c.id);
       return ok({ ...this.unitReply(meta, prior, link), component: c.id, path: p.path, file, bodies: [...this.state.bodies].filter(([, b]) => came.includes(makerStep(b.maker))).map(([n]) => n), notices: notices.map((what): Notice => ({ code: "kept_value", what, entities: [] })), copies });
     });
     if (!r.ok) this.dropAsset(file);
@@ -9044,7 +9201,7 @@ export class DesignOps implements CadOps {
     for (const s of raw.steps) {
       if (!this.isLive(s.stepId)) continue;
       if (own.has(s.stepId)) {
-        kept.push({ step: answers.get(s.stepId)!, component: this.stepComponentOf(s.stepId) });
+        kept.push({ step: this.standing(answers.get(s.stepId)!), component: this.stepComponentOf(s.stepId) });
         continue;
       }
       const said = narrowedSaying(s, (m) => makers.has(m), (x) => x !== c && inside.has(x));
@@ -9105,6 +9262,8 @@ export class DesignOps implements CadOps {
       entries.push({ kind: "op", ...e, ...this.entryMeta({ intent: k.step.intent, operationId: `~extract-${entries.length}` } as Meta) } as Entry);
       for (const d of table.driven) if (k.step.stepId === d.sketch && wanted.has(d.name)) driven.push(d);
     }
+    const labels = Object.fromEntries([...(raw.labels ?? [])].filter(([s]) => own.has(s)));
+    if (Object.keys(labels).length) op(RENAME_COMMAND, { names: labels }, "The features' names");
     for (const d of driven) op("parameters.name_driven", { sketch: d.sketch, constraint: d.constraint, name: here(d.name) }, `Parameter ${here(d.name)}`);
     const going = this.jointsGoing(inside, ids, ROOT_COMPONENT, null);
     if (going.joints.length) op(JOINT_CREATE_COMMAND, { joints: going.joints }, "Its joints");
@@ -9203,15 +9362,28 @@ export class DesignOps implements CadOps {
     const raw = this.rawFolded ?? this.folded, answers = this.answeredSteps(raw), asleep = raw.suppressed ?? new Set<string>();
     const entries: Entry[] = [], { there, whole } = this.historyToCopy(raw);
     const at = (intent: string) => ({ intent, operationId: `~step-${entries.length}`, at: this.stamp() });
+    const converted: { step: FoldedStep; decided?: Decided; later?: Record<string, unknown> }[] = [];
     for (const s of raw.steps) {
       if (!there.has(s.stepId)) continue;
-      const now = answers.get(s.stepId)!, { link, ...rest } = now.params as Record<string, unknown>;
+      // A converted fillet or chamfer is written as what it was made as, and converted again below.
+      const first = firstMade(answers.get(s.stepId)!), now = first.step, { link, ...rest } = now.params as Record<string, unknown>;
       const decided = now.decided ?? (this.state.decided.get(s.stepId) as Decided | undefined) ?? now.prior;
-      entries.push({ kind: "op", stepId: s.stepId, command: s.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
+      if (first.converted) converted.push({ step: s, ...(decided ? { decided } : {}), ...(first.later ? { later: first.later } : {}) });
+      entries.push({ kind: "op", stepId: s.stepId, command: now.command, params: json(link !== null && typeof link === "object" && OWNER_COMMANDS.has(s.command) ? rest : now.params), ...(s.component !== undefined ? { component: s.component } : {}), ...(decided ? { decided: json(decided) as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner, local: s.local! } : {}), ...at(s.intent) });
     }
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
+    for (const to of ["chamfer", "fillet"]) {
+      const steps = converted.filter((c) => c.step.command === `solid.${to}`).map((c) => c.step.stepId);
+      if (steps.length) entries.push({ kind: "op", stepId: this.mintStep(), command: CONVERT_BLEND_COMMAND, params: { steps, to }, ...at("Converted edges") });
+    }
+    for (const { step, decided, later } of converted) if (later) entries.push({ kind: "amend", stepId: step.stepId, params: json(later) as Record<string, unknown>, ...(decided ? { decided: json(decided) as Decided } : {}), ...at(step.intent) });
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
+    // Where one could not be written as what it was made as, it and those counted after it would go by other names.
+    const auto = raw.steps.some((s) => s.namedAs !== undefined && there.has(s.stepId) && !converted.some((c) => c.step.stepId === s.stepId))
+      ? [...featureNamesOf(raw, this.state.deletedSteps)].filter(([id]) => raw.steps.some((s) => s.stepId === id && /^solid\.(fillet|chamfer)$/.test(s.command))) : [];
+    const called = [...new Map([...auto, ...(raw.labels ?? [])])].filter(([s]) => there.has(s));
+    if (called.length) entries.push({ kind: "op", stepId: this.mintStep(), command: RENAME_COMMAND, params: { names: Object.fromEntries(called) }, ...at("The features' names") });
     for (const [group, g] of raw.groups ?? []) {
       const held = [...g.steps].filter((s) => there.has(s));
       if (held.length) entries.push({ kind: "op", stepId: this.mintStep(), command: GROUP_COMMAND, params: { steps: held, group, name: g.name }, ...at("The timeline's groups") });
@@ -9322,8 +9494,10 @@ export class DesignOps implements CadOps {
   /** Lands `entries` in the unit at hand as they are, read once: what moves steps from one place of the log to another,
    *  which no call does. Refused where a file could not hold one of them. */
   private landEntries(entries: readonly Entry[]): Result<void> {
+    // Held to what a file is held to when it opens: what lands here may come from a caller (timeline.paste).
+    const commands = loadableCommands();
     for (const e of entries) {
-      const wrong = e.kind === "amend" ? this.unreadable(e) : e.kind === "op" && !isFoldOp(e.command) ? this.unreadable(e) : null;
+      const shape = entryError(e as unknown as Record<string, unknown>, commands), wrong = shape ? unopenable(e.kind === "op" ? e.command : e.kind, shape.what) : e.kind === "amend" || e.kind === "op" ? this.unreadable(e) : null;
       if (wrong) return fail(wrong);
     }
     for (const e of entries) this.log.append(this.unit !== null ? { ...e, unit: this.unit } : e);
@@ -9633,6 +9807,13 @@ export class DesignOps implements CadOps {
     const driven = table.driven.map((d) => op("parameters.name_driven", { sketch: ids.get(d.sketch) ?? d.sketch, constraint: d.constraint, name: nameHere(d.name) }, `Parameter ${nameHere(d.name)}`));
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
+    // The names its features were given, each free here.
+    const goBy = new Set([...names.values(), ...steps.flatMap((s) => ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? [s.params["name"]] : []))].map((n) => n.toLowerCase())), labels: Record<string, string> = {};
+    for (const [step, name] of folded.labels ?? []) {
+      if (!ids.has(step) || !steps.some((s) => s.stepId === step)) continue;
+      const free = uniqueBodyName(name, (x) => goBy.has(x.toLowerCase()));
+      goBy.add(free.toLowerCase()), (labels[ids.get(step)!] = free);
+    }
 
     // The files its steps read come along.
     const files: string[] = [];
@@ -9651,6 +9832,7 @@ export class DesignOps implements CadOps {
       ...copies,
       ...driven,
       ...(sleeping.length ? [op(SUPPRESS_COMMAND, { steps: sleeping, suppressed: true }, "Suppressed in the linked design")] : []),
+      ...(Object.keys(labels).length ? [op(RENAME_COMMAND, { names: labels }, "The features' names")] : []),
       ...(copies.length ? [op(REORDER_COMMAND, { steps: steps.map((s) => ids.get(s.stepId)!), before: first }, "At the place of the link")] : []),
       ...out.map((stepId): Entry => ({ kind: "retract", stepId, ...this.entryMeta(next("The link goes")) })),
     ]);
@@ -11204,8 +11386,8 @@ export class DesignOps implements CadOps {
     return null;
   }
 
-  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.cone`, `solid.sphere`, `solid.torus`). */
-  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | ConeParams | SphereParams | TorusParams, meta: Meta): Result<OpResult> {
+  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.cone`, `solid.sphere`, `solid.torus`, `solid.wedge`). */
+  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | ConeParams | SphereParams | TorusParams | WedgeParams, meta: Meta): Result<OpResult> {
     return this.mutate(id, params, meta, () => this.expressed(id, params, meta, (params, meta) => {
       const bad = paramsError(id, params);
       if (bad) return fail(bad);
@@ -11507,7 +11689,8 @@ export class DesignOps implements CadOps {
       case "solid.cylinder":
       case "solid.cone":
       case "solid.sphere":
-      case "solid.torus": {
+      case "solid.torus":
+      case "solid.wedge": {
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         const turn = step.decided?.["turn"];
         return turn === undefined ? decided : { ...decided, turn };
@@ -13994,7 +14177,7 @@ export class DesignOps implements CadOps {
       wrong = loadedParamsError(command, merged, entry.params);
     } else return null;
     if (!wrong) return null;
-    return { code: "BadParams", what: `${wrong}: a design file cannot hold this, so it would not open again`, recovery: "change the request (a shorter name or expression); nothing was changed", sideEffects: "none", context: { command, reason: wrong } };
+    return unopenable(command, wrong);
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
@@ -14118,7 +14301,7 @@ export class DesignOps implements CadOps {
       // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
       ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
       ...(step?.sketch?.reply ? structuredClone(step.sketch.reply) : {}),
-      ...(op?.command === "sketch.group.make" && step?.status === "ok" ? { dof: step.sketch?.report?.dof ?? null } : {}),
+      ...((op?.command === "sketch.group.make" || op?.command === "sketch.group.edit") && step?.status === "ok" ? { dof: step.sketch?.report?.dof ?? null } : {}),
       ...(step?.sketch?.linked?.present.length ? { already_projected: [...step.sketch.linked.present] } : {}),
       ...(step?.sketch?.linked?.noTrace.length ? { projects_to_nothing: [...step.sketch.linked.noTrace] } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
@@ -14609,7 +14792,7 @@ interface ExprText {
   readonly pointer: string;
   readonly text: string;
   readonly kind: ExprField["kind"];
-  readonly value: number | BoundFormula;
+  readonly value: number | BoundFormula | BoundWords;
 }
 
 /** An entry of the call `x` is running with the expression texts in place of the numbers they came to (expressed). A
@@ -14623,7 +14806,7 @@ function withTexts(entry: Entry, x: { readonly command: string; readonly stepId:
   const put: { pointer: string; value: unknown }[] = [];
   for (const f of x.fields) {
     const v = valueAt(params, f.pointer);
-    if (v === f.value || (f.kind === "formula" && v !== undefined)) put.push({ pointer: f.pointer, value: f.text });
+    if (v === f.value || ((f.kind === "formula" || f.kind === "words") && v !== undefined)) put.push({ pointer: f.pointer, value: f.text });
     else if (typeof v === "number" && typeof f.value === "number" && f.value !== 0 && v === -f.value) {
       // A preview still holds a definition whole (`w = 10`): it is the expression that is turned over.
       const value = `-(${definition(f.text)?.expression ?? withoutFormulaMarker(f.text)})`, r = evaluateField(value, f.kind, lookup);
@@ -15159,7 +15342,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.cylinder":
     case "solid.cone":
     case "solid.sphere":
-    case "solid.torus": {
+    case "solid.torus":
+    case "solid.wedge": {
       const wrong = primitiveParamsError(id, p);
       return (
         boundedValues(id, p, false) ??
@@ -15376,6 +15560,8 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);
     if (typeof v === "string") {
+      // What a text says is no id and no snapped point: its schema bounds it.
+      if (id === "sketch.text" && path.startsWith("/text")) return null;
       if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
       // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
       const xy = snaps && (v.startsWith("on:") || v.startsWith("x:")) ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
@@ -15501,7 +15687,9 @@ function editParamsError(id: Exclude<SketchEditCommand, RegistrySketchEdit>, p: 
       const badPoint = pts.findIndex((x) => !(inRangeVec(x, 2) || typeof x === "string"));
       if (badPoint >= 0) return badParams(id, `/points/${badPoint}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", pts[badPoint]);
       if (id === "sketch.spline.control_point" && p["periodic"] === true) return badParams(id, "/periodic", "false or absent: only a cubic fit point spline closes smoothly (sketch.spline.fit_point)", p["periodic"]);
-      return flags("periodic", "construction", "connect");
+      const k = p["degree"];
+      if (k !== undefined && !(Number.isInteger(k) && (k as number) >= 1 && (k as number) <= MAX_BEZIER_DEGREE)) return badParams(id, "/degree", `a whole number from 1 to ${MAX_BEZIER_DEGREE}`, k);
+      return flags("periodic", "control_polygon", "construction", "connect");
     }
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? length("width") ?? flags("construction", "connect");

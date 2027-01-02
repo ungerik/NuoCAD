@@ -17,7 +17,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
 import { intersections, paramOn, type AnalyticShape } from "./shape.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, isDimension, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, isDimension, isEndless, MODEL_RANGE_MM, refuseEndless, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -1133,6 +1133,7 @@ export function applyOffset(m: SketchModel, p: Record<string, unknown>): OffsetS
     const c = m.curves.find((x) => x.id === id) ?? fail(`unknown curve \`${id}\``);
     if (c.type !== "line" && c.type !== "arc" && c.type !== "circle") fail(`\`${id}\` is a free-form curve: offsets of free-form curves are not ported yet`);
   }
+  refuseEndless(m, o.curves, "sketch.construction_line with mode parallel and infinite: true draws one beside it");
   // The pool is frozen before any copy is made, so a later group cannot walk an earlier group's copies.
   const eligible = m.curves.map((c) => c.id);
   let pending = [...o.curves];
@@ -1170,7 +1171,7 @@ function offsetGroup(m: SketchModel, ids: readonly string[], eligible: readonly 
     }
     return { made, sources: [first.id] };
   }
-  const pool = o.chain ? eligible.filter((id) => curveById(m, id).construction === first.construction) : [...ids];
+  const pool = o.chain ? eligible.filter((id) => curveById(m, id).construction === first.construction && !isEndless(curveById(m, id))) : [...ids];
   const { order, closed } = chainOf(m, first.id, pool);
   for (const w of order) {
     const t = curveById(m, w.curve).type;
@@ -1390,6 +1391,28 @@ export function releaseOffsets(m: SketchModel, which: readonly OffsetChain[]): s
     released.push(...o.outputs);
   }
   return released.sort();
+}
+
+/**
+ * Lets the offset that made curve `id` go (upstream break_ordinary_offset): its curves stay where they are, free of their
+ * sources and of its distance. A centre they share with a curve outside the offset is theirs alone from now on. Returns
+ * its curves.
+ */
+export function breakOffset(m: SketchModel, id: string): string[] {
+  const o = offsetOf(m, id);
+  if (!o) throw new RangeError(`\`${curveById(m, id).id}\` was not made by an offset`);
+  m.offsets = (m.offsets ?? []).filter((x) => x !== o);
+  const outputs = new Set(o.outputs);
+  m.constraints = m.constraints.filter((c) => !(c.kind.kind === "offset_distance" && outputs.has(c.kind.curve)));
+  const others = new Set(m.curves.filter((c) => !outputs.has(c.id)).flatMap(curvePoints));
+  const apart = new Map<string, string>();
+  m.curves = m.curves.map((c) => {
+    if (!outputs.has(c.id) || (c.type !== "circle" && c.type !== "arc") || !others.has(c.center)) return c;
+    if (!apart.has(c.center)) apart.set(c.center, addPoint(m, pointById(m, c.center).pos).id);
+    return { ...c, center: apart.get(c.center)! };
+  });
+  unfixPoints(m, outputs);
+  return [...o.outputs];
 }
 
 /**

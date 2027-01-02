@@ -1,4 +1,4 @@
-// The Box, Cylinder, Cone, Sphere and Torus dialogs, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Primitive) and
+// The Box, Cylinder, Cone, Sphere, Torus and Wedge dialogs, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Primitive) and
 // primitive_placement.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e. Not ported: a point of a sketch or on an edge, the
 // placement marker dragged in the view, and a cylinder's reference edges.
 
@@ -23,7 +23,7 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
         text={d.on ? d.on.label : "Select"}
         filled={Boolean(d.on)}
         active={d.pickPoint === true}
-        title={d.command === "solid.box" || standsOnBase(d.command) ? `click a flat face to stand the ${what} on it, or a corner of the model, to fill X, Y and Z (optional)` : "click a face or a corner of the model to fill X, Y and Z (optional)"}
+        title={d.command === "solid.box" || d.command === "solid.wedge" || standsOnBase(d.command) ? `click a flat face to stand the ${what} on it, or a corner of the model, to fill X, Y and Z (optional)` : "click a face or a corner of the model to fill X, Y and Z (optional)"}
         // The place from before the pick shows again: an edited step's own, the origin for a new solid.
         onClear={() => patch({ on: null })}
         onActivate={() => patch({ pickPoint: true, pickTargets: false })}

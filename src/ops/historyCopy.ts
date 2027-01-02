@@ -55,7 +55,7 @@ export function rolesChanged(was: unknown, now: unknown, out: Map<string, string
 /** The params that name a component, where "root" is the design. */
 const COMPONENT_PARAMS: ReadonlySet<string> = new Set(["component", "components", "parent"]);
 /** The params that name bodies. */
-const BODY_PARAMS: ReadonlySet<string> = new Set(["name", "names", "body_names", "targets", "tools", "bodies", "target", "body", "with", "tool", "tool_bodies", "up_to", "a", "b"]);
+export const BODY_PARAMS: ReadonlySet<string> = new Set(["name", "names", "body_names", "targets", "tools", "bodies", "target", "body", "with", "tool", "tool_bodies", "up_to", "a", "b"]);
 /** The steps whose `name` is no body's. */
 const OWN_NAMES = /^(sketch|construct|component|occurrence|material|appearance|canvas|parameters|section)\./;
 
@@ -86,26 +86,33 @@ export function firstNamed(v: unknown, ids: ReadonlySet<string>, beside?: Readon
   return undefined;
 }
 
-function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names: boolean): unknown {
+/** What is kept by step ids: what component.move_features settled for each sketch, and the files a reference stood on
+ *  (sources.ts: an import by its step, one in a linked design by `<the body's step>/<the import's there>`). Any other key is a value's name, which a recipe or a log written by hand may call a step too. */
+const BY_STEP: ReadonlySet<string | null> = new Set(["sketch_frames", "imports"]);
+/** What a sketch's own step calls its curves and points by, which are no bodies of that name. */
+const OPERANDS: ReadonlySet<string | null> = new Set(["a", "b"]);
+
+function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names: boolean, sketching = false): unknown {
   if (typeof v === "string") {
     if (v === ROOT_COMPONENT && key !== null && COMPONENT_PARAMS.has(key)) return m.root;
-    if (names && key !== null && BODY_PARAMS.has(key) && m.names.has(v)) return m.names.get(v)!;
+    if (names && key !== null && BODY_PARAMS.has(key) && !(sketching && OPERANDS.has(key)) && m.names.has(v)) return m.names.get(v)!;
     return mappedIds(v, m.ids);
   }
   if (Array.isArray(v)) {
     // A reference's `path` names placements; a pipe's or a sweep's own lists curves.
     if (key === "path" && !top && v.length && v.every((p) => typeof p === "string" && m.placements.has(p))) return m.path(v as string[]);
-    return v.map((x) => mapped(x, m, key, false, names));
+    return v.map((x) => mapped(x, m, key, false, names, sketching));
   }
   if (v === null || typeof v !== "object") return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapped(x, m, k, false, names)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [BY_STEP.has(key) ? (m.ids.get(k) ?? k.replace(/^[^/]+/, (head) => m.ids.get(head) ?? head)) : k, mapped(x, m, k, false, names, sketching)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */
 export function copiedStep(s: FoldedStep, component: string, m: CopyMap): { stepId: string; command: string; params: Record<string, unknown>; intent: string; component?: string; decided?: Decided; owner?: string; local?: string } {
   const source = m.expressions ? m.expressions(s) : s.params;
   const bodies = !OWN_NAMES.test(s.command);
-  const params = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, mapped(v, m, k, true, bodies || k !== "name")]));
+  const sketching = s.command.startsWith("sketch.");
+  const params = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, mapped(v, m, k, true, bodies || k !== "name", sketching)]));
   const placing = s.command === "component.create" || s.command === "occurrence.copy";
   if (placing) {
     const parent = typeof params["parent"] === "string" ? params["parent"] : m.root;

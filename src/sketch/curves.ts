@@ -32,7 +32,10 @@ const cross = (a: Vec2, b: Vec2): number => a[0] * b[1] - a[1] * b[0];
  *  module that must round so takes this one. */
 export const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 const dist = (a: Vec2, b: Vec2): number => len(a[0] - b[0], a[1] - b[1]);
-const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t];
+/** How far apart two places are, by `len`: model.ts dist for a place that a step records. */
+export const apart = (a: Vec2, b: Vec2): number => len(a[0] - b[0], a[1] - b[1]);
+
+export const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t];
 const same = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
 const inRange = (p: Vec2): boolean => p.every((x) => Number.isFinite(x) && Math.abs(x) < RANGE);
 

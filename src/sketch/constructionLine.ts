@@ -49,6 +49,8 @@ export interface LineRequest {
   readonly solution?: number;
   readonly alternate?: boolean;
   readonly construction: boolean;
+  /** It runs on past both its points without end. */
+  readonly infinite?: boolean;
 }
 
 /** One line that meets the request: where it starts and its unit direction. */
@@ -221,6 +223,7 @@ export function drawConstructionLine(m: SketchModel, p: LineRequest, leaving: (p
   const end: PointArg = p.mode === "free" ? p.through! : { pos: plus(chosen.start, direction, p.length ?? acrossDrawing(m, chosen.start)) };
   const l = addLineAt(m, { pos: chosen.start, ...(ref !== undefined ? { ref } : {}) }, end);
   l.construction = p.construction;
+  if (p.infinite) l.lineType = "infinite";
   const start = l.start, id = l.id;
   const held: ConstraintKind | null =
     p.mode === "horizontal" || p.mode === "vertical" ? { kind: p.mode, curve: id }

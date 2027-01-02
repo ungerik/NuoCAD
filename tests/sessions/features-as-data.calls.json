@@ -1,0 +1,254 @@
+{
+ "description": "The timeline as data (docs/plans/2027-01-01-shared-agent-operations.md): timeline.inspect of a sketched plate with parameters, timeline.edit of three features as one change and one refused whole, a definition put in a feature's place, timeline.rename, body.rename, timeline.paste of features moved aside and at a place in the timeline; and what a picture's colours stand on: inspect.surface_types, .overhang, .colored_components, .control_net and .curvature_comb.",
+ "calls": [
+  {
+   "intent": "a width to change",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "w",
+     "expression": "40"
+    }
+   }
+  },
+  {
+   "intent": "the plate's outline",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   }
+  },
+  {
+   "intent": "its border",
+   "call": {
+    "op": "execute",
+    "id": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      20
+     ]
+    }
+   }
+  },
+  {
+   "intent": "as wide as w",
+   "call": {
+    "op": "execute",
+    "id": "sketch.dimension",
+    "params": {
+     "entities": [
+      "$2.created.curves.0"
+     ],
+     "value": "w"
+    }
+   }
+  },
+  {
+   "intent": "the sketch is done",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the plate",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "sketch": "$1",
+     "distance": "w / 8",
+     "name": "Plate"
+    }
+   }
+  },
+  {
+   "intent": "round one corner",
+   "call": {
+    "op": "execute",
+    "id": "solid.fillet",
+    "params": {
+     "edges": [
+      {
+       "step": "$5",
+       "role": "side:l1|side:l2"
+      }
+     ],
+     "radius": 3
+    }
+   }
+  },
+  {
+   "read": "timeline.inspect",
+   "params": {
+    "features": [
+     "$5"
+    ]
+   },
+   "intent": "what the plate holds"
+  },
+  {
+   "intent": "thicker and rounder, and longer",
+   "call": {
+    "op": "execute",
+    "id": "timeline.edit",
+    "params": {
+     "edits": [
+      {
+       "feature": "$5",
+       "set": {
+        "distance": 10
+       }
+      },
+      {
+       "feature": "$6",
+       "set": {
+        "radius": 2
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a corner too round for it: nothing changes",
+   "call": {
+    "op": "execute",
+    "id": "timeline.edit",
+    "params": {
+     "edits": [
+      {
+       "feature": "$5",
+       "set": {
+        "distance": 12
+       }
+      },
+      {
+       "feature": "$6",
+       "set": {
+        "radius": 300
+       }
+      }
+     ]
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "call it what it is",
+   "call": {
+    "op": "execute",
+    "id": "timeline.rename",
+    "params": {
+     "names": [
+      {
+       "feature": "$6",
+       "name": "Soft corner"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the body too",
+   "call": {
+    "op": "execute",
+    "id": "body.rename",
+    "params": {
+     "body": "Plate",
+     "name": "Cover"
+    }
+   }
+  },
+  {
+   "intent": "a second one beside it",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "features": [
+      "Outline",
+      "$5",
+      "Soft corner"
+     ],
+     "translate": [
+      0,
+      60,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "read": "timeline.export_script",
+   "params": {},
+   "intent": "the features as data"
+  },
+  {
+   "read": "inspect.surface_types",
+   "params": {},
+   "intent": "which kinds of surface"
+  },
+  {
+   "read": "inspect.overhang",
+   "params": {
+    "angle": 45
+   },
+   "intent": "what hangs over when it is printed"
+  },
+  {
+   "read": "inspect.colored_components",
+   "params": {},
+   "intent": "which part is whose"
+  },
+  {
+   "read": "inspect.control_net",
+   "params": {
+    "faces": [
+     {
+      "step": "$6",
+      "role": "$6"
+     }
+    ]
+   },
+   "intent": "the nets of its faces",
+   "refused": "BadParams"
+  },
+  {
+   "read": "inspect.curvature_comb",
+   "params": {
+    "sketch": "Outline",
+    "curves": [
+     "$2.created.curves.0"
+    ]
+   },
+   "intent": "how its border bends"
+  },
+  {
+   "read": "view.navigate",
+   "params": {
+    "steps": [
+     {
+      "view": "front"
+     },
+     {
+      "turn": "right",
+      "degrees": 30
+     }
+    ]
+   },
+   "intent": "seen from the front"
+  }
+ ]
+}

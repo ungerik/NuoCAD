@@ -4,7 +4,7 @@
 // (corners.ts) and the offsets (offset.ts) share it.
 
 import type { Vec2 } from "../kernel/types.js";
-import { dist, pointById, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { dist, isEndless, pointById, sub, type SketchCurve, type SketchModel } from "./model.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, type FreeCurve } from "./profiles-freeform.js";
 import { splineCourse } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
@@ -21,7 +21,7 @@ const angle = (a: Vec2): number => Math.atan2(a[1], a[0]);
 
 /** A curve's carrier and its bounded part: a segment `a`→`b` (t in [0, 1]), or a circle about `c` from angle `start`
  *  counter-clockwise through `sweep` (t is the angle past `start`; a whole circle sweeps 2π). */
-export type AnalyticShape = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 } | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly start: number; readonly sweep: number };
+export type AnalyticShape = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2; /** It runs on past both (model.ts isEndless). */ readonly endless?: true } | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly start: number; readonly sweep: number };
 
 /** An analytic shape, or a spline or an ellipse as its exact pieces, t from 0 to their count (profiles-freeform.ts). A
  *  free shape cuts and stops other curves; it is not itself trimmed, broken or extended yet (modify.ts SPLINE_UNCUT). */
@@ -32,7 +32,7 @@ const norm = (a: number) => ((a % TAU) + TAU) % TAU;
 export function shapeOf(m: SketchModel, c: SketchCurve): Shape {
   if (c.type === "spline") return { kind: "free", fc: { ...splineCourse(m, c), closed: c.periodic } };
   if (c.type === "ellipse") return { kind: "free", fc: { ...ellipseQuarters(m, c), closed: true } };
-  if (c.type === "line") return { kind: "line", a: pointById(m, c.start).pos, b: pointById(m, c.end).pos };
+  if (c.type === "line") return { kind: "line", a: pointById(m, c.start).pos, b: pointById(m, c.end).pos, ...(isEndless(c) ? { endless: true } : {}) };
   const ctr = pointById(m, c.center).pos;
   if (c.type === "circle") return { kind: "round", c: ctr, r: c.r, start: 0, sweep: TAU };
   const s = pointById(m, c.start).pos, e = pointById(m, c.end).pos;
@@ -74,7 +74,7 @@ export function onBounded(sh: Shape, p: Vec2): number | null {
   }
   if (carrierDist(sh, p) > CUT_TOL) return null;
   const t = paramOf(sh, p);
-  if (isFull(sh)) return t;
+  if (isFull(sh) || (sh.kind === "line" && sh.endless)) return t;
   const slack = CUT_TOL / Math.max(sh.kind === "line" ? dist(sh.a, sh.b) : sh.r, 1e-12);
   if (sh.kind === "round" && t > sh.sweep + slack && TAU - t <= slack) return 0; // just before the start
   return t >= -slack && t <= range(sh)[1] + slack ? t : null;

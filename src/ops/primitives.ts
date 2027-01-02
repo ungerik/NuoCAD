@@ -1,14 +1,14 @@
-// The params of the basic solids (solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus) and the solid and
-// place they ask for (no kernel calls; replay.ts builds it). Another basic solid (upstream's wedge) joins by its keys in
+// The params of the basic solids (solid.box, solid.cylinder, solid.cone, solid.sphere, solid.torus, solid.wedge) and the
+// solid and place they ask for (no kernel calls; replay.ts builds it). Another basic solid joins by its keys in
 // PRIMITIVE_KEYS, its sizes in primitiveParamsError and its case in primitiveSolid.
 //
 // Adapted from solidcraft crates/engine/src/cmd/features.rs (box, cylinder, sphere, torus), crates/doc/src/eval.rs (their
 // FeatureKind arms) and crates/doc/src/lineage.rs (the face names) at b01cd9515700fedc2f2bc2051b472dc93859d65e; the cone
-// from the same files at ca999a7d371d45aae4e5380d6d927442a1d949fd
+// and the wedge from the same files at ca999a7d371d45aae4e5380d6d927442a1d949fd
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 
-import { add, cross, dot, len3, scale, sub } from "../geom/vec3.js";
-import type { Frame, PrimitiveSolid, Profile, Vec2, Vec3 } from "../kernel/types.js";
+import { add, cross, dot, len3, scale, sub, unit3 } from "../geom/vec3.js";
+import type { Frame, PrimitiveSolid, Profile, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { clearsAxis, MIN_SOLID_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { coilAxis, pointOf, startOf } from "./coil.js";
@@ -63,8 +63,29 @@ export interface TorusParams extends PrimitiveOperation {
   minor: Length;
   center?: PointParam;
 }
+/** solid.wedge: the box `length` × `width` × `height` from `corner` (default the origin), its face at y = `width` drawn in
+ *  (or out) to the spans `top_x_min` to `top_x_max` and `top_z_min` to `top_z_max`, measured from the corner. A span of no
+ *  length makes that face an edge: a ramp, a triangular prism. */
+export interface WedgeParams extends PrimitiveOperation {
+  length: Length;
+  width: Length;
+  height: Length;
+  top_x_min: Length;
+  top_x_max: Length;
+  top_z_min: Length;
+  top_z_max: Length;
+  corner?: PointParam;
+}
 
-export type PrimitiveCommand = "solid.box" | "solid.cylinder" | "solid.cone" | "solid.sphere" | "solid.torus";
+export type PrimitiveCommand = "solid.box" | "solid.cylinder" | "solid.cone" | "solid.sphere" | "solid.torus" | "solid.wedge";
+
+/** A box whose far face (+Y) spans `x` and `z` instead: flat faces alone, which the kernel's own basic solids do not have. */
+export interface WedgeSolid {
+  readonly kind: "wedge";
+  readonly size: Vec3;
+  readonly x: Vec2;
+  readonly z: Vec2;
+}
 
 /** A cone cut off or ending in a point, standing on its frame: what the kernel's own basic solids do not have. */
 export interface ConeSolid {
@@ -83,6 +104,7 @@ export const PRIMITIVE_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]
   "solid.cone": ["radius", "diameter", "top_radius", "top_diameter", "height", "base", "axis", ...OPERATION_KEYS],
   "solid.sphere": ["radius", "diameter", "center", ...OPERATION_KEYS],
   "solid.torus": ["major", "minor", "center", ...OPERATION_KEYS],
+  "solid.wedge": ["length", "width", "height", "top_x_min", "top_x_max", "top_z_min", "top_z_max", "corner", ...OPERATION_KEYS],
 };
 
 export const PRIMITIVES: ReadonlySet<string> = new Set(Object.keys(PRIMITIVE_KEYS));
@@ -107,6 +129,7 @@ export const PRIMITIVE_REFUSED_KEYS: Readonly<Record<PrimitiveCommand, Readonly<
   "solid.cone": { ...TOOL_REFUSED_KEYS, references: "absent: a cone placed on a face, an edge or a corner it follows is not ported yet; give base and axis" },
   "solid.sphere": TOOL_REFUSED_KEYS,
   "solid.torus": { ...TOOL_REFUSED_KEYS, axis: "absent: a torus runs about Z; turn it with solid.move" },
+  "solid.wedge": { ...TOOL_REFUSED_KEYS, center: "absent: a wedge is placed by the corner of its box; give corner", turn: "absent: a wedge lies along X, Y and Z; turn it with solid.move" },
 };
 
 /** Pairs of fields that say one thing two ways: a call that gives both must mean one solid, and the step keeps the first
@@ -117,6 +140,7 @@ const EITHER: Readonly<Record<PrimitiveCommand, readonly (readonly [string, stri
   "solid.cone": [["radius", "diameter"], ["top_radius", "top_diameter"]],
   "solid.sphere": [["radius", "diameter"]],
   "solid.torus": [],
+  "solid.wedge": [],
 };
 
 /** An amend's params with `null` for the field a sent one takes the place of (`radius` for a step that holds
@@ -163,10 +187,10 @@ export const standsOnBase = (command: string): command is "solid.cylinder" | "so
 
 /** The field that places a solid, for a point picked in a view or a move to another frame. */
 export function placeKey(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>): "corner" | "center" | "base" {
-  return standsOnBase(command) ? "base" : command === "solid.box" && p["center"] === undefined ? "corner" : "center";
+  return standsOnBase(command) ? "base" : command === "solid.wedge" || (command === "solid.box" && p["center"] === undefined) ? "corner" : "center";
 }
 
-const POINT_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = { "solid.box": ["corner", "center"], "solid.cylinder": ["base"], "solid.cone": ["base"], "solid.sphere": ["center"], "solid.torus": ["center"] };
+const POINT_KEYS: Readonly<Record<PrimitiveCommand, readonly string[]>> = { "solid.box": ["corner", "center"], "solid.cylinder": ["base"], "solid.cone": ["base"], "solid.sphere": ["center"], "solid.torus": ["center"], "solid.wedge": ["corner"] };
 
 /** Whether a cylinder's `axis` names a world axis (X, Y or Z in either case), which is no expression. */
 export const isAxisWord = (v: unknown): v is string => typeof v === "string" && /^\s*[xyz]\s*$/i.test(v);
@@ -189,6 +213,54 @@ export function coneProfile({ radius, top, height }: ConeSolid): Profile {
   const ends: [Vec2, Vec2, string][] = [[[0, 0], [radius, 0], "bottom"], [[radius, 0], [top, height], "side"], [[top, height], [0, height], "top"], [[0, height], [0, 0], "axis"]];
   const segments = ends.filter(([a, b]) => a[0] !== b[0] || a[1] !== b[1]).map(([from, to, curveId]) => ({ kind: "line" as const, from, to, curveId }));
   return { outer: { segments }, holes: [], area: (height * (radius + top)) / 2 };
+}
+
+/** The ends of a wedge's far face along X or Z: [low, high]. A span shorter than MIN_SOLID_MM is none, as one edge. */
+function wedgeSpan(p: Readonly<Record<string, unknown>>, along: "x" | "z"): Vec2 {
+  const lo = p[`top_${along}_min`] as number, hi = p[`top_${along}_max`] as number;
+  return hi - lo < MIN_SOLID_MM ? [lo, lo] : [lo, hi];
+}
+
+/** A wedge's flat faces in its own frame, named as a box's (`-x` … `+z`, where they are on the box), each once round
+ *  seen from outside; a far face drawn in to an edge, and a side that has closed to one, is left out. */
+export function wedgeFaces({ size: [l, w, h], x, z }: WedgeSolid): { readonly role: string; readonly points: readonly Vec3[] }[] {
+  const near = (i: 0 | 1, k: 0 | 1): Vec3 => [i * l, 0, k * h], far = (i: 0 | 1, k: 0 | 1): Vec3 => [x[i], w, z[k]];
+  const faces: [string, Vec3[]][] = [
+    ["-x", [near(0, 0), near(0, 1), far(0, 1), far(0, 0)]],
+    ["+x", [near(1, 0), far(1, 0), far(1, 1), near(1, 1)]],
+    ["-y", [near(0, 0), near(1, 0), near(1, 1), near(0, 1)]],
+    ["+y", [far(0, 0), far(0, 1), far(1, 1), far(1, 0)]],
+    ["-z", [near(0, 0), far(0, 0), far(1, 0), near(1, 0)]],
+    ["+z", [near(0, 1), near(1, 1), far(1, 1), far(0, 1)]],
+  ];
+  const same = (a: Vec3, b: Vec3) => a.every((v, i) => v === b[i]);
+  return faces.map(([role, points]) => ({ role, points: points.filter((v, i) => !same(v, points[(i + 1) % points.length]!)) })).filter((f) => f.points.length > 2 && new Set(f.points.map(String)).size > 2);
+}
+
+/** A wedge's faces as a closed mesh in `frame`, which the kernel makes a solid of. */
+export function wedgeMesh(solid: WedgeSolid, frame: Frame): { positions: Float64Array; indices: Uint32Array } {
+  const at = new Map<string, number>(), positions: number[] = [], indices: number[] = [];
+  const index = (v: Vec3): number => {
+    const known = at.get(String(v));
+    if (known !== undefined) return known;
+    positions.push(...add(add(add(frame.origin, frame.xDir, v[0]), frame.yDir, v[1]), frame.normal, v[2]));
+    at.set(String(v), at.size);
+    return at.size - 1;
+  };
+  for (const { points } of wedgeFaces(solid)) for (let i = 1; i + 1 < points.length; i++) indices.push(index(points[0]!), index(points[i]!), index(points[i + 1]!));
+  return { positions: Float64Array.from(positions), indices: Uint32Array.from(indices) };
+}
+
+/** The kernel's numbered faces of a wedge by the names of wedgeFaces: each name goes to the face that looks its way. */
+export function wedgeRoles(solid: WedgeSolid, frame: Frame, topology: Topology): ReadonlyMap<string, string> {
+  const named = new Map<string, string>();
+  for (const { role, points } of wedgeFaces(solid)) {
+    const n = unit3(cross(sub(points[1]!, points[0]!), sub(points[2]!, points[0]!)));
+    const out = add(add(scale(frame.xDir, n[0]), frame.yDir, n[1]), frame.normal, n[2]);
+    const face = topology.faces.filter((f) => !named.has(f.role)).sort((a, b) => dot(b.normal, out) - dot(a.normal, out))[0];
+    if (face) named.set(face.role, role);
+  }
+  return named;
 }
 
 /** What is wrong with a basic solid's params, by the checks that need no document: [pointer, expected, got]. */
@@ -223,10 +295,23 @@ export function primitiveParamsError(command: PrimitiveCommand, p: Readonly<Reco
         size("minor", "the tube's radius") ??
         (clearsAxis(p["major"] as number, p["minor"] as number) ? null : ["/minor", `less than major (${p["major"] as number} mm) by at least ${MIN_SOLID_MM} mm: a tube that reaches the axis crosses itself`, p["minor"]])
       );
+    case "solid.wedge": {
+      const wrong = size("length", "the length along X") ?? size("width", "the width along Y") ?? size("height", "the height along Z");
+      if (wrong) return wrong;
+      for (const a of ["x", "z"] as const) {
+        for (const [k, what] of [[`top_${a}_min`, "starts"], [`top_${a}_max`, "ends"]] as const) {
+          if (typeof p[k] !== "number" || !(Math.abs(p[k]) <= MODEL_RANGE_MM)) return [`/${k}`, `where the face at y = width ${what} along ${a.toUpperCase()}, from the corner: a length from ${-MODEL_RANGE_MM} to ${MODEL_RANGE_MM} mm, or an expression`, p[k]];
+        }
+        const lo = p[`top_${a}_min`] as number, hi = p[`top_${a}_max`] as number;
+        if (hi < lo) return [`/top_${a}_max`, `at least top_${a}_min (${lo} mm): the two are the low and the high end of the face at y = width`, hi];
+      }
+      const [x, z] = [wedgeSpan(p, "x"), wedgeSpan(p, "z")];
+      return x[0] === x[1] && z[0] === z[1] ? ["/top_x_max", `more than top_x_min (${x[0]} mm), or top_z_max more than top_z_min: a wedge ends in a face or an edge, not in a point`, p["top_x_max"]] : null;
+    }
   }
 }
 
-/** The turn a box or a torus keeps when Paste New brings it into a component placed turned to its own (upstream's `turn`
+/** The turn a box, a wedge or a torus keeps when Paste New brings it into a component placed turned to its own (upstream's `turn`
  *  on a Box): the directions its X and Y run along. */
 export interface PrimitiveTurn {
   readonly x_dir: Vec3;
@@ -249,10 +334,10 @@ export function turnError(decided: Readonly<Record<string, unknown>> | undefined
   return `the way the step is turned (decided.turn) is damaged: x_dir and y_dir must be unit directions at right angles, got ${JSON.stringify(decided["turn"])}`;
 }
 
-/** The solid and the frame it stands on, for params that passed primitiveParamsError: a box runs from the frame's origin
- *  along its three axes, a cylinder and a cone along its normal, a sphere and a torus lie about its origin (a torus about its
+/** The solid and the frame it stands on, for params that passed primitiveParamsError: a box and a wedge run from the frame's
+ *  origin along its three axes, a cylinder and a cone along its normal, a sphere and a torus lie about its origin (a torus about its
  *  normal). */
-export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>, turn?: PrimitiveTurn): { solid: PrimitiveSolid | ConeSolid; frame: Frame } {
+export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<string, unknown>>, turn?: PrimitiveTurn): { solid: PrimitiveSolid | ConeSolid | WedgeSolid; frame: Frame } {
   const n = (k: string) => p[k] as number;
   const at = pointOf(p[placeKey(command, p)]) ?? ([0, 0, 0] as Vec3);
   const x = turn?.x_dir ?? ([1, 0, 0] as Vec3), y = turn?.y_dir ?? ([0, 1, 0] as Vec3);
@@ -276,6 +361,8 @@ export function primitiveSolid(command: PrimitiveCommand, p: Readonly<Record<str
       return { solid: { kind: "sphere", radius }, frame };
     case "solid.torus":
       return { solid: { kind: "torus", major: n("major"), minor: n("minor") }, frame };
+    case "solid.wedge":
+      return { solid: { kind: "wedge", size: [n("length"), n("width"), n("height")], x: wedgeSpan(p, "x"), z: wedgeSpan(p, "z") }, frame };
   }
 }
 
@@ -289,12 +376,14 @@ export function movedPrimitive(command: PrimitiveCommand, p: Readonly<Record<str
   const x0 = was?.x_dir ?? ([1, 0, 0] as Vec3), y0 = was?.y_dir ?? ([0, 1, 0] as Vec3);
   let x = dir(x0);
   const y = dir(y0);
-  let from = at;
+  let from = at, ends = {};
   if (dot(cross(x, y), dir(cross(x0, y0))) < 0) {
     // A reflection: the box runs the other way along its own X, from the corner its length away (upstream).
     if (key === "corner") from = add(at, x, p["length"] as number);
     x = scale(x, -1);
+    // A wedge's far face is measured from there too (upstream).
+    if (command === "solid.wedge") ends = { top_x_min: (p["length"] as number) - (p["top_x_max"] as number), top_x_max: (p["length"] as number) - (p["top_x_min"] as number) };
   }
   const plain = len3(sub(x, [1, 0, 0])) < 1e-9 && len3(sub(y, [0, 1, 0])) < 1e-9;
-  return { params: { [key]: from }, ...(plain ? {} : { turn: { x_dir: x, y_dir: y } }) };
+  return { params: { [key]: from, ...ends }, ...(plain ? {} : { turn: { x_dir: x, y_dir: y } }) };
 }

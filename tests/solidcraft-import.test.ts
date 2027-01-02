@@ -61,7 +61,7 @@ describe("what differs is told", () => {
     const { report, volumes } = await converted(
       documentOf([
         box(1, "A", [0, 0, 0], [10, 10, 10]),
-        { id: 2, type: "wedge", name: "Tip", body_names: ["Tip"], operation: "new_body" },
+        { id: 2, type: "pyramid", name: "Tip", body_names: ["Tip"], operation: "new_body" },
         { id: 3, type: "combine", name: "Join", target: "A", tools: ["Tip"], operation: "join" },
         box(4, "Off", [50, 0, 0], [1, 1, 1], { suppressed: true }),
         box(5, "B", [30, 0, 0], [2, 3, 4]),
@@ -70,7 +70,7 @@ describe("what differs is told", () => {
     expect(volumes).toEqual({ A: expect.closeTo(1000, 6), B: expect.closeTo(24, 6) });
     expect(report.converted).toBe(2);
     expect(report.left_out.map((x) => [x.feature, x.why])).toEqual([
-      ["Tip", "NuoCAD has no wedge yet"],
+      ["Tip", "NuoCAD has no pyramid yet"],
       ["Join", expect.stringContaining('"Tip", which is not in the design')],
       ["Box4", expect.stringContaining("suppressed")],
     ]);
@@ -84,6 +84,14 @@ describe("what differs is told", () => {
     expect(volumes).toEqual({ Tip: expect.closeTo(120 * Math.PI, 6), Blunt: expect.closeTo(84 * Math.PI, 6) });
   });
 
+  it("builds a wedge with its far face, and one turned about its corner", async () => {
+    const turn = [[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+    const wedge = (id: number, name: string, over: object) => ({ id, type: "wedge", name, body_names: [name], operation: "new_body", corner: ["0", "0", "0"], length: "40", width: "20", height: "15", top_x_min: "0", top_x_max: "0", top_z_min: "0", top_z_max: "15", ...over });
+    const { report, volumes } = await converted(documentOf([wedge(1, "Prism", {}), wedge(2, "Turned", { corner: ["100", "0", "0"], turn })]));
+    expect(report.left_out).toEqual([]);
+    expect(volumes).toEqual({ Prism: expect.closeTo(6000, 6), Turned: expect.closeTo(6000, 6) });
+  });
+
   it("survives a document of nonsense: every part is refused with a reason, none throws", async () => {
     const junk = [null, 7, "x", [], {}, { type: "__proto__" }, { type: "constructor", id: 1 }, { type: "extrude", id: 2, sketch: 99 }, { type: "sketch", id: 3, plane: { type: "custom" }, sketch: { points: "?", curves: [{ type: "line", a: -1, b: 1e9 }] } }, { type: "box", id: 4, corner: ["a", null, {}], length: "1/0", width: "(((", height: "w" }, { type: "fillet", id: 5, edges: [[Number.MAX_VALUE, 0, 0]], radius: "-1" }, { type: "pattern", id: 6, features: [4], pattern: { type: "rectangular", dir1: [0, 0, 0], count1: "1e99" } }] as Json[];
     const { report, volumes } = await converted(documentOf(junk, { params: [{ name: "a", expr: "b" }, { name: "b", expr: "a" }], components: [{ id: 1, parent: 1 }], occurrences: "none", appearances: { bodies: { x: 1 } }, canvases: [{}] }));
@@ -93,7 +101,7 @@ describe("what differs is told", () => {
   });
 
   it("tells an agent at most a hundred entries of each list, and how many more there are", () => {
-    const entry = { feature: "F".repeat(1000), type: "cone", why: "NuoCAD has no wedge yet" };
+    const entry = { feature: "F".repeat(1000), type: "pyramid", why: "NuoCAD has no pyramid yet" };
     const told = toldOf({ format: 102, name: "n", features: 250, converted: 0, left_out: Array.from({ length: 250 }, () => entry), changed: [] });
     expect(told.left_out).toHaveLength(100);
     expect(told.not_shown).toBe(150);

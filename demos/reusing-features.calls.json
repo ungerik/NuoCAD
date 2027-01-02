@@ -1,0 +1,170 @@
+{
+ "title": "Reusing features",
+ "group": "Parameters",
+ "order": 9.7,
+ "description": "Features kept as data and used again: a hook made once, given names, changed in two places at once, and copied twice along a rail, each copy a set of features of its own.",
+ "calls": [
+  {
+   "intent": "the rail",
+   "say": "Box makes a rail, 120 mm long.",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "length": 120,
+     "width": 20,
+     "height": 6,
+     "operation": "new",
+     "name": "Rail"
+    }
+   }
+  },
+  {
+   "intent": "a hook's arm",
+   "say": "A second box stands the arm of a hook on it.",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "corner": [
+      10,
+      5,
+      6
+     ],
+     "length": 8,
+     "width": 10,
+     "height": 22,
+     "operation": "join",
+     "targets": [
+      "Rail"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "its nose",
+   "say": "And a third its nose.",
+   "call": {
+    "op": "execute",
+    "id": "solid.box",
+    "params": {
+     "corner": [
+      18,
+      5,
+      20
+     ],
+     "length": 10,
+     "width": 10,
+     "height": 8,
+     "operation": "join",
+     "targets": [
+      "Rail"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "names to find them by",
+   "say": "Features get names of their own in the timeline.",
+   "call": {
+    "op": "execute",
+    "id": "timeline.rename",
+    "params": {
+     "names": [
+      {
+       "feature": "$1",
+       "name": "Hook arm"
+      },
+      {
+       "feature": "$2",
+       "name": "Hook nose"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "the body is a rack",
+   "say": "The body is called what it has become.",
+   "call": {
+    "op": "execute",
+    "id": "body.rename",
+    "params": {
+     "body": "Rail",
+     "name": "Rack"
+    }
+   }
+  },
+  {
+   "intent": "taller, with the nose at its top",
+   "say": "Two features change together: the arm grows and the nose goes up with it, as one step back in Undo.",
+   "call": {
+    "op": "execute",
+    "id": "timeline.edit",
+    "params": {
+     "edits": [
+      {
+       "feature": "Hook arm",
+       "set": {
+        "height": 28
+       }
+      },
+      {
+       "feature": "Hook nose",
+       "set": {
+        "corner": [
+         18,
+         5,
+         26
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a second hook",
+   "say": "Copied 40 mm along, the hook is a set of features of its own, which join the same rack.",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "features": [
+      "Hook arm",
+      "Hook nose"
+     ],
+     "translate": [
+      40,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a third",
+   "say": "And once more.",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "features": [
+      "Hook arm",
+      "Hook nose"
+     ],
+     "translate": [
+      80,
+      0,
+      0
+     ]
+    }
+   }
+  }
+ ]
+}

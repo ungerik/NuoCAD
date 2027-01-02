@@ -507,7 +507,7 @@ export function SketchOverlay() {
           if (!s) return null;
           const sel = { kind: "skpoint" as const, id: pt.id };
           const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
-          if (pt.link !== undefined && hideLinked) return null;
+          if (pt.text || (pt.link !== undefined && hideLinked)) return null;
           if (pt.id === ORIGIN)
             return (
               <g key={pt.id}>

@@ -66,6 +66,65 @@ describe("the basic solids", () => {
     run(ops, "solid.torus", { major: 1, minor: 0.99999, name: "Closed" });
   });
 
+  // Value: protects=solid.wedge, upstream's wedge_measures_its_prismatoid_and_follows_parameters at ca999a7d (volume
+  // w/6 (A0 + 4 Am + A1), counts, boxes, an edge at the far end, refusals), its face names, a mirrored and turned place;
+  // fails_when=a span is taken from the origin, a face closed to an edge stays, a name goes to another side, or a point
+  // is built; why_new=the wedge is new; seam=execute, amend, movedPrimitive; no_claim=the dialog (ui-basic-solids).
+  it("a wedge draws its far face in or closes it to an edge, follows a parameter, and names its sides", () => {
+    const ops = fresh();
+    must(ops.execute("parameters.add", { name: "L", expression: "40 mm" }, meta(ops, "a length")));
+    const volume = ([x, y, z]: Vec3, wx: number, wz: number) => (y / 6) * (x * z + (x + wx) * (z + wz) + wx * wz);
+    const w = run(ops, "solid.wedge", { length: "L", width: 20, height: 15, top_x_min: 10, top_x_max: 30, top_z_min: 3, top_z_max: 12, corner: ["L / 8", -2, 7], name: "W" }).feature;
+    const counts = (name: string) => { const t = topologyOf(ops, name); return [t.faces.length, t.edges.length, t.vertices!.length]; };
+    expectClose(measured(ops, "W").volume_mm3, volume([40, 20, 15], 20, 9), 1e-9);
+    expect(counts("W")).toEqual([6, 12, 8]);
+    expectClose(measured(ops, "W").bbox.min, [5, -2, 7], 1e-6);
+    expectClose(measured(ops, "W").bbox.max, [45, 18, 22], 1e-6);
+    must(ops.execute("parameters.change", { name: "L", expression: "60 mm" }, meta(ops, "longer")));
+    for (const o of [ops, reopened(ops)]) {
+      expectClose(measured(o, "W").volume_mm3, volume([60, 20, 15], 20, 9), 1e-9);
+      expectClose(measured(o, "W").bbox.min, [7.5, -2, 7], 1e-6);
+    }
+    const t = topologyOf(ops, "W");
+    expect(t.faces.map((f) => f.role).sort()).toEqual(["+x", "+y", "+z", "-x", "-y", "-z"]);
+    for (const [role, axis, sign] of [["+x", 0, 1], ["-x", 0, -1], ["+y", 1, 1], ["-y", 1, -1], ["+z", 2, 1], ["-z", 2, -1]] as const) expect(Math.sign(t.faces.find((f) => f.role === role)!.normal[axis]), role).toBe(sign);
+    expect(t.edges.filter((e) => !/^[+-][xyz]\|[+-][xyz]$/.test(e.role))).toEqual([]);
+    // An edge named as a box's takes a fillet.
+    run(ops, "solid.fillet", { edges: [{ step: w, role: "+x|-y" }], radius: 1 });
+
+    const prism = { length: 40, width: 20, height: 15, top_x_min: 0, top_x_max: 0, top_z_min: 0, top_z_max: 15, corner: [100, 0, 0], name: "T" };
+    const p = run(ops, "solid.wedge", prism).feature;
+    expectClose(measured(ops, "T").volume_mm3, 6000, 1e-9);
+    expect(counts("T")).toEqual([5, 9, 6]);
+    expect(topologyOf(ops, "T").faces.map((f) => f.role).sort()).toEqual(["+x", "+z", "-x", "-y", "-z"]);
+    // A far face wider than the box, and a ramp to an edge along X.
+    must(ops.amend(p, { top_x_min: -10, top_x_max: 50 }, meta(ops, "flared")));
+    expectClose(measured(ops, "T").volume_mm3, volume([40, 20, 15], 60, 15), 1e-9);
+    expectClose(measured(ops, "T").bbox.min, [90, 0, 0], 1e-6);
+    must(ops.amend(p, { top_z_max: 0 }, meta(ops, "a ramp")));
+    expectClose(measured(ops, "T").volume_mm3, volume([40, 20, 15], 60, 0), 1e-9);
+
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [200, 0, 0], name: "Block" });
+    run(ops, "solid.wedge", { length: 10, width: 10, height: 10, top_x_min: 0, top_x_max: 10, top_z_min: 0, top_z_max: 0, corner: [200, 0, 0], operation: "cut", targets: ["Block"] });
+    expectClose(measured(ops, "Block").volume_mm3, 500, 1e-9);
+  });
+
+  it("refuses a wedge that ends in a point, runs backwards or lacks a side", () => {
+    const ops = fresh(), size = { length: 40, width: 20, height: 15 };
+    expect(cannot(ops, "solid.wedge", { ...size, top_x_min: 5, top_x_max: 5, top_z_min: 5, top_z_max: 5 })).toContain("not in a point");
+    expect(cannot(ops, "solid.wedge", { ...size, top_x_min: 30, top_x_max: 10, top_z_min: 0, top_z_max: 15 })).toContain("at least top_x_min (30 mm)");
+    expect(cannot(ops, "solid.wedge", { ...size, top_x_min: 0, top_x_max: 10, top_z_min: 0 })).toContain("where the face at y = width ends along Z");
+    expect(cannot(ops, "solid.wedge", { ...size, width: 0, top_x_min: 0, top_x_max: 10, top_z_min: 0, top_z_max: 5 })).toContain("the width along Y");
+    expect(cannot(ops, "solid.wedge", { ...size, center: [0, 0, 0], top_x_min: 0, top_x_max: 10, top_z_min: 0, top_z_max: 5 })).toContain("give corner");
+    expect(ops.entries()).toEqual([]);
+  });
+
+  it("moves a wedge into a mirrored frame by its far corner and its spans measured back", () => {
+    const p = { length: 40, width: 20, height: 15, top_x_min: 5, top_x_max: 20, top_z_min: 0, top_z_max: 15, corner: [1, 2, 3] };
+    const flip = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
+    expect(movedPrimitive("solid.wedge", p, undefined, flip, flip)).toEqual({ params: { corner: [-41, 2, 3], top_x_min: 20, top_x_max: 35 } });
+  });
+
   it("a cone ends in a circle or a point at either end, goes the other way for a negative height, and cuts", () => {
     const ops = fresh();
     const roles = (name: string) => topologyOf(ops, name).faces.map((f) => f.role).sort();

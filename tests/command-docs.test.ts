@@ -578,6 +578,16 @@ describe("a command's description and what it takes", () => {
       "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
       "sketch.group.open": [{ sketch: "Bits", group: "grp1", edits: [{ command: "sketch.construction", params: { curves: ["l3"], value: true } }] }],
       "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
+      "sketch.group.edit": [{ sketch: "Bits", group: "grp1", name: "One" }],
+      "sketch.line_type": [{ sketch: "Bits", curves: ["l1"], type: "centerline" }],
+      "sketch.circle.tangent": [{ sketch: "Bits", curves: ["c1", "c2"], radius: 20, near: [110, 90] }],
+      "sketch.slot.arc": [{ sketch: "Bits", center: [200, 0], start: [210, 0], sweep: 90, width: 2 }],
+      "sketch.rectangle.edge_center": [{ sketch: "Bits", anchor: [200, 50], corner: [205, 60] }],
+      "sketch.offset.break": [{ sketch: "Bits", curve: "l5" }],
+      "sketch.text": [{ sketch: "Bits", text: "A", at: [0, 200] }],
+      "sketch.spline.edit": [{ sketch: "Bits", curve: "s1", insert: [{ at: [105, 44] }] }],
+      "sketch.copy": [{ sketch: "Bits", entities: ["l1"] }],
+      "sketch.paste": [{ sketch: "Bits", entities: ["l1"], translate: [0, 5] }, { sketch: "Bits", from: "Plan", entities: ["l1"] }],
       "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
       "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
       "sketch.constraint.on_plane": [{ sketch: "Bits", point: "w1.end", plane: "xy" }],
@@ -615,6 +625,9 @@ describe("a command's description and what it takes", () => {
       "view.normal_to": [{ target: { sketch: "Plan" } }],
       "inspect.accessibility": [{ from: [{ sketch: "Plan" }] }],
       "inspect.draft": [{ pull: { sketch: "Plan" } }],
+      "inspect.overhang": [{ direction: { sketch: "Plan" } }],
+      "inspect.curvature_comb": [{ sketch: "Plan", curves: ["l1"] }],
+      "view.navigate": [{ steps: [{ look_from: { sketch: "Plan" } }] }],
       "view.save": [{ name: "Of the plan", camera: { eye: [0, 0, 100], target: [0, 0, 0] }, targets: [{ sketch: "Plan" }] }],
     };
     const drawn = (id: string) => {
@@ -648,15 +661,16 @@ describe("a command's description and what it takes", () => {
           run("sketch.options", { sketch_3d: true });
           run("sketch.line3d", { points: [[0, 0, 50], [10, 2, 50]] });
         }
+        if (id === "sketch.offset.break") run("sketch.offset", { curves: ["l3"], distance: 2 });
         // Curves of their own for the commands on groups: a group, grp1, where one is to be edited or taken apart.
-        if (id === "sketch.group.ungroup" || id === "sketch.group.open") run("sketch.group.make", { curves: ["l3"] });
+        if (/^sketch\.group\.(ungroup|edit|open)$/.test(id)) run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});
       }
       if (id === "occurrence.align" || id === "joint.create") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
       return { ops, width, height, top, round };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft", "inspect.overhang", "inspect.curvature_comb", "view.navigate", "sketch.copy"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
       const { ops, width, height, top, round } = drawn(id);
       const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top).replace("ROUND", round)) as Record<string, unknown>;

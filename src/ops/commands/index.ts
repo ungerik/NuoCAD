@@ -9,6 +9,11 @@ import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomTyp
 import { browserFind, browserShowHiddenAt } from "./browser.js";
 import { componentApplyPosition, componentCapturePosition, componentDeletePosition, componentPositions, componentUnlock, jointCreate, jointDelete, jointList, jointRigidGroup, jointSolve, occurrenceDrag } from "./joints.js";
 import { viewDelete, viewFrame, viewList, viewNormalTo, viewSave, viewStatusDetails } from "./view.js";
+import { inspectColoredComponents, inspectControlNet, inspectCurvatureComb, inspectOverhang, inspectSurfaceTypes } from "./inspect.surfaces.js";
+import { bodyRename, timelineEdit, timelineExportScript, timelineInspect, timelinePaste, timelineRename } from "./recipe.js";
+import { sketchCopy, sketchPaste } from "./sketchCopy.js";
+import { solidConvertBlend } from "./solid.convert_blend.js";
+import { viewNavigate } from "./view.navigate.js";
 import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
@@ -58,6 +63,7 @@ import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
+import { sketchCircleTangent, sketchGroupEdit, sketchLineType, sketchOffsetBreak, sketchRectangleEdgeCenter, sketchSlotArc, sketchSplineEdit, sketchText } from "./sketchShapes.js";
 import { sketchAlongAxis, sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchHelix, sketchIntersectionCurve, sketchMergeLines, sketchMovePoints, sketchOnPlane, sketchPointDivide, sketchProjectToSurface, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
 import { sketchAutoConstrainFromDatum, sketchFitCurvesToSection, sketchGroupOpen, sketchLooseEndsTie, sketchPierce, sketchReplace, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
 import { sketchConstrainer, sketchSectionDeviation } from "./sketchAgentReads.js";
@@ -249,6 +255,29 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchReplace,
   sketchConstrainer,
   sketchSectionDeviation,
+  viewNavigate,
+  inspectSurfaceTypes,
+  inspectColoredComponents,
+  inspectOverhang,
+  inspectControlNet,
+  inspectCurvatureComb,
+  timelineInspect,
+  timelineEdit,
+  timelineRename,
+  timelineExportScript,
+  timelinePaste,
+  bodyRename,
+  solidConvertBlend,
+  sketchLineType,
+  sketchCircleTangent,
+  sketchSlotArc,
+  sketchRectangleEdgeCenter,
+  sketchOffsetBreak,
+  sketchGroupEdit,
+  sketchSplineEdit,
+  sketchText,
+  sketchCopy,
+  sketchPaste,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

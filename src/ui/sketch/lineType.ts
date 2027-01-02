@@ -1,6 +1,6 @@
 // The line type new curves are drawn in (ui-egui sketch_palette.rs mode, set_mode, toggle_construction, apply_mode): a
-// drawing mode of the sketch being edited, Normal or Construction (Centerline and Infinite are upstream line types
-// NuoCAD does not have yet). X or the toolbar's Construction with curves selected switches them; with nothing selected
+// drawing mode of the sketch being edited, Normal or Construction (Centerline and Infinite are line types too,
+// which so far only sketch.line_type gives). X or the toolbar's Construction with curves selected switches them; with nothing selected
 // it switches the mode, and the Sketch Palette's Line Type buttons do both. Curves a CREATE tool draws in Construction
 // mode are construction geometry in the drawing's own step (the drawing commands' `construction`; tools.ts draw), so
 // one Undo takes the whole drawing away, as upstream's. So are the curves Project, Intersect and Include 3D Geometry
@@ -11,7 +11,7 @@ import { create } from "zustand";
 import { useStore } from "../store";
 import { reloadOnHotUpdate } from "../hot";
 
-/** 0 normal, 1 construction (upstream's indices; 2 centerline and 3 infinite are not ported). */
+/** 0 normal, 1 construction (upstream's indices; 2 centerline and 3 infinite are not drawn with here). */
 export type LineType = 0 | 1;
 
 /** The mode and the sketch it was set in: another sketch starts Normal (sketch_palette.rs mode). */

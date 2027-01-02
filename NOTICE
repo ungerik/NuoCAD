@@ -221,6 +221,17 @@ Licensed under the SIL Open Font License 1.1, reproduced here:
   FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
   OTHER DEALINGS IN THE FONT SOFTWARE.
 
+NuoCAD bundles Liberation Sans Regular (https://github.com/liberationfonts,
+version 2.x, the unmodified file solidcraft carries) to write texts in
+sketches, in src/sketch/generated/liberationSans.ts:
+
+  Digitized data copyright (c) 2010 Google Corporation with Reserved Font
+  Arimo, Tinos and Cousine.
+  Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+
+  This Font Software is licensed under the SIL Open Font License, Version 1.1,
+  reproduced above.
+
 src/formats/vendor/dracoDecoder.js is the glTF mesh decoder of Draco 1.5
 (https://github.com/google/draco), Copyright The Draco Authors, licensed under
 the Apache License, Version 2.0 (licenses/Apache-2.0.txt), as three.js 0.188

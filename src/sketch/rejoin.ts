@@ -6,6 +6,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { exactPieces, curveLength, pointAlongFrom } from "./arcWalk.js";
 import {
+  refuseEndless,
   addConstraint,
   addPoint,
   coincidentGroups,
@@ -78,6 +79,7 @@ export function mergeLines(m: SketchModel, ids: readonly string[]): { line: stri
     const why = unmergeable(m, id);
     if (why) throw new RangeError(why);
   }
+  refuseEndless(m, run, "it has no ends to merge");
   if (run.length < 2) throw new RangeError("`curves` must name at least two lines to merge");
   const kept = run[0]!, line = (id: string) => curveById(m, id) as SketchLine;
   if (run.some((id) => line(id).construction !== line(kept).construction)) throw new RangeError("some of these lines are construction lines and some are not: make them one kind first");

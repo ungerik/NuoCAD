@@ -17,7 +17,7 @@ const STRAIGHT = 1e-9;
 export interface Tight { readonly radius: number; readonly at: Vec3 }
 
 /** The curvature vector of a piece at `t`: toward the centre it bends about, 1 over the radius long. */
-function bendAt(p: SpacePiece, t: number): Vec3 {
+export function bendAt(p: SpacePiece, t: number): Vec3 {
   if (p.kind === "line") return [0, 0, 0];
   if (p.kind === "arc") return scale(sub(p.center, piecePoint(p, t)), 1 / (p.radius * p.radius));
   const { first, second } = bezierJet(p.points, p.weights, t), speed = len3(first);

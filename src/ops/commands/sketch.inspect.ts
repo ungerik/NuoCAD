@@ -9,8 +9,12 @@
 import type { Vec2 } from "../../kernel/types.js";
 import { looseEnds } from "../../sketch/ends.js";
 import { wireConstraintsOf, wiresOf, type WireConstraint } from "../../sketch/wire.js";
+import { followsCurves } from "../../sketch/wireBlend.js";
+import { BLEND_ORDERS, type Continuity } from "../../sketch/blend.js";
 import { arcSweep } from "../../sketch/wireGeom.js";
 import type { SketchInspected as InspectReport } from "../../sketch/inspect.js";
+import { applyPoint, placeFrame } from "../../geom/placement.js";
+import { componentWorld } from "../occurrences.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import type { SketchState } from "../replay.js";
 import { constraintRow, constraintRowSchema, fitTangent } from "../rows.js";
@@ -28,7 +32,7 @@ const own = {
 };
 const curveSchema = union(
   [
-    object({ type: literal("line"), start: text(), end: text(), start_at: point2(), end_at: point2(), ...own }),
+    object({ type: literal("line"), line_type: optional(oneOf(["centerline", "infinite"], "what a construction line is besides one; infinite: it runs on past both its points without end")), start: text(), end: text(), start_at: point2(), end_at: point2(), ...own }),
     object({ type: literal("circle"), center: text(), center_at: point2(), radius: number(), ...own }),
     object({ type: literal("arc"), center: text(), start: text(), end: text(), center_at: point2(), start_at: point2(), end_at: point2(), radius: number("the distance from its centre to its start"), ...own }),
     object({ type: literal("ellipse"), center: text(), major: text(undefined, "the end of the axis as drawn"), center_at: point2(), major_at: point2(), radius: number("the radius across the drawn axis (upstream's minor radius)"), ...own }),
@@ -39,7 +43,7 @@ const curveSchema = union(
 const pointSchema = object({
   id: text(),
   at: point2("in sketch coordinates"),
-  world: point3("in model coordinates"),
+  world: point3("in world coordinates, as world_plane"),
   fixed: flag("held where it is: a fixed point, or a driving fix constraint names it"),
   fully_constrained: flag("the constraints determine it"),
   link: nullable(text(), "for a linked point: the id of the link that owns it; null otherwise"),
@@ -78,7 +82,7 @@ const linkSource = union(
 );
 const linkSchema = object({
   id: text(undefined, "the link's id, as a curve's and a point's link name it"),
-  kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project or sketch.project_to_surface; sketch.include_3d, sketch.helix or sketch.intersection_curve; or sketch.intersect"),
+  kind: oneOf(["project", "include", "intersect", "text"], "the command that made it: sketch.project or sketch.project_to_surface; sketch.include_3d, sketch.helix or sketch.intersection_curve; sketch.intersect; or sketch.text, whose `source` is what it says"),
   source: linkSource,
   ref: integer("the index of the reference in that step's refs"),
   frozen: optional(literal(true, "its geometry stays as it is and no longer follows its source (sketch.freeze_link, or a projection made `frozen`)")),
@@ -95,6 +99,7 @@ const wireSchema = object({
   arc: nullable(object({ center: point3(), radius: number(), start: point3(), end: point3(), sweep_deg: number("from start to end, counter-clockwise about the arc's normal") }), "an exact arc's circle; null for any other curve"),
   control: optional(object({ degree: integer(), points: array(point3()) }, "a control point spline's degree and control points")),
   exact: optional(integer("a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it")),
+  blend: optional(object({ a: text(undefined, "the curve's end it starts at"), b: text(undefined, "the curve's end it ends at"), continuity: oneOf(Object.keys(BLEND_ORDERS) as Continuity[]), follows: flag("it is made again whenever those curves move; false while a 3D constraint holds an inner control point of it, or its ends left them") }, "what a 3D blend curve was made on (sketch.blend_curve)")),
 });
 const wirePoint = (what: string) => object({ wire: text(), index: integer("the fit point: 0 is the start") }, what);
 const wireConstraintSchema = union(
@@ -169,7 +174,7 @@ function wireConstraintRow({ id, kind }: WireConstraint): SketchInspected["wire_
 }
 
 /** #23's report of sketch `sk` with stage 1's fields added. */
-export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "replayer">, sk: Readonly<SketchState>): SketchInspected {
+export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "replayer" | "state">, sk: Readonly<SketchState>): SketchInspected {
   const m = sk.model;
   const determined = doc.replayer.determined(m);
   const freedoms = determined ? doc.replayer.freedoms(m) : null;
@@ -179,14 +184,16 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
   const ends = looseEnds(m);
   const base = report as unknown as SketchInspected;
   const wires = doc.replayer.wiresSolve(m);
+  // Its frame is in the coordinates of its component.
+  const placed = componentWorld(doc.state.occurrences, sk.component), plane = placeFrame(placed, sk.frame);
   return {
     ...base,
     curves: base.curves.map((c) => (freedoms ? { ...c, free: (c.type === "circle" || c.type === "ellipse") && freedoms.radii.has(c.id) ? ["radius"] : [] } : c)),
-    points: base.points.map((q) => (freedoms ? { ...q, free: q.fully_constrained ? [] : [...(freedoms.points.get(q.id) ?? [])] } : q)),
+    points: base.points.map((q) => ({ ...q, world: [...applyPoint(placed, q.world)], ...(freedoms ? { free: q.fully_constrained ? [] : [...(freedoms.points.get(q.id) ?? [])] } : {}) })),
     constraints: m.constraints.map((c) => constraintRow(c, redundant)),
     profiles: base.profiles.map((p, i) => ({ ...p, material: !material || material.has(found.profiles[i]!), pick: structuredClone(picks[i]!) as { curves: string[] } | { point: Vec2 } })),
     finished: sk.finished,
-    world_plane: { origin: [...sk.frame.origin], x_dir: [...sk.frame.xDir], y_dir: [...sk.frame.yDir] },
+    world_plane: { origin: [...plane.origin], x_dir: [...plane.xDir], y_dir: [...plane.yDir] },
     wires: wiresOf(m).map((w) => ({
       id: w.id,
       points: w.pts.length,
@@ -196,6 +203,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
       arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: arcSweep(w.arc) } : null,
       ...(w.control ? { control: { degree: w.control.degree, points: w.fit.map((q) => [...q] as [number, number, number]) } } : {}),
       ...(w.exact?.length ? { exact: w.exact.length } : {}),
+      ...(w.blend ? { blend: { a: `${w.blend.a.wire}.${w.blend.a.end}`, b: `${w.blend.b.wire}.${w.blend.b.end}`, continuity: w.blend.continuity, follows: followsCurves(m, w) } } : {}),
     })),
     wire_constraints: wireConstraintsOf(m).map(wireConstraintRow),
     ...(wires ? { wires_solve: { ok: wires.ok, dof: wires.dof, failing: [...wires.failing], ...(wires.reason !== undefined ? { reason: wires.reason } : {}) } } : {}),

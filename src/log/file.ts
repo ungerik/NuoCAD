@@ -6,7 +6,7 @@
 // write) is dropped and reported. Every refusal carries a stable code (LOG_CODES) and the 1-based line it is about.
 
 import { isRecord } from "../util/json.js";
-import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, REQUIREMENT_CHECKS, ROOT_COMPONENT, type Entry, type LogEntry, type RequirementCheck } from "./document.js";
+import { convertedBlend, CONVERT_BLEND_COMMAND, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, REQUIREMENT_CHECKS, ROOT_COMPONENT, type Entry, type LogEntry, type RequirementCheck } from "./document.js";
 
 /** The call that makes a requirement with this check. */
 const requirementCommand = (check: RequirementCheck | undefined) => (check === undefined ? "requirement.rationale" : `requirement.${check}`);
@@ -148,7 +148,18 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     operations.add(entry.operationId);
     const got = log.append(entry);
     if (entry.kind === "head") stale = true;
-    else if (entry.kind === "op" && !stale) steps.set(entry.stepId, { command: entry.command, params: entry.params });
+    else if (entry.kind === "op" && !stale) {
+      steps.set(entry.stepId, { command: entry.command, params: entry.params });
+      // A converted step takes the amends of what it is from here on.
+      if (entry.command === CONVERT_BLEND_COMMAND) {
+        for (const id of (Array.isArray(entry.params["steps"]) ? entry.params["steps"] : []) as unknown[]) {
+          const step = typeof id === "string" ? steps.get(id) : undefined;
+          if (!step) continue;
+          const { command, params } = convertedBlend({ stepId: id as string, intent: "", ...step }, entry.params["to"], entry.at);
+          steps.set(id as string, { command, params });
+        }
+      }
+    }
     else if (entry.kind === "requirement" && !stale) steps.set(entry.stepId, { command: requirementCommand(entry.check), params: entry.params });
     else if (amended && !stale) steps.set((entry as { stepId: string }).stepId, amended);
     for (const k of ["index", "parent", "revision"] as const) {
@@ -162,7 +173,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
 const MAX_TEXT: Readonly<Record<string, number>> = { intent: MAX_INTENT_CHARS, operationId: MAX_ID_CHARS, stepId: MAX_ID_CHARS, command: MAX_ID_CHARS, component: MAX_ID_CHARS, at: 64, conflictKey: 1000, unit: MAX_ID_CHARS, owner: MAX_ID_CHARS, local: MAX_ID_CHARS };
 
 /** What is wrong with an entry's shape, or null. Params and decisions stay opaque: replay checks what it reads. */
-function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): { code: LogCode; what: string } | null {
+export function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): { code: LogCode; what: string } | null {
   const bad = (what: string) => ({ code: LOG_CODES.entry, what });
   for (const k of ["intent", "operationId", "at"]) if (typeof e[k] !== "string") return bad(`the entry's ${k} is not a string`);
   for (const [k, max] of Object.entries(MAX_TEXT)) if (typeof e[k] === "string" && (e[k] as string).length > max) return bad(`the entry's ${k} is ${(e[k] as string).length} characters, more than the ${max} a call can send`);

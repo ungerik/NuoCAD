@@ -8,7 +8,7 @@ import { checkSpline, splinePieces } from "./spline.js";
 import { splineById } from "./splineHandles.js";
 import {
   addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, curveById, idTaken, MAX_ENTITIES, MODEL_RANGE_MM, ORIGIN, pointById,
-  type ConstraintKind, type PointArg, type SketchModel,
+  type ConstraintKind, type LineKind, type PointArg, type SketchLine, type SketchModel,
 } from "./model.js";
 
 export const INSERT_GEOMETRY_KEYS = ["points", "curves", "constraints", "sketch"] as const;
@@ -40,12 +40,12 @@ export const INSERTED_CONSTRAINT_TYPES = Object.keys(CONSTRAINTS) as InsertedCon
  *  drawn (a `fix` constraint holds a point the solver still counts). */
 export interface InsertedPoint { readonly id?: string; readonly at: Vec2; readonly fixed?: boolean }
 export type InsertedCurve = { readonly id?: string; readonly construction?: boolean } & (
-  | { readonly type: "line"; readonly start: string; readonly end: string }
+  | { readonly type: "line"; readonly start: string; readonly end: string; readonly line_type?: LineKind }
   | { readonly type: "circle"; readonly center: string; readonly radius: number }
   /** Counter-clockwise from `start` to `end`. */
   | { readonly type: "arc"; readonly center: string; readonly start: string; readonly end: string; readonly reversed?: boolean }
   | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly minor_radius: number }
-  | { readonly type: "spline"; readonly points: readonly string[]; readonly control?: boolean; readonly degree?: number; readonly periodic?: boolean; readonly handles?: readonly string[] }
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly control?: boolean; readonly degree?: number; readonly periodic?: boolean; readonly handles?: readonly string[]; readonly weights?: readonly number[] }
 );
 export interface InsertedConstraint { readonly type: InsertedConstraintType; readonly a?: string; readonly b?: string; readonly point?: string; readonly curve?: string }
 
@@ -62,11 +62,11 @@ const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 export const usableId = (id: unknown): id is string => typeof id === "string" && ID.test(id) && id !== ORIGIN && id.toLowerCase() !== "x" && id.toLowerCase() !== "y";
 
 const CURVE_KEYS: Readonly<Record<InsertedCurve["type"], readonly string[]>> = {
-  line: ["start", "end"],
+  line: ["start", "end", "line_type"],
   circle: ["center", "radius"],
   arc: ["center", "start", "end", "reversed"],
   ellipse: ["center", "major", "minor_radius"],
-  spline: ["points", "control", "degree", "periodic", "handles"],
+  spline: ["points", "control", "degree", "periodic", "handles", "weights"],
 };
 
 type Bad = readonly [path: string, expected: string, value: unknown];
@@ -118,10 +118,13 @@ export function insertGeometryError(p: Record<string, unknown>): Bad | null {
     for (const k of ["start", "end", "center", "major"]) if (keys.includes(k) && !ref(c[k])) return [`${path}/${k}`, "a point's id", c[k]];
     for (const k of ["radius", "minor_radius"]) if (keys.includes(k) && !(typeof c[k] === "number" && c[k] > 0 && c[k] <= MODEL_RANGE_MM)) return [`${path}/${k}`, `mm above 0, at most ${MODEL_RANGE_MM}`, c[k]];
     for (const k of ["construction", "reversed", "control", "periodic"]) if (c[k] !== undefined && typeof c[k] !== "boolean") return [`${path}/${k}`, "true or false", c[k]];
+    if (c["line_type"] !== undefined && c["line_type"] !== "centerline" && c["line_type"] !== "infinite") return [`${path}/line_type`, "centerline or infinite", c["line_type"]];
     if (c["type"] === "spline") {
       if (!(Array.isArray(c["points"]) && c["points"].length >= 2 && c["points"].length <= MAX_ENTITIES && c["points"].every(ref))) return [`${path}/points`, "2 or more point ids", c["points"]];
       if (c["degree"] !== undefined && !(Number.isInteger(c["degree"]) && (c["degree"] as number) >= 1)) return [`${path}/degree`, "a whole number, 1 or more", c["degree"]];
       if (c["handles"] !== undefined && !(Array.isArray(c["handles"]) && c["handles"].length <= MAX_ENTITIES && c["handles"].every(ref))) return [`${path}/handles`, "point ids, one for each fit point but the last of a periodic spline", c["handles"]];
+      const w = c["weights"];
+      if (w !== undefined && !(c["control"] === true && c["periodic"] !== true && Array.isArray(w) && w.length === c["points"].length && w.every((x) => typeof x === "number" && x > 0 && Number.isFinite(x)))) return [`${path}/weights`, "with control: a number above 0 for each point", w];
     }
   }
   for (const [i, v] of ((p["constraints"] ?? []) as unknown[]).entries()) {
@@ -175,9 +178,14 @@ export function insertGeometry(m: SketchModel, p: InsertGeometryParams): void {
         made = addEllipse(m, at(c.center), at(c.major), c.minor_radius, c.id).id;
         break;
       }
-      case "spline": made = addSpline(m, c.points.map(at), c.control === true, c.degree ?? 3, c.periodic === true, c.id).id; if (c.handles) giveHandles(m, made, c.handles); break;
+      case "spline": made = addSpline(m, c.points.map(at), c.control === true, c.degree ?? 3, c.periodic === true, c.id, c.weights).id; if (c.handles) giveHandles(m, made, c.handles); break;
     }
     if (c.construction === true) curveById(m, made).construction = true;
+    if (c.type === "line" && c.line_type) {
+      const l = curveById(m, made) as SketchLine;
+      l.construction = true;
+      l.lineType = c.line_type;
+    }
   }
   for (const c of p.constraints ?? []) {
     const { type, ...refs } = c;
@@ -217,11 +225,11 @@ export const INSERT_GEOMETRY_SCHEMA = {
       description: "New curves on points named by id: this call's, the sketch's own, or origin. Curves that share a point are joined there",
       items: {
         oneOf: [
-          curve("line", { start: id("a point's id"), end: id("a point's id") }, ["start", "end"]),
+          curve("line", { start: id("a point's id"), end: id("a point's id"), line_type: { enum: ["centerline", "infinite"], description: "a centerline, or a line that runs on past both its points without end; both are construction geometry" } }, ["start", "end"]),
           curve("circle", { center: id("a point's id"), radius: radius("mm") }, ["center", "radius"]),
           curve("arc", { center: id("a point's id"), start: id("a point's id"), end: id("a point's id: the arc runs counter-clockwise from start to end"), reversed: flag("drawn clockwise: <id>.start then names end") }, ["center", "start", "end"]),
           curve("ellipse", { center: id("a point's id"), major: id("the id of the point at the end of its major axis"), minor_radius: radius("mm across the major axis") }, ["center", "major", "minor_radius"]),
-          curve("spline", { points: { type: "array", minItems: 2, maxItems: MAX_ENTITIES, items: id("a point's id") }, control: flag("true: the points are control points; false (the default): the spline runs through them"), degree: { type: "integer", minimum: 1, description: "with control: the degree, default 3" }, periodic: flag("a closed, smooth spline through its points") }, ["points"]),
+          curve("spline", { points: { type: "array", minItems: 2, maxItems: MAX_ENTITIES, items: id("a point's id") }, control: flag("true: the points are control points; false (the default): the spline runs through them"), degree: { type: "integer", minimum: 1, description: "with control: the degree, default 3" }, periodic: flag("a closed, smooth spline through its points"), weights: { type: "array", items: { type: "number", exclusiveMinimum: 0 }, maxItems: MAX_ENTITIES, description: "with control: one weight for each point, which makes the curve rational Bézier pieces of its degree, end to end, as sketch.inspect lists it" } }, ["points"]),
         ],
       },
     },

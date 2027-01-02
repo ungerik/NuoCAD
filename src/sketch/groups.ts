@@ -96,10 +96,10 @@ function withPatterns(m: SketchModel, ids: readonly string[]): { curves: string[
 }
 
 /** Why curve `id` cannot be a member, or null. */
-function memberRefusal(m: SketchModel, id: string): string | null {
+function memberRefusal(m: SketchModel, id: string, own?: string): string | null {
   const c = m.curves.find((x) => x.id === id);
   if (!c) return `unknown sketch curve ${id}`;
-  const g = groupsOf(m).find((x) => x.axis === id || x.curves.includes(id));
+  const g = groupsOf(m).find((x) => x.id !== own && (x.axis === id || x.curves.includes(id)));
   if (g) return g.axis === id ? `\`${id}\` is the axis of group ${label(g)}` : `\`${id}\` is already part of group ${label(g)}`;
   if (c.link !== undefined) return `\`${id}\` is projected from the model: break the link before making a group of it`;
   if ((m.offsets ?? []).some((o) => o.outputs.includes(id))) return `\`${id}\` is the output of an offset: delete the offset's distance before making a group of it`;
@@ -161,8 +161,7 @@ export function makeGroup(m: SketchModel, g: MakeGroup): { group: string; axis: 
     const why = memberRefusal(m, id);
     if (why) throw new RangeError(why);
   }
-  const name = g.name?.trim();
-  if (name && (name.length > MAX_GROUP_NAME || /\p{Cc}/u.test(name))) throw new RangeError(`a group's name has at most ${MAX_GROUP_NAME} characters, and no control characters`);
+  const name = groupName(g.name);
   const points = [...new Set([...m.curves.filter((c) => of.has(c.id)).flatMap(curvePoints), ...loose])];
   const { lo, hi } = boxOf(m, of), diagonal = dist(lo, hi);
   if (!(Number.isFinite(diagonal) && diagonal > 1e-6)) throw new RangeError("the curves have no size to make a group of");
@@ -172,23 +171,89 @@ export function makeGroup(m: SketchModel, g: MakeGroup): { group: string; axis: 
   const axis = addLineAt(m, { pos: [at[0], at[1]] }, { pos: [at[0] + length, at[1]] });
   axis.construction = true;
   if (g.origin !== undefined && !points.includes(g.origin)) addConstraint(m, { kind: "coincident", a: axis.start, b: g.origin });
-  const id = fresh(m, "grp"), frame = frameOf(m, { axis: axis.id })!;
-  const reach = reachOf(m, curves, loose, axis.id), ties = new Set(relations);
-  const made: SketchGroup = {
-    id,
-    ...(name ? { name } : {}),
-    curves,
-    axis: axis.id,
-    scale: g.scale,
+  const made = captured(m, { id: fresh(m, "grp"), ...(name ? { name } : {}), axis: axis.id, scale: g.scale, ...(g.show ? { show_held: true as const } : {}) }, { curves, loose, relations });
+  m.groups = [...groupsOf(m), made];
+  return { group: made.id, axis: axis.id, origin: axis.start, held: [...made.held] };
+}
+
+function groupName(given: string | undefined): string | undefined {
+  const name = given?.trim();
+  if (name && (name.length > MAX_GROUP_NAME || /\p{Cc}/u.test(name))) throw new RangeError(`a group's name has at most ${MAX_GROUP_NAME} characters, and no control characters`);
+  return name || undefined;
+}
+
+/** A group with the shape its curves have now about its axis, holding every constraint that lies wholly inside it. */
+function captured(m: SketchModel, own: Pick<SketchGroup, "id" | "name" | "axis" | "scale" | "show_held">, { curves, loose, relations }: { curves: readonly string[]; loose: readonly string[]; relations: readonly string[] }): SketchGroup {
+  const frame = frameOf(m, own);
+  if (!frame) throw new RangeError(`group ${own.name ?? own.id} has lost its axis: make a new group`);
+  const of = new Set(curves), reach = reachOf(m, curves, loose, own.axis), ties = new Set(relations);
+  const points = [...new Set([...m.curves.filter((c) => of.has(c.id)).flatMap(curvePoints), ...loose])];
+  return {
+    ...own,
+    curves: [...curves],
     length: frame.length,
     points: points.map((p): [string, Vec2] => [p, placeIn(frame, pointById(m, p).pos)]),
     radii: m.curves.flatMap((c): [string, number][] => (of.has(c.id) && (c.type === "circle" || c.type === "ellipse") ? [[c.id, c.r / frame.length]] : [])),
     held: m.constraints.filter((k) => !k.driven && (ties.has(k.id) || inside(reach, k.kind))).map((k) => k.id),
-    ...(loose.length ? { loose } : {}),
-    ...(g.show ? { show_held: true as const } : {}),
+    ...(loose.length ? { loose: [...loose] } : {}),
   };
-  m.groups = [...groupsOf(m), made];
-  return { group: id, axis: axis.id, origin: axis.start, held: [...made.held] };
+}
+
+export interface EditGroup {
+  readonly name?: string;
+  readonly scale?: GroupScale;
+  readonly add?: readonly string[];
+  readonly remove?: readonly string[];
+  readonly show?: boolean;
+}
+
+/** What an edit of a group did to it, by id. */
+export interface EditedGroup {
+  readonly group: string;
+  readonly curves: string[];
+  readonly held: string[];
+  readonly restored: string[];
+  readonly dropped: string[];
+  readonly added: string[];
+}
+
+/** Changes group `id` (upstream edit_group): its name, its scale and which curves it has. Its axis stays, so what is
+ *  constrained to it stays too; its shape is captured again from where its curves are. */
+export function changeGroup(m: SketchModel, id: string, p: EditGroup): EditedGroup {
+  const g = groupsOf(m).find((x) => x.id === id);
+  if (!g) throw new RangeError(`unknown sketch group \`${id}\``);
+  const { show_held: shown, name: called, ...rest } = g;
+  const name = p.name === undefined ? called : groupName(p.name), show = p.show ?? shown === true;
+  const own = { id, ...(name ? { name } : {}), axis: g.axis, scale: p.scale ?? g.scale, ...(show ? { show_held: true as const } : {}) };
+  const put = (next: SketchGroup, more: Partial<EditedGroup> = {}): EditedGroup => {
+    setGroups(m, groupsOf(m).map((x) => (x.id === id ? next : x)));
+    return { group: id, curves: [...next.curves], held: [...next.held], restored: [], dropped: [], added: [], ...more };
+  };
+  if (p.scale === undefined && !p.add?.length && !p.remove?.length) return put({ ...rest, ...own });
+  grownDimensions(m, g);
+  const was = new Set(g.curves), left = new Set(p.remove ?? []);
+  for (const c of left) if (!was.has(c)) throw new RangeError(`\`${c}\` is not part of group ${label(g)}`);
+  for (const c of p.add ?? []) {
+    const why = was.has(c) ? `\`${c}\` is part of the group already` : memberRefusal(m, c, id);
+    if (why) throw new RangeError(why);
+  }
+  const named = [...new Set([...g.curves.filter((c) => !left.has(c)), ...(p.add ?? [])])];
+  if (!named.length) throw new RangeError("that would leave the group with no curve: ungroup it instead");
+  const taken = withPatterns(m, named);
+  for (const c of taken.curves) {
+    const why = left.has(c) ? `\`${c}\` belongs to a pattern the group has the rest of: take the whole pattern out` : memberRefusal(m, c, id);
+    if (why) throw new RangeError(why);
+  }
+  const next = captured(m, own, taken), holds = new Set(next.held);
+  return put(next, { ...release(m, g.held.filter((k) => !holds.has(k))), added: next.curves.filter((c) => !was.has(c)) });
+}
+
+/** A free group that grew since its shape was captured: the dimensions it holds grow with it. */
+function grownDimensions(m: SketchModel, g: SketchGroup): void {
+  const growth = (frameOf(m, g)?.length ?? g.length) / g.length;
+  if (g.scale !== "free" || Math.abs(growth - 1) <= 1e-9) return;
+  const held = new Set(g.held);
+  m.constraints = m.constraints.map((c) => (held.has(c.id) && isDimension(c.kind) && !isAngle(c.kind) ? scaledDimension(c, growth) : c));
 }
 
 /** Whether a constraint holds as the geometry stands; false where it names what is gone. */
@@ -222,11 +287,7 @@ export function scaledDimension(c: SketchConstraint, factor: number): SketchCons
 export function ungroup(m: SketchModel, id: string): { curves: string[]; restored: string[]; dropped: string[] } {
   const g = groupsOf(m).find((x) => x.id === id);
   if (!g) throw new RangeError(`unknown sketch group \`${id}\``);
-  const now = frameOf(m, g)?.length ?? g.length, growth = now / g.length;
-  if (g.scale === "free" && Math.abs(growth - 1) > 1e-9) {
-    const held = new Set(g.held);
-    m.constraints = m.constraints.map((c) => (held.has(c.id) && isDimension(c.kind) && !isAngle(c.kind) ? scaledDimension(c, growth) : c));
-  }
+  grownDimensions(m, g);
   setGroups(m, groupsOf(m).filter((x) => x !== g));
   return { curves: [...g.curves], ...release(m, g.held) };
 }

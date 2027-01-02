@@ -1,0 +1,166 @@
+{
+ "description": "Solids shaped by an agent (docs/plans/2027-01-01-shared-agent-operations.md): solid.wedge with sizes from a parameter, solid.vertex_chamfer of its corner, solid.offset_face with straight sides where a neighbour slants, a fillet made a chamfer by solid.convert_blend with a face deleted after it, and refusals.",
+ "calls": [
+  {
+   "intent": "a height to change",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "h",
+     "expression": "20"
+    }
+   }
+  },
+  {
+   "intent": "a ramp, 20 high at the front and 10 at the back",
+   "call": {
+    "op": "execute",
+    "id": "solid.wedge",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": "h",
+     "top_x_min": 0,
+     "top_x_max": 40,
+     "top_z_min": 0,
+     "top_z_max": "h / 2",
+     "name": "Ramp"
+    }
+   }
+  },
+  {
+   "intent": "its back pulled straight out: no neighbour slants on",
+   "call": {
+    "op": "execute",
+    "id": "solid.offset_face",
+    "params": {
+     "faces": [
+      {
+       "step": "$1",
+       "role": "+y"
+      }
+     ],
+     "distance": 5,
+     "sides": "straight"
+    }
+   }
+  },
+  {
+   "intent": "one front corner cut",
+   "call": {
+    "op": "execute",
+    "id": "solid.vertex_chamfer",
+    "params": {
+     "vertices": [
+      {
+       "step": "$1",
+       "role": "-x|-y|-z"
+      }
+     ],
+     "distance": 3,
+     "distance2": 4,
+     "distance3": 5
+    }
+   }
+  },
+  {
+   "intent": "an upright edge rounded",
+   "call": {
+    "op": "execute",
+    "id": "solid.fillet",
+    "params": {
+     "edges": [
+      {
+       "step": "$1",
+       "role": "+x|-y"
+      }
+     ],
+     "radius": "h / 10"
+    }
+   }
+  },
+  {
+   "intent": "a chamfer instead",
+   "call": {
+    "op": "execute",
+    "id": "solid.convert_blend",
+    "params": {
+     "features": [
+      "$4"
+     ],
+     "to": "chamfer"
+    }
+   }
+  },
+  {
+   "intent": "a second time there is nothing to convert",
+   "call": {
+    "op": "execute",
+    "id": "solid.convert_blend",
+    "params": {
+     "features": [
+      "$4"
+     ],
+     "to": "chamfer"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "the cut corner filled again",
+   "call": {
+    "op": "execute",
+    "id": "face.delete",
+    "params": {
+     "faces": [
+      {
+       "step": "$3",
+       "role": "$3:blend(-x|-y|-z)"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "higher: all of it follows",
+   "call": {
+    "op": "execute",
+    "id": "parameters.change",
+    "params": {
+     "name": "h",
+     "expression": "30"
+    }
+   }
+  },
+  {
+   "intent": "and round again",
+   "call": {
+    "op": "execute",
+    "id": "solid.convert_blend",
+    "params": {
+     "features": [
+      "$4"
+     ]
+    }
+   }
+  },
+  {
+   "read": "timeline.inspect",
+   "params": {
+    "features": [
+     "$1",
+     "$4"
+    ]
+   },
+   "intent": "the features as they stand"
+  },
+  {
+   "read": "inspect.measure",
+   "params": {
+    "body": "Ramp"
+   },
+   "intent": "what the ramp measures"
+  }
+ ]
+}

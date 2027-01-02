@@ -45,12 +45,20 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
     const found = replayer.profiles(s);
     const { shapes, picks, material } = profileViewParts(found, s.model);
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
+    // A text is drawn here, not projected: its letters show as curves that stand fixed, without a mark for each place
+    // their outline runs through.
+    const texts = new Set((s.model.links ?? []).filter((l) => l.kind === "text").map((l) => l.id)), written = (x: { readonly link?: string }) => x.link !== undefined && texts.has(x.link);
     return {
       stepId: s.stepId,
       frame: structuredClone(s.frame),
       ...(s.component !== ROOT_COMPONENT ? { component: s.component } : {}),
-      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
-      curves: structuredClone(s.model.curves),
+      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(written(p) ? { text: true as const } : p.link !== undefined ? { link: p.link } : {}) })),
+      curves: structuredClone(s.model.curves).map((c) => {
+        if (!written(c)) return c;
+        const { link: _text, ...drawn } = c;
+        void _text;
+        return drawn as typeof c;
+      }),
       constraints: structuredClone(s.model.constraints),
       ...(s.model.links?.length ? { links: structuredClone(s.model.links) } : {}),
       ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),

@@ -45,7 +45,7 @@ NuoCAD is built around three pillars:
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
-- **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
+- **Exports are reads, and leave evidence.** An export (STL, 3MF, STEP, DXF, and for agents OBJ and GLB)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
   (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
@@ -116,13 +116,15 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
   plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog). For agents, dimensions can also
   carry tolerances, ISO fits and feature counts (`sketch.dimension_tolerance`), and sketches support curves from
-  formulas over the design's parameters (`sketch.equation_curve`), conics, blend curves, groups, transforms, divided
-  curves, linked-reference management, and 3D helices, intersection curves, surface projections and 3D constraints.
+  formulas over the design's parameters (`sketch.equation_curve`), conics, 2D and 3D blend curves, text (`sketch.text`),
+  tangent circles, curved slots, edge-center rectangles, centerlines and infinite lines, spline editing, sketch copy/paste,
+  groups, transforms, divided curves, linked-reference management, and 3D helices, intersection curves, surface projections
+  and 3D constraints.
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade in NuoCAD's own WebAssembly module (`kernel/`) with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
   `tool_features`, `body_features`: every body a step makes, also after an edit adds one), basic solids in one step (`solid.box`, `solid.cylinder`,
-  `solid.cone`, `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
+  `solid.cone`, `solid.sphere`, `solid.torus`, `solid.wedge`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
   cosmetic or modelled thread, and sketch-point placement), thin supporting walls along sketch curves, filled out to the part (`solid.rib`; `solid.web` for a grid of them, as in a tray; each with its dialog), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
@@ -133,13 +135,14 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   of features, or of a pocket, hole or boss by its picked faces
   (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs), and along a path (`solid.pattern.path`),
   changes to a finished body by its faces (`solid.offset_face`, `solid.transform_face`, `solid.replace_face`, `solid.split_face`,
-  `face.delete`), `solid.scale`, `solid.align`, `body.repair`, what a solid passes through as it moves (`solid.solid_sweep`), the
+  `face.delete`), `solid.vertex_chamfer`, `solid.convert_blend`, `solid.scale`, `solid.align`, `body.repair`, what a solid passes through as it moves (`solid.solid_sweep`), the
   cells that bodies close in (`solid.boundary_fill`) and a box round bodies (`solid.bounding_solid`), for agents, without dialogs yet,
   construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
   `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
   find the way from what is picked), which follow what they are made from as the sketches on them do,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
-  export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
+  export (`file.save_mesh`: binary or ASCII STL or 3MF in the app, and for agents also OBJ and GLB, per-face ASCII STL
+  solids, component grouping and print-bed placement; chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
   components as an assembly, a product per component and a placement per occurrence; on request with a stamp of the design it
   was made from, which `file.verify_export` checks), a flat face as a DXF drawing (`file.export_face_dxf`), and STEP import
@@ -286,8 +289,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: forty-four scripted demos that together show the construction commands (still without a demo:
-  `sketch.insert_geometry` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
+- **Feature demos**: fifty-six scripted demos that together show the construction commands (still without a demo:
+  `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from

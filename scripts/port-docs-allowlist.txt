@@ -46,3 +46,8 @@ timeline.compare_saved # NuoCAD's own read (no upstream id): src/ops/commands/hi
 component.apply_position # NuoCAD's own command (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md
 component.delete_position # NuoCAD's own command (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md
 component.positions # NuoCAD's own read (no upstream id): src/ops/commands/joints.ts, docs/plans/2027-01-01-agent-command-interfaces.md
+sketch.line_type # NuoCAD's own command (no upstream id): src/ops/commands/sketchShapes.ts, docs/plans/2027-01-01-shared-agent-operations.md
+sketch.circle.tangent # NuoCAD's own command (no upstream id): src/ops/commands/sketchShapes.ts, docs/plans/2027-01-01-shared-agent-operations.md
+sketch.slot.arc # NuoCAD's own command (no upstream id): src/ops/commands/sketchShapes.ts, docs/plans/2027-01-01-shared-agent-operations.md
+sketch.group.edit # NuoCAD's own command (no upstream id): src/ops/commands/sketchShapes.ts, docs/plans/2027-01-01-shared-agent-operations.md
+sketch.spline.edit # NuoCAD's own command (no upstream id): src/ops/commands/sketchShapes.ts, docs/plans/2027-01-01-shared-agent-operations.md

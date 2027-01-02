@@ -145,7 +145,8 @@ export function drawnSketch(sketch: Json): DrawnSketch {
       case "line": {
         const start = p("a"), end = p("b");
         if (start === null || end === null || start === end) break;
-        into.curves.push({ id, type: "line", start, end, ...construction });
+        const kind = c["infinite"] === true ? "infinite" : c["centerline"] === true ? "centerline" : undefined;
+        into.curves.push({ id, type: "line", start, end, ...construction, ...(kind ? { construction: true, line_type: kind } : {}) });
         return;
       }
       case "circle": {

@@ -434,7 +434,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   expressions"). Left, each small unless said:
   - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
     coordinates, sketch pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
-    `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
+    `param2` (still refused "parameters are not ported yet"), `sketch.slot.arc`'s `width` and `sketch.circle.tangent`'s `radius`
+    (a `sketch.dimension` takes the expression), and the extrude dialog's other boxes; each is one
     `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
   - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
     parameter (`src/ops/partprops.ts` `amount` evaluates without them), and `sketch.inspect`'s parameter fields, now
@@ -784,7 +785,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **Done 2026-12-14, D4 (Take over, owner: a prominent demo notice and Stop button):** a banner over the viewport while a demo plays, with Stop (Space); stopped, Resume or Continue from here myself, which opens the design shown as an unsaved `<title> (from demo)` whose undo walks back through the demo's steps; at the end Take over and Watch again. Left: keeping the rest of the demo as redo after Take over (the plan's "Not in this plan").
 - **Done 2026-12-29, nine more demos:** `embossing-and-engraving`, `tracing-a-picture`, `parameters`, `imported-parts`, `fits-and-clearances` and `placing-parts` show the commands that had none (SVG and DXF import, canvases and decals, emboss and engrave, parameters, STEP and mesh import, Convert Mesh, Remove, requirements, intended contacts, Paste New, moving, grounding and nesting placed parts); `holes`, `extrude-extents` and `combining-bodies` show the settings of Hole, Extrude and Combine that no demo used. With dialog cards for Hole, Emboss, Engrave, Insert SVG/DXF, Interference and the canvas dialogs.
 - **Open, after those nine:**
-  - `DEMO_UNCOVERED` in `tests/sessions.test.ts` still lists `sketch.insert_geometry` (no tool in the app) and `appearance.paste` (it needs the `appearance.copy` read, which a demo cannot hold).
+  - `DEMO_UNCOVERED` in `tests/sessions.test.ts` still lists `appearance.paste` (it needs the `appearance.copy` read, which a demo cannot hold).
   - Insert Mesh, the Move dialog for placed parts and the Parameters window have no dialog card in a demo, so those steps show their caption only (Insert STEP and Convert Mesh open no dialog; `requirement.no_overlap` and `requirement.rationale` have no card either). In a recording made by hand, `dialogShapeOk` in `src/ui/track.ts` also drops the Insert Mesh, Save Mesh and moved-occurrence dialogs, as it has no case for them (Emboss and Engrave were dropped too until 2026-12-29).
   - Settings no demo uses yet: Sweep's Twist and Orientation, Revolve To, Loft with Join or Cut, Engrave's flat end. The coverage gate counts commands, not settings.
   - The Interference dialog makes a clearance requirement with a smallest gap only; one with a largest gap (`max_mm`) takes an agent.
@@ -1203,7 +1204,6 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
       of them, and which that is moves when the step's targets are reordered.
     - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
       one that would rightly remove a feature lying entirely inside the bevel is refused with it.
-    - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
     - **The corner where three chamfers meet** runs to a point since 2026-12-25 (`corner`). It stays flat, with a warning,
       where a side is neither a plane, a cylinder nor a cone (a spline outline), and without one where more than three
       edges meet, or where a fourth, smooth one ends at the corner. Upstream refuses `corner: chamfer` at a corner of inner
@@ -1543,10 +1543,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 
 ## P3 — Basic solids: what is left (2026-12-23)
 
-- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`, `solid.cone` from `ca999a7d`. Left out, each
+- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`, `solid.cone` and `solid.wedge` from `ca999a7d`. Left out, each
   refused by name where a call can ask for it:
-  - **`solid.wedge`** is not started. It joins `src/ops/primitives.ts` (its first comment says where) and
-    the one dialog (`src/ui/dialogs/primitiveCalls.ts`), and keeps a `turn` as a box does.
   - **A cylinder's and a cone's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
     circle's centre, and follows them). `solid.hole` refuses the same input, so one resolver should serve both.
   - `keep_removed`, `new_component` with `component_name`, `participants`, and `touching: separate` (upstream's default for
@@ -1603,7 +1601,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
-- **Effort:** S for the wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
+- **Effort:** M for `references`. **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Coils and threads: what is left (2026-12-22)
 
@@ -1660,7 +1658,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `ca999a7d`, 2026-12-30) marks `not_started`, grouped by feature. The
-  table lists all 234 units once each: 217 commands and 17 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 139 units once each: 122 commands and 17 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -1672,69 +1670,92 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 
 | Feature | Upstream units `not_started` | Units | BenchCAD: parts (families); edit records | Priority |
 |---|---|---|---|---|
-| **BenchCAD's parts need these** | | | | |
-| Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
-| Cone and wedge | `solid.wedge` | 1 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | **Solid features** | | | | |
 | Draft | `solid.draft`, `Draft` (feature), `solid.parting_draft`, `PartingDraft` (feature) | 4 | — | — |
-| Direct face edits | `solid.press_pull` | 1 | — | — |
 | Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
 | Joints for flat stock: finger joint, tab and slot, dogbone, living hinge | `solid.finger_joint`, `FingerJoint` (feature), `solid.tab_slot`, `TabSlot` (feature), `solid.dogbone`, `Dogbone` (feature), `solid.living_hinge`, `LivingHinge` (feature) | 8 | — | — |
 | Lattice (cell grid) | `solid.cell_grid`, `CellGrid` (feature) | 2 | — | — |
 | CAM | `solid.cam` | 1 | — | — |
-| Loft handles | `surface.loft.handles` | 1 | — | — |
-| Body commands | `body.rename`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces`, `body.visual_style`, `view.body_styles` | 7 | — | — |
-| Convert a fillet to a chamfer and back | `solid.convert_blend` | 1 | — | — |
+| Body commands | `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces`, `body.visual_style`, `view.body_styles` | 6 | — | — |
 | **Surfaces and meshes** | | | | |
 | Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
 | Inset Surface, Surface From Net, Edit Face | `surface.inset`, `SurfaceInset` (feature), `surface.from_net`, `SurfaceFromNet` (feature), `surface.edit_face`, `EditFace` (feature) | 6 | — | — |
 | Mesh reduce and section stack | `mesh.reduce`, `MeshReduce` (feature), `mesh.section_stack` | 3 | — | — |
 | Convert to NURBS | `surface.convert_to_nurbs`, `SurfaceConvertToNurbs` (feature) | 2 | — | — |
 | **Sketch** | | | | |
-| Construction lines and centerlines | `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 12 | — | — |
-| More curve tools | `sketch.blend_curve3d`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 9 | — | — |
-| Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles` | 6 | — | — |
-| Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
-| Curves from 3D geometry | `sketch.auto_project`, `sketch.isoparametric_curve` | 2 | — | — |
-| Links to projected geometry | `sketch.link_visibility`, `sketch.resume_link` | 2 | — | — |
-| More constraints and dimensions | `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.finish_auto_constrain` | 3 | — | — |
-| Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.drag_end`, `sketch.offset.break`, `sketch.scale`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 12 | — | — |
-| Sketch groups | `sketch.group.close`, `sketch.group.properties` | 2 | — | — |
+| More curve tools | `sketch.insert_airfoil`, `sketch.spun_profile` | 2 | — | — |
+| Spline editing | `sketch.spline.control_knots` | 1 | — | — |
+| Text in sketches | `sketch.glyphs`, `sketch.dimension_text` | 2 | — | — |
+| Curves from 3D geometry | `sketch.isoparametric_curve` | 1 | — | — |
+| Links to projected geometry | `sketch.link_visibility` | 1 | — | — |
+| Editing and transforming sketch geometry | `sketch.drag_end`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 5 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
-| Timeline editing | `timeline.add`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.move_many`, `timeline.copy`, `timeline.paste`, `timeline.inspect`, `timeline.export_script` | 10 | — | — |
-| Roll back and play the timeline | `timeline.rollback`, `timeline.roll_to_start`, `timeline.roll_to_end`, `timeline.step_back`, `timeline.step_forward`, `timeline.play` | 6 | — | — |
+| Roll back and play the timeline | `timeline.step_back`, `timeline.step_forward`, `timeline.play` | 3 | — | — |
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group` | 3 | — | — |
 | Checkpoints, repeat | `edit.repeat` | 1 | — | — |
 | **Components and assemblies** | | | | |
-| Edit a component in place | `component.finish_edit`, `component.show_history`, `component.hide_history` | 3 | — | — |
-| Positions | `component.revert_position` | 1 | — | — |
-| Links and other designs | `component.save_part` | 1 | — | — |
-| Restructure components | `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 4 | — | — |
+| Edit a component in place | `component.show_history`, `component.hide_history` | 2 | — | — |
+| Restructure components | `BodyTransfer` (feature) | 1 | — | — |
 | Component colours | `component.set_color`, `component.cycle_color`, `appearance.identification_color` | 3 | — | — |
 | Occurrence on/off, name and BOM type | `occurrence.enable`, `occurrence.rename` | 2 | — | — |
 | **Inspect** | | | | |
-| Surface quality | `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types` | 7 | — | — |
-| Manufacturability | `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.undercuts` | 4 | — | — |
+| Surface quality | `inspect.control_net_check`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map` | 4 | — | — |
+| Manufacturability | `inspect.machinability`, `inspect.overhang.report`, `inspect.undercuts` | 3 | — | — |
 | Point queries and analysis | `inspect.analysis`, `inspect.terminals`, `inspect.value_at`, `inspect.check_body` | 4 | — | — |
-| Assembly checks | `inspect.colored_components` | 1 | — | — |
 | Measurements kept in the design | `measurement.add`, `measurement.edit`, `measurement.delete`, `measurement.list` | 4 | — | — |
 | Contact between materials | `material.contact` | 1 | — | — |
 | Model queries | `model.control_net` | 1 | — | — |
 | **Selection, browser and view** | | | | |
-| Browser | `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.show_all`, `browser.swap_visibility`, `browser.toggle_bodies` | 17 | — | — |
+| Browser | `browser.unisolate`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.order`, `browser.expand_all`, `browser.collapse_all`, `browser.expand_visible`, `browser.swap_visibility`, `browser.toggle_bodies` | 11 | — | — |
 | Canvases | `canvas.check_dimensions` | 1 | — | — |
-| Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 20 | — | — |
+| Camera | `view.spin`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 10 | — | — |
 | Saved views | `view.rename`, `view.review` | 2 | — | — |
-| Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others`, `view.wireframe`, `view.quick_measure` | 12 | — | — |
+| Display | `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.quick_measure` | 9 | — | — |
 | Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_items`, `view.toolbar_reset_all` | 8 | — | — |
 | **Files and documents** | | | | |
-| Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_view_dxf`, `file.export_parts` | 6 | — | — |
+| Exports | `file.export_obj`, `file.export_view_dxf`, `file.export_parts` | 3 | — | — |
 | Saving | `file.save_as`, `file.save_all` | 2 | — | — |
 | Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
 | Import cache | `file.import_cache_clear` | 1 | — | — |
 | Open documents | `doc.open`, `doc.info` | 2 | — (`doc.recover`, `doc.recovery_list` and `doc.recovery_discard` ported 2026-12-30) | — |
-| Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
+
+## P3 — What the 95 shared operations leave out (2027-01-01)
+
+`docs/plans/2027-01-01-shared-agent-operations.md` has the limits of each route in its table. The ones that are work to do:
+
+- **Nothing in the app for most of them (M each, with the dialogs).** Agents reach all of them; a person has the wedge's dialog only.
+  First in line: the palette's Centerline and Infinite (the line types exist, `src/ui/sketch/lineType.ts`), a Text tool, Rename on a
+  feature and a body, copy and paste of sketch curves, the corner chamfer, Move to Component for sketches with `to_parts` and
+  `keep_coordinates`, and one component or all into files of their own.
+- **Centre lines and infinite lines are drawn like construction lines (S).** Upstream draws a centre line long and short dashed, and a
+  dimension from a point to one reads as a diameter. Here it takes `d / 2`, or `sketch.toggle_diameter` afterwards.
+- **A name an automatic one meets (S).** A feature without a name of its own is called by its kind and its place, and only the names
+  given with `timeline.rename` are kept free (`featureNamesOf`, `src/ops/replay.ts`). A sketch named `Box1`, or the count starting anew
+  in a part file (`component.extract`), can give two the same; a call by that name is refused and lists both step ids.
+- **Faces of another imported file are taken by their number (M).** `timeline.paste` with `uses` puts a feature on another imported body
+  by the names its faces had (`f1`, `f2`, …), which count them in one file, and warns. An amend of an import to another file finds the
+  same face by its shape (`linkRebinds`, `src/ops/cadops.ts`); the copy could do the same.
+- **Targets changed by hand in a recipe for another design (S).** A step keeps to the bodies it had settled on (`decided.targets`). In the
+  design a recipe came from, other `targets` are refused; elsewhere nothing tells that they were changed, and the step cuts the body
+  it was made for. To reproduce: export a cut of `A`, write `targets: ["B"]` into it and paste it with both bodies in another design.
+- **Groups of the timeline stay in a linked design when its link is broken (S).** `landLinkedHistory` (`src/ops/cadops.ts`) brings in the
+  features' names, not their groups.
+- **A recipe's step called like a value (S).** A step written by hand as `XY`, `new` or `top` is taken for it wherever that word stands
+  (`mappedIds`, `src/ops/historyCopy.ts`), and the paste is refused.
+- **Long texts are slow to extrude (M).** 12 letters take 0.8 s, 40 take 4 s and 85 take 30 s: the kernel joins one body after the other.
+  Building separate profiles as one compound first should make it grow with the letters. Reproduce with `sketch.text` of 85 letters and
+  `solid.extrude` of all its profiles.
+- **Texts have one font (M).** Liberation Sans, upright or slanted: no bold, no other font, no text along a curve, no rounded corners
+  (`sketch.text_corners` upstream), and its `⌀` is missing, so it is drawn as `?`. Arabic, Hebrew and Indic scripts are refused, as their
+  letters need shaping. Text in a solidcraft file comes in as plain curves.
+- **What was built from a sketch stays when the sketch moves to another component (M).** Upstream builds it again there. Here the body
+  keeps its place and its own component, and what is made from the sketch afterwards belongs to the new one.
+- **Bodies and construction geometry do not move between components that stand apart (M).** `component.move_features` refuses them;
+  `keep_coordinates` and the faces a sketch lies on are for sketches alone.
+- **The offset of a free-form curve is no chain (M):** `sketch.offset.break` has nothing to let go there.
+- **Exports as upstream has them besides STL, 3MF, OBJ, GLB, STEP and DXF (M):** USD, 3DM, URDF, MJCF, SDF, SCAD and a 3MF with
+  colours by tag. OBJ files carry no colours.
 
 ## P2 — Construction geometry: what the ports of 2026-12-22 and 2026-12-27 left
 
@@ -1991,8 +2012,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
     agent sends `project_edges` with each `sketch.create` (`sketch.auto_project` keeps upstream's session choice, and
     NuoCAD's core has no session preferences); "Project references as construction" (`project_construction`) is not
     ported. A projection can be `frozen` (Redefine Sketch Plane freezes a face's outline), but `sketch.freeze_link`,
-    `sketch.resume_link` and a mark on frozen curves in the sketch are not ported: an agent amends the step's `frozen`,
-    and a person has Break Link.
+    and a mark on frozen curves in the sketch are not ported: an agent amends the step's `frozen` or retracts the step that
+    froze it (`sketch.references` names it), and a person has Break Link.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with
     Measure between items). Picked regions expanding across projected references (16286249, #5302) landed 2026-11-19.
   - ~~**Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811)~~:
@@ -2041,7 +2062,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
     - **Waiting for something NuoCAD lacks:** c58781c7c and 491687d4c's spline half (Trim and On for splines), 2014e60ae
       (offset `instances`, the scope decision), 1720c5684 (the canvas drag arrows), 878339cac (parameters), ba45ae821's box select (a Project dialog; box selection landed 2026-12-27), 718d5a438
       (an Intersection Curve dialog; the command landed 2027-01-01), 162b3cd4e's Project half (a Project dialog).
-  - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
+  - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); the Text tool (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230; `sketch.text` is there for agents since 2027-01-01); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb; for agents since 2027-01-01); Centerline and Infinite in the palette's Line Type (`sketch.line_type` is there for agents; f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle's tool (2cc6615c2; `sketch.circle.tangent` is there for agents); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
   - **Engine changes found among them, for their command rows:** Move letting go of constraints to fixed geometry with `released` (32528d4dc; M, it needs a check of which constraints still hold), not ported; the drag's reported grab point (1cf7ae8e5) holds in effect, NuoCAD reporting the grabbed entity's own point; the dimension's orientation inputs ported 2026-11-22 (`orientation`, `offset`, `distance_x`, `distance_y`), while its auto orientation from where the text is pulled (278ab40a0, 2841210fb) is `autoOrientation` in `sketchops.ts`. Landed with package 5 (#23): a negative distance dimension (f35909ecb), Concentric with a point and Coincident with `{midpoint}` (24b91bd45, b99d4ddde), point-or-circle to circle dimensions (157c0d68d).
 - **Why:** The UI moves on its own clock; changes that wait for a feature are easy to lose.
 - **Effort:** human M / CC M for the "to port" list; the rest rides on the features named. **Priority:** P2. **Depends on:** nothing for the "to port" list.

@@ -9,10 +9,10 @@ import type { Meta, OpResult } from "../cadops.js";
 import { badParams, disabled, fail, ok, type Result } from "../errors.js";
 import { sketchOf, sketchesOnPath } from "../registry.js";
 import { REPLACE_BREAKING } from "../commands/sketchAgentEdits.js";
-import { sketchDecision } from "../sketchops.js";
 import { withContext, type AgentHost } from "./host.js";
 import { harmOf, impactOf, type Side } from "./impact.js";
 import { namedOf, rebindingOf, reboundIn } from "./rebinding.js";
+import { writtenValues } from "./sketchCopy.js";
 
 const ID = "sketch.replace";
 
@@ -41,19 +41,7 @@ export function clipFrom(side: Side, from: unknown, target: string, at: (pointer
 /** The expressions the driving dimensions of `sketch` follow, by constraint id: as its steps hold them, where they still
  *  come to the value the dimension has. */
 function expressionsOf(h: AgentHost, sketch: string): ReplaceValue[] {
-  const model = h.now().state.sketches.get(sketch)!.model, stored = h.stored(), texts = new Map<string, string>();
-  for (const s of stored.steps) {
-    if (s.params["sketch"] !== sketch || stored.retracted.has(s.stepId)) continue;
-    const value = s.params["value"];
-    const set = (id: unknown, text: unknown) => { if (typeof id === "string") typeof text === "string" ? texts.set(id, text) : texts.delete(id); };
-    if (s.command === "sketch.dimension") set(sketchDecision(s)?.primary, value);
-    else if (s.command === "sketch.toggle_driven") value !== undefined && set(s.params["constraint"], value);
-    else if (s.command === ID) {
-      texts.clear();
-      const ids = sketchDecision(s)?.replaced?.ids ?? {};
-      for (const v of (s.params["values"] ?? []) as ReplaceValue[]) set(ids[v.dimension], v.length ?? v.angle);
-    }
-  }
+  const model = h.now().state.sketches.get(sketch)!.model, texts = writtenValues(h.stored(), sketch);
   return [...texts].flatMap(([id, text]): ReplaceValue[] => {
     const k = model.constraints.find((c) => c.id === id);
     if (!k || k.driven || !isDimension(k.kind)) return [];

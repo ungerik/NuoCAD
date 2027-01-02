@@ -128,6 +128,9 @@ export interface FoldedStep {
   /** When the step last changed: its op's time, or its latest amend's (component.links reads a linked import's as when
    *  its file was last read). */
   readonly changedAt?: string;
+  /** The command the step was made by, where it was converted to another since: its automatic name, and the count that name
+   *  goes by, stay those of this one (replay.ts featureNamesOf). */
+  readonly namedAs?: string;
 }
 
 /** Where a log stood, to put it back there (DocumentLog.rollback). */
@@ -149,6 +152,8 @@ export interface Folded {
   readonly suppressed?: ReadonlySet<string>;
   /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
   readonly units?: DesignUnit;
+  /** What the timeline calls features that were given a name (RENAME_COMMAND), by step id. Absent: none. */
+  readonly labels?: ReadonlyMap<string, string>;
   /** The named groups of the timeline (GROUP_COMMAND), by id, each with the steps in it. Absent: none. */
   readonly groups?: ReadonlyMap<string, TimelineGroup>;
   /** Which way the design faces in the standard views (VIEW_FRAME_COMMAND). Absent: FRONT along -Y, TOP along +Z. */
@@ -240,6 +245,10 @@ export type DesignUnit = (typeof DESIGN_UNITS)[number];
 /** Params: `{steps, group, name?}`: the steps go into the group `group` (an id; null: into none), leaving the one they were
  *  in, and `name` names it. A group nothing is left in is gone. The order of the steps stays. */
 export const GROUP_COMMAND = "timeline.move_to_group";
+/** Params: `{names}`: by step id, what the timeline calls a feature from here on. */
+export const RENAME_COMMAND = "timeline.rename";
+/** Params: `{steps, to}`: fillets become chamfers (`to: "chamfer"`), chamfers fillets, each under its own id. */
+export const CONVERT_BLEND_COMMAND = "solid.convert_blend";
 /** Params: `{front, top}`, unit vectors square to each other, or `{reset: true}`. */
 export const VIEW_FRAME_COMMAND = "view.frame";
 /** Params: `{name, camera, targets}`: saves a view, in place of the one of that name. */
@@ -254,7 +263,7 @@ export const JOINT_DELETE_COMMAND = "joint.delete";
 export const POSITION_CAPTURE_COMMAND = "component.capture_position";
 /** Params: `{name, component}`. */
 export const POSITION_DELETE_COMMAND = "component.delete_position";
-const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
+const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, RENAME_COMMAND, CONVERT_BLEND_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
 /** What a kept pose goes by: a name is its component's own. */
 export const positionKey = (component: string, name: string): string => `${component}\n${name}`;
 /** Whether `command` is one the fold applies itself. */
@@ -470,6 +479,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const suppressed = new Set<string>();
   let units: DesignUnit = "mm";
   const groups = new Map<string, { name: string; steps: Set<string> }>();
+  const labels = new Map<string, string>();
   const views = new Map<string, SavedView>();
   let viewFrame: ViewFrame | null = null;
   const joints = new Map<string, StoredJoint>(), positions = new Map<string, StoredPosition>();
@@ -526,6 +536,10 @@ export function foldPath(path: readonly LogEntry[]): Folded {
               if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
               else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
             }
+          } else if (e.command === CONVERT_BLEND_COMMAND) {
+            for (const id of named) steps[byStep.get(id)!] = convertedBlend(steps[byStep.get(id)!]!, e.params["to"], e.at);
+          } else if (e.command === RENAME_COMMAND) {
+            for (const [step, name] of Object.entries((e.params["names"] ?? {}) as Record<string, unknown>)) if (typeof name === "string" && byStep.has(step)) labels.set(step, name);
           } else if (e.command === GROUP_COMMAND) {
             const { group: to, name } = e.params;
             for (const [id, g] of groups) {
@@ -628,7 +642,44 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
     if (!g.steps.size) groups.delete(id);
   }
-  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  return { steps, retracted, resolutions, path, ...(labels.size ? { labels } : {}), ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+}
+
+/** A fillet as the chamfer of its size along the same edges, a chamfer as the fillet, under the same id; any other step, and
+ *  one that is so already, as it is. */
+export function convertedBlend(s: FoldedStep, to: unknown, at: string): FoldedStep {
+  const as = ({ namedAs: _was, ...made }: FoldedStep): FoldedStep => {
+    const first = s.namedAs ?? s.command;
+    void _was;
+    return first === made.command ? made : { ...made, namedAs: first };
+  };
+  if (to === "chamfer" && s.command === "solid.fillet") {
+    const { type: _type, radius, ...rest } = s.params;
+    void _type;
+    return as({ ...s, command: "solid.chamfer", params: { ...rest, distance: radius }, amended: true, changedAt: at });
+  }
+  if (to === "fillet" && s.command === "solid.chamfer") {
+    const { corner: _corner, flip: _flip, tangent_chain: _chain, distance, ...rest } = s.params;
+    void [_corner, _flip, _chain];
+    return as({ ...s, command: "solid.fillet", params: { ...rest, radius: distance }, amended: true, changedAt: at });
+  }
+  return s;
+}
+
+/** What a chamfer says that a fillet has no word for. */
+const CHAMFER_ALONE = ["distance2", "angle", "corner", "flip", "tangent_chain"] as const;
+
+/** A step as the command that made it, where it was converted since (`namedAs`): what a log of the design as it stands
+ *  writes, with the conversion after it and then `later`, the values only the command it is now takes. A fillet made from a
+ *  chamfer and then a full round has no size a chamfer could be written with, so it is written as it is. */
+export function firstMade(s: FoldedStep): { readonly step: FoldedStep; readonly converted: boolean; readonly later?: Record<string, unknown> } {
+  if (s.namedAs === undefined || (s.command === "solid.fillet" && s.params["radius"] === undefined)) return { step: s, converted: false };
+  if (s.command === "solid.fillet") {
+    const { type, ...params } = s.params;
+    return { step: convertedBlend({ ...s, params }, "chamfer", s.changedAt ?? ""), converted: true, ...(type !== undefined ? { later: { type } } : {}) };
+  }
+  const own = CHAMFER_ALONE.filter((k) => s.params[k] !== undefined), params = Object.fromEntries(Object.entries(s.params).filter(([k]) => !(own as readonly string[]).includes(k)));
+  return { step: convertedBlend({ ...s, params }, "fillet", s.changedAt ?? ""), converted: true, ...(own.length ? { later: Object.fromEntries(own.map((k) => [k, s.params[k]])) } : {}) };
 }
 
 /** `s` as a step nothing else made. */

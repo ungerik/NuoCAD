@@ -11,7 +11,7 @@ import type { KernelRecord } from "./failures.js";
 import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
 import type { SectionPlanes } from "./sectionCalls.js";
-import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded } from "../log/document.js";
+import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
 import { textsBySchema } from "./exprFields.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { LogDates } from "./metadata.js";
@@ -46,6 +46,10 @@ export interface ReadContext {
   readonly activePath?: readonly string[];
   /** When the design was made and last changed, from the log (metadata.ts LogDates): an export's dates. */
   readonly dates: LogDates;
+  /** The steps as the log holds them: with expressions, where `folded` has the numbers they come to; and by id, with the
+   *  references a rebind answered as the answers. */
+  readonly stored: () => Folded;
+  readonly answered: () => ReadonlyMap<string, FoldedStep>;
   /** What the design becomes with some of its parameters set to other expressions (`changes` as parameters.change takes
    *  it), rebuilt in a copy: the design, its log and its undo stay as they are. `ms`: how long the rebuild took. */
   readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };

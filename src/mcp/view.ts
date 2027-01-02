@@ -20,6 +20,7 @@ import { badArgument as bad, defineTool, refusal, type Tool, type ToolResult, ty
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { eyeAngles } from "../view/orbit.js";
+import { PICTURE_STYLES, type PictureStyle } from "../view/pictureStyles.js";
 import type { ViewListResult } from "../ops/commands/view.js";
 import type { EdgesResult } from "../ops/commands/inspect.edges.js";
 import { SELECT_RULES, SELECT_SETTINGS, SelectRefused, type SelectRule, type SelectSetting } from "../view/selectNames.js";
@@ -55,7 +56,33 @@ export interface PictureShown {
   readonly opacity?: readonly { readonly percent: number; readonly bodies: readonly string[]; readonly paths: readonly (readonly string[])[] }[];
   /** The planes that cut this picture alone, in place of the section on show (src/view/pictureSection.ts). */
   readonly section?: PictureSection;
+  /** How the bodies `isolate` does not name are drawn, in place of not at all. */
+  readonly rest?: (typeof REST)[number];
+  /** All there is: bodies, sketches and construction geometry the user hid or that features used up. */
+  readonly all?: true;
+  readonly style?: PictureStyle;
+  /** Which construction geometry and sketches are drawn: all, none, or these by step id or name. Absent: as the view has it. */
+  readonly reference?: Readonly<Partial<Record<(typeof REFERENCE)[number], boolean | readonly string[]>>>;
+  /** Colours, lines and points of this picture alone: an analysis' answer, or the caller's own. */
+  readonly paint?: readonly PaintEntry[];
 }
+
+export const REST = ["hidden", "transparent", "wireframe"] as const;
+export const REFERENCE = ["planes", "axes", "points", "sketches"] as const;
+
+/** Something a picture draws in a colour (src/ops/agent/paint.ts). */
+export interface PaintEntry {
+  readonly color: string;
+  readonly means?: string;
+  readonly bodies?: readonly string[];
+  readonly faces?: readonly { readonly body: string; readonly index: number }[];
+  readonly lines?: readonly (readonly (readonly [number, number, number])[])[];
+  readonly points?: readonly (readonly [number, number, number])[];
+}
+
+/** Whether a picture is drawn in a way the app's own viewport does not draw: the software renderer draws it there too, so
+ *  that it looks the same wherever it is asked for. */
+export const drawnApart = (s: PictureShown | undefined): boolean => Boolean(s && (s.style || s.reference || s.paint || s.all || (s.rest && s.rest !== "hidden")));
 
 export interface RenderRequest {
   /** Whose camera: the MCP session (null: the one camera of a caller without a session). */
@@ -124,6 +151,8 @@ export interface RenderAnswer {
    *  the side a Section Analysis cuts away. What the request itself left out is not listed. */
   readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" | "cut away by the section" }[];
   readonly warning?: string;
+  /** What the colours of `paint` mean. */
+  readonly legend?: readonly { readonly color: string; readonly means: string }[];
 }
 
 /** What the user has selected, one item each, as the commands that take it name it. */
@@ -386,7 +415,48 @@ function pictureShown(args: Record<string, unknown>): PictureShown | undefined |
   const section = args["section"] ?? undefined;
   // Its planes are checked where the picture is made (src/view/pictureSection.ts): this layer loads no op.
   if (section !== undefined && section !== false && typeof section !== "string" && !isRecord(section) && !Array.isArray(section)) return bad(`section must be ${PICTURE_SECTION_WORDS}`, "/section", section);
-  return isolate || hide || opacity || section !== undefined ? { ...(isolate ? { isolate } : {}), ...(hide ? { hide } : {}), ...(opacity ? { opacity } : {}), ...(section !== undefined ? { section: section as PictureSection } : {}) } : undefined;
+  const more = pictureLooks(args, isolate !== undefined);
+  if (more && "structured" in more) return more;
+  return more || isolate || hide || opacity || section !== undefined ? { ...more, ...(isolate ? { isolate } : {}), ...(hide ? { hide } : {}), ...(opacity ? { opacity } : {}), ...(section !== undefined ? { section: section as PictureSection } : {}) } : undefined;
+}
+
+const MAX_PAINT = 1_000, MAX_MARKS = 200_000;
+
+/** `style`, `rest`, `show_all`, `reference` and `paint` of a render, undefined when none is given. */
+function pictureLooks(args: Record<string, unknown>, isolates: boolean): PictureShown | undefined | ToolResult {
+  const { style, rest, show_all: all, reference, paint } = args;
+  if (args["analysis"] !== undefined) return bad("analysis is worked out where the design is read: give its answer's paint here", "/analysis", args["analysis"]);
+  if (style !== undefined && !(PICTURE_STYLES as readonly unknown[]).includes(style)) return bad(`style must be one of ${PICTURE_STYLES.join(", ")}`, "/style", style);
+  if (rest !== undefined && !(REST as readonly unknown[]).includes(rest)) return bad(`rest must be one of ${REST.join(", ")}`, "/rest", rest);
+  if (rest !== undefined && !isolates) return bad("rest goes with isolate: it says how the bodies isolate does not name are drawn", "/rest", rest);
+  if (all !== undefined && typeof all !== "boolean") return bad("show_all is true or false", "/show_all", all);
+  if (reference !== undefined) {
+    const words = `reference is {${REFERENCE.join(", ")}}, each true (all), false (none) or a list of step ids or names`;
+    if (!isRecord(reference)) return bad(words, "/reference", reference);
+    for (const [k, v] of Object.entries(reference)) if (!(REFERENCE as readonly string[]).includes(k) || !(typeof v === "boolean" || (Array.isArray(v) && v.length <= MAX_TARGETS && v.every(isName)))) return bad(words, `/reference/${k}`, v);
+  }
+  if (paint !== undefined) {
+    if (!Array.isArray(paint) || !paint.length || paint.length > MAX_PAINT) return bad(`paint must list 1 to ${MAX_PAINT} {color, means?, bodies?, faces?, lines?, points?}`, "/paint", paint);
+    let marks = 0;
+    const isPoint = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+    for (const [i, e] of paint.entries()) {
+      const at = `/paint/${i}`;
+      if (!isRecord(e)) return bad("each paint entry is {color, means?, bodies?, faces?, lines?, points?}", at, e);
+      if (typeof e["color"] !== "string" || !/^#[0-9a-f]{6}$/i.test(e["color"])) return bad("color is #rrggbb", `${at}/color`, e["color"]);
+      const extra = Object.keys(e).find((k) => !["color", "means", "bodies", "faces", "lines", "points"].includes(k));
+      if (extra !== undefined) return bad("each paint entry is {color, means?, bodies?, faces?, lines?, points?}", `${at}/${extra}`, e[extra]);
+      if (e["means"] !== undefined && typeof e["means"] !== "string") return bad("means is a text", `${at}/means`, e["means"]);
+      const { bodies = [], faces = [], lines = [], points = [] } = e;
+      if (!Array.isArray(bodies) || !bodies.every(isName)) return bad("bodies lists body names", `${at}/bodies`, bodies);
+      if (!Array.isArray(faces) || !faces.every((f) => isRecord(f) && isName(f["body"]) && Number.isInteger(f["index"]))) return bad("faces lists {body, index}, as model.faces counts them", `${at}/faces`, faces);
+      if (!Array.isArray(lines) || !lines.every((l) => Array.isArray(l) && l.every(isPoint))) return bad("lines lists rows of points [x, y, z]", `${at}/lines`, null);
+      if (!Array.isArray(points) || !points.every(isPoint)) return bad("points lists [x, y, z]", `${at}/points`, null);
+      marks += bodies.length + faces.length + points.length + lines.reduce((n: number, l: unknown[]) => n + l.length, 0);
+      if (marks > MAX_MARKS) return bad(`paint holds at most ${MAX_MARKS} bodies, faces and points`, at, marks);
+    }
+  }
+  const asked: PictureShown = { ...(style !== undefined ? { style: style as PictureStyle } : {}), ...(rest !== undefined ? { rest: rest as (typeof REST)[number] } : {}), ...(all ? { all } : {}), ...(reference !== undefined ? { reference: reference as NonNullable<PictureShown["reference"]> } : {}), ...(paint !== undefined ? { paint: paint as unknown as PaintEntry[] } : {}) };
+  return Object.keys(asked).length ? asked : undefined;
 }
 
 /** The render request the arguments ask for, or the refusal that says what is wrong. */
@@ -416,7 +486,7 @@ export function renderRequest(args: Record<string, unknown>, session: string | n
   if (shown && "structured" in shown) return shown;
   const transparent = args["transparent"] === true;
   if (transparent && labels !== "none") return bad("transparent and labels cannot be used together", "/transparent", true);
-  if (source === "viewport" && (shown || transparent)) return bad("isolate, hide, opacity, section and transparent are for the agent's own canvas (source \"model\")", "/source", source);
+  if (source === "viewport" && (shown || transparent)) return bad("isolate, hide, opacity, section, style, rest, show_all, reference, paint, analysis and transparent are for the agent's own canvas (source \"model\")", "/source", source);
   if (source === "viewport" && (view !== undefined || camera !== undefined || labels !== "none" || args["grid"] !== undefined || args["axes"] !== undefined)) {
     return bad("a viewport picture is what the user sees: view, camera, labels, grid and axes are for the agent's own canvas (source \"model\")", "/source", source);
   }
@@ -440,6 +510,7 @@ export function renderResult(a: RenderAnswer): ToolResult {
     unlabelled: a.unlabelled,
     ...(a.more ? { more: a.more } : {}),
     hidden: a.hidden,
+    ...(a.legend?.length ? { legend: a.legend } : {}),
     ...(a.warning ? { warning: a.warning } : {}),
   };
   const lines = [`${a.source === "model" ? "The agent's canvas" : "The user's viewport"}: ${a.width} × ${a.height} px PNG (${a.png.length} bytes), from ${cameraText(a.camera)}.`];
@@ -447,6 +518,7 @@ export function renderResult(a: RenderAnswer): ToolResult {
   if (a.unlabelled.length) lines.push(`unlabelled (no room): ${a.unlabelled.map(entityText).join(", ")}`);
   if (a.more) lines.push(`${a.more} more seen, past the ${MAX_LABELS} labels a picture takes: narrow the view, or use view.pick`);
   if (a.hidden.length) lines.push(`not seen: ${a.hidden.map((h) => `${h.body} (${h.why})`).join(", ")}`);
+  if (a.legend?.length) lines.push(`colours: ${a.legend.map((l) => `${l.color} ${l.means}`).join("; ")}`);
   if (a.warning) lines.push(`warning: ${a.warning}`);
   return { structured, text: lines.join("\n"), images: [{ mimeType: "image/png", data: a.png }] };
 }
@@ -477,6 +549,12 @@ const SCREENSHOT_PROPERTIES = {
     description: "This picture only: cut the model open to see inside, without changing the section the user sees: {plane: \"XZ\", offset?, at?, flip?, slice?, hatch?} with inspect.section's meanings, a list of up to 6 of these, or a saved section's name. false: whole, without the section on show",
     anyOf: [{ type: "boolean", const: false }, { type: "string" }, { type: "object", properties: { plane: {}, offset: { type: "number" }, at: { type: "number" }, flip: { type: "boolean" }, slice: { type: "number", minimum: 0 }, hatch: { type: "boolean" } }, required: ["plane"], additionalProperties: false }, { type: "array", minItems: 1, maxItems: 6, items: { type: "object" } }],
   },
+  style: { type: "string", enum: [...PICTURE_STYLES], description: "This picture only: how bodies are drawn (default shaded_with_edges). wireframe: edges alone; shaded_with_hidden_edges: those behind too, faintly; shaded_with_sharp_edges: without the edges where the surface runs on smoothly; shaded_with_faint_tangents: those faintly" },
+  rest: { type: "string", enum: [...REST], description: "With isolate: how the other bodies are drawn, to see a part in its place: hidden (default), transparent or wireframe" },
+  show_all: { type: "boolean", description: "This picture only: everything there is, also bodies, planes, axes, points and sketches the user hid, and the sketches features used" },
+  reference: { type: "object", description: "This picture only: which construction geometry and sketches are drawn, whatever the user's view has on: {planes?, axes?, points?, sketches?}, each true (all), false (none) or a list of step ids or names. The origin: axes", properties: Object.fromEntries(REFERENCE.map((k) => [k, { anyOf: [{ type: "boolean" }, { type: "array", items: { type: "string" } }] }])), additionalProperties: false },
+  analysis: { description: "This picture only: run this read and draw its answer in colours, with what they mean in the reply's legend: \"inspect.surface_types\", \"inspect.colored_components\", or {id, params} for these and inspect.overhang, inspect.control_net, inspect.curvature_comb. The numbers: read it", anyOf: [{ type: "string" }, { type: "object", properties: { id: { type: "string" }, params: { type: "object" } }, required: ["id"], additionalProperties: false }] },
+  paint: { type: "array", description: "This picture only: colours of your own: [{color: \"#rrggbb\", means?, bodies?: [names], faces?: [{body, index}], lines?: [[[x, y, z], …]], points?: [[x, y, z]]}], in mm. Later entries win", items: { type: "object" } },
   transparent: { type: "boolean", description: "true: no background, clear pixels around what is drawn (grid: false and axes: false leave those out too). Not with labels" },
 } as const;
 
@@ -702,13 +780,32 @@ const SELECT_DOES: Readonly<Record<SelectRule | SelectSetting, string>> = {
   "select.dimensions_on_click": "whether the user's click on a face also shows the dimensions that made it, to type or drag: {on?} (absent: switches it)",
 };
 
+/** The arguments of a picture with its `analysis` read and added to `paint`. */
+async function withAnalysis(args: Record<string, unknown>, ctx: ToolContext): Promise<{ readonly args: Record<string, unknown> } | ToolResult> {
+  const { analysis, ...rest } = args;
+  if (analysis === undefined) return { args };
+  const call = typeof analysis === "string" ? { id: analysis, params: {} } : analysis;
+  if (!isRecord(call) || typeof call["id"] !== "string" || Object.keys(call).some((k) => k !== "id" && k !== "params") || (call["params"] !== undefined && !isRecord(call["params"]))) return bad(`analysis is a read's id, or {id, params}: ${ANALYSES.join(", ")}`, "/analysis", analysis);
+  if (!(ANALYSES as readonly string[]).includes(call["id"])) return bad(`analysis is one of the reads that say what a picture draws of them: ${ANALYSES.join(", ")}`, typeof analysis === "string" ? "/analysis" : "/analysis/id", call["id"]);
+  const r = await ctx.read(call["id"], { ...(call["params"] as Record<string, unknown> | undefined), paint: true });
+  if (!r.ok) return refusal({ ...r.error, context: { ...r.error.context, pointer: `/analysis/params${(r.error.context as { pointer?: string } | undefined)?.pointer ?? ""}` } });
+  const found = ((r.value.value as { paint?: unknown }).paint ?? []) as unknown[], own = rest["paint"];
+  if (own !== undefined && !Array.isArray(own)) return { args: rest };
+  return { args: found.length || own ? { ...rest, paint: [...found, ...((own as unknown[] | undefined) ?? [])] } : rest };
+}
+
+/** The reads that answer a picture's `paint`. */
+export const ANALYSES = ["inspect.surface_types", "inspect.colored_components", "inspect.overhang", "inspect.control_net", "inspect.curvature_comb"] as const;
+
 /** `screenshot` and `view`, answered through `endpoint` (null: the tools are listed, and answer Unavailable). */
 export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
   const session = (ctx: ToolContext) => ctx.session ?? null;
   const noTab = () => unavailable("pictures need the open NuoCAD tab: no view is reachable here", "ask the user to open NuoCAD and turn on Agent access, or work from get_state");
   const render = async (args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> => {
     if (!endpoint) return noTab();
-    const r = renderRequest(args, session(ctx));
+    const analysed = await withAnalysis(args, ctx);
+    if ("structured" in analysed) return analysed as unknown as ToolResult;
+    const r = renderRequest(analysed.args, session(ctx));
     if ("structured" in r) return r;
     try {
       return renderResult(await endpoint.render({ ...r, revision: ctx.revision }));

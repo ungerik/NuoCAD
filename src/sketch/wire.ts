@@ -12,6 +12,8 @@
 import type { Vec3 } from "../geom/types.js";
 import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPointCount, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_PIECES, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
 import type { SketchModel } from "./model.js";
+import { BLEND_ORDERS } from "./blend.js";
+import { followBlends, type WireBlend } from "./wireBlend.js";
 
 /** The coordinates a wire's points are in (upstream WireSpace): every drawn wire is the component's. */
 export type WireSpace = "component" | "world";
@@ -27,6 +29,8 @@ export interface SketchWire {
   arc?: WireArc;
   /** A control point spline of this degree over its fit points. */
   readonly control?: { readonly degree: number };
+  /** What a 3D blend curve was made on (wireBlend.ts): while it follows, its control points are those curves' to set. */
+  blend?: WireBlend;
   /** A planar curve moved off its plane (sketch.move `spatial`): its exact pieces, and no fit points, so no 3D
    *  constraint holds it and nothing joins its ends (upstream Wire.exact). A promoted line has two fit points instead. */
   exact?: WireExact[];
@@ -151,6 +155,12 @@ export function addDrawnArc(m: SketchModel, fresh: (prefix: string) => string, s
 export function addDrawnControl(m: SketchModel, fresh: (prefix: string) => string, ctrl: readonly Vec3[]): SketchWire {
   const pts = drawnControl(ctrl, CONTROL_DEGREE);
   return pushWire(m, fresh, { pts, space: "component", fit: ctrl.map((p) => [p[0], p[1], p[2]] as Vec3), control: { degree: CONTROL_DEGREE } });
+}
+
+/** The 3D blend curve over the control points `ctrl`, of the degree they all make one Bézier curve of. */
+export function addBlendWire(m: SketchModel, fresh: (prefix: string) => string, ctrl: readonly Vec3[], blend: WireBlend): SketchWire {
+  const degree = ctrl.length - 1;
+  return pushWire(m, fresh, { pts: drawnControl(ctrl, degree), space: "component", fit: ctrl.map((p) => [p[0], p[1], p[2]] as Vec3), control: { degree }, blend });
 }
 
 /** A drawn wire's ends: its first and last fit points (one for a point). */
@@ -282,6 +292,7 @@ export function placeFits(m: SketchModel, fits: ReadonlyMap<string, readonly Vec
     if (!fit || fit.every((q, i) => q.every((x, k) => x === w.fit[i]![k]))) return w;
     return refitted(w, fit);
   });
+  blendsFollow(m);
 }
 
 /** A drawn curve through other points of the same number. */
@@ -295,7 +306,8 @@ function refitted(w: SketchWire, fit: readonly Vec3[]): SketchWire {
 
 /** Removes the wires `ids` and every 3D constraint that names one; the wires joined to them stay (upstream remove_wires). */
 export function removeWires(m: SketchModel, ids: ReadonlySet<string>, constraints: ReadonlySet<string> = new Set()): void {
-  if (m.wires) m.wires = m.wires.filter((w) => !ids.has(w.id));
+  // A blend whose curve goes keeps its shape.
+  if (m.wires) m.wires = m.wires.filter((w) => !ids.has(w.id)).map(({ blend, ...w }) => (blend && !ids.has(blend.a.wire) && !ids.has(blend.b.wire) ? { ...w, blend } : w));
   if (m.wireConstraints) m.wireConstraints = m.wireConstraints.filter((c) => !constraints.has(c.id) && holds(m, c));
   if (m.wires?.length === 0) delete m.wires;
   if (m.wireConstraints?.length === 0) delete m.wireConstraints;
@@ -316,6 +328,7 @@ export function placeLinkedWires(m: SketchModel, link: string, curves: readonly 
   m.wires = [...wiresOf(m).flatMap((w) => (w.link !== link ? [w] : now.has(w.id) ? [now.get(w.id)!] : [])), ...wires.filter((w) => !had.has(w.id))];
   if (!m.wires.length) delete m.wires;
   checkBudget(m, 0);
+  blendsFollow(m);
   return wires.map((w) => w.id);
 }
 
@@ -364,6 +377,19 @@ export function addMovedWire(m: SketchModel, w: SketchWire): SketchWire {
  * named too, so joined ends stay joined. The polylines are made again.
  */
 export function moveDrawnPoints(m: SketchModel, moves: readonly { wire: string; index: number; to: Vec3 }[]): void {
+  movePlaces(m, moves);
+  blendsFollow(m);
+}
+
+/** The 3D blend curves made again from the curves they follow. */
+export function blendsFollow(m: SketchModel, placed?: ReadonlySet<string>): void {
+  followBlends(m, (from, to) => {
+    const at = wiresOf(m).flatMap((w) => w.fit.map((q, index) => ({ wire: w.id, index, q }))).find((x) => dist3(x.q, from) < MEET);
+    if (at) movePlaces(m, [{ wire: at.wire, index: at.index, to }]);
+  }, placed);
+}
+
+function movePlaces(m: SketchModel, moves: readonly { wire: string; index: number; to: Vec3 }[]): void {
   const targets: { from: Vec3; to: Vec3 }[] = [];
   for (const mv of moves) {
     const w = wireById(m, mv.wire);
@@ -417,7 +443,16 @@ export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => 
   if (pts.length > MAX_WIRE_POINTS) throw bad();
   checkBudget(m, pts.length + w.fit.length);
   const fit = w.fit.map((p) => [p[0], p[1], p[2]] as Vec3);
-  (m.wires ??= []).push({ id: w.id, pts, space: "component", fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}) });
+  (m.wires ??= []).push({ id: w.id, pts, space: "component", fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}), ...(w.blend !== undefined ? { blend: blendOf(w, bad) } : {}) });
+}
+
+/** A recorded blend's curves, checked. */
+function blendOf(w: SketchWire, bad: () => RangeError): WireBlend {
+  const b: unknown = w.blend, ends = b as WireBlend;
+  const end = (e: unknown): boolean => e !== null && typeof e === "object" && typeof (e as { wire?: unknown }).wire === "string" && ["start", "end"].includes((e as { end?: string }).end ?? "");
+  if (b === null || typeof b !== "object" || !end(ends.a) || !end(ends.b) || !Object.hasOwn(BLEND_ORDERS, String(ends.continuity))) throw bad();
+  if (!w.control || w.control.degree !== 2 * BLEND_ORDERS[ends.continuity] + 1 || w.fit.length !== w.control.degree + 1) throw bad();
+  return { a: { wire: ends.a.wire, end: ends.a.end }, b: { wire: ends.b.wire, end: ends.b.end }, continuity: ends.continuity };
 }
 
 /** A 3D constraint as a step recorded it; false (not placed) when what it holds is gone. */

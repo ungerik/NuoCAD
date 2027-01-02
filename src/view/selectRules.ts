@@ -57,7 +57,7 @@ export function selectAllItems(snap: Pick<Snapshot, "sketches" | "state" | "bodi
   if (sk) {
     const own = sk.curves.filter((c) => c.link === undefined);
     const onCurve = new Set(own.flatMap(curvePoints));
-    const lone = sk.points.filter((p) => p.link === undefined && p.id !== ORIGIN && !onCurve.has(p.id));
+    const lone = sk.points.filter((p) => p.link === undefined && !p.text && p.id !== ORIGIN && !onCurve.has(p.id));
     return [...own.map((c): Sel => ({ kind: "skcurve", id: c.id })), ...lone.map((p): Sel => ({ kind: "skpoint", id: p.id }))];
   }
   return snap.bodies.filter((b) => b.placement === undefined && !hidden.has(b.name)).map((b): Sel => ({ kind: "body", body: b.name }));

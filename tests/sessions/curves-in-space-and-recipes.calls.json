@@ -1,0 +1,507 @@
+{
+ "description": "Curves in space and features from a recipe (docs/plans/2027-01-01-shared-agent-operations.md): an infinite construction line, a 3D curve between two others, points of 3D curves moved to a place and by a distance, a recipe with a parameter, a box and a fillet landed as it is and again under other names, the fillet made a chamfer whose own value changes, two sketches swapping names, and refusals.",
+ "calls": [
+  {
+   "intent": "a sketch",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Path"
+    }
+   }
+  },
+  {
+   "intent": "across the whole drawing",
+   "call": {
+    "op": "execute",
+    "id": "sketch.construction_line",
+    "params": {
+     "mode": "horizontal",
+     "at": [
+      0,
+      30
+     ],
+     "infinite": true
+    }
+   }
+  },
+  {
+   "intent": "curves in space as well",
+   "call": {
+    "op": "execute",
+    "id": "sketch.options",
+    "params": {
+     "sketch_3d": true
+    }
+   }
+  },
+  {
+   "intent": "one pipe",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line3d",
+    "params": {
+     "points": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       20,
+       0,
+       0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "another, higher",
+   "call": {
+    "op": "execute",
+    "id": "sketch.line3d",
+    "params": {
+     "points": [
+      [
+       40,
+       20,
+       20
+      ],
+      [
+       60,
+       20,
+       20
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a smooth way between them",
+   "call": {
+    "op": "execute",
+    "id": "sketch.blend_curve",
+    "params": {
+     "a": "w1.end",
+     "b": "w2.start"
+    }
+   }
+  },
+  {
+   "intent": "the first one's end somewhere else",
+   "call": {
+    "op": "execute",
+    "id": "sketch.move_points",
+    "params": {
+     "moves": [
+      {
+       "point": "w1.start",
+       "by": [
+        -5,
+        0,
+        0
+       ]
+      },
+      {
+       "point": "w2.end",
+       "to": [
+        60,
+        25,
+        20
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a place and a distance at once",
+   "call": {
+    "op": "execute",
+    "id": "sketch.move_points",
+    "params": {
+     "moves": [
+      {
+       "point": "w2.end",
+       "to": [
+        0,
+        0,
+        0
+       ],
+       "by": [
+        1,
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "read": "sketch.inspect",
+   "params": {
+    "sketch": "$0"
+   },
+   "intent": "where they run"
+  },
+  {
+   "intent": "done",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "a block another design had",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "recipe": {
+      "format": "nuocad-recipe/1",
+      "features": [
+       {
+        "feature": "s1",
+        "name": "Block"
+       },
+       {
+        "feature": "s2",
+        "name": "Fillet1"
+       }
+      ],
+      "uses": [],
+      "parameters": [
+       {
+        "name": "w",
+        "expression": "20 mm"
+       }
+      ],
+      "driven": [],
+      "files": [],
+      "steps": [
+       {
+        "step": "s1",
+        "command": "solid.box",
+        "params": {
+         "corner": [
+          0,
+          50,
+          0
+         ],
+         "length": "w",
+         "width": 10,
+         "height": "w / 2",
+         "name": "Block"
+        }
+       },
+       {
+        "step": "s2",
+        "command": "solid.fillet",
+        "params": {
+         "edges": [
+          {
+           "step": "s1",
+           "role": "+x|+y"
+          }
+         ],
+         "radius": "w / 10"
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "intent": "wider here",
+   "call": {
+    "op": "execute",
+    "id": "parameters.change",
+    "params": {
+     "name": "w",
+     "expression": "30 mm"
+    }
+   }
+  },
+  {
+   "intent": "the same name for another size",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "recipe": {
+      "format": "nuocad-recipe/1",
+      "features": [
+       {
+        "feature": "s1",
+        "name": "Block"
+       },
+       {
+        "feature": "s2",
+        "name": "Fillet1"
+       }
+      ],
+      "uses": [],
+      "parameters": [
+       {
+        "name": "w",
+        "expression": "20 mm"
+       }
+      ],
+      "driven": [],
+      "files": [],
+      "steps": [
+       {
+        "step": "s1",
+        "command": "solid.box",
+        "params": {
+         "corner": [
+          0,
+          50,
+          0
+         ],
+         "length": "w",
+         "width": 10,
+         "height": "w / 2",
+         "name": "Block"
+        }
+       },
+       {
+        "step": "s2",
+        "command": "solid.fillet",
+        "params": {
+         "edges": [
+          {
+           "step": "s1",
+           "role": "+x|+y"
+          }
+         ],
+         "radius": "w / 10"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "as it was there, beside the first",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "recipe": {
+      "format": "nuocad-recipe/1",
+      "features": [
+       {
+        "feature": "s1",
+        "name": "Block"
+       },
+       {
+        "feature": "s2",
+        "name": "Fillet1"
+       }
+      ],
+      "uses": [],
+      "parameters": [
+       {
+        "name": "w",
+        "expression": "20 mm"
+       }
+      ],
+      "driven": [],
+      "files": [],
+      "steps": [
+       {
+        "step": "s1",
+        "command": "solid.box",
+        "params": {
+         "corner": [
+          0,
+          50,
+          0
+         ],
+         "length": "w",
+         "width": 10,
+         "height": "w / 2",
+         "name": "Block"
+        }
+       },
+       {
+        "step": "s2",
+        "command": "solid.fillet",
+        "params": {
+         "edges": [
+          {
+           "step": "s1",
+           "role": "+x|+y"
+          }
+         ],
+         "radius": "w / 10"
+        }
+       }
+      ]
+     },
+     "parameters": "rename",
+     "translate": [
+      50,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "intent": "no step of the timeline itself",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "recipe": {
+      "format": "nuocad-recipe/1",
+      "features": [
+       {
+        "feature": "s1",
+        "name": "Block"
+       },
+       {
+        "feature": "s2",
+        "name": "Fillet1"
+       }
+      ],
+      "uses": [],
+      "parameters": [
+       {
+        "name": "w",
+        "expression": "20 mm"
+       }
+      ],
+      "driven": [],
+      "files": [],
+      "steps": [
+       {
+        "step": "s1",
+        "command": "solid.box",
+        "params": {
+         "corner": [
+          0,
+          50,
+          0
+         ],
+         "length": "w",
+         "width": 10,
+         "height": "w / 2",
+         "name": "Block"
+        }
+       },
+       {
+        "step": "s2",
+        "command": "solid.fillet",
+        "params": {
+         "edges": [
+          {
+           "step": "s1",
+           "role": "+x|+y"
+          }
+         ],
+         "radius": "w / 10"
+        }
+       },
+       {
+        "step": "s3",
+        "command": "timeline.suppress",
+        "params": {
+         "steps": [
+          "s2"
+         ],
+         "suppressed": true
+        }
+       }
+      ]
+     },
+     "parameters": "keep_ours"
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "its rounding cut straight",
+   "call": {
+    "op": "execute",
+    "id": "solid.convert_blend",
+    "params": {
+     "features": [
+      "$13.features.1.feature"
+     ]
+    }
+   }
+  },
+  {
+   "intent": "and deeper",
+   "call": {
+    "op": "execute",
+    "id": "timeline.edit",
+    "params": {
+     "edits": [
+      {
+       "feature": "$13.features.1.feature",
+       "set": {
+        "distance": 4
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "intent": "a second sketch",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "Side"
+    }
+   }
+  },
+  {
+   "intent": "nothing in it yet",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "each has the other's name",
+   "call": {
+    "op": "execute",
+    "id": "timeline.rename",
+    "params": {
+     "names": [
+      {
+       "feature": "$0",
+       "name": "Side"
+      },
+      {
+       "feature": "$17",
+       "name": "Path"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "read": "timeline.inspect",
+   "params": {},
+   "intent": "the timeline now"
+  }
+ ]
+}

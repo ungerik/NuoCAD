@@ -70,9 +70,8 @@ digits and fail the re-record check.
 
 Every command that changes a design must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
-shows yet, each with its reason: `sketch.insert_geometry`, which agents and
-the conversion of solidcraft designs use (no tool in the app draws with it), and `appearance.paste`, which lands the look
-the `appearance.copy` read kept, and a demo holds no read. The list may only shrink.
+shows yet, each with its reason: `appearance.paste`, which lands the look the `appearance.copy` read kept, and a demo
+holds no read. The list may only shrink.
 
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
@@ -94,8 +93,11 @@ move is meant and say why in the commit.
 | `section-on-its-path` | Constraints and dimensions | Spline, Finish Sketch, Circle, Pierce on the spline, Sweep, an edit of the spline that the section and the sweep follow: a handrail |
 | `tidying-a-sketch` | Sketch editing | Line by eye, a parameter, Tie Loose Ends, a distance from the axis shown as a diameter, Auto Constrain from a datum, Finish Sketch, Revolve, a larger bearing: a shaft with a bearing seat |
 | `a-group-edited-in-place` | Sketch editing | 2-Point Rectangle, Group, Transform of the group, Edit Group Contents (a wider window, Fillet of its corners), Transform in its new shape, Extrude: a plate with a slanted window |
+| `words-on-a-part` | Sketch drawing | Edge Center Rectangle, a parameter with words, Text written from it, Extrude of raised letters, a hole and its dimension pasted, the words changed: a name plate |
+| `curved-slots-and-margins` | Sketch editing | a spline with a point taken out and tangent handles set, an offset let go, infinite lines and a centerline, a circle by two tangents, a construction line halving a corner, Arc Slot, a group renamed, a rectangle from the middle of an edge: a corner bracket |
 | `curves-from-formulas` | Sketch editing | Equation Curve with a parameter, a conic, Group, Transform and Ungroup, Divide, a circle stretched to an oval: a cam that follows its lift |
 | `basic-solids` | Solid modeling | Box, Cylinder, Torus and Sphere each joined to the last, Fillet of the box's upright edges, a Cylinder cut, Edit Feature on the sphere under all of that: a drawer knob |
+| `wedges-and-cut-corners` | Solid modeling | Wedge, its end pulled straight out by Offset Face, two corners cut by Corner Chamfer, an edge rounded and the round made a bevel by Convert Blend: a door stop |
 | `solid-modeling` | Solid modeling | a sketch on XY, Extrude as a new body, a sketch on a face, Extrude Join and Cut from one sketch, Line and Tangent Arc, Extrude Symmetric, Extrude Intersect with a side profile, Combine Join, Edit Feature, Edit Sketch, Fillet, Undo and Redo, Hole (a blind M4 tapped hole), Chamfer (one pick, the whole rounded outline), Shell (a dust cap, its top open), Design Properties set and one removed: a pillow block |
 | `holes` | Solid modeling | Box, Fillet of its upright edges, four Points in a sketch, Hole at all four (clearance for M5 socket head screws, counterbored), countersunk holes, an M10 tapped hole and blind pin holes placed on the face, an edit to M6 screws and one of the sketch that moves a hole: a mounting plate |
 | `extrude-extents` | Solid modeling | Extrude by a Distance, Offset Plane, Fillet as a Full Round at both ends of the upper deck, Extrude To Object, Extrude Cut through All, Extrude with a Taper Angle, Extrude on Two Sides, an edit of the plane's distance that the posts and the cable hole follow: a stand with two decks |
@@ -129,6 +131,7 @@ move is meant and say why in the commit.
 | `materials-and-mass` | Components | New Component, Activate Component, Activate Parent, Cylinder, Box joined, Shell, Sphere and a smaller one cut out of it, Physical Material on bodies, New Physical Material, Edit Physical Material, Delete Physical Material with another in its place, Include in Mass, Mass Override: a desk lamp of a steel foot, an aluminium pole, an oak shade and a glass bulb, its cable left out of the mass |
 | `parameters` | Parameters | parameters imported from a table, added, changed, renamed, commented, marked as favorite, moved, deleted and put into groups, Sketch Dimensions by name, a driven dimension named, Extrude, Shell, Box and Rectangular Pattern with expressions, one change that resizes all of it: a drawer organizer |
 | `changing-the-timeline` | Parameters | Box, Fillet of its upright edges, Shell open below, a Cylinder joined, Suppress and Unsuppress of the fillet, the cylinder moved to before the shell so that it is hollowed too, a timeline group, the design's unit set to inches, its front turned to +X and a view saved with what it shows: a small housing |
+| `reusing-features` | Parameters | Box, two Boxes joined as a hook, timeline features and the body renamed, two features edited as one change, and the hook pasted twice along the rail as features of its own |
 | `imported-parts` | Importing | Insert STEP, Remove of a body that is not needed, a sketch on an imported face, Extrude, Hole with a Circular and a Rectangular Pattern, Insert Mesh, Activate Component, Convert Mesh, a Cylinder cut in the converted body, an edit of the wall holes: a mount for a bought stepper motor with a knob on its shaft |
 | `pipes-and-sweeps` | 3D sketches | 3D Sketch, 3D Line, 3D Arc, 3D Point, 3D Control Point Spline, 3D Spline, Pipe (hollow, joined, then solid along a spline), a sketch on YZ, Center Circle, Sweep joined along a 3D spline: a towel rail with a hook and a brace on a wall plate |
 | `pipes-on-a-tank` | 3D sketches | Helix on the tank's wall, Intersection Curve for a weld, Project To Surface of a label frame, 3D lines held by Along Axis and On Plane, a Pipe along each, an edit of the tank that all of them follow |

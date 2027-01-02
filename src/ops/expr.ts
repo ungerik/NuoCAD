@@ -44,8 +44,14 @@ export interface Value {
   readonly dims: Dims;
 }
 
+/** Why a name has no value; for a text parameter, which no number reads, with the words it says (words.ts). */
+export interface NoValue {
+  readonly error: string;
+  readonly text?: string;
+}
+
 /** What a lookup of a parameter's name gives: its value, or why it has none. */
-export type Lookup = (name: string) => Value | { readonly error: string };
+export type Lookup = (name: string) => Value | NoValue;
 
 /** The coordinate of a point a name with dots reads (`p1.x`): the point's name and `x` or `y`. */
 export type Members = (point: string, member: string) => Value | { readonly error: string };

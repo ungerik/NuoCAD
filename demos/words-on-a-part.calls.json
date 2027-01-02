@@ -1,0 +1,229 @@
+{
+ "title": "Words on a part",
+ "group": "Sketch drawing",
+ "order": 3.6,
+ "description": "A name plate whose words come from a parameter: the letters are written in a sketch and stand on the plate, one screw hole is drawn and copied with its dimensions, and the plate is relabelled at the end by changing the words.",
+ "calls": [
+  {
+   "intent": "the words on the plate",
+   "say": "A parameter holds the words, so they can be changed in one place.",
+   "call": {
+    "op": "execute",
+    "id": "parameters.add",
+    "params": {
+     "name": "room",
+     "expression": "Workshop",
+     "unit": "text"
+    }
+   }
+  },
+  {
+   "intent": "a sketch for the plate",
+   "say": "The plate is drawn on XY, the ground plane.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Plate"
+    }
+   }
+  },
+  {
+   "intent": "the plate's outline",
+   "say": "A rectangle from the middle of its left edge: 100 by 30 mm, with its middle on the X axis.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.rectangle.edge_center",
+    "params": {
+     "anchor": [
+      0,
+      0
+     ],
+     "corner": [
+      100,
+      15
+     ],
+     "direction": [
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "intent": "done with the outline",
+   "say": "Finish Sketch.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "the plate, 3 mm thick",
+   "say": "Extrude makes the plate.",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "distance": 3,
+     "name": "Plate"
+    }
+   }
+  },
+  {
+   "intent": "a sketch on top",
+   "say": "A second sketch lies on the plate's top.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": {
+      "face": {
+       "step": "$4",
+       "role": "top"
+      }
+     },
+     "name": "Words"
+    }
+   }
+  },
+  {
+   "intent": "write the words",
+   "say": "Text writes the parameter's words, 9 mm high and centred on the plate. Each letter is an outline like any other.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.text",
+    "params": {
+     "text_expression": "room",
+     "at": [
+      50,
+      0
+     ],
+     "height": 9,
+     "align": "center",
+     "vertical_align": "middle"
+    }
+   }
+  },
+  {
+   "intent": "done with the words",
+   "say": "Finish Sketch.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "raised letters",
+   "say": "Extrude raises the letters by 1 mm and joins them to the plate.",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "distance": 1,
+     "operation": "join"
+    }
+   }
+  },
+  {
+   "intent": "a sketch for the screws",
+   "say": "A third sketch for the screw holes.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.create",
+    "params": {
+     "plane": {
+      "face": {
+       "step": "$4",
+       "role": "top"
+      }
+     },
+     "name": "Screws"
+    }
+   }
+  },
+  {
+   "intent": "one screw hole",
+   "say": "One hole near the left end.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.circle.center",
+    "params": {
+     "center": [
+      8,
+      0
+     ],
+     "radius": 1.9
+    }
+   }
+  },
+  {
+   "intent": "its size",
+   "say": "A dimension sets it to 3.8 mm.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.dimension",
+    "params": {
+     "entities": [
+      "$10.created.curves.0"
+     ],
+     "value": 3.8
+    }
+   }
+  },
+  {
+   "intent": "the same at the other end",
+   "say": "Pasted 84 mm further on, the copy brings its dimension along.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.paste",
+    "params": {
+     "entities": [
+      "$10.created.curves.0"
+     ],
+     "translate": [
+      84,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "intent": "done with the holes",
+   "say": "Finish Sketch.",
+   "call": {
+    "op": "execute",
+    "id": "sketch.finish",
+    "params": {}
+   }
+  },
+  {
+   "intent": "cut the holes",
+   "say": "Extrude cuts both holes through.",
+   "call": {
+    "op": "execute",
+    "id": "solid.extrude",
+    "params": {
+     "through_all": true,
+     "direction": "negative",
+     "operation": "cut"
+    }
+   }
+  },
+  {
+   "intent": "another room",
+   "say": "Changing the parameter relabels the plate: the letters are written again and stay in the middle.",
+   "call": {
+    "op": "execute",
+    "id": "parameters.change",
+    "params": {
+     "name": "room",
+     "expression": "Office"
+    }
+   }
+  }
+ ]
+}

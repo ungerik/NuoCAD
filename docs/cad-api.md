@@ -52,7 +52,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 187 definitions (98 `read-only`, 9 `file-io`, and 80 `mutating`, backing 169 `"registry": true` overlay entries);
+now holds 211 definitions (107 `read-only`, 9 `file-io`, and 95 `mutating`, backing 188 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -70,7 +70,9 @@ amends only, never against a loaded log (`givenParams` in `src/ops/parameters.ts
 `component.mirror` makes per body of an opposite-hand mirror, `solid.split_piece`, the step `solid.split_body` makes per
 new body (2026-12-25), `component.apply_link_update`, the registry command
 that matches and applies new copies of linked STEP files in one undo step (2026-12-20), and
-`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step (2026-12-28)): ids
+`sketch.insert_geometry`, many points, curves and geometric constraints under given ids in one step (2026-12-28), and the sketch commands that
+take as a parameter what upstream has a command for each of, `sketch.line_type`, `sketch.circle.tangent`, `sketch.slot.arc`,
+`sketch.spline.edit` and `sketch.group.edit` (2027-01-01)): ids
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
@@ -122,10 +124,10 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   undo brings the state before it back; reverting to a revision inside one batch is refused, and `recover` after
   a revert within a batch goes back to before the whole batch.
 
-Reads (`edit.try`, `sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.section_deviation`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `sketch.constrainer`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `document.certify_geometry`, `timeline.dependents`, `timeline.compute_all`, `timeline.roll_to`, `timeline.results`, `timeline.compare_saved`,
-`browser.find`, `browser.show_hidden_at`, `view.normal_to`, `view.list`, `view.status_details`,
+Reads (`edit.try`, `sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.section_deviation`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `sketch.constrainer`, `sketch.copy`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `document.certify_geometry`, `timeline.inspect`, `timeline.export_script`, `timeline.dependents`, `timeline.compute_all`, `timeline.roll_to`, `timeline.results`, `timeline.compare_saved`,
+`browser.find`, `browser.show_hidden_at`, `view.navigate`, `view.normal_to`, `view.list`, `view.status_details`,
 `model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`, `solid.loft.handles`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.curvature_map`, `inspect.draft`, `inspect.accessibility`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `inspect.where_used`, `requirement.list`, `assembly.intended_contact.list`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.curvature_map`, `inspect.draft`, `inspect.accessibility`, `inspect.surface_types`, `inspect.overhang`, `inspect.colored_components`, `inspect.control_net`, `inspect.curvature_comb`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `inspect.where_used`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.links`, `component.copies`, `component.positions`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`, `joint.list`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
@@ -265,10 +267,13 @@ site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `c
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
-the way each looks, a cylinder (`solid.cylinder`) and a cone (`solid.cone`, 2027-01-01) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
+the way each looks, a cylinder (`solid.cylinder`) and a cone (`solid.cone`, 2027-01-01) `side`, `bottom` (at its base) and `top`, a wedge (`solid.wedge`, 2027-01-01) a box's six, `+y` being the far face that has a size of its own (left out when drawn in to an edge, as is any side that closes to an edge), a sphere (`solid.sphere`) and a
 torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
 `seam:side#2`; a sphere's poles are no edges. Each size is at least 0.00001 mm, so its
 faces and edges can be told apart. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
+A corner cut (`solid.vertex_chamfer`, 2027-01-01) names its flat face `<step>:blend(<corner>)`, as a chamfer names its bevel by
+the edge. `solid.offset_face` with `sides: "straight"` leaves the face its role and names each new wall `<step>:side(<edge>)` by
+the edge it rises from. `solid.convert_blend` keeps the step, so a fillet's `<step>:blend(<edge>)` names the bevel it becomes.
 A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
 when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
 one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
@@ -440,7 +445,8 @@ in `nuocad/mcp`, `nuocad/mcp/server` and `nuocad-mcp`; `docs/plans/2026-11-21-ag
 tools rather than one tool per catalogue entry:
 
 - **Core design tools:** `read` (read-only commands), `execute` (mutating commands), `batch` (atomic sequence of
-  batchable mutations), `list_commands`, `describe_command` (reads a command's exact JSON Schema and modes on demand),
+  batchable mutations), `list_commands`, `describe_command` (reads a command's exact JSON Schema and modes on demand, or
+  emits TypeScript declarations with `as: "typescript"`),
   `get_state`, `get_history`, `get_operation`, `amend`, `retract`, `resolve`, plus host-supplied `file` and `external`
   tools.
 - **Annotations** follow upstream's rule that auto-approving clients must not be told less than the truth:
@@ -519,7 +525,13 @@ upstream at `b01cd951`):
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. `isolate`, `hide` and `opacity`
   (upstream #34022, built 2026-12-25) show some bodies alone, leave some out or fade them for that one picture, and
-  `transparent: true` (#33939) leaves the background out; not with `labels`, and none of the four with `source: "viewport"`. `section`
+  `transparent: true` (#33939) leaves the background out; `rest` (`"hidden"`, `"transparent"`, `"wireframe"`, 2027-01-01)
+  says how bodies outside `isolate` are drawn, `show_all: true` draws hidden bodies, sketches and construction geometry too,
+  `style` picks one of upstream's six visual styles (`shaded_with_edges`, `shaded`, `wireframe`, `shaded_with_hidden_edges`,
+  `shaded_with_sharp_edges`, `shaded_with_faint_tangents`), `reference` toggles construction `planes`, `axes`, `points` and
+  `sketches` (all, none, or by id/name), and `analysis` / `paint` colour bodies, faces, lines and points for that picture
+  alone, returning a `legend` in the reply. None of these can be combined with `source: "viewport"`, and `transparent` cannot
+  be combined with `labels`. `section`
   (NuoCAD's own, built 2026-12-27) cuts that one picture open as `inspect.section` would (`{plane, offset?, at?, flip?, slice?,
   hatch?}`, a list of these, or a saved section's name), or `false` leaves out the section on show; not with
   `source: "viewport"`. With `labels: "bodies"`, a body entirely outside the cut can appear in `hidden` with
@@ -798,6 +810,30 @@ dependents of an unbuilt step skipped rather than orphaned, committed evaluation
 to an edge an earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that starts
 again after a WebAssembly trap (the change that crashed it is tried once more, then refused with nothing changed), undo as a head entry over every entry kind, and a symmetric extrude's
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
+
+Shared agent operations (2027-01-01, `docs/plans/2027-01-01-shared-agent-operations.md`):
+
+- `sketch.slot.arc` refuses a sweep whose round ends would meet (nearly a full turn).
+- `sketch.copy` and `sketch.paste` carry a fit spline's tangent handles; `at` places the middle of the copied curves' box.
+- `sketch.inspect` reports `world_plane` and each point's `world` coordinates in the whole design's coordinates, also for a
+  sketch in a placed component.
+- `file.save_mesh` with `objects: "component"` (3MF and GLB) makes two separate objects when two placed components share a
+  name; `lay_on` warns when another part of the laid object then reaches below the print bed.
+- `inspect.overhang` reports the lowest overhanging place in `at` of `lowest` (with its height above the plate in `height_mm`).
+- `timeline.rename` can swap the names of two sketches or construction features in one call.
+- `timeline.export_script` with `build_on: "include"` also takes any sketch whose named driven dimension a value reads.
+  `timeline.paste` refuses steps that change the timeline itself, modified `targets` in a recipe from the same design (paste
+  as exported, then change the copy's with `timeline.edit`), and ambiguous component names. Using `uses` with another imported
+  file warns that face names (`f1`, `f2`, …) only count faces in one file. With `translate` (or when pasting into a component
+  that stands elsewhere), sketches, basic solids, holes and what follows them go along with points and directions among their
+  values, while bodies joined or cut may stay; refused are steps that take their shape from something not copied, sketches
+  with 3D curves or tied to the design's origin, and—where the copy turns—bevels of two sizes. A copied sketch that no longer
+  follows its face or plane is named in `warnings`.
+- `component.break_link` keeps feature names given by `timeline.rename` and keeps the history of a linked design whose
+  sketches moved after they were used. `component.extract` keeps those given names too, never takes a file that a link finds
+  beside a moved design, returns `Conflict` on a stale call, and takes back a failed write only while the file on disk is
+  still what it wrote. `component.apply_position` with `occurrences` naming a mirror alone refuses and names the placement
+  it mirrors.
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
