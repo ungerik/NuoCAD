@@ -97,6 +97,9 @@ import { wheelAction } from "./gestures";
 import { feedWheelHint, sampleOf } from "./wheelHint";
 import { WheelHintNotice } from "./WheelHintNotice";
 import { LinksNotice } from "./LinksNotice";
+import { jointAccepts, takeJointPick } from "./jointPicks";
+import { JointsNotice, JointSymbols } from "./JointSymbols";
+import { Carried, partDragCancel, partDragging, partDragMove, partDragPress, partDragRelease } from "./partDrag";
 import { setLineResolution } from "./lines";
 import { sketchOfSel } from "../picked";
 import { AgentViewHost } from "./agentCanvas";
@@ -219,6 +222,7 @@ export function pickInput(hiddenPlanes = false): PickInput | null {
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
+    : jointAccepts(s.dialog) ? [...jointAccepts(s.dialog)!]
     : s.dialog?.kind === "section" ? [...SECTION_PICKS]
     : isPlaneDialog(s.dialog) ? [...dialogAccepts(s.dialog)]
     : s.dialog?.kind === "splitBody" ? [...splitAccepts(s.dialog)]
@@ -433,6 +437,7 @@ function takesPlacedPick(d: Dialog): boolean {
 export function takeModel(p: Pick | null, toggle: boolean): void {
   const s = useStore.getState();
   const dlg = s.dialog;
+  if (dlg && jointAccepts(dlg) && takeJointPick(p?.sel ?? null, p?.placement)) return;
   if (!dlg || !takesPlacedPick(dlg)) {
     if (takePlanePick(p)) return;
     if (dlg?.kind === "splitBody") return void (p && splitPick(dlg, p.sel, toggle));
@@ -949,7 +954,8 @@ export function Viewport() {
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
     // Else a press on a selected canvas grabs it (canvasPick.ts), and one that grabbed nothing draws a box (boxSelect.ts).
-    else if (kind === "click" && e.button === 0 && (e.shiftKey || !(dragPress(x, y) || canvasDragPress(x, y)))) boxPress(x, y);
+    // So does one on a part that its joints leave free to move (partDrag.ts).
+    else if (kind === "click" && e.button === 0 && (e.shiftKey || !(dragPress(x, y) || canvasDragPress(x, y) || partDragPress(x, y)))) boxPress(x, y);
     // Held still, the press lists everything under it, and is no click or drag any more (selectOther.ts).
     if (kind === "click" && e.button === 0) {
       holdPress(x, y, e.shiftKey || ctrl, () => {
@@ -957,6 +963,7 @@ export function Viewport() {
         view.dragging = false;
         dragCancel();
         canvasDragCancel();
+        partDragCancel();
         boxCancel();
       });
     }
@@ -996,6 +1003,7 @@ export function Viewport() {
       else if (d.kind === "click" && s.tool === "sketch.trim" && d.button === 0 && d.moved) trimDragTo(x, y);
       else if (d.kind === "click" && s.tool) toolMove(x, y, mods);
       else if (d.kind === "click" && d.moved && canvasDragging()) canvasDragMove(x, y);
+      else if (d.kind === "click" && d.moved && partDragging()) partDragMove(x, y);
       else if (d.kind === "click" && d.moved) {
         dragMove(x, y, mods);
         if (d.button === 0) boxMove(x, y);
@@ -1071,6 +1079,7 @@ export function Viewport() {
     view.dragging = false;
     dragCancel();
     canvasDragCancel();
+    partDragCancel();
     boxCancel();
     holdCancel();
     trimDragCancel();
@@ -1102,10 +1111,11 @@ export function Viewport() {
         boxMove(x, y); // the release may come somewhere no move did
         return boxRelease(toggle);
       }
-      if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
+      if (d.moved) return void (canvasDragging() ? canvasDragRelease() : partDragging() ? partDragRelease(x, y) : dragRelease());
       boxCancel();
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
+      partDragCancel();
       // Insert Canvas: the click places the image (or says why it cannot go there).
       if (s.dialog?.kind === "insertCanvas") {
         const target = canvasPlacementAt(x, y).target;
@@ -1144,7 +1154,7 @@ export function Viewport() {
         if (r) takeRegion(r.sketch, r.index);
         return;
       }
-      if (dlg && takesPlacedPick(dlg)) return takeModel(modelAt(x, y), toggle);
+      if (dlg && (takesPlacedPick(dlg) || jointAccepts(dlg))) return takeModel(modelAt(x, y), toggle);
       if (dlg?.kind === "engrave") {
         // Curves is the active input: a click on a drawn curve of the sketch adds or removes it.
         const id = engraveCurveUnder(x, y);
@@ -1415,13 +1425,13 @@ export function Viewport() {
         </group>
         {bodies.map(({ view: b, tint, added }) => {
           const m = drawn?.bodies.get(b)?.mesh ?? meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : (hoverParts.find((x) => x.kind === "body" && x.body === b.name) ?? null)} selection={litSelection} whole={wholeLook(b)} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Carried key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b}><Body view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : (hoverParts.find((x) => x.kind === "body" && x.body === b.name) ?? null)} selection={litSelection} whole={wholeLook(b)} style={visualStyle} /></Carried> : null;
         })}
         {drawn && bodies.map(({ view: b, tint }) => {
           const cut = drawn.bodies.get(b);
           if (!cut?.caps.length || hidden.has(b.name)) return null;
           const lit = wholeLook(b) ?? (litSelection.some((x) => x.kind === "body" && x.body === b.name) ? "selected" : (hovered.body?.kind === "body" && hovered.body.body === b.name) || hoverParts.some((x) => x.kind === "body" && x.body === b.name) ? "hover" : null);
-          return <SectionCaps key={`${b.name}-${b.placement ?? 0}`} view={b} cut={cut} hatch={drawn.state.hatch ? (drawn.hatches.get(b) ?? 0) : null} tint={tint} lit={lit} style={visualStyle} />;
+          return <Carried key={`${b.name}-${b.placement ?? 0}`} view={b}><SectionCaps view={b} cut={cut} hatch={drawn.state.hatch ? (drawn.hatches.get(b) ?? 0) : null} tint={tint} lit={lit} style={visualStyle} /></Carried>;
         })}
         <group userData={{ previewChrome: true }}>
           {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
@@ -1457,6 +1467,7 @@ export function Viewport() {
       <SketchOverlay />
       <FeatureDimsOverlay />
       <CornerMarks />
+      <JointSymbols />
       <BoxOverlay />
       <ToolOverlay />
       <IdleReadout />
@@ -1482,6 +1493,7 @@ export function Viewport() {
       <DemoBanner />
       <WheelHintNotice />
       <LinksNotice />
+      <JointsNotice />
       <SelectOther />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime…"}</div>}

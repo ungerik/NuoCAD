@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Joints in the app
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd` (`crates/ui-egui/src/dialogs_assembly.rs`, `joint_drag.rs` and
+`joint_symbols.rs`), on NuoCAD's own joints. The plan is "Joints in the app" in `docs/plans/2027-01-01-agent-command-interfaces.md`.
+
+### Added
+
+- **Join parts in the app.** Joint (J, in ASSEMBLE) takes a face, an edge or construction geometry on each of two parts, and shows the
+  parts where the joint puts them while you choose: one of seven kinds, which part moves, flipped or not, an angle or a distance, limits and a
+  name. Rigid Group holds the parts you click together.
+- **Move parts by pulling them.** A part that its joints let go somewhere follows the pointer, with everything that hangs on it, as far
+  as joints and limits allow; what stops it is said beside the pointer. Letting go is one step to undo, and Escape leaves all as it was.
+- **See and change joints.** Each component has a Joints folder in the browser, and each joint a symbol in the view that shows how it
+  moves. Double-click edits, F2 renames, V hides, Delete deletes; the menu drives a joint to a number or releases a rigid one.
+- **Joints that an edit opened are named**, in the browser, in the view and in a notice with a Solve Joints button. No part moves by
+  itself after an edit.
+- **Kept positions.** Capture Position keeps where the parts stand under a name; a double-click in the browser's Positions folder goes back.
+- **For agents:** `occurrence.drag` goes on from where an earlier drag stood (`from`) and leads a point to a line of sight (`along`), as what
+  a picture shows at a pixel. `selection.get` and `select.set` know joints, and the design's state lists joints and kept positions.
+
 ## v0.27.0 (2027-01-02): agents can do what the windows do
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan

@@ -15,6 +15,7 @@ import { isPlaneDialog } from "../dialogs/planes";
 import { holdsFace } from "../dialogs/splitCalls";
 import { sourceSketches } from "../sketch/reference";
 import { picksEdge, useStore, type AppState, type Dialog, type Sel } from "../store";
+import { jointPicked } from "./jointPicks";
 import { shownSketches } from "./planePick";
 import { engraveSketch, extrudeSketch, pathSketchesNow } from "./Viewport";
 
@@ -98,6 +99,9 @@ export function pickedOn(d: Dialog, bodies: readonly BodyView[], scene: Pick<App
   const facesWhere = (is: (b: BodyView, ref: BodyView["faces"][number]["ref"]) => boolean): Sel[] => bodies.flatMap((b) => b.faces.flatMap((x, index) => (is(b, x.ref) ? [{ kind: "face" as const, body: b.name, index }] : [])));
   const named = (ref: unknown): Sel[] => resolveRef(ref, scene).flatMap((f) => (f.kind === "sketch" ? [] : [f]));
   switch (d.kind) {
+    case "joint":
+    case "rigidGroup":
+      return jointPicked(d, scene);
     case "measure":
       return [...d.items];
     case "emboss":

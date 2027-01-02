@@ -224,6 +224,17 @@
     max-width: 300px;
   }
 
+  /* A joint value's two limits, side by side. */
+  .dialog .joint-limits {
+    display: flex;
+    gap: 6px;
+  }
+
+  .dialog .joint-limits input {
+    width: 50%;
+    min-width: 0;
+  }
+
   .dialog .hint.warn {
     color: var(--color-error-foreground);
   }

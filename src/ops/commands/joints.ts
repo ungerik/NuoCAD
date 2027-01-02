@@ -202,6 +202,7 @@ export const occurrenceDrag = defineCommand({
     occurrence: placement("the part; its path where what it is in stands in several places"),
     at: optional(point("a point on the part, for `to`")),
     to: optional(point("where that point is to go; the part may turn on the way there")),
+    along: optional(point3("with `to`: a direction in the world; the point may end anywhere on the line through `to` that runs this way, as what a view from there shows at one spot")),
     translate: optional(point3("instead: how far the whole part is to go, without turning, mm in the world")),
     rotate: optional(object({ origin: point("a point of the line"), axis: point3("its direction"), angle: real("degrees, right-handed; more than a full turn is one") }, "instead: a turn about a line of the world")),
     hold,
@@ -228,6 +229,7 @@ export const occurrenceDrag = defineCommand({
     const ways = [p.at !== undefined || p.to !== undefined, p.translate !== undefined, p.rotate !== undefined].filter(Boolean).length;
     if (ways !== 1) return badParams("occurrence.drag", "/", "one way to say where it goes: `at` and `to`, `translate`, or `rotate`", Object.keys(p));
     if ((p.at === undefined) !== (p.to === undefined)) return badParams("occurrence.drag", p.at ? "/to" : "/at", "given with the other: the point of the part, and where it goes", undefined);
+    if (p.along && !p.at) return badParams("occurrence.drag", "/along", "absent: only a point (`at` and `to`) is led to a line", p.along);
     if (p.from && !p.at) return badParams("occurrence.drag", "/from", "absent: only a drag of a point (`at` and `to`) goes on from an earlier one", p.from);
     return p.rotate && Math.abs(p.rotate.angle) > 3600 ? badParams("occurrence.drag", "/rotate/angle", "at most ten turns", p.rotate.angle) : null;
   },

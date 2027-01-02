@@ -902,6 +902,98 @@
     bottom: 86px;
   }
 
+  /* The joints that do not hold (JointSymbols.tsx), above the linked files' notice. */
+  .wheel-hint.joints-notice {
+    bottom: 138px;
+    max-width: min(760px, 90%);
+  }
+
+  /* The joints' symbols: each takes its own clicks, and none while a dialog or a tool picks through them. */
+  .joint-symbols {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .joint-symbol {
+    pointer-events: auto;
+    cursor: pointer;
+    color: var(--color-foreground);
+  }
+
+  .joint-symbols.through .joint-symbol {
+    pointer-events: none;
+  }
+
+  .joint-symbol .disc {
+    fill: var(--color-popover);
+    fill-opacity: 0.85;
+    stroke: var(--color-border);
+  }
+
+  .joint-symbol .mark {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .joint-symbol .dot {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .joint-symbol.lit .disc {
+    fill-opacity: 1;
+    stroke: var(--accent);
+  }
+
+  .joint-symbol.selected .disc {
+    fill: var(--accent);
+    fill-opacity: 1;
+    stroke: var(--accent);
+  }
+
+  .joint-symbol.selected {
+    color: var(--color-background);
+  }
+
+  .joint-symbol.open,
+  .joint-symbol.broken {
+    color: var(--color-error);
+  }
+
+  .joint-symbol.open .disc,
+  .joint-symbol.broken .disc,
+  .joint-symbol.stops .disc {
+    stroke: var(--color-error);
+    stroke-width: 2;
+  }
+
+  .joint-symbol.broken .disc {
+    stroke-dasharray: 4 3;
+  }
+
+  .joint-symbol.selected.open,
+  .joint-symbol.selected.broken {
+    color: var(--color-background);
+  }
+
+  /* What stops the part that is dragged, beside the pointer. */
+  .joint-note {
+    position: absolute;
+    padding: 3px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-popover);
+    color: var(--color-foreground);
+    font-size: 12px;
+    pointer-events: none;
+  }
+
   .startup {
     position: absolute;
     inset: 0;

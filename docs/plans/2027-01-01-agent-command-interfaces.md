@@ -99,14 +99,17 @@ where NuoCAD's joints allow it. Built in this order, each step tested:
    and sets that selection with `selection.get` and `select.set` (`{type: "joint", id}`).
    The state comes from `joint.list`, read again after each change, not from the snapshot: a design without joints pays nothing for it.
    When an edit opens joints, the view says which until they hold again, with a Solve Joints button.
-3. **Move parts.** Pressing on a part that its joints leave free, and moving, drags it. The point grabbed follows the pointer in the plane
-   through it that faces the view; Escape leaves the design as it was; the release is one `occurrence.drag`, one undo step. A part with no joint
+3. **Move parts.** Pressing on a part that its joints leave free, and moving, drags it. The point grabbed goes to the pointer's line of sight,
+   anywhere along it (`along` of `occurrence.drag`): led in the plane that faces the view, as first built, a hinge seen at an angle stayed far
+   behind the pointer. A slide at the dead point of its crank has no way to go for itself and can still be pulled; Escape leaves the design as it was; the release is one `occurrence.drag`, one undo step. A part with no joint
    keeps its Move dialog. `Drive Joint` sets values by number, `Solve Joints` closes open joints, `Unlock Contents` releases rigid ones.
    *Smoothness.* A trial of `occurrence.drag` through the preview took 6 ms with one joint and 41 ms with eleven in a chain, before any mesh was
    placed: half in copying the design, a sixth in finding the faces the joints stand on. So a drag asks the runtime for the moves alone
    (`{kind: "drag"}`): same code as the command, the joints' faces found once per design state, nothing landed and no body meshed; the view
    moves what it draws by the answer. Each frame starts where the last one ended, which also keeps a loop on its side. For the release to land
    what was shown, `occurrence.drag` takes `from`, the transforms an earlier answer gave; agents have it too. At most one request is out.
+   Measured in the app on a crank drive of four parts (2027-01-02, MacBook, busy with other work): the parts follow a pointer step in 3 ms, 5 ms at
+   the 95th percentile, at 120 frames a second; the release lands in 50 ms.
 4. **Saved positions.** A Positions folder beside Joints: `Capture Position` keeps the parts as they stand under a name, double-click applies, the
    menu applies, replaces or deletes. One that no longer fits is marked with why.
 
@@ -117,8 +120,8 @@ Open decision for the owner:
 
 - **Should an edit move jointed parts by itself?** Upstream places the parts anew at every rebuild, so a longer base takes the lid along.
   Here the edit lands, its answer and `joint.list` name the joints it opened, and `joint.solve` closes them. An agent sees each move of a
-  part that way and can undo it on its own, but a person who only edits has to ask for the solve. Recommended: as built, with a
-  Solve Joints button in the app once joints have a place there.
+  part that way and can undo it on its own, but a person who only edits has to ask for the solve. The app names the opened joints in
+  the browser, the view and a notice with a Solve Joints button. Recommended: as built.
 
 ## Work across design files
 

@@ -23,6 +23,7 @@ import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { MirrorBodiesDialog, MoveBodiesDialog } from "./BodyMotionDialogs";
 import { SolidPatternDialog } from "./SolidPatternDialog";
+import { CapturePositionDialog, DriveJointDialog, JointDialog, RigidGroupDialog } from "./JointDialogs";
 import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
@@ -1168,6 +1169,10 @@ export function DialogDock() {
     case "appearance": return <AppearanceDialog key={gen} d={d} />;
     case "material": return <MaterialDialog key={gen} d={d} />;
     case "centerOfMass": return <CenterOfMassDialog key={gen} d={d} />;
+    case "joint": return <JointDialog key={gen} d={d} />;
+    case "rigidGroup": return <RigidGroupDialog key={gen} d={d} />;
+    case "driveJoint": return <DriveJointDialog key={gen} d={d} />;
+    case "capturePosition": return <CapturePositionDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
     case "moveBodies": return <MoveBodiesDialog key={gen} d={d} />;
     case "mirrorBodies": return <MirrorBodiesDialog key={gen} d={d} />;

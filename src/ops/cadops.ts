@@ -52,6 +52,7 @@ import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./age
 import { retain, type Retained } from "./agent/retained.js";
 import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragIn, dragOccurrence, rigidGroup, sceneNow, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams, type DragReport } from "./joints/change.js";
 import { jointsNow, type JointNow, type JointScene } from "./joints/model.js";
+import type { JointKind } from "./joints/solve.js";
 import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
 import type { ContinuityResult } from "./commands/inspect.faces.js";
 import type { ViewFrame } from "../geom/types.js";
@@ -517,6 +518,11 @@ export interface State {
   /** Each component's places in the world, by component id: occurrence ids from the design down and the world matrix
    *  (row-major 3×4) of the component's own frame there. Absent when the design has no component. */
   readonly instances?: Readonly<Record<string, readonly Instance[]>>;
+  /** The joints between placed parts, in the order made, each with the component whose placements it joins; absent when the design has none.
+   *  Whether they hold, and their values: joint.list. */
+  readonly joints?: readonly { readonly id: string; readonly name: string; readonly kind: JointKind; readonly component: string }[];
+  /** The kept poses by name and component; absent when there are none. Whether they still fit: component.positions. */
+  readonly positions?: readonly { readonly name: string; readonly component: string }[];
   /** The active placement (component.activate `occurrence`/`path`; session state); absent when none was chosen. */
   readonly activePath?: readonly string[];
   /** Name of the root component when renamed from `"Untitled"` (absent otherwise). */
@@ -8021,6 +8027,8 @@ export class DesignOps implements CadOps {
       ...(comps.length ? { components: comps } : {}),
       ...(this._activeComponent !== ROOT_COMPONENT ? { activeComponent: this._activeComponent } : {}),
       ...(this.state.occurrences.size ? { occurrences: occurrenceViews(this.state.occurrences, (c) => this.componentNameOf(c)), instances: Object.fromEntries([...this.instancesOf(this.state)].filter(([c]) => c !== ROOT_COMPONENT).map(([c, list]) => [c, list.map((i) => ({ path: [...i.path], world: [...i.world] }))])) } : {}),
+      ...(this.folded.joints?.size ? { joints: [...this.folded.joints.values()].map(({ id, name, kind, component }) => ({ id, name, kind: kind as JointKind, component })) } : {}),
+      ...(this.folded.positions?.size ? { positions: [...this.folded.positions.values()].map(({ name, component }) => ({ name, component })) } : {}),
       ...(this.activePath.length ? { activePath: [...this.activePath] } : {}),
       ...(this.state.rootName !== DEFAULT_ROOT_NAME ? { rootName: this.state.rootName } : {}),
     };

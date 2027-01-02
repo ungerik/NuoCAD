@@ -76,6 +76,10 @@ export function selectionItem(sel: Sel, s: ViewScene): SelectionItem {
       const o = s.snapshot ? occurrenceAt(sel.path, s.snapshot) : undefined;
       return { kind: "occurrence", label: s.snapshot ? placeLabel(sel.path, s.snapshot) : sel.path.join("/"), path: sel.path, ...(o ? { name: o.name, component: o.component, grounded: o.grounded, bodies: bodiesIn(sel.path, s.snapshot!) } : {}) };
     }
+    case "joint": {
+      const j = s.snapshot?.state.joints?.find((x) => x.id === sel.id);
+      return { kind: "joint", label: j?.name ?? `joint ${sel.id}`, id: sel.id, ...(j ? { name: j.name, joint_kind: j.kind, component: j.component } : {}) };
+    }
     case "region": {
       const k = sketch(sel.sketch), p = k?.profiles[sel.index];
       return { kind: "profile", label: `profile ${sel.index + 1} of ${nameOf(sel.sketch)}`, sketch: sel.sketch, sketch_name: nameOf(sel.sketch), index: sel.index, ...(p ? { profile: p.pick, area_mm2: p.area } : {}) };
@@ -116,6 +120,7 @@ export function stillSelected(selection: readonly Sel[], was: Snapshot | null, n
     : x.kind === "canvas" ? canvases.has(x.id)
     : x.kind === "component" ? x.id === ROOT_COMPONENT || components.has(x.id)
     : x.kind === "occurrence" ? placeExists(x.path, now)
+    : x.kind === "joint" ? (now.state.joints ?? []).some((j) => j.id === x.id)
     : x.kind === "region" ? sameRegion(x, was, now)
     : x.kind === "excurve" ? hasPart(finished(now, x.sketch), "curve", x.id)
     : x.kind === "expoint" ? hasPart(finished(now, x.sketch), "point", x.id)

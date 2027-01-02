@@ -66,6 +66,10 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   compareBodies: "inspect.compare",
   compareDesigns: "inspect.compare_designs",
   moveOccurrence: "occurrence.move",
+  joint: "joint.create",
+  rigidGroup: "joint.rigid_group",
+  driveJoint: "joint.solve",
+  capturePosition: "component.capture_position",
   moveBodies: "solid.move",
   mirrorBodies: "solid.mirror",
   // Its own command: activeCommand reads it from the dialog.

@@ -43,6 +43,10 @@ const NUOCAD_PLACES: Readonly<Record<string, { readonly tab: string; readonly pa
   "inspect.compare": { tab: "SOLID", panel: "INSPECT" },
   // Upstream lists it in the sketch's INSPECT, where no body is at hand.
   "inspect.center_of_mass": { tab: "SOLID", panel: "INSPECT" },
+  // Upstream's POSITION panel holds it, which shows while parts stand off their places; Solve Joints has no button there,
+  // as its joints move the parts after every edit.
+  "component.capture_position": { tab: "SOLID", panel: "ASSEMBLE" },
+  "joint.solve": { tab: "SOLID", panel: "ASSEMBLE" },
 };
 
 const PLACES = { ...OLD_PLACES, ...NUOCAD_PLACES };
@@ -232,6 +236,15 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "occurrence.properties",
   "component.paste_new",
   "component.mirror",
+  // Joints between placed parts (src/ui/joints.ts, dialogs/joint.ts); occurrence.drag is a drag of a part in the view.
+  "joint.create",
+  "joint.rigid_group",
+  "joint.delete",
+  "joint.list",
+  "joint.solve",
+  "occurrence.drag",
+  "component.unlock",
+  "component.capture_position",
   // Linked STEP files (step A3a): File › Update Links…, the browser's context menu and the S box open the Update Links
   // dialog (src/ui/links.ts), which lists the links (component.links) with Relink… and Break Link on each row.
   "component.links",
@@ -268,6 +281,7 @@ const PROMOTED_IDS: Record<string, readonly string[]> = {
   // Upstream promotes Bill of Materials here too, outside the port scope.
   "SOLID/INSPECT": ["inspect.measure", "inspect.interference", "inspect.section"],
   "SOLID/CONFIGURE": ["parameters.change"],
+  "SOLID/ASSEMBLE": ["joint.create", "joint.rigid_group", "joint.solve"],
   // As upstream's SECTIONS at 54dafd85 (workspace.rs:869-917, MODEL › MODIFY at :676): the registry's order would
   // promote commands NuoCAD has not ported ahead of these.
   "SOLID/MODIFY": ["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"],

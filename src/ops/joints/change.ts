@@ -2,8 +2,8 @@
 // component.capture_position, .apply_position, .delete_position and component.unlock do. Each works everything out first,
 // then lands it as one change; what moves a part says which parts, and where to.
 
-import { applyPoint, axisAngleOf, IDENTITY_MAT, invertRigid, isPlacement, mulMat, tidyMat, translationMat, type Mat34 } from "../../geom/placement.js";
-import { dot, sub } from "../../geom/vec3.js";
+import { applyDir, applyPoint, axisAngleOf, IDENTITY_MAT, invertRigid, isPlacement, mulMat, tidyMat, translationMat, type Mat34 } from "../../geom/placement.js";
+import { cross, dot, sub } from "../../geom/vec3.js";
 import type { Vec3 } from "../../geom/types.js";
 import { JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, positionKey, ROOT_COMPONENT, type JointSide, type StoredJoint, type StoredPosition } from "../../log/document.js";
 import { withContext, type AgentHost } from "../agent/host.js";
@@ -431,6 +431,8 @@ export interface DragParams {
   readonly occurrence: PlaceGiven;
   readonly at?: Vec3;
   readonly to?: Vec3;
+  /** The point may end anywhere on the line through `to` this way. */
+  readonly along?: Vec3;
   readonly translate?: Vec3;
   readonly rotate?: { readonly origin: Vec3; readonly axis: Vec3; readonly angle: number };
   readonly hold?: readonly PlaceGiven[];
@@ -493,13 +495,17 @@ export function dragIn(s: JointScene, all: readonly JointNow[], p: DragParams): 
   /** The whole move asked for, in the world, at the share `t` of it. */
   const motion = (t: number): Mat34 => p.rotate ? turned(p.rotate, t) : translationMat((p.translate ?? sub(p.to!, p.at!)).map((v) => v * t) as unknown as Vec3);
   if (p.rotate && !(Math.hypot(...p.rotate.axis) > 1e-9)) return wrong(id, "/rotate/axis", "a direction that is not zero", p.rotate.axis);
+  if (p.along && !(Math.hypot(...p.along) > 1e-9)) return wrong(id, "/along", "a direction that is not zero", p.along);
+  const across = p.along && squareTo(applyDir(back, p.along));
+  /** What of a way counts where the point may be anywhere along a line: all but its part along it. */
+  const counts = (v: Vec3): Vec3 => (across ? [0, 1, 2].map((i) => across[0][i]! * dot(across[0], v) + across[1][i]! * dot(across[1], v)) as unknown as Vec3 : v);
   const point = p.at && applyPoint(back, p.at), chain = floating(a).find((c) => c.includes(g.body));
   let poses = a.m.poses, left: Gap = { mm: 0, rad: 0 }, held: readonly { readonly link: number; readonly limit: number | null }[] = [];
   // The part as it stands in the design, which `at` and a whole move go by; the poses may be some way along already.
   const start = mulMat(was, invertRigid(g.in));
-  if (chain) { const m = point ? translationMat(sub(applyPoint(back, p.to!), applyPoint(mulMat(poses[g.body]!, invertRigid(start)), point))) : toOwn(motion(1)); poses = poses.map((x, k) => (chain.includes(k) ? mulMat(m, x) : x)); }
+  if (chain) { const m = point ? translationMat(counts(sub(applyPoint(back, p.to!), applyPoint(mulMat(poses[g.body]!, invertRigid(start)), point)))) : toOwn(motion(1)); poses = poses.map((x, k) => (chain.includes(k) ? mulMat(m, x) : x)); }
   else {
-    const goal = (t: number): Goal => point ? { body: g.body, point: applyPoint(invertRigid(start), point), to: applyPoint(mulMat(back, motion(t)), p.at!) } : { body: g.body, pose: mulMat(toOwn(motion(t)), start) };
+    const goal = (t: number): Goal => point ? { body: g.body, point: applyPoint(invertRigid(start), point), to: applyPoint(mulMat(back, motion(t)), p.at!), ...(across ? { across } : {}) } : { body: g.body, pose: mulMat(toOwn(motion(t)), start) };
     const steps = p.rotate ? Math.max(1, Math.ceil(Math.abs(p.rotate.angle * DEG) / TURN)) : 1;
     for (let k = 1; k <= steps; k++) {
       const r = dragged({ ...a.m, poses }, goal(k / steps));
@@ -541,7 +547,9 @@ export function dragIn(s: JointScene, all: readonly JointNow[], p: DragParams): 
 function startOf(s: JointScene, id: string, p: DragParams, component: string, hold: ReadonlySet<string>): Result<Map<string, Mat34>> {
   const out = new Map<string, Mat34>();
   for (const [k, f] of (p.from ?? []).entries()) {
-    const at = placeOf(s, id, f.occurrence, `/from/${k}/occurrence`), o = "path" in at ? at.path.at(-1) : undefined;
+    // By its id alone, as `moved` names it, also where the component stands in several places.
+    const own = typeof f.occurrence === "string" && s.doc.state.occurrences.get(f.occurrence)?.parent === component ? { path: [f.occurrence] } : null;
+    const at = own ?? placeOf(s, id, f.occurrence, `/from/${k}/occurrence`), o = "path" in at ? at.path.at(-1) : undefined;
     if ("error" in at) return fail(at.error);
     if (o === undefined || s.doc.state.occurrences.get(o)!.parent !== component) return wrong(id, `/from/${k}/occurrence`, `a placement in ${componentNameOf(s.doc.state, component)}, where the dragged one is`, f.occurrence);
     if (out.has(o)) return wrong(id, `/from/${k}/occurrence`, "each placement once", f.occurrence);
@@ -554,8 +562,15 @@ function startOf(s: JointScene, id: string, p: DragParams, component: string, ho
   return ok(out);
 }
 
+/** Two directions of length 1 square to `d` and to each other. */
+function squareTo(d: Vec3): readonly [Vec3, Vec3] {
+  const n = Math.hypot(...d), z = d.map((v) => v / n) as unknown as Vec3, k = z.map(Math.abs).indexOf(Math.min(...z.map(Math.abs))), e = [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3;
+  const c = cross(z, e), m = Math.hypot(...c), x = c.map((v) => v / m) as unknown as Vec3;
+  return [x, cross(z, x)];
+}
+
 function leftOf(goal: Goal, pose: Mat34): Gap {
-  if ("point" in goal) return { mm: Math.hypot(...sub(applyPoint(pose, goal.point), goal.to)), rad: 0 };
+  if ("point" in goal) { const off = sub(applyPoint(pose, goal.point), goal.to); return { mm: Math.hypot(...(goal.across ? goal.across.map((d) => dot(d, off)) : off)), rad: 0 }; }
   return { mm: Math.hypot(...sub(atOf(pose), atOf(goal.pose))), rad: axisAngleOf(mulMat(pose, invertRigid(goal.pose))).angleRad };
 }
 

@@ -236,6 +236,23 @@ describe("occurrence.drag", () => {
     expect(at(ops, "Rod:1")).toEqual([20, 0, 0]);
   });
 
+  it("leads a point to a line, as what a view shows at one spot", () => {
+    const { ops } = crankDrive(), to = [20 * Math.cos(60 * DEG), 20 * Math.sin(60 * DEG), 5], way = [1, 1, -1];
+    // Somewhere else on the line: as a point of its own it would hold the crank back.
+    const off = to.map((v, i) => v + 12 * way[i]!), plain = must(ops.tryDrag({ occurrence: "Crank:1", at: [20, 0, 5], to: off })) as any;
+    expect(plain.reached).toBe(false);
+    expect(Math.abs(plain.actual.turned_deg - 60)).toBeGreaterThan(1);
+    const r = run(ops, "occurrence.drag", { occurrence: "Crank:1", at: [20, 0, 5], to: off, along: way });
+    expect(r).toMatchObject({ reached: true, left: { mm: 0, deg: 0 }, held_by: [] });
+    expect(r.actual.turned_deg).toBeCloseTo(60, 5);
+    expect(no(ops, "occurrence.drag", { occurrence: "Crank:1", at: [20, 0, 5], to: off, along: [0, 0, 0] }).what).toMatch(/not zero/);
+    expect(no(ops, "occurrence.drag", { occurrence: "Crank:1", translate: [1, 0, 0], along: way }).what).toMatch(/only a point/);
+    // A part nothing holds goes square to the line alone.
+    part(ops, "Loose", 10, [], [0, 90, 0]);
+    run(ops, "occurrence.drag", { occurrence: "Loose:1", at: [0, 90, 0], to: [3, 90, 40], along: [0, 0, 1] });
+    expectClose(at(ops, "Loose:1"), [3, 90, 0], 1e-9);
+  });
+
   it("refuses to go on from places the parts can't have", () => {
     const { ops } = crankDrive(), here = poses(ops), drag = { occurrence: "Crank:1", at: [20, 0, 5], to: [0, 20, 5] }, by = (name: string, x: number) => ({ occurrence: name, transform: here[name]!.map((v, i) => (i === 3 ? v + x : v)) });
     const tries: [Record<string, unknown>, string, RegExp][] = [
