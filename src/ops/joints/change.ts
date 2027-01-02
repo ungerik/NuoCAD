@@ -15,7 +15,7 @@ import { componentNameOf, placementLabel, samePath } from "../occurrences.js";
 import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, withMirrors, xOf, zOf, type Assembly, type JointNow, type JointScene } from "./model.js";
 import { inWorld, placeOf, sideOf, turnedOver, type PlaceGiven, type SideFound, type SideGiven } from "./sides.js";
 import { squared, turnBy, unitOf } from "./exact.js";
-import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind } from "./solve.js";
+import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind, type ValueKind } from "./solve.js";
 
 export const sceneNow = (h: AgentHost): JointScene => { const doc = { ...h.now(), replayer: h.replayer() }; return jointScene(doc, worldOf(doc)); };
 const wrong = (id: string, pointer: string, expected: string, got: unknown, context: Record<string, unknown> = {}) => fail(withContext(badParams(id, pointer, expected, got), context));
@@ -569,6 +569,9 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   return r.ok ? ok({ ...r.value, position: name, component, moved: movedRows(s, moved), applied: p.apply === true || moved.size === 0, values: here.map((n) => ({ joint: n.joint.id, name: n.joint.name, values: joints[n.joint.id]! })), placements: parts.length, replaced: there !== undefined } as unknown as OpResult) : r;
 }
 
+/** Whether a joint has the value it had: half a turn one way is half a turn the other way. */
+const sameValue = (kind: ValueKind, now: number, had: number): boolean => Math.abs(now - had) <= 1e-4 || (kind === "angle" && Math.abs(Math.abs(now) - 180) <= 1e-4 && Math.abs(now + had) <= 1e-4);
+
 export interface PositionNow {
   readonly status: "valid" | "stale";
   /** Whether the design stands in it. */
@@ -587,10 +590,11 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
     const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS, there = !m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn));
     here.set(o, now.transform);
-    if (there) continue;
-    if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
+    // One that stands there now may go elsewhere with what it mirrors.
     if (held === "mirrored") mirrors.push(o);
-    else moved.set(o, m);
+    if (there || held === "mirrored") continue;
+    if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
+    moved.set(o, m);
   }
   // Looked at as it would come out: what stands there but for rounding is not moved, and a mirror goes where the one it mirrors does.
   const stand = withMirrors(s, moved), at = new Map([...here].map(([o, m]) => [o, stand.get(o) ?? m] as const));
@@ -598,7 +602,7 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
   for (const n of jointsNow(s, [...(s.doc.folded.joints?.values() ?? [])].filter((j) => j.component === v.component))) {
     const st = statusOf(s, n, at), had = v.joints[n.joint.id];
     if (st.state !== "holds") why.push(`${n.joint.name}: ${st.why}`);
-    else if (had && shown(n.kind, st.values).some((x, i) => { const off = Math.abs(x - (had[i] ?? x)); return (VALUES[n.kind][i]!.kind === "angle" ? Math.min(off % 360, 360 - (off % 360)) : off) > 1e-4; })) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
+    else if (had && shown(n.kind, st.values).some((x, i) => !sameValue(VALUES[n.kind][i]!.kind, x, had[i] ?? x))) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
   }
   return { status: why.length ? "stale" : "valid", stands: !moved.size, why, unknown: parts.filter((o) => !(o in v.placements)), moved };
 }

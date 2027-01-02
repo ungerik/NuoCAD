@@ -195,8 +195,8 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
     const way = sub(back, q.at), long = len3(way), aside = len3(cross(way, q.normal)), out = Math.abs(dot(way, q.normal) - (flat ? 0 : distance));
     // The farther away and the rounder the other face, the farther beside the nearest place one may lie that is hardly farther.
     const leans = NEAREST + Math.sqrt(2 * long * NEAREST * (1 + long * bend())), beside = Math.max(0, aside - leans);
-    // Where the face may go past the edges, how far aside it lies is no error.
-    return [{ off: !over ? out : flat ? long : Math.sqrt(out * out + beside * beside), at: p.at as Vec3, past: aside > limit + leans, leans }];
+    // Where the face may go past the edges, how far aside it lies is no error, and a place that may lie past them is left out.
+    return [{ off: !over ? out : flat ? long : Math.sqrt(out * out + beside * beside), at: p.at as Vec3, past: aside > limit + (over ? leans : NEAREST), leans }];
   });
   return (limit, work) => {
     let all: ReturnType<typeof places> | null = null;

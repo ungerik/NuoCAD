@@ -549,6 +549,29 @@ describe("parts that a command would move without being asked", () => {
     expect(read(two, "component.positions").positions[0]).toMatchObject({ status: "valid", stands: true });
   });
 
+  it("calls a pose stale that would take a mirror from its place, or whose joint is of another kind by now", () => {
+    const ops = mirrored(), there = at(ops, "Arm:2"), box = (ops.entries() as any[]).map((e) => e.entry).filter((e) => e.command === "solid.box").at(-1).stepId;
+    run(ops, "component.capture_position", { name: "Home" });
+    must(ops.amend(box, { length: 30 }, meta(ops, "longer, so that its middle moves")));
+    const off = at(ops, "Arm:2")[0]! - there[0]!;
+    expect(Math.abs(off)).toBeGreaterThan(1);
+    run(ops, "occurrence.move", { occurrence: "Arm:1", translate: [off, 0, 0] });
+    expectClose(at(ops, "Arm:2"), there, 1e-9);
+    // The mirror stands where it was kept; what it mirrors does not, and would take it along.
+    expect(read(ops, "component.positions").positions[0]).toMatchObject({ status: "stale", why: [expect.stringContaining("is a mirror")] });
+    expect(no(ops, "component.apply_position", { name: "Home" }, "Disabled").what).toMatch(/is a mirror/);
+
+    const two = new DesignOps(kernel, solver);
+    part(two, "Frame", 40, []);
+    part(two, "Carriage", 30, []);
+    const sides = (x: number) => ({ a: { occurrence: "Frame:1", frame: { origin: [x, 0, 0], z: [1, 0, 0] } }, b: { occurrence: "Carriage:1" } });
+    const rail = run(two, "joint.create", { kind: "slider", ...sides(0) }).joint;
+    run(two, "joint.solve", { values: [{ joint: rail, values: [360] }] });
+    run(two, "component.capture_position", { name: "Extended" });
+    run(two, "joint.create", { joint: rail, kind: "revolute", ...sides(360) });
+    expect(read(two, "component.positions").positions[0]).toMatchObject({ status: "stale" });
+  });
+
   it("calls a pose valid only where it can be applied", () => {
     const ops = new DesignOps(kernel, solver);
     for (const name of ["One", "Two"]) part(ops, name, 1010, []);

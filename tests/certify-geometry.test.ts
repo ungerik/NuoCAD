@@ -272,6 +272,14 @@ describe("document.certify_geometry", () => {
     run(ops, "solid.move", { bodies: ["Sheet"], axis: [0, 0, 1], angle: 0.1, origin: [300, 0, 0] });
     const sheet = certify(ops, { claims: [{ kind: "offset", face: faces(ops, "Sheet")[0]!.face, from: mantle, distance: 100 }] }).claims[0];
     expect(sheet.outcome).not.toBe("disproven");
+    run(ops, "sketch.create", { plane: "XZ", name: "Half" });
+    const half = (run(ops, "sketch.spline.fit_point", { points: [[10, 0], [5.01, 7.5], [0.02, 15]] }) as any).created.curves[0];
+    run(ops, "sketch.finish", {});
+    run(ops, "surface.revolve", { curves: [half], axis: "Z", angle: 180, name: "Half cone" });
+    const from = faces(ops, "Half cone")[0]!.face;
+    run(ops, "surface.offset", { faces: [from], distance: 150, name: "Half sheet" });
+    run(ops, "solid.move", { bodies: ["Half sheet"], axis: [0, 0, 1], origin: [0, 0, 0], angle: 0.26 });
+    expect(certify(ops, { tolerance_mm: 0.001, claims: [{ kind: "offset", face: faces(ops, "Half sheet")[0]!.face, from, distance: 150, past_edges: true }] }).claims[0].outcome).not.toBe("disproven");
     expect([100, -100].map((d) => ask("Outside", thin, d, 0.001).outcome)).toContain("sampled");
   });
 
