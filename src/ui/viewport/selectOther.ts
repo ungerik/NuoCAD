@@ -31,7 +31,7 @@ import { featureList, sketchName } from "../shell/features";
 import { lineMidpointAt } from "../sketch/midpoints";
 import { isPointWire, segmentDistance, wiresOf } from "../sketch/wires";
 import { activeSketch, hidesLinked, projector, toSketch } from "../sketch/tools";
-import { onDesignLeft, useStore, type Dialog, type PlaneName, type Sel } from "../store";
+import { onDesignLeft, rolledTo, useStore, type Dialog, type PlaneName, type Sel } from "../store";
 import { curveItems, ownPress, sketchItems, takesSketchItems } from "./boxSelect";
 import { camera, type V3 } from "./camera";
 import { canvasAt } from "./canvasPick";
@@ -422,7 +422,7 @@ export function closeSelectOther(): void {
 onDesignLeft(closeSelectOther);
 // Its rows name things of one state of the design, for one input of one dialog.
 useStore.subscribe((s, was) => {
-  if (s.snapshot?.state.revision !== was.snapshot?.state.revision || s.dialog !== was.dialog || s.tool !== was.tool) closeSelectOther();
+  if (s.snapshot?.state.revision !== was.snapshot?.state.revision || rolledTo(s) !== rolledTo(was) || s.dialog !== was.dialog || s.tool !== was.tool) closeSelectOther();
 });
 
 /** Opens the list for the pixel (x, y) of the viewport; says so when nothing is there. */

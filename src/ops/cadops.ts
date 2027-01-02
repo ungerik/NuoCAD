@@ -142,7 +142,8 @@ import { ancestors, commonAncestor, losesPlacements, losesPlacementsText, picked
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
-import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, isFeature, moveOf, movesNothing, newlyBroken, suppressedSteps, usedBy, warningChanges, type Feature } from "./timeline.js";
+import { landsBefore, NEEDS_END, rolledBackTo, WHOLE_HISTORY, type RolledBack } from "./marker.js";
+import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, groupOf, isFeature, moveOf, movesNothing, newlyBroken, suppressedSteps, usedBy, warningChanges, type Feature } from "./timeline.js";
 import { entityRefsIn, heldRefs, importNow, importsBehind, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
@@ -389,6 +390,8 @@ export interface OpResult extends ParameterReply {
    *  them (decision 63 of the extensions plan); absent when nothing outside uses the tree. */
   readonly kept?: readonly string[];
   readonly users?: readonly string[];
+  /** Only while the history is rolled back: where the marker stands, so where a new feature lands. */
+  readonly rolled_back?: RolledBack & { readonly note: string };
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -501,6 +504,8 @@ export interface State {
   /** The Section Analysis of the view (session state, not saved with the design): each plane hides what lies on its normal
    *  side. Absent when there is none. `folder`: while the Analysis folder is hidden, the ids that come back with it. */
   readonly section?: SectionState;
+  /** The history is rolled back (session state, not saved with the design): where the marker stands. Absent: it is not. */
+  readonly rolledBack?: RolledBack;
   /** The saved Section Analyses, in the order made. Absent while the design has none. */
   readonly savedSections?: readonly KeptSection[];
   /** Which way the design faces in the standard views (view.frame). Absent: FRONT along -Y, TOP along +Z. */
@@ -1582,6 +1587,8 @@ export class DesignOps implements CadOps {
   private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), keptByDeletes: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), sectioned: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
   private readonly section = new SectionHistory();
+  /** True while the whole history is looked at or changed although it is rolled back (atEnd). */
+  private whole = false;
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -1733,7 +1740,7 @@ export class DesignOps implements CadOps {
     this.designs.clear();
     try {
       this.replayer = replayer.afresh();
-      this.folded = this.log.fold();
+      this.folded = this.marked(this.log.fold());
       this.state = this.replayer.replay(this.folded);
     } catch (e) {
       this.replayer = replayer;
@@ -1937,7 +1944,7 @@ export class DesignOps implements CadOps {
      * Upstream sketch.edit: opens a finished sketch for editing again, as one step (Undo takes it back). The sketch's
      * edits land after it, and its next sketch.finish closes it; the features built on the sketch rebuild from it then.
      * Until that finish they keep showing what they built (upstream rolls the timeline back to the sketch while it is
-     * edited; NuoCAD's log has no marker). `sketch` is the sketch.create step id or the sketch's name. Refused while a
+     * edited; NuoCAD opens it where it stands). `sketch` is the sketch.create step id or the sketch's name. Refused while a
      * sketch is open, and for a sketch that is not finished.
      */
     edit: (params: { sketch: string }, meta: Meta): Result<OpResult> =>
@@ -4121,7 +4128,7 @@ export class DesignOps implements CadOps {
     const filled = this.virtualRefusal(id, parent, "/parent", params["parent"] ?? parent);
     if (filled) return fail(filled);
     const rawName = typeof params["name"] === "string" ? params["name"].trim() : "";
-    const name = rawName ? rawName : freshComponentName(this.state.components);
+    const name = rawName ? rawName : freshComponentName(this.state.components, this.componentNamesBehind());
     const quantity = typeof params["bom_quantity"] === "string" && params["bom_quantity"] !== "" ? params["bom_quantity"] : undefined;
     const made_virtual = params["virtual"] === true;
     // Its first placement (step A1): a `transform` in the parent, `grounded`, or the `mirror` component.mirror records.
@@ -5628,7 +5635,7 @@ export class DesignOps implements CadOps {
         const bodyName = names[i]!;
         const parent = parents[i]!;
         const compName = parseComponentName(bodyName);
-        const name = "name" in compName ? compName.name : freshComponentName(this.state.components);
+        const name = "name" in compName ? compName.name : freshComponentName(this.state.components, this.componentNamesBehind());
         const made = this.createComponent({ name, parent, activate: false }, next(`${meta.intent} (${name})`));
         if (!made.ok) return made;
         const compId = made.value.component!;
@@ -6430,6 +6437,7 @@ export class DesignOps implements CadOps {
       return fail(badParams("read", "/id", "a read-only command (a mutation goes through execute, with meta)", id));
     }
     if (params == null) params = {};
+    if (this.section.marker !== null && !this.whole && WHOLE_HISTORY.has(id)) return this.atEnd(() => this.read(id, params));
     if (def.ownChecks) return this[def.ownChecks](params as never);
     // A read's numbers take an expression over the design's parameters too (decision 49), read as the numbers they come
     // to now. The parameters' own reads and expr.evaluate take expressions as text, which this leaves alone.
@@ -6448,7 +6456,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { stored: () => this.rawFolded ?? this.folded, answered: () => this.standingAnswers(), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { rolledBack: this.rolledBack, stored: () => this.rawFolded ?? this.folded, answered: () => this.standingAnswers(), state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6518,18 +6526,27 @@ export class DesignOps implements CadOps {
    *  the change landed in it as any parameters.change lands. A preview would keep what extension steps generated. */
   private withParameters(changes: Readonly<Record<string, number | string>>): { ms: number; built: Result<ReplayState> } {
     return this.replayer.aside(() => {
-      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets });
+      const copy = this.copied(this.assets);
       const started = performance.now();
       const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
       return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };
     });
   }
 
+  /** A document of its own made from this one's log, rolled back as this one is. */
+  private copied(assets: AssetStore): DesignOps {
+    const copy = new DesignOps(this.kernel, this.solver, { replayer: this.replayer, assets });
+    for (const e of this.log.all()) copy.log.append(e.entry);
+    if (!this.whole && this.section.marker !== null) copy.section.startAt(this.section.marker);
+    copy.look();
+    return copy;
+  }
+
   /** ReadContext.aside: a document of its own made from this one's log, with this one's session and a store of its own for
    *  the files it takes in. What it builds shares the replayer's results, and nothing of it is kept there. */
   private asideCopy<T>(run: (copy: DesignCopy) => T): T {
     return this.replayer.aside(() => {
-      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets.copy() });
+      const copy = this.copied(this.assets.copy());
       copy._activeComponent = this._activeComponent;
       copy._activePath = this._activePath;
       let n = 0;
@@ -6899,6 +6916,11 @@ export class DesignOps implements CadOps {
       switch (def.id) {
         case "document.units": return this.changeUnits(params as { units: DesignUnit }, meta);
         case "edit.checkpoint": return this.checkpoint(params as { internal?: boolean; held?: boolean }, meta);
+        case "timeline.rollback":
+        case "timeline.step_back":
+        case "timeline.step_forward":
+        case "timeline.roll_to_start":
+        case "timeline.roll_to_end": return this.moveMarker(def.id, params as { position?: number | "end"; feature?: string }, meta);
         case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
         case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
         case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
@@ -7148,9 +7170,11 @@ export class DesignOps implements CadOps {
     const r = from === c.head ? this.sectionResult(meta) : this.appendEntry({ kind: "head", to: c.head, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
     if (!r.ok) return r;
     // One undone past is brought back as redos do it.
-    for (const to of redone) this.section.logRedone(to);
-    if (from !== c.head && !redone.length) this.section.logUndone(from, c.head, this.log.unitAt(from));
-    this.section.wentTo(this.log);
+    this.followMarker(() => {
+      for (const to of redone) this.section.logRedone(to);
+      if (from !== c.head && !redone.length) this.section.logUndone(from, c.head, this.log.unitAt(from));
+      this.section.wentTo(this.log);
+    });
     this.setActiveComponent(c.component);
     this._activePath = this._activeComponent === c.component ? c.path : [];
     if (!p.keep) this.checkpoints.splice(at);
@@ -7224,8 +7248,23 @@ export class DesignOps implements CadOps {
       return fail(badParams(id, beside ? `/${beside}` : "/position", `a place where every feature still works (${why}); allow_errors: true moves them even so`, beside ? p[beside] : p.position));
     }
     for (const a of ahead) if (!broken.some((b) => b.feature === a.user.id)) broken.push({ feature: a.user.id, name: a.user.name, error: `it uses ${andList(a.used)}, which now ${a.used.length === 1 ? "comes" : "come"} after it` });
+    const marker = this.markerAfterMove(features, ids, place);
     const r = this.appendOp(id, params, meta, stepId, undefined, ROOT_COMPONENT);
+    if (r.ok && !this.draft && marker !== this.section.marker) this.section.moveMarker(marker, this.log, { command: id, intent: meta.intent, tied: true, unit: this.unit });
     return r.ok ? ok({ ...r.value, ...reply, reordered: true, ...(p.allow_errors ? { broken } : {}), warned: warningChanges(features, before, after) }) : r;
+  }
+
+  /** The marker once the features `ids` are moved to `place`: they go to the side of the one they are put beside, and where
+   *  that is the marker's own place, they stay on theirs. Runs on the complete design (WHOLE_HISTORY). */
+  private markerAfterMove(features: readonly Feature[], ids: ReadonlySet<string>, place: Parameters<typeof moveOf>[3]): string | null {
+    const at = this.section.marker;
+    if (at === null) return null;
+    const back = rolledBackTo(this.rawFolded ?? this.folded, at).rolledBack!, behind = (f: Feature | undefined) => f === undefined || back.has(f.id), slot = features.findIndex(behind);
+    const moved = features.filter((f) => ids.has(f.id));
+    const to = "position" in place ? (place.position === slot ? behind(moved[0]) : place.position > slot) : behind(features.find((f) => f.id === ("after" in place ? place.after : place.before)));
+    const order = moveOf(features, this.folded, ids, place);
+    const rest = features.filter((f) => !ids.has(f.id)), next = order.before === null ? rest.length : rest.findIndex((f) => groupOf(this.folded, f.id).has(order.before!));
+    return [...rest.slice(0, next), ...moved, ...rest.slice(next)].find((f) => (ids.has(f.id) ? to : behind(f)))?.id ?? null;
   }
 
   /** Runs an amend whose params name bodies: with `current`, against the step as its bodies are called now, so a name it
@@ -7901,14 +7940,14 @@ export class DesignOps implements CadOps {
     return this.mutate("edit.undo", {}, meta, () => {
       // The section on show has undo steps of its own, between the log's (sectionHistory.ts).
       if (this.section.nextUndo(this.log)) {
-        if (!this.draft) this.section.undo(this.log);
+        if (!this.draft) this.followMarker(() => this.section.undo(this.log));
         return this.sectionResult(meta);
       }
       const from = this.log.head;
       if (from < 0) return fail(disabled("edit.undo", "nothing to undo", "any mutation"));
       const unit = this.log.unitAt(from);
       const r = this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
-      if (r.ok && !this.draft) this.section.logUndone(from, this.log.head, unit);
+      if (r.ok && !this.draft) this.followMarker(() => this.section.logUndone(from, this.log.head, unit));
       return r;
     });
   }
@@ -7916,14 +7955,14 @@ export class DesignOps implements CadOps {
   redo(meta: Meta): Result<OpResult> {
     return this.mutate("edit.redo", {}, meta, () => {
       if (this.section.nextRedo(this.log)) {
-        if (!this.draft) this.section.redo(this.log);
+        if (!this.draft) this.followMarker(() => this.section.redo(this.log));
         return this.sectionResult(meta);
       }
       // Read from the log's head entries, so a loaded document redoes what the saved one could.
       const to = this.section.mayRedoLog(this.log) ? this.log.redoTarget() : undefined;
       if (to === undefined) return fail(disabled("edit.redo", "nothing to redo, or something was appended since", "edit.undo"));
       const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
-      if (r.ok && !this.draft) this.section.logRedone(to);
+      if (r.ok && !this.draft) this.followMarker(() => this.section.logRedone(to));
       return r;
     });
   }
@@ -8002,6 +8041,7 @@ export class DesignOps implements CadOps {
       ...(this.state.points.size ? { points: this.points() } : {}),
       ...(Object.keys(this.state.metadata).length ? { metadata: structuredClone(this.state.metadata) } : {}),
       ...(this.state.requirements.length ? { requirements: requirementCounts(this.state.requirements), requirement_rows: this.state.requirements.map(requirementRow) } : {}),
+      ...(this.rolledBack ? { rolledBack: this.rolledBack } : {}),
       ...(this.section.state.planes.length ? { section: { planes: planeRows(this.section.state.planes), hatch: this.section.state.hatch, folder: this.section.state.folder } } : {}),
       ...(this.state.savedSections.length ? { savedSections: structuredClone([...this.state.savedSections]) } : {}),
       ...(this.folded.viewFrame ? { viewFrame: this.folded.viewFrame } : {}),
@@ -8092,7 +8132,7 @@ export class DesignOps implements CadOps {
    *  brought into a component placed turned: its own axes are not the component's; `shelled`, the
    *  body a solid.shell hollows, by its name now and its maker, and the step that names its faces as the shell met them,
    *  `prefixed` as StepResult.shelled says. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; suppressed?: true; component?: string; owner?: string; picks?: unknown[]; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; suppressed?: true; rolledBack?: true; component?: string; owner?: string; picks?: unknown[]; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; bodyMakers?: Record<string, string>; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
     const renamed = new Map(this.state.steps.flatMap((s) => (s.edges ? [[s.stepId, structuredClone([...s.edges]) as unknown[]] as const] : [])));
     return this.folded.steps.map((s) => {
       const makers = new Map<string, string>();
@@ -8153,7 +8193,7 @@ export class DesignOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(this.folded.suppressed?.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) ? { suppressed: true as const } : {}), ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(this.folded.suppressed?.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) ? (this.folded.rolledBack?.has(s.stepId) ? { rolledBack: true as const, ...(this.folded.rolledBack.get(s.stepId) ? { suppressed: true as const } : {}) } : { suppressed: true as const }) : {}), ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(bodyNames ? { bodyNames } : {}), ...(makers.size ? { bodyMakers: Object.fromEntries(makers) } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}), ...(res?.shelled ? { shelled: { body: this.bodyNameNow(res.shelled.maker, ""), ...res.shelled } } : {}) };
     });
   }
 
@@ -8674,7 +8714,7 @@ export class DesignOps implements CadOps {
     try {
       const undone = this.inUnit(meta, (next) => {
         const result = run(next);
-        shown = { result, state: this.state };
+        shown = { result, state: this.whole && this.section.marker !== null ? this.replayer.replay(rolledBackTo(this.log.fold(), this.section.marker), this.state.requirements) : this.state };
         return result.ok ? fail(disabled("preview", "a preview keeps nothing", "the call itself")) : result;
       });
       if (!shown?.result.ok) return undone;
@@ -9500,16 +9540,113 @@ export class DesignOps implements CadOps {
       const shape = entryError(e as unknown as Record<string, unknown>, commands), wrong = shape ? unopenable(e.kind === "op" ? e.command : e.kind, shape.what) : e.kind === "amend" || e.kind === "op" ? this.unreadable(e) : null;
       if (wrong) return fail(wrong);
     }
-    for (const e of entries) this.log.append(this.unit !== null ? { ...e, unit: this.unit } : e);
-    const folded = this.log.fold();
-    this.state = this.replayer.replay(folded);
+    for (const e of entries) {
+      // Each stands among those landed before it.
+      const at = this.section.marker === null || this.whole || e.kind !== "op" ? undefined : landsBefore(this.marked(this.log.fold()), this.section.marker, e);
+      const placed = at === undefined ? e : { ...e, before: at };
+      this.log.append(this.unit !== null ? { ...placed, unit: this.unit } : placed);
+    }
     this.section.appended();
+    this.look();
+    return ok(undefined);
+  }
+
+  /** `f` as the history marker has it (marker.ts): rolled back to where it stands, or whole. */
+  private marked(f: Folded): Folded {
+    const at = this.section.marker;
+    return at === null || this.whole ? f : rolledBackTo(f, at);
+  }
+
+  /** `entry` with the step it goes before while the history is rolled back. */
+  private placedAtMarker(entry: Entry): Entry {
+    const at = this.section.marker;
+    if (at === null || this.whole || entry.kind !== "op" || entry.before !== undefined) return entry;
+    const folded = this.draft?.log ? this.marked(this.draft.log.fold()) : (this.rawFolded ?? this.folded), before = landsBefore(folded, at, entry);
+    return before === undefined ? entry : { ...entry, before };
+  }
+
+  /** Builds the design from the log as it stands, up to the marker. */
+  private look(): void {
+    const folded = this.marked(this.log.fold());
+    this.state = this.replayer.replay(folded);
     if (this.rawFolded !== null) {
       this.rawFolded = folded;
       this.folded = this.evaluatedView(folded);
     } else this.folded = folded;
     if (!this.activatable(this._activeComponent)) this._activeComponent = ROOT_COMPONENT;
-    return ok(undefined);
+  }
+
+  /** Runs `change`, which may move the marker, and builds the design as far as it goes then. */
+  private followMarker(change: () => void): void {
+    const was = this.section.marker;
+    change();
+    if (this.section.marker !== was && !this.whole) this.look();
+  }
+
+  /** Runs `run` on the complete design, and rolls it back again after it: for what is about the whole history. The marker goes
+   *  to the end with the last feature behind it, tied to the change that took that away. */
+  private atEnd<T>(run: () => T, change?: { readonly command: string; readonly intent: string }): T {
+    if (this.section.marker === null || this.whole) return run();
+    const { state, folded, rawFolded, draft } = this, active = this._activeComponent, path = this._activePath, head = this.log.head, revision = this.log.revision;
+    // A preview of several entries lands them in a copy of the log, from which it is shown rolled back too.
+    const copy = draft && !draft.log ? this.log.clone() : null;
+    if (copy) draft!.log = copy;
+    this.whole = true;
+    try {
+      this.look();
+      return run();
+    } finally {
+      this.whole = false;
+      if (draft) {
+        if (draft.log && draft.log !== copy) draft.state = this.replayer.replay(this.marked(draft.log.fold()), state.requirements);
+        if (copy) delete draft.log;
+      }
+      this._activeComponent = active;
+      this._activePath = path;
+      if (this.log.head === head && this.log.revision === revision) Object.assign(this, { state, folded, rawFolded });
+      else {
+        const all = this.log.fold(), at = this.section.marker;
+        const left = at !== null && change?.command !== REVERT_COMMAND && rolledBackTo(all, at).rolledBack;
+        if (change && !(left && all.steps.some((s) => left.has(s.stepId) && isFeature(s)))) this.section.moveMarker(null, this.log, { ...change, tied: true, unit: this.unit });
+        this.look();
+      }
+    }
+  }
+
+  /** Where the marker stands among the features, or null while the history is not rolled back. */
+  get rolledBack(): RolledBack | null {
+    const at = this.section.marker, back = this.folded.rolledBack;
+    if (at === null || !back) return null;
+    const features = featuresOf(this.state, this.folded), position = features.findIndex((f) => back.has(f.id));
+    if (position < 0) return null;
+    const row = (f: Feature) => ({ feature: f.id, name: f.name });
+    return { position, feature_count: features.length, after: position > 0 ? row(features[position - 1]!) : null, before: row(features[position]!) };
+  }
+
+  /** timeline.rollback and the steps beside it: the marker goes to another place of the history, for every client. */
+  private moveMarker(id: string, p: { position?: number | "end"; feature?: string }, meta: Meta): Result<OpResult> {
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const features = featuresOf(this.state, this.folded), was = this.rolledBack?.position ?? features.length;
+    let to: number;
+    if (p.feature !== undefined) {
+      const f = this.featuresNamed(id, [["/feature", p.feature]], features);
+      if (!f.ok) return f;
+      to = features.indexOf(f.value[0]!) + 1;
+    } else if (id === "timeline.step_back") to = Math.max(0, was - 1);
+    else if (id === "timeline.step_forward") to = was + 1;
+    else if (id === "timeline.roll_to_start") to = 0;
+    else if (id === "timeline.roll_to_end" || p.position === "end") to = features.length;
+    else to = p.position!;
+    to = Math.min(to, features.length);
+    const r = this.sectionResult(meta);
+    if (!r.ok) return r;
+    if (!this.draft && to !== was) this.followMarker(() => this.section.moveMarker(features[to]?.id ?? null, this.log, { command: id, intent: meta.intent, tied: false, unit: this.unit }));
+    const status = new Map(this.state.steps.map((s) => [s.stepId, s]));
+    const failing = features.slice(was, to).flatMap((f) => {
+      const bad = [...groupOf(this.folded, f.id)].map((s) => status.get(s)).find((s) => s && s.status !== "ok" && s.status !== "retracted");
+      return bad ? [{ feature: f.id, name: f.name, error: bad.error ?? `is ${bad.status}` }] : [];
+    });
+    return ok({ ...r.value, position: to, feature_count: features.length, at_end: to === features.length, marker_moved: to !== was, failing });
   }
 
   /** The steps in the design: those that are built, and those left out of what is built because they, or the sketch they
@@ -11063,6 +11200,13 @@ export class DesignOps implements CadOps {
     }
     // It would be built on bodies that are gone.
     if (this.outdated) return fail(designNotBuilt(id));
+    if (this.section.marker !== null && !this.whole) {
+      if (NEEDS_END.has(id)) return fail(disabled(id, "the history is rolled back, and this works on a component with its whole history", "timeline.roll_to_end"));
+      if (WHOLE_HISTORY.has(id) || isParameterCommand(id)) {
+        const change = run;
+        run = () => this.atEnd(change, { command: id, intent: meta.intent });
+      }
+    }
     // A dialog's call that its preview built ahead: the preview notes the step id, OK of the same call takes it.
     const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
     if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
@@ -11112,6 +11256,12 @@ export class DesignOps implements CadOps {
       throw threw.e;
     }
     r = r!;
+    const at = outermost && !this.draft ? this.rolledBack : null;
+    if (at) {
+      // Another client may have rolled it back: whoever changes the design meanwhile is told where that lands.
+      const rolled_back = { ...at, note: `the history is rolled back to ${at.after ? `after ${at.after.name}` : "its start"}: a new feature goes in there, and the features behind it are not shown; timeline.roll_to_end goes to the end` };
+      r = r.ok ? ok({ ...r.value, rolled_back }) : fail({ ...r.error, context: { ...r.error.context, rolled_back } });
+    }
     // A preview shows a step that failed; a change that lands with one has it in the log.
     const unbuilt = r.ok ? (this.draft ? r.value.evaluation.error : undefined) : r.error;
     const fault = unbuilt?.context["kernel"] ? (faultBehind(unbuilt) ?? this.fault) : null;
@@ -11331,12 +11481,19 @@ export class DesignOps implements CadOps {
   /** The sketch on the path in `comp` (default active component), other than `exceptStep`, whose name is `name` with ASCII
    *  case ignored, with its name as stored, or null. Upstream refuses a second sketch by a name in use within a component
    *  (#17968): a reference by that name could otherwise mean either. */
+  /** The names that components behind the history marker were given. */
+  private componentNamesBehind(): string[] {
+    const back = this.folded.rolledBack;
+    return back ? this.folded.steps.flatMap((s) => (back.has(s.stepId) && (s.command === "component.create" || s.command === "component.rename") && typeof s.params["name"] === "string" ? [s.params["name"]] : [])) : [];
+  }
+
   private sketchNamedLike(name: string, exceptStep?: string, comp: string = this._activeComponent): { stepId: string; name: string } | null {
     const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
     for (const s of this.folded.steps) {
       const held = s.params["name"];
-      const sk = this.state.sketches.get(s.stepId);
-      if (s.command === "sketch.create" && s.stepId !== exceptStep && sk && sk.component === comp && typeof held === "string" && fold(held) === fold(name)) {
+      // One behind the history marker keeps its name too.
+      const home = this.folded.rolledBack?.has(s.stepId) ? (s.component ?? ROOT_COMPONENT) : this.state.sketches.get(s.stepId)?.component;
+      if (s.command === "sketch.create" && s.stepId !== exceptStep && home === comp && typeof held === "string" && fold(held) === fold(name)) {
         return { stepId: s.stepId, name: held };
       }
     }
@@ -12470,7 +12627,7 @@ export class DesignOps implements CadOps {
   /** The names the construction geometry of `comp` has (of one kind, or all), read from the log and not from what built: a
    *  step in conflict keeps its name. */
   private datumNames(comp: string, kind?: DatumKind): { readonly stepId: string; readonly name: string }[] {
-    const gone = new Set(this.state.steps.filter((x) => x.status === "retracted").map((x) => x.stepId));
+    const gone = new Set(this.state.steps.filter((x) => x.status === "retracted" && !this.folded.rolledBack?.has(x.stepId)).map((x) => x.stepId));
     return this.folded.steps
       .filter((s) => (kind ? datumKind(s.command) === kind : isConstructCommand(s.command)) && !gone.has(s.stepId) && this.stepComponentOf(s.stepId) === comp)
       .map((s) => ({ stepId: s.stepId, name: String(s.params["name"] ?? "") }));
@@ -12719,6 +12876,7 @@ export class DesignOps implements CadOps {
     const step = this.state.steps.find((s) => s.stepId === stepId);
     if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));
     if (this.state.deletedSteps.has(stepId)) return fail(badParams(id, "/stepId", "a step that has not been deleted with its component", stepId));
+    if (this.folded.rolledBack?.has(stepId)) return fail(badParams(id, "/stepId", "a step in front of the history marker: the history is rolled back to before this one (timeline.rollback {feature} goes to just after it, timeline.roll_to_end to the end)", stepId));
     if (this.folded.suppressed?.has(stepId) && id !== "retract") return fail(badParams(id, "/stepId", "a step that is not suppressed (timeline.suppress brings it back)", stepId));
     if (step.status === "retracted" && !this.folded.suppressed?.has(stepId)) {
       // A sketch's own step leaves with its retracted sketch.create (Delete, Cancel Sketch) without a retract of its own.
@@ -14197,12 +14355,13 @@ export class DesignOps implements CadOps {
     const unreadable = this.unreadable(entry);
     if (unreadable) return fail(unreadable);
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
+    entry = this.placedAtMarker(entry);
     const log = this.draft ? (this.draft.log ?? this.log).clone() : this.log;
     if (this.draft?.log) this.draft.log = log;
     const prior = this.state;
     const mark = log.mark();
     const rec = log.append(entry);
-    const folded = log.fold();
+    const folded = this.marked(log.fold());
     // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts, so a drag does not measure them per
     // frame: they are evaluated when the change lands. A draft that adds, amends or retracts a requirement evaluates them, so
     // its preview answers with the verdict it would land with.
@@ -14332,7 +14491,7 @@ export class DesignOps implements CadOps {
    *  design stood at `head` before it. */
   private placementsLost(entry: Entry, prior: ReplayState, state: ReplayState, folded: Folded, log: DocumentLog, head: number): ErrorBase | null {
     if (entry.kind === "head" || new Set([...state.occurrences.values()].map((o) => o.component)).size === state.occurrences.size) return null;
-    const after = standing(state, folded), current = standing(prior, log.fold(head));
+    const after = standing(state, folded), current = standing(prior, this.marked(log.fold(head)));
     let whole: { state: ReplayState; folded: Folded } | undefined;
     for (const [maker, by] of state.consumedBy) {
       const step = folded.steps.find((s) => s.stepId === by);
@@ -14371,9 +14530,9 @@ export class DesignOps implements CadOps {
       const { entry } = path[i]!;
       if (entry.kind === "op" && !repaired.has(entry.stepId) && /^(solid|surface|occurrence)\./.test(entry.command)) continue;
       at = path[i - 1]!.index;
-      was = this.replayer.replay(log.fold(at), []);
+      was = this.replayer.replay(this.marked(log.fold(at)), []);
     }
-    return { state: was, folded: log.fold(at) };
+    return { state: was, folded: this.marked(log.fold(at)) };
   }
 
   /** The change report and notices of an entry that landed (none for a draft: a preview or a sketch edit's trial). */

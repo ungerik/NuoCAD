@@ -76,7 +76,6 @@ describe("the wording for features not ported yet", () => {
       expect(text.length, key).toBeLessThanOrEqual(60);
     }
     // The pattern does catch what the developer wording says.
-    expect(DEVELOPER_WORDING.rollHistory).toMatch(INTERNAL);
     expect(DEVELOPER_WORDING.command).toMatch(INTERNAL);
   });
 
@@ -91,7 +90,6 @@ describe("the wording for features not ported yet", () => {
     const tips = titles();
     expect(tips).toContain("The start page is not ported to NuoCAD yet");
     expect(tips).toContain("Closing a design is not ported to NuoCAD yet");
-    expect(tips.some((t) => t.endsWith("\nrolling the history marker is not ported to NuoCAD yet (timeline.roll_to)"))).toBe(true);
   });
 
   // Value: protects=nuocad.com's visitors read the visitor wording on the app bar, the timeline, the ribbon's disabled
@@ -115,7 +113,6 @@ describe("the wording for features not ported yet", () => {
     const tips = titles();
     expect(tips).toContain("Coming later: a start page");
     expect(tips).toContain("Coming later: closing a design");
-    expect(tips).toContain("History marker\nComing later: rolling back the history");
     for (const tip of tips) expect(tip.split("\n").at(-1), tip).not.toMatch(/\bport|ledger|not_started|timeline\./);
   });
 
@@ -131,7 +128,6 @@ describe("the wording for features not ported yet", () => {
     const css = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/styles/shell.css"), "utf8");
     expect(css).toContain(".menu .row.unported");
     expect(css).toContain(".navbar button.unported");
-    expect(css).toContain(".timeline .play.unported");
     expect(css).toContain(".appbar .doctab .close.unported");
     expect(css).toContain(".nuocad-root:not(.dark) .unported");
     // dialogs.css's .btn comes later in the same layer: the Sketch Palette's placeholder buttons need .btn.unported.
@@ -180,21 +176,6 @@ describe("the wording for features not ported yet", () => {
     expect(closeBtn.classList.contains("unported")).toBe(true);
     act(() => closeBtn.click());
     expect(useStore.getState().status?.text).toBe(DEVELOPER_WORDING.closeDesign);
-
-    const playBtns = [...el.querySelectorAll(".timeline .play")] as HTMLButtonElement[];
-    expect(playBtns).toHaveLength(4);
-    for (const b of playBtns) {
-      expect(b.classList.contains("unported")).toBe(true);
-      expect(b.disabled).toBe(false);
-      expect(b.getAttribute("title")).toContain(DEVELOPER_WORDING.rollHistory);
-    }
-    act(() => playBtns[0]!.click());
-    expect(useStore.getState().status?.text).toContain(DEVELOPER_WORDING.rollHistory);
-
-    const marker = el.querySelector(".tlmarker") as HTMLElement;
-    expect(marker.classList.contains("unported")).toBe(true);
-    act(() => marker.click());
-    expect(useStore.getState().status?.text).toContain(DEVELOPER_WORDING.rollHistory);
 
     const spin = el.querySelector('.navbar button[aria-label="Continuous orbit"]') as HTMLButtonElement;
     expect(spin.classList.contains("unported")).toBe(true);
@@ -353,8 +334,7 @@ describe("the wording for features not ported yet", () => {
       );
       expect(el.querySelector(".doctab.home")).toBeNull();
       expect(el.querySelector(".doctab .close")).toBeNull();
-      expect(el.querySelector(".timeline .play")).toBeNull();
-      expect(el.querySelector(".tlmarker")).toBeNull();
+      expect(el.querySelectorAll(".timeline .play")).toHaveLength(4);
       expect(el.querySelector('.navbar button[aria-label="Continuous orbit"]')).toBeNull();
       expect(el.querySelector('.navbar button[aria-label="Display: grid, projection"]')).not.toBeNull();
       expect(el.querySelector(".workspace .name")?.textContent).toBe("DESIGN");
@@ -549,7 +529,7 @@ describe("the wording for features not ported yet", () => {
   });
 
   // Value: protects=SBox highlights unported commands in dev and omits them in prod; AppBar Help menu includes Keyboard
-  // Shortcuts in dev and omits it in prod; Timeline context menu includes Rename/Suppress/Roll History in dev and omits
+  // Shortcuts in dev and omits it in prod; Timeline context menu includes Rename in dev and omits
   // them in prod; Toolbar workspace card and CONSTRUCT's dropdown carries .unported feedback in dev;
   // fails_when=any shell menu or SBox leaks unported placeholders in prod or loses .unported in dev; why_new=dev-only
   // placeholders across SBox, AppBar Help, Timeline context menu, and Toolbar (2026-12-21); seam=vi.doMock of
@@ -603,13 +583,13 @@ describe("the wording for features not ported yet", () => {
     expect(kbRow.classList.contains("unported")).toBe(true);
     act(() => helpBtn.click());
 
-    // Dev Timeline feature context menu includes Rename and Roll History Marker Here with .unported.
+    // Dev Timeline feature context menu includes Rename with .unported, and Roll History Marker Here as a working entry.
     const tlItem = el.querySelector(".tlitem") as HTMLElement;
     act(() => {
       tlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
     });
     const devTlUnported = [...el.querySelectorAll(".menu .row.unported")].map((r) => r.textContent);
-    expect(devTlUnported).toEqual(expect.arrayContaining(["Rename", "Roll History Marker Here"]));
+    expect(devTlUnported).toEqual(["Rename"]);
     const finishedSnap = useStore.getState().snapshot!;
 
     act(() => root.unmount());
@@ -651,7 +631,7 @@ describe("the wording for features not ported yet", () => {
       expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
       act(() => prodHelpBtn.click());
 
-      // Prod Timeline context menu omits Rename and Roll History Marker Here.
+      // Prod Timeline context menu omits Rename.
       const prodTlItem = prodEl.querySelector(".tlitem") as HTMLElement;
       act(() => {
         prodTlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
@@ -660,7 +640,7 @@ describe("the wording for features not ported yet", () => {
       expect(prodTlLabels).toContain("Edit Sketch");
       expect(prodTlLabels).not.toContain("Rename");
       expect(prodTlLabels).toContain("Suppress Features");
-      expect(prodTlLabels).not.toContain("Roll History Marker Here");
+      expect(prodTlLabels).toContain("Roll History Marker Here");
       expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
 
       act(() => prodRoot.unmount());

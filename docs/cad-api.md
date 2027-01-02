@@ -85,7 +85,7 @@ sketch's constraints only and does not detect bodies colliding or 3D motion.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
-`view.*` except `view.frame`, `view.save` and `view.delete` which change the design and are batchable, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
+`view.*` except `view.frame`, `view.save` and `view.delete` which change the design and are batchable, `file.new`, `timeline.roll_to`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
 `file.insert_step` without IGES, FreeCAD or Rhino files, `file.insert_mesh` without OpenUSD files, `mesh.convert`
 without `method: reconstruct`, `solid.fillet` without point picks, `sketch.trim.path` without
@@ -151,6 +151,12 @@ on show, undoing it or redoing it appends nothing and leaves `revision` and `hea
   as saved, or `null`. `inspect.section.measure` measures a plane without changing the view. It reports each
   region's area, perimeter, centroid and hole count. It includes hidden bodies by default and lists bodies
   it cannot measure exactly in `unmeasured`.
+
+The history marker is session state of the same kind: `timeline.rollback`, `timeline.step_back`, `timeline.step_forward`,
+`timeline.roll_to_start` and `timeline.roll_to_end` move it, append nothing to the log and leave the revision as it is; each move is one undo step.
+While the history is rolled back, `get_state` has `rolledBack` and every `OpResult` has `rolled_back`: `position`, `feature_count`, the
+features on both sides of the marker and a note with the way to the end. New steps go in at the marker (`src/ops/marker.ts`,
+`docs/plans/2027-01-01-agent-command-interfaces.md`, "Rolling the history back in the app").
 
 ## 3. Results and errors are values
 

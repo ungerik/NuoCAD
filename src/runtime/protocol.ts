@@ -115,6 +115,9 @@ export interface StepParams {
   readonly retracted: boolean;
   /** Suppressed by timeline.suppress: not built, and still a feature of the timeline (retracted is true as well). */
   readonly suppressed?: true;
+  /** Behind the history marker (timeline.rollback): not built, and still a feature of the timeline (retracted is true as
+   *  well; suppressed only if it is so besides). */
+  readonly rolledBack?: true;
   /** Owning component id; absent for root. */
   readonly component?: string;
   /** The extension step that generated this one (a file.insert_step's bodies and component): the timeline lists that

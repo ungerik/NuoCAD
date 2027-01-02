@@ -169,7 +169,7 @@ export const timelineRollTo = defineCommand({
     read: optional(object({ id: string(), ok: flag(), value: optional(anyObject("its answer")), error: optional(refusal) })),
   }),
   supported: ["after, before, position or first_failure", "suppressed features, which count as places and stay left out", "parameters with the values they have now, wherever the history sets them"],
-  rejected: ["a marker that stays in the history: nothing is rolled back for the others who work on the design", "a feature in the middle of a sketch's edits: a sketch counts as it is now"],
+  rejected: ["a marker that stays in the history: timeline.rollback moves that, for everyone at the design", "a feature in the middle of a sketch's edits: a sketch counts as it is now"],
   check: (p) => {
     const ways = (["after", "before", "position", "first_failure"] as const).filter((k) => p[k] !== undefined);
     return ways.length === 1 ? null : badParams("timeline.roll_to", "/after", "exactly one of `after`, `before`, `position` and `first_failure`", ways);

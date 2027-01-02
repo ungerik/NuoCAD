@@ -111,8 +111,8 @@ const jointRow = object({
   component: string("the component whose placements it joins"),
   a: sideRow("side a"),
   b: sideRow("side b"),
-  state: oneOf(["holds", "open", "broken"], "open: its parts stand where it does not hold or past its limits, as after an edit; broken: a part or what it stands on is gone"),
-  why: optional(string("with open and broken")),
+  state: oneOf(["holds", "open", "broken", "rolled_back"], "open: its parts stand where it does not hold or past its limits, as after an edit; broken: a part or what it stands on is gone; rolled_back: it is behind the history marker"),
+  why: optional(string("with any other than holds")),
   gap: optional(gap),
   values: array(object({ name: string("turn, slide, slide_x or slide_y"), value: number("0 where the parts stood when the joint was made"), unit: oneOf(["deg", "mm"]), limits: nullable(array(nullable(number()), { min: 2, max: 2 })), at_limit: nullable(oneOf(["from", "to"])) })),
   axis: optional(object({ origin: point3(), z: point3(), x: point3() }, "the joint's frame on side a, in its component's coordinates")),
@@ -125,7 +125,7 @@ export const jointList = defineCommand({
     component: optional(component("only joints of this component's placements")),
     joints: optional(array(jointKey, { min: 1, max: MAX_LISTED }, "only these")),
     occurrences: optional(array(text(200), { min: 1, max: MAX_LISTED }, "only joints at these placements, by id")),
-    state: optional(oneOf(["holds", "open", "broken"], "only these")),
+    state: optional(oneOf(["holds", "open", "broken", "rolled_back"], "only these")),
   }),
   result: object({
     revision: integer(),
@@ -170,7 +170,7 @@ export const jointList = defineCommand({
   }),
 });
 
-const unsolved = array(object({ joint: string(), name: string(), state: oneOf(["open", "broken"]), why: string(), gap: optional(gap) }), {}, "joints that are left out because they are broken");
+const unsolved = array(object({ joint: string(), name: string(), state: oneOf(["open", "broken", "rolled_back"]), why: string(), gap: optional(gap) }), {}, "joints that are left out because they are broken or behind the history marker");
 export const jointSolve = defineCommand({
   id: "joint.solve",
   effects: "mutating",

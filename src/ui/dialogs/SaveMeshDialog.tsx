@@ -10,6 +10,7 @@ import { Input } from "../components/ui/index.js";
 import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
 import { withBodies } from "../picked";
 import { useStore } from "../store";
+import { leftOut } from "../shell/historyMarker";
 import { Frame } from "./Dialogs";
 
 /** How long the fields rest before the export runs again (ms): typing a chord does not mesh at every key. */
@@ -23,7 +24,7 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
   const picked = useStore((x) => x.selection), snap = useStore((x) => x.snapshot);
   const selection = useMemo(() => withBodies(picked, snap), [picked, snap]);
   const hidden = useStore((x) => x.hiddenBodies);
-  const revision = useStore((x) => x.snapshot?.state.revision);
+  const revision = useStore((x) => x.snapshot?.state.revision), rolledBack = useStore((x) => x.snapshot?.state.rolledBack);
   const design = useStore((x) => x.doc.name);
   const bodies = meshBodies(d.bodies, all, selection, hidden);
   const key = exportKey(d, bodies, design, revision);
@@ -116,6 +117,11 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
         {running && !current ? "Meshing…" : current ? `${current.triangles.toLocaleString("en")} triangles · ${sizeText(size!)}${current.parts.length > 1 ? ` (${current.parts.length} files)` : ""}` : ""}
       </span>
       <span className="hint full">{`${unitHint(d)} Curved faces are also split at least every 17°.`}</span>
+      {rolledBack && (
+        <span className="hint full warn" role="alert">
+          {`The history is rolled back: ${leftOut(rolledBack)} of the file.`}
+        </span>
+      )}
       {unmet.length > 0 && (
         <span className="hint full warn" role="alert">
           {`${unmet.length === 1 ? "A requirement is" : `${unmet.length} requirements are`} not met: ${unmet

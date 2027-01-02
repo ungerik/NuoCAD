@@ -14,11 +14,11 @@
 import { evidenceFile } from "../project/evidence";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
 import type { ExportedStep } from "../ops/commands/file.export_step";
-import { confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
+import { confirmRolledBack, confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
 import { fileStem } from "./meshExport";
 import { withBodies } from "./picked";
 import { prefs } from "./prefs";
-import { useStore, type Sel } from "./store";
+import { rolledTo, useStore, type Sel } from "./store";
 import { forgetHandle, linkRecordFor } from "./links";
 import { errorText } from "../util/error";
 
@@ -42,6 +42,7 @@ export async function exportStep(): Promise<void> {
   const bodies = stepExportBodies(withBodies(s.selection, snap), snap.bodies, visibleOnly ? s.hiddenBodies : undefined);
   if (!bodies.length) return s.say("Export STEP: every body to export is hidden, and Visible bodies only is ticked in the File menu", true);
   const name = fileStem(s.doc.name);
+  if (!confirmRolledBack("Export STEP")) return s.say("Export STEP: not exported, the history is rolled back (Roll to End shows the complete design)", true);
   // Requirements not met: the person decides (the plan's Q3), before anything is awaited.
   const requirements = snap.state.requirement_rows ?? [];
   const unmet = requirements.filter((r) => isUnmet(r.status));
@@ -49,7 +50,7 @@ export async function exportStep(): Promise<void> {
   const params: Record<string, unknown> = { bodies, name, ...(unmet.length ? { proceed: true } : {}) };
   // The document (Open and New replace it) and the step ids tell this design from another opened since at the same
   // revision with the same name and bodies: a copy of the file changed elsewhere keeps its step ids.
-  const key = JSON.stringify([snap.state.revision, snap.state.steps.map((x) => x.stepId), bodies, name, unmet.length > 0]);
+  const key = JSON.stringify([snap.state.revision, rolledTo(s), snap.state.steps.map((x) => x.stepId), bodies, name, unmet.length > 0]);
   if (made?.key !== key || made.doc !== s.doc) {
     const r = await s.read("file.export_step", params);
     if (!r.ok) return s.say(`Export STEP: ${r.error.what.replace(/^file\.export_step: /, "")}`, true);

@@ -457,7 +457,7 @@ describe("execute as the generic entry", () => {
       "timeline.suppress",
       "timeline.reorder_many",
       "timeline.dependents",
-      "timeline.compute_all",
+      "timeline.compute_all", "timeline.rollback", "timeline.step_back", "timeline.step_forward", "timeline.roll_to_start", "timeline.roll_to_end",
       "edit.try",
       "timeline.delete",
       "timeline.roll_to",
@@ -564,7 +564,7 @@ describe("execute as the generic entry", () => {
       // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
       // sketch.create3d, edit.checkpoint and sketch.update_references, whose params are all optional), never on UnknownCommand
       const r = new DesignOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      if (!["component.create", "sketch.create3d", "edit.checkpoint", "sketch.update_references"].includes(id)) expect(r.ok).toBe(false);
+      if (!["component.create", "sketch.create3d", "edit.checkpoint", "timeline.step_back", "timeline.step_forward", "timeline.roll_to_start", "timeline.roll_to_end", "sketch.update_references"].includes(id)) expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 

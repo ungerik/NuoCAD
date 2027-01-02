@@ -30,6 +30,7 @@ import { camera } from "../viewport/camera";
 import { designHome, designView } from "../viewport/designViews";
 import { lookAtOpenedSketch } from "../viewTurns";
 import { commandIcon, featureFolder, featureList, sketchNames } from "./features";
+import { rollTo } from "./historyMarker";
 import { featureMenuItems, occurrenceMenuItems, pathsOfOccurrence } from "./itemMenus";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
@@ -631,6 +632,7 @@ export function Browser() {
             depth={depth + 2}
             icon={f.icon}
             label={f.name}
+            dim={f.rolledBack === true}
             selected={isSel(sel) || inField.has(f.step)}
             onClick={click(sel)}
             onDoubleClick={() => void editFeature(f.step)}
@@ -775,6 +777,11 @@ export async function editFeature(step: string): Promise<void> {
   if (!found) return;
   if (open !== null) {
     if (!(await finishSketch())) return;
+    s = useStore.getState();
+  }
+  // One behind the history marker is not built: the history rolls to it first, as upstream's edit does.
+  if (found.rolledBack) {
+    if (!(await rollTo({ step, name: featureList(s.snapshot!).find((f) => f.step === step)?.name ?? step }))) return;
     s = useStore.getState();
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);

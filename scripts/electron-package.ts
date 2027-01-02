@@ -146,7 +146,7 @@ for (const name of ["nuocad-kernel", "nuocad-sketch"]) if (!wasm.some((f) => f.s
 // wording, with its ledger states.
 const visitor = fs
   .readdirSync(path.join(STAGE, "app/assets"))
-  .some((f) => f.endsWith(".js") && fs.readFileSync(path.join(STAGE, "app/assets", f), "utf8").includes("Coming later: rolling back the history"));
+  .some((f) => f.endsWith(".js") && fs.readFileSync(path.join(STAGE, "app/assets", f), "utf8").includes("Coming later: renaming a feature"));
 if (release && !visitor) fail("the release build does not bundle the visitor wording (src/ui/main.tsx, VITE_DESKTOP_RELEASE)");
 if (!release && visitor) fail("a local package bundles the visitor wording, which only the release has");
 

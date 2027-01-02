@@ -4,8 +4,8 @@
 // edges, threads and features of the bodies as they stand, for an agent to find what a command is to work on.
 //
 // Where NuoCAD differs: a face or edge is named by a reference {step, role}, which every command takes, where upstream gives
-// one persistent name; it is null where no name leads to it alone. Features are named by step id. NuoCAD's history has no
-// marker, so `at` takes any feature that is not suppressed.
+// one persistent name; it is null where no name leads to it alone. Features are named by step id. `at`
+// takes any feature that is built: not one that is suppressed or behind the history marker.
 
 import type { FaceForm } from "../../kernel/generated/api.js";
 import type { Body, DisplayTessellation, Vec3 } from "../../kernel/types.js";
@@ -77,7 +77,7 @@ export const modelFaces = defineCommand({
     ),
   }),
   supported: ["body (a further place of a component's body by its world name)", "at (a feature by step id or name)"],
-  rejected: ["a mesh body: it has no exact faces", "the history marker (NuoCAD has none)"],
+  rejected: ["a mesh body: it has no exact faces"],
   read: (p, doc) => measured("model.faces", () => {
     const at = listed(doc, "model.faces", p);
     if ("error" in at) return fail(at.error);
@@ -123,7 +123,7 @@ export const modelEdges = defineCommand({
     ),
   }),
   supported: ["body (a further place of a component's body by its world name)", "at (a feature by step id or name)"],
-  rejected: ["a mesh body: it has no exact edges", "the history marker (NuoCAD has none)"],
+  rejected: ["a mesh body: it has no exact edges"],
   read: (p, doc) => measured("model.edges", () => {
     const at = listed(doc, "model.edges", p);
     if ("error" in at) return fail(at.error);

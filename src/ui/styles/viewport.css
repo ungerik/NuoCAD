@@ -564,6 +564,7 @@
   .replay-card,
   .replay-caption,
   .wheel-hint,
+  .rollback-notice,
   .demo-banner {
     background: color-mix(in oklch, var(--color-popover) 94%, transparent);
     backdrop-filter: blur(12px);
@@ -642,6 +643,21 @@
     border: 1.5px solid var(--color-primary);
     font-size: 13px;
     white-space: nowrap;
+  }
+
+  .rollback-notice {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 260px);
+    padding: 6px 6px 6px 14px;
+    border: 1.5px solid var(--color-primary);
+    font-size: 13px;
   }
 
   .demo-banner .demo-badge {

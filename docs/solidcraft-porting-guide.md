@@ -49,7 +49,7 @@ call the ops), `src/kernel/module.ts` and `kernel/` (NuoCAD's own OCCT kernel mo
 | `Session::execute(id, params)` | `ops.execute(id, params, meta)` | `meta` = `intent`, `expected_revision`, `operationId`, required on every mutation |
 | `Feature.id` (u64) | `stepId` (ULID string) | minted, never reused, position-independent |
 | `Vec<Feature>` + undo snapshots | append-only log; `head` entries for undo | `revision` counts every append; `head` moves back on undo |
-| rollback `marker` | **known mismatch**: a session-level evaluation cutoff, not a `head` move | upstream keeps amendments after the marker (`crates/engine/src/cmd/edit.rs:505-520`); a `head` move hides them |
+| rollback `marker` | session state shared by the app and every agent, never an entry *(decided 2027-01-02)*: what is behind it is left out of the replay, and an entry made meanwhile carries `before` (`src/ops/marker.ts`) | upstream keeps amendments after the marker (`crates/engine/src/cmd/edit.rs:505-520`); a `head` move hides them |
 | face name `F5:side:l1` | `(stepId, index, role)` with role `side:l1` | roles are the portable part; no geometric fallback |
 | edge name `A|B~k` | role `<faceRole>|<faceRole>` (sorted) | the pilot's extrude names its 12 edges this way |
 | lookup chain name → alias → nearest → stored point | exact role or **conflict** | an orphaned reference is a `conflict` with a `conflictKey`, answered by a `resolution` entry |
@@ -261,7 +261,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); the solver is upstream's own crate, compiled to WebAssembly (`kernel/sketch`), behind the `SketchSolver` seam (§8) |
 | `kernel` (B-rep over truck) | 85k | `Kernel` interface over NuoCAD's OCCT kernel module (`src/kernel/module.ts`, `kernel/`) | a wrapper and Rust ops over OCCT, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
-| `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
+| `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is session state (§0); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through NuoCAD's kernel module + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF export out of scope; glTF import came with mesh bodies (`src/mesh/read/`, 2026-12-20) |
 | `engine/cmd/*` (396 command specs at the first pin, 1289 at ca999a7d) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
@@ -313,7 +313,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
-   `view.*`, `file.new`, `timeline.roll_to|rollback|compute_all`); MCP annotations follow (`docs/cad-api.md` §6).
+   `view.*`, `file.new`, `timeline.roll_to|compute_all`); MCP annotations follow (`docs/cad-api.md` §6).
 9. **Supported variants and rejected modes are stated per command** in the overlay, so a client
    learns `file.export` has no URDF and `solid.fillet` takes no point picks from the catalogue,
    not from an error.
@@ -841,8 +841,7 @@ default layout only.
   dragging a feature reorders; the left panel adds names, folders and drag-and-drop
   (`timeline_left.rs:1`). NuoCAD: double-click → `amend` (on a sketch, `sketch.edit`, which opens it again;
   2026-11-16); drag to reorder → `timeline.reorder`
-  (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
-  decides); errors and conflicts come from `get_state`.
+  (an entry); the marker → `timeline.rollback` when it is let go (session state, not an entry; §0); errors and conflicts come from `get_state`.
 - **The browser.** The design as a tree (document, named views, origin, bodies, sketches,
   construction planes, axes and points); click selects, a double-click on a sketch edits it, right-click opens the
   item's menu, the eye hides (`browser.rs:1-6`). Hiding is UI state, saved with the design but not
@@ -1228,7 +1227,7 @@ retry; undo and redo as head entries.
 - *Do roles survive?* `side:<curve>` and `<A>|<B>` edge roles survived a parameter edit and a
   producer swap without a geometric fallback. They are derived from the profile's curve ids and
   the sketch frame, not from OCCT sub-shape order, which is what makes them stable.
-- *Marker versus head.* Not exercised; the mismatch stands as recorded in §0.
+- *Marker versus head.* Not exercised then; decided 2027-01-02 (§0).
 - *Solver.* planegcs (FreeCAD's solver, LGPL, WASM) solved the rectangle's horizontal/vertical
   constraints in under a millisecond after an 8 ms module load; the report carries `dof`,
   `redundant`, `conflicting` and the solver's name. Oracle values that depend on a solver are
@@ -1238,7 +1237,7 @@ retry; undo and redo as head entries.
   suite (`tests/pilot.test.ts`), with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
   the pilot rebuilds the whole path on every mutation and relies on the memo only for correctness.
 
-**Still open before the broad API is committed:** the `start|top|bottom` cap rule; the rollback-marker semantics; the exposure-policy eval (`TODOS.md`). (Immutable assets in `.nuocad` containers and linked STEP fallback copies landed 2026-11-18 and 2026-12-20; the names of copies, upstream's `@F<k>.<i>`, were settled with move and mirror 2026-12-22 and with patterns 2026-12-25, §6.)
+**Still open before the broad API is committed:** the `start|top|bottom` cap rule; the exposure-policy eval (`TODOS.md`). (Immutable assets in `.nuocad` containers and linked STEP fallback copies landed 2026-11-18 and 2026-12-20; the names of copies, upstream's `@F<k>.<i>`, were settled with move and mirror 2026-12-22 and with patterns 2026-12-25, §6.)
 
 **The full acceptance scenario** the first implementation must pass before the broad API is
 committed (plan §6.15), measured by correct geometry, repair frequency, silent-error rate, latency
@@ -1270,7 +1269,7 @@ as an implementation commitment.
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
 | 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine`, `solid.emboss` (flat) and the extrude's join/cut/intersect (2026-12-13), `solid.emboss` (cylinder wall) and the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), `solid.remove` (2026-12-21), `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22), `solid.shell`, `solid.sweep` twist, `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` (2026-12-23), and `solid.split_body`, `solid.pattern.rectangular` and `solid.pattern.circular` (2026-12-25), and the rest of `construct.*` (2026-12-27) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
-| 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam (landed 2026-12-20, step P1); `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI, the browser and the S box (landed) | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
+| 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam (landed 2026-12-20, step P1); `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, the history marker, landed 2027-01-02); undo/redo in the UI, the browser and the S box (landed) | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles (landed 2026-11-21), immutable assets (§3, `.nuocad` container landed 2026-11-18), `view.*` (agent views V0–V11 landed 2026-12-19–23); export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
 | 6. Agent surface | the MCP server (`nuocad/mcp`, `nuocad-mcp`, `batch`, landed 2026-11-23), `nuocad-bridge` + agent views (V0–V11, 2026-12-19–23), the agent plugin and re-authored skills (`plugins/nuocad/`, §12, 2026-12-20), the token floor (D12), the exposure-policy eval (`TODOS.md`) | the example sequence runs over MCP from Claude Code and Codex |

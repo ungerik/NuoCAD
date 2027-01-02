@@ -585,6 +585,10 @@ const acted = (act: StoreAct) => actListeners.forEach((f) => f(act));
 
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
+/** The feature the history is rolled back to before, or null at its end. Moving the marker changes what is built and not
+ *  the revision, so what is read of the design is read again when either changes. */
+export const rolledTo = (s: Pick<AppState, "snapshot">): string | null => s.snapshot?.state.rolledBack?.before.feature ?? null;
+
 /** The open design's revision. During a replay the snapshot is the prefix shown, so it is the one the replay began on
  *  (nothing changes it until the replay ends). */
 export function openRevision(s: Pick<AppState, "snapshot" | "replay">): number {
@@ -948,6 +952,8 @@ export const useStore = create<AppState>()((set, get) => {
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
       selection: stillSelected(s.selection, from, snap),
+      // What an analysis drew is of the bodies as they were.
+      ...(rolledTo({ snapshot: from }) !== rolledTo({ snapshot: snap }) ? { overlay: null } : {}),
       // In one update with the design: the prefix taken for it could count as saved, and its kept copy would go.
       ...(s.replay?.ended ? { replay: null, dialog: null, selection: [], hover: null, preview: null, previewError: null, previewStopped: null, previewFor: null } : {}),
       ...also?.(s),

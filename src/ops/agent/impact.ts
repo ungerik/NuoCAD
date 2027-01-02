@@ -66,8 +66,8 @@ export const impactShape = object({
   joints: array(object({
     joint: string("its id"),
     name: string(),
-    before: optional(oneOf(["holds", "open", "broken"], "absent: it is new")),
-    after: optional(oneOf(["holds", "open", "broken"], "absent: it is deleted")),
+    before: optional(oneOf(["holds", "open", "broken", "rolled_back"], "absent: it is new")),
+    after: optional(oneOf(["holds", "open", "broken", "rolled_back"], "absent: it is deleted")),
     why: optional(string("where it does not hold after")),
   }), {}, "the joints that are new or deleted, and those whose parts the change moves apart or together. A change leaves an open joint open until joint.solve closes it"),
 });

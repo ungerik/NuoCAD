@@ -1114,6 +1114,7 @@ export class Replayer {
     const conflicts: Conflict[] = [];
     const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), sectioned: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
     const results = new Map<string, StepResult>();
+    const openUnder: SketchState[] = [];
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
     const paramResults = new Map<string, StepResult>();
@@ -1181,7 +1182,10 @@ export class Replayer {
           r = { ...r, result: { ...r.result, edgesLost: "unknown" } };
         }
       }
-      if (r.openSketch !== undefined) ctx.openSketch = r.openSketch;
+      // A sketch made while the history was rolled back stands before later ones, and is still open in a file saved then: once
+      // those are finished, it is the open one again.
+      if (r.openSketch && ctx.openSketch && r.openSketch !== ctx.openSketch) openUnder.push(ctx.openSketch);
+      if (r.openSketch !== undefined) ctx.openSketch = r.openSketch ?? openUnder.filter((s) => !s.closed).at(-1) ?? null;
       results.set(step.stepId, r.result);
       if (r.result.conflict) conflicts.push(r.result.conflict);
       // A Break Link a Project step relied on to keep geometry whose source is gone did not free it: the step is what it
@@ -3786,7 +3790,6 @@ export class Replayer {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
         if (!target.closed) return stepFailed(base, `sketch ${target.stepId} is open already`);
-        if (ctx.openSketch && ctx.openSketch !== target) return stepFailed(base, `sketch ${ctx.openSketch.stepId} is being edited`);
         target.closed = false;
         target.finished = false;
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: target };

@@ -10,6 +10,7 @@ import type { DesignCopy } from "./agent/host.js";
 import type { KernelRecord } from "./failures.js";
 import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
+import type { RolledBack } from "./rolledBack.js";
 import type { SectionPlanes } from "./sectionCalls.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
 import { textsBySchema } from "./exprFields.js";
@@ -39,6 +40,8 @@ export interface ReadContext {
   readonly folded: Folded;
   readonly revision: number;
   readonly head: number;
+  /** What of the history is rolled back (session state, marker.ts), or null. */
+  readonly rolledBack: RolledBack | null;
   /** The active component (session state; "root" for the design, or a component's stepId). */
   readonly activeComponent: string;
   /** The active placement (component.activate `occurrence`/`path`, step A1): occurrence ids from the design down; empty

@@ -77,7 +77,7 @@ themselves (560) and `palette.toml` still pass its checks from their new places.
 | 2 | **Ribbon from `SECTIONS`.** The layout extractor (decision 4); the new tabs, contextual SKETCH with the return to the tab it came from, empty panels hidden, the CONSTRAIN gallery, split buttons, short labels, Cancel Sketch beside Finish Sketch | L | 1 |
 | 3 | **Command search** in the ribbon slot, replacing the S box and the command line: recent commands, places, reveal on hover, `id {json}` | M | 2 |
 | 4 | **Cards and layout.** Floating (gap 7, radius 8, shadow, CSS `backdrop-filter`) and compact; `view.layout` in the core; 26 px browser rows and the component tree's shape | M | 1 |
-| 5 | **History.** The vertical sidebar and `view.history_layout` (bottom, left, under the browser, in it), folders, the rollback row | L | 4 |
+| 5 | **History.** The vertical sidebar and `view.history_layout` (bottom, left, under the browser, in it), folders, the rollback row (the marker itself works in the timeline since 2027-01-02) | L | 4 |
 | 6 | **Overlays.** Toast and status pills, the new compass, box and lasso selection, tooltip timing | M | 1 |
 | 7 | **File view.** Start page, recent designs, recovery (`doc.recover`), samples | M | 4 |
 

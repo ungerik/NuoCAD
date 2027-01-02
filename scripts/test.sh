@@ -111,7 +111,7 @@ case "$LANE" in
       VITE_EDITION=desktop VITE_DESKTOP_RELEASE=github bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
       VITE_EDITION=desktop bunx vite build --logLevel error --outDir "$dev" --emptyOutDir >/dev/null &&
       { grep -rqF "https://nuocad.com/legal-notice/" "$out/assets" || { echo "the desktop release does not link nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } &&
-      { grep -rqF "Coming later: rolling back the history" "$out/assets" || { echo "the desktop release does not bundle the visitor wording (main.tsx)" >&2; false; }; } &&
+      { grep -rqF "Coming later: renaming a feature" "$out/assets" || { echo "the desktop release does not bundle the visitor wording (main.tsx)" >&2; false; }; } &&
       { ! grep -rqF "Coming later:" "$dev/assets" || { echo "a local desktop package bundles the visitor wording (main.tsx)" >&2; false; }; } &&
       rm -rf "$out" "$dev"'
     ;;

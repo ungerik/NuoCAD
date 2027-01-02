@@ -5818,51 +5818,51 @@
       "id": "timeline.roll_to_end",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:216",
-      "target": "src/ops/commands/history.ts#timeline.roll_to",
-      "status": "ported",
+      "target": "src/ops/commands/marker.ts#timeline.roll_to_end",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: the design as it is: every other read answers for its end. No marker is kept"
+      "notes": "ca999a7d371d: 2027-01-01: agents: the design as it is: every other read answers for its end. No marker is kept; ca999a7d371d: 2027-01-02: the history marker itself, for the app and agents: session state, never in the log, so a file opens complete"
     },
     {
       "id": "timeline.roll_to_start",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:211",
-      "target": "src/ops/commands/history.ts#timeline.roll_to",
-      "status": "ported",
+      "target": "src/ops/commands/marker.ts#timeline.roll_to_start",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position: 0}. No marker is kept"
+      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position: 0}. No marker is kept; ca999a7d371d: 2027-01-02: the history marker itself, for the app and agents: session state, never in the log, so a file opens complete"
     },
     {
       "id": "timeline.rollback",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:191",
-      "target": "src/ops/commands/history.ts#timeline.roll_to",
-      "status": "ported",
+      "target": "src/ops/commands/marker.ts#timeline.rollback",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position, read} looks at the design there; a feature goes in there with a batch of it and timeline.reorder_many. No marker is kept. A feature on geometry that a later step takes away needs that step suppressed first, in the same batch"
+      "notes": "ca999a7d371d: 2027-01-01: agents: read timeline.roll_to {position, read} looks at the design there; a feature goes in there with a batch of it and timeline.reorder_many. No marker is kept. A feature on geometry that a later step takes away needs that step suppressed first, in the same batch; ca999a7d371d: 2027-01-02: the history marker itself, for the app and agents: session state, never in the log, so a file opens complete"
     },
     {
       "id": "timeline.step_back",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:201",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/marker.ts#timeline.step_back",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-02: moves the history marker by one feature, one undo step; the marker is session state, never in the log"
     },
     {
       "id": "timeline.step_forward",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:206",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/marker.ts#timeline.step_forward",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-02: moves the history marker by one feature, one undo step; the marker is session state, never in the log"
     },
     {
       "id": "timeline.suppress",

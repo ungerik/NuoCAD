@@ -11,7 +11,7 @@
 // exports are made at the revision Save wrote, and each file written leaves an export record in the design file, written
 // again through its handle. A file that fails is said on the status line; the save stays done.
 
-import { makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader, type SavedState } from "../project/alsoExport";
+import { ROLLED_BACK, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader, type SavedState } from "../project/alsoExport";
 import type { Project } from "../project/container";
 import type { AlsoExportFormat } from "../ops/metadata";
 import { useStore } from "./store";
@@ -103,6 +103,7 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
   const skip = (why: string): AlsoSave => ({ finish: async (stale) => (stale() ? superseded(stale()) : { said: noneWritten(formats, why), project: null }) });
   if (useStore.getState().replay) return skip("a replay is under way and shows another design; save again once it ends");
   if (!state) return skip("the design changed while it was saved; save again");
+  if (state.rolledBack) return skip(ROLLED_BACK);
   if (!state.bodies.length) return null;
   if (!handle) return skip("the design was downloaded, not saved to a file this page can write beside");
   if (!io.pickFolder || !io.holds || !io.writeIn) return skip("this browser gives a page no folder to write in (Chromium-based browsers do)");

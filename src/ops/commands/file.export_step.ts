@@ -48,6 +48,7 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { withColourNames, withoutNameIds, withProductData, withStepHeader, type StepLookNames } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
+import { leavesOut } from "../rolledBack.js";
 import { stampOf, stampStrings } from "../exportStamp.js";
 
 const ID = "file.export_step";
@@ -135,7 +136,9 @@ export const fileExportStep = defineCommand({
       if (!list.length) return [{ body, world: null, placement: undefined }];
       return list.map((at) => ({ body, world: at.world, placement: list.length > 1 ? placementLabel(doc.state.occurrences, nameOf, at.path) : undefined }));
     };
-    const warnings: string[] = [];
+    // The stamp is the complete design's, which this file would not hold.
+    if (p.stamp === true && doc.rolledBack) return fail(disabled(ID, `a stamp names the complete design, and ${leavesOut(doc.rolledBack)}`, "timeline.roll_to_end"));
+    const warnings: string[] = doc.rolledBack ? [leavesOut(doc.rolledBack)] : [];
     // Each body's look and its faces' (extensions plan AP3): what the viewport shows, imported colours included. A body is
     // written under its own name, or a placement's; each colour goes out with the name of the look of the item it styles
     // (upstream: a COLOUR_RGB name), so an import calls it the same.

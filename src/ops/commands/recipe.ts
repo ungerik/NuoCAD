@@ -96,7 +96,7 @@ export const timelineInspect = defineCommand({
           command: own.command,
           component: home,
           component_name: componentNameOf(doc.state, home),
-          status: doc.folded.suppressed?.has(f.id) ? "suppressed" : (bad?.status ?? "ok"),
+          status: doc.folded.rolledBack?.has(f.id) ? "rolled_back" : doc.folded.suppressed?.has(f.id) ? "suppressed" : (bad?.status ?? "ok"),
           ...(bad?.error !== undefined ? { error: bad.error } : {}),
           ...(r?.warning !== undefined ? { warning: r.warning } : {}),
           ...[...(doc.folded.groups?.values() ?? [])].filter((g) => g.steps.has(f.id)).map((g) => ({ group: g.name }))[0],

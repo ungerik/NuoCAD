@@ -15,7 +15,7 @@ import { THREEMF_UNITS } from "../ops/threemf";
 import { recordExport, saveExport, type FileAccept } from "./file";
 import { withBodies } from "./picked";
 import { prefs, setPrefs, type Prefs } from "./prefs";
-import { useStore, type Sel } from "./store";
+import { rolledTo, useStore, type Sel } from "./store";
 import { errorText } from "../util/error";
 import { isUnmet, requirementRow, type RequirementRow, type RequirementVerdict } from "../ops/requirements";
 
@@ -144,7 +144,7 @@ export function fileStem(name: string): string {
 
 /** The key of an export: the same fields, bodies and design give the same file. */
 export function exportKey(d: SaveMeshState, bodies: readonly string[], design: string, revision: number | undefined): string {
-  return JSON.stringify([saveMeshParams(d), d.perBody, bodies, design, revision ?? 0]);
+  return JSON.stringify([saveMeshParams(d), d.perBody, bodies, design, revision ?? 0, rolledTo(useStore.getState())]);
 }
 
 /** Runs the export for the dialog's fields: one read for one file, one per body for a zip. Answers the file and what made

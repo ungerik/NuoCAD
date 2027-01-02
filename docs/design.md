@@ -1088,7 +1088,7 @@ file, provided append order and monotonic revision are preserved.
 
 | Kind | Written by | Meaning |
 |---------------------------------|---------------------------|-------------------------------|
-| `op` | chat, or a sketch tool | A construction step |
+| `op` | chat, or a sketch tool | A construction step. `before` (a step id, 2027-01-02) puts it in front of that step: what is made while the history is rolled back (`src/ops/marker.ts`); without it, it goes to the end |
 | `amend(stepId, params)` | chat **or** a widget drag | Change a prior op's parameters |
 | `retract(stepId)` | chat or UI | Remove a step from the effective design (see Deletion) |
 | `resolution(conflictKey, choice)` | a decision callback | A recorded conflict decision |

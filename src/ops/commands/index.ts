@@ -15,6 +15,7 @@ import { sketchCopy, sketchPaste } from "./sketchCopy.js";
 import { solidConvertBlend } from "./solid.convert_blend.js";
 import { viewNavigate } from "./view.navigate.js";
 import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
+import { timelineRollback, timelineRollToEnd, timelineRollToStart, timelineStepBack, timelineStepForward } from "./marker.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
@@ -152,6 +153,11 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   timelineReorderMany,
   timelineDependents,
   timelineComputeAll,
+  timelineRollback,
+  timelineStepBack,
+  timelineStepForward,
+  timelineRollToStart,
+  timelineRollToEnd,
   editTry,
   timelineDelete,
   timelineRollTo,

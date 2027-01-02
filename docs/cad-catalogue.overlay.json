@@ -8433,7 +8433,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -8442,7 +8443,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -9158,7 +9160,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -9167,7 +9170,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -24931,7 +24935,6 @@
       ],
       "rejectedModes": [
         "a body's visible: hiding is the view's (view.status, view.visibility), not the design's",
-        "rolled_back (NuoCAD's history has no marker)",
         "joints (joint.list has them)",
         "drawings (not ported)"
       ],
@@ -25176,9 +25179,11 @@
                     "failed",
                     "conflict",
                     "skipped",
-                    "suppressed"
+                    "suppressed",
+                    "rolled_back"
                   ],
-                  "x-kind": "one-of"
+                  "x-kind": "one-of",
+                  "description": "rolled_back: behind the history marker, so not there now"
                 },
                 "component": {
                   "type": "string",
@@ -25196,6 +25201,10 @@
                   "description": "what it warns of"
                 },
                 "suppressed": {
+                  "const": true,
+                  "x-kind": "literal"
+                },
+                "rolled_back": {
                   "const": true,
                   "x-kind": "literal"
                 },
@@ -29287,7 +29296,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -29296,7 +29306,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -48874,7 +48885,8 @@
             "enum": [
               "holds",
               "open",
-              "broken"
+              "broken",
+              "rolled_back"
             ],
             "x-kind": "one-of",
             "description": "only these"
@@ -49034,15 +49046,16 @@
                   "enum": [
                     "holds",
                     "open",
-                    "broken"
+                    "broken",
+                    "rolled_back"
                   ],
                   "x-kind": "one-of",
-                  "description": "open: its parts stand where it does not hold or past its limits, as after an edit; broken: a part or what it stands on is gone"
+                  "description": "open: its parts stand where it does not hold or past its limits, as after an edit; broken: a part or what it stands on is gone; rolled_back: it is behind the history marker"
                 },
                 "why": {
                   "type": "string",
                   "x-kind": "text",
-                  "description": "with open and broken"
+                  "description": "with any other than holds"
                 },
                 "gap": {
                   "type": "object",
@@ -49796,7 +49809,8 @@
                 "state": {
                   "enum": [
                     "open",
-                    "broken"
+                    "broken",
+                    "rolled_back"
                   ],
                   "x-kind": "one-of"
                 },
@@ -49834,7 +49848,7 @@
               "x-kind": "object"
             },
             "x-kind": "array",
-            "description": "joints that are left out because they are broken"
+            "description": "joints that are left out because they are broken or behind the history marker"
           }
         },
         "required": [
@@ -51391,8 +51405,7 @@
         "at (a feature by step id or name)"
       ],
       "rejectedModes": [
-        "a mesh body: it has no exact edges",
-        "the history marker (NuoCAD has none)"
+        "a mesh body: it has no exact edges"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -51660,8 +51673,7 @@
         "at (a feature by step id or name)"
       ],
       "rejectedModes": [
-        "a mesh body: it has no exact faces",
-        "the history marker (NuoCAD has none)"
+        "a mesh body: it has no exact faces"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -85613,7 +85625,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -85622,7 +85635,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -101251,10 +101265,10 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "a build that reads nothing of an earlier one"
+        "a build that reads nothing of an earlier one",
+        "a history rolled back: what is in front of the marker is built"
       ],
       "rejectedModes": [
-        "a history marker (NuoCAD's history has none)",
         "replacing what is shown: NuoCAD's results are kept by what they are made from, so a kept one is what a new build gives; `differs` says where that did not hold"
       ],
       "dependencies": [],
@@ -102296,7 +102310,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -102305,7 +102320,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -103279,7 +103295,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -103288,7 +103305,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -104833,7 +104851,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -104842,7 +104861,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -106027,7 +106047,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -106036,7 +106057,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"
@@ -106273,7 +106295,7 @@
         "allow_errors"
       ],
       "rejectedModes": [
-        "active (NuoCAD's history has no marker to keep features behind)",
+        "active: a feature moved beside one behind the history marker is behind it, and in front otherwise",
         "a step that is no feature"
       ],
       "dependencies": [],
@@ -106469,7 +106491,7 @@
         "parameters with the values they have now, wherever the history sets them"
       ],
       "rejectedModes": [
-        "a marker that stays in the history: nothing is rolled back for the others who work on the design",
+        "a marker that stays in the history: timeline.rollback moves that, for everyone at the design",
         "a feature in the middle of a sketch's edits: a sketch counts as it is now"
       ],
       "dependencies": [],
@@ -106927,12 +106949,94 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "one undo step for each move",
+        "the same marker for the app and every agent; a saved file always holds the complete design"
+      ],
+      "rejectedModes": [
+        "while a sketch is being edited"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which the marker does not change"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where the marker stands now: how many features are in front of it, and so the place a new one gets"
+          },
+          "feature_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features the timeline has, those behind the marker too"
+          },
+          "at_end": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the whole design is there again"
+          },
+          "marker_moved": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it stood there already, and there is nothing to undo"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that came back and are not built, which may be by what was put in before them"
+          }
+        },
+        "required": [
+          "revision",
+          "position",
+          "feature_count",
+          "at_end",
+          "marker_moved",
+          "failing"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.roll_to_start": {
       "canonicalId": "timeline.roll_to_start",
@@ -106941,12 +107045,94 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "one undo step for each move",
+        "the same marker for the app and every agent; a saved file always holds the complete design"
+      ],
+      "rejectedModes": [
+        "while a sketch is being edited"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which the marker does not change"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where the marker stands now: how many features are in front of it, and so the place a new one gets"
+          },
+          "feature_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features the timeline has, those behind the marker too"
+          },
+          "at_end": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the whole design is there again"
+          },
+          "marker_moved": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it stood there already, and there is nothing to undo"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that came back and are not built, which may be by what was put in before them"
+          }
+        },
+        "required": [
+          "revision",
+          "position",
+          "feature_count",
+          "at_end",
+          "marker_moved",
+          "failing"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.rollback": {
       "canonicalId": "timeline.rollback",
@@ -106955,12 +107141,119 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "position, \"end\" or feature",
+        "one undo step for each move",
+        "the same marker for the app and every agent; a saved file always holds the complete design"
+      ],
+      "rejectedModes": [
+        "while a sketch is being edited"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "x-kind": "count"
+              },
+              {
+                "const": "end",
+                "x-kind": "literal"
+              }
+            ],
+            "x-kind": "union",
+            "description": "how many features stay in front of the marker, 0 for none; \"end\" (or more than there are) for all"
+          },
+          "feature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the marker goes to just after this feature, by its step id or its name"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which the marker does not change"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where the marker stands now: how many features are in front of it, and so the place a new one gets"
+          },
+          "feature_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features the timeline has, those behind the marker too"
+          },
+          "at_end": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the whole design is there again"
+          },
+          "marker_moved": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it stood there already, and there is nothing to undo"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that came back and are not built, which may be by what was put in before them"
+          }
+        },
+        "required": [
+          "revision",
+          "position",
+          "feature_count",
+          "at_end",
+          "marker_moved",
+          "failing"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.step_back": {
       "canonicalId": "timeline.step_back",
@@ -106969,12 +107262,94 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "one undo step for each move",
+        "the same marker for the app and every agent; a saved file always holds the complete design"
+      ],
+      "rejectedModes": [
+        "while a sketch is being edited"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which the marker does not change"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where the marker stands now: how many features are in front of it, and so the place a new one gets"
+          },
+          "feature_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features the timeline has, those behind the marker too"
+          },
+          "at_end": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the whole design is there again"
+          },
+          "marker_moved": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it stood there already, and there is nothing to undo"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that came back and are not built, which may be by what was put in before them"
+          }
+        },
+        "required": [
+          "revision",
+          "position",
+          "feature_count",
+          "at_end",
+          "marker_moved",
+          "failing"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.step_forward": {
       "canonicalId": "timeline.step_forward",
@@ -106983,12 +107358,94 @@
       "namespace": "timeline",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "one undo step for each move",
+        "the same marker for the app and every agent; a saved file always holds the complete design"
+      ],
+      "rejectedModes": [
+        "while a sketch is being edited"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision, which the marker does not change"
+          },
+          "position": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "where the marker stands now: how many features are in front of it, and so the place a new one gets"
+          },
+          "feature_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many features the timeline has, those behind the marker too"
+          },
+          "at_end": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the whole design is there again"
+          },
+          "marker_moved": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "false: it stood there already, and there is nothing to undo"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its step id"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name in the timeline"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it is not built"
+                }
+              },
+              "required": [
+                "feature",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the features that came back and are not built, which may be by what was put in before them"
+          }
+        },
+        "required": [
+          "revision",
+          "position",
+          "feature_count",
+          "at_end",
+          "marker_moved",
+          "failing"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "timeline.suppress": {
       "canonicalId": "timeline.suppress",
@@ -108000,7 +108457,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is new"
@@ -108009,7 +108467,8 @@
                       "enum": [
                         "holds",
                         "open",
-                        "broken"
+                        "broken",
+                        "rolled_back"
                       ],
                       "x-kind": "one-of",
                       "description": "absent: it is deleted"

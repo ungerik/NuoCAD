@@ -1558,7 +1558,7 @@ printf '.unported-field { display: inline-flex; }\n' > "$TMP/unported-css-only/i
 printf 'export const ok = true;\n' > "$TMP/unported-css-only/index.js"
 expect "check-unported-bundle: ignores CSS selectors when JS assets are clean" 0 "" -- \
   bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-css-only"
-printf 'const tip = "Roll History Marker Here";\n' > "$TMP/unported-js-leak/index.js"
+printf 'const tip = "Keyboard Shortcuts";\n' > "$TMP/unported-js-leak/index.js"
 expect "check-unported-bundle: fails when a dev-only sentinel leaks into a JS asset" 1 "SHOW_UNPORTED" -- \
   bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-js-leak"
 mkdir -p "$TMP/unported-empty"

@@ -97,6 +97,7 @@ import { wheelAction } from "./gestures";
 import { feedWheelHint, sampleOf } from "./wheelHint";
 import { WheelHintNotice } from "./WheelHintNotice";
 import { LinksNotice } from "./LinksNotice";
+import { RolledBackNotice } from "./RolledBackNotice";
 import { setLineResolution } from "./lines";
 import { sketchOfSel } from "../picked";
 import { AgentViewHost } from "./agentCanvas";
@@ -1482,6 +1483,7 @@ export function Viewport() {
       <DemoBanner />
       <WheelHintNotice />
       <LinksNotice />
+      <RolledBackNotice />
       <SelectOther />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime…"}</div>}

@@ -1024,16 +1024,12 @@
     transition: background-color 100ms ease;
   }
 
-  .timeline .play:hover:not(:disabled):not(.unported) {
+  .timeline .play:hover:not(:disabled) {
     background: var(--color-sidebar-row-hover);
   }
 
   .timeline .play:disabled {
     opacity: 0.4;
-  }
-
-  .timeline .play.unported {
-    opacity: 0.55;
   }
 
   .timeline .strip {
@@ -1104,14 +1100,38 @@
     background: var(--color-error);
   }
 
+  /* Behind the history marker (upstream fades them to 0.42). */
+  .tlitem.rolled-back {
+    opacity: 0.42;
+  }
+
   .tlmarker {
     flex: none;
+    position: relative;
     margin: 0 3px;
+    cursor: ew-resize;
+    touch-action: none;
     width: 4px;
     height: 26px;
     border-radius: 9999px;
     background: var(--color-primary);
     opacity: 0.7;
+  }
+
+  /* A wider place to take hold of it than the line. */
+  .tlmarker::before {
+    content: "";
+    position: absolute;
+    inset: -6px -5px;
+  }
+
+  .tlmarker:hover,
+  .tlmarker.dragging {
+    opacity: 1;
+  }
+
+  .tlmarker.held {
+    cursor: not-allowed;
   }
 
   .replaybar {
@@ -1222,7 +1242,6 @@
   .btn.unported,
   .menu .row.unported,
   .navbar button.unported,
-  .timeline .play.unported,
   .appbar .doctab .close.unported {
     outline: 1px dashed #e5a910;
     outline-offset: -1px;
@@ -1233,8 +1252,7 @@
   .nuocad-root:not(.dark) .unported,
   .nuocad-root:not(.dark) .btn.unported,
   .nuocad-root:not(.dark) .menu .row.unported,
-  .nuocad-root:not(.dark) .navbar button.unported,
-  .nuocad-root:not(.dark) .timeline .play.unported {
+  .nuocad-root:not(.dark) .navbar button.unported {
     outline-color: #b87a00;
     background-color: rgba(217, 155, 0, 0.14);
   }

@@ -32,6 +32,7 @@
 // - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
 //   path extension to go by, an absent format is STL here).
 
+import { leavesOut } from "../rolledBack.js";
 import { KernelFailure, type Body, type PrintTessellation } from "../../kernel/types.js";
 import { isMeshBody } from "../../kernel/meshbody.js";
 import { assetImages, meanLooks } from "../importedPaint.js";
@@ -240,7 +241,7 @@ export const fileSaveMesh = defineCommand({
         for (const k of members) rows[k]!.part = group;
       }
     }
-    const warnings: string[] = [];
+    const warnings: string[] = doc.rolledBack ? [leavesOut(doc.rolledBack)] : [];
     if (down.size) {
       const inPart = new Set(parts.flatMap((x) => x.members));
       const objectsOf = [...parts.map((x) => x.members), ...[...rows.keys()].filter((k) => !inPart.has(k)).map((k) => [k])];

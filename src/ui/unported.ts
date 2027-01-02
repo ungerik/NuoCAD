@@ -24,7 +24,6 @@ export const DEVELOPER_WORDING = {
   closeDesign: "Closing a design is not ported to NuoCAD yet",
   workspaces: "Changing workspace is not ported to NuoCAD yet (only DESIGN is in the port scope)",
   translucent: "Translucent visual style is not ported to NuoCAD yet",
-  rollHistory: "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)",
   renameFeature: "renaming a feature is not ported to NuoCAD yet (timeline.rename)",
   extrudeFace: "extruding a face is not ported to NuoCAD yet",
   otherUnits: "Units other than mm are not ported to NuoCAD yet",

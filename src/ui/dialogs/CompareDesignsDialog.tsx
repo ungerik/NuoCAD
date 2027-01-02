@@ -7,7 +7,7 @@ import type { CompareDesignsResult } from "../../ops/commands/inspect.compare_de
 import type { HistoryLine } from "../../ops/cadops";
 import { choiceLabel, designGroups, designsOverlay, dropChoice, historyOptions, pickDesign, runCompareDesigns } from "../compareDesigns";
 import { Button, Input } from "../components/ui/index.js";
-import { useStore, type CompareDesignsState, type DesignChoice } from "../store";
+import { rolledTo, useStore, type CompareDesignsState, type DesignChoice } from "../store";
 import { Frame } from "./Dialogs";
 import { SelectRow } from "./HelixDialogs";
 
@@ -37,7 +37,7 @@ function Side({ label, choice, history, set }: { label: string; choice: DesignCh
 
 export function CompareDesignsDialog({ d }: { d: CompareDesignsState }) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision ?? 0);
+  const revision = useStore((x) => x.snapshot?.state.revision ?? 0), back = useStore(rolledTo);
   const saved = useStore((x) => x.doc.savedRevision);
   const [history, setHistory] = useState<readonly HistoryLine[]>([]);
   const [shown, setShown] = useState<{ result: CompareDesignsResult; revision: number; of: string } | null>(null);
@@ -85,6 +85,10 @@ export function CompareDesignsDialog({ d }: { d: CompareDesignsState }) {
     s.patchDialog({ body: null });
     setShown({ ...r, of: asked });
   };
+  // The history rolled back or forward: what stands for the design as it is now is another one.
+  useEffect(() => {
+    if (shown && shown.of === asked && shown.revision === revision) void compute();
+  }, [back]);
   // Another choice or tolerance, or a design changed since: the result no longer answers what is asked, and leaves the view.
   const r = shown && shown.of === asked && shown.revision === revision ? shown.result : null;
   useEffect(() => {

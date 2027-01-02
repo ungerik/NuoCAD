@@ -27,7 +27,8 @@ names, are the 32's work.
 - **How a picture looks belongs to the picture.** Styles, what is left out or faded, colours of an analysis and reference geometry are
   parameters of `screenshot`. They change neither the design nor what the user sees, and need no undo.
 - **An analysis answers numbers.** Its colours are an addition: every `inspect.*` read works without any picture.
-- **No modes.** No marker in the timeline, no clipboard, no open group, no tool that waits: a call says what it works on.
+- **No modes.** No clipboard, no open group, no tool that waits: a call says what it works on. The
+  history marker, which the app needed (2027-01-02), is the one exception: every answer says while the history is rolled back.
 - **A copy is data.** Features leave a design as a recipe (`timeline.export_script`) and land as one (`timeline.paste`), with their
   expressions and the references among them, or not at all.
 - **Where a construction has several solutions, all of them can be had.** The answer lists them, and a parameter picks one, so the
@@ -126,9 +127,9 @@ exactly this task). `tests/shared-operations.test.ts` checks that each id stands
 | `timeline.redefine` | built | `timeline.edit {edits: [{feature, definition}]}`: a whole new definition under the same id | `tests/mcp-agent-recipes.test.ts` | The same command with other values. Another command in its place is a delete and a new feature |
 | `timeline.rename` | built | `timeline.rename {names}` | `tests/mcp-agent-recipes.test.ts` |  |
 | `timeline.reorder` | existed | `timeline.reorder_many {features, before}` | `tests/mcp-agent-recipes.test.ts` |  |
-| `timeline.roll_to_end` | existed | the design as it is: every other read answers for its end | `tests/mcp-agent-recipes.test.ts` | No marker is kept |
-| `timeline.roll_to_start` | existed | `read timeline.roll_to {position: 0}` | `tests/mcp-agent-recipes.test.ts` | No marker is kept |
-| `timeline.rollback` | existed | `read timeline.roll_to {position, read}` looks at the design there; a feature goes in there with a `batch` of it and `timeline.reorder_many` | `tests/mcp-agent-recipes.test.ts` | No marker is kept. A feature on geometry that a later step takes away needs that step suppressed first, in the same batch: suppress it, add the feature, reorder, and bring the step back |
+| `timeline.roll_to_end` | built | `timeline.roll_to_end` moves the history marker that the app and every agent share to the end | `tests/history-marker.test.ts` | The marker is not saved: a file opens complete |
+| `timeline.roll_to_start` | built | `timeline.roll_to_start`; `read timeline.roll_to {position: 0}` looks without moving the marker | `tests/history-marker.test.ts` | The marker is not saved |
+| `timeline.rollback` | built | `timeline.rollback {position}` or `{feature}`: features made then go in there; `read timeline.roll_to {position, read}` looks at the design there without moving the marker | `tests/history-marker.test.ts` | The marker is not saved. A feature goes in at the marker also where a `batch` with `timeline.reorder_many` would put it |
 | `view.back` | built | `read view.navigate {steps: [{view: "back"}]}`, and `screenshot {view: "back"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
 | `view.bottom` | built | `read view.navigate {steps: [{view: "bottom"}]}`, and `screenshot {view: "bottom"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
 | `view.front` | built | `read view.navigate {steps: [{view: "front"}]}`, and `screenshot {view: "front"}` for the picture alone | `tests/mcp-agent-looks.test.ts` |  |
