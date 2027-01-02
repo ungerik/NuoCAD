@@ -7,6 +7,16 @@ import { inspectedConstraint } from "../sketch/inspect.js";
 import type { SketchConstraint } from "../sketch/model.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point2, text, tuple, union, type Infer } from "./schema.js";
 
+/** How a fit spline goes through one of its fit points (sketch/splineHandles.ts fitTangents). */
+export const fitTangent = {
+  point: text(undefined, "the fit point"),
+  direction: nullable(number(), "the way the curve goes there, in degrees counter-clockwise from the sketch's x; null where it stands still"),
+  strength: number("the length of its derivative there per unit of chord: 1 is the pace of the chord"),
+  curvature: tuple([nullable(number()), nullable(number())], "its curvature in 1/mm where it comes in and where it leaves, positive to its left: the two differ where a handle was set; null at an open end's other side"),
+  handle: optional(text(undefined, "its tangent handle, where the spline has them")),
+  line: optional(text(undefined, "the construction line from the one to the other, for constraints")),
+};
+
 /** A constraint: its id, upstream's type name, its kind, the kind's own fields as the sketch model names them (a
  *  dimension's value in mm, or degrees for an angle), its placed text, whether it is a reference (driven) and whether the
  *  last solve named it redundant. */
@@ -27,12 +37,13 @@ export const constraintRowSchema = object({
   reverse: optional(flag("an offset measured to the other side")),
   inside: optional(flag("a distance to a circle's edge measured from inside it")),
   circles: optional(oneOf(["crossing", "nested", "overall", "far_a", "far_b"], "which edges a distance between two circles measures: crossing (the overlap) or nested (one inside the other) between near edges, overall (both far edges), far_a or far_b (the far edge of a or of b)")),
+  across: optional(flag("a distance from a construction line shown as the diameter of what turns about it: `value` is twice the distance")),
   far: optional(flag("a distance from a point or a line measured to the circle's far edge")),
   axis: optional(oneOf(["horizontal", "vertical"], "a distance to a circle's edge measured along x (horizontal) or y (vertical) rather than aligned")),
   at: optional(point2("where a fix holds its point")),
   flip: optional(flag("an angle measured to the second line's reversed direction")),
   value: optional(number("mm, or degrees for an angle")),
-  scaled_by: optional(number("how many times as long as its own step set it a later sketch.transform or sketch.group.ungroup made the dimension: an amend of that step gives `value` divided by this")),
+  scaled_by: optional(number("how many times as long as its own step set it a later sketch.transform, sketch.group.ungroup or sketch.toggle_diameter made the dimension: an amend of that step gives `value` divided by this")),
   text_at: optional(point2("where a dimension's text was placed")),
   tolerance: optional(union([object({ plus: number("how far above the value"), minus: number("how far below it") }), object({ upper: number("the largest size"), lower: number("the smallest") }), object({ fit: text(4, "an ISO 286 class") })], "{plus, minus}, {upper, lower} or {fit}", "the dimension's tolerance (sketch.dimension_tolerance), mm or degrees")),
   role: optional(oneOf(["auxiliary", "exact"], "a dimension shown for information only, or a theoretically exact one")),

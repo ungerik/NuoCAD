@@ -19,6 +19,13 @@ pub struct Section {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SectionPieces {
+    pub body: BodyId,
+    pub plane: Plane,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
 pub struct SectionRegions {
     pub body: BodyId,
     pub plane: Plane,

@@ -314,7 +314,7 @@ export function dimensionText(k: DimensionKind, driven: boolean, value = k.value
   // #18253).
   const len = (v: number) => `${lengthNumber(v, p)} mm`;
   const deg = (v: number) => angleText((v * 180) / Math.PI, p);
-  const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `⌀${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
+  const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" || (k.kind === "point_line_distance" && k.across) ? `⌀${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
   return driven ? `(${t})` : t;
 }
 
@@ -421,7 +421,9 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
         if (!a || !b) return null;
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2 || 1;
         const t = ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2;
-        const f: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
+        const foot: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
+        // A diameter runs to the same place on the line's other side.
+        const f: P2 = k.across ? [2 * foot[0] - q[0], 2 * foot[1] - q[1]] : foot;
         const u: P2 = [d[0] / Math.sqrt(l2), d[1] / Math.sqrt(l2)];
         at ??= [(q[0] + f[0]) / 2 + u[0] * off, (q[1] + f[1]) / 2 + u[1] * off];
         const s = (at[0] - f[0]) * u[0] + (at[1] - f[1]) * u[1];

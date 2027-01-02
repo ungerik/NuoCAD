@@ -18,12 +18,17 @@
   },
   "upstream": "https://github.com/tangency-labs/solidcraft",
   "scope": {
-    "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (the bill of materials and intended contacts from `assembly.`). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
+    "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (the bill of materials and intended contacts from `assembly.`, and the joints themselves from `joint.`). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
     "ids": [
       "assembly.bom",
       "assembly.intended_contact.add",
       "assembly.intended_contact.list",
-      "assembly.intended_contact.remove"
+      "assembly.intended_contact.remove",
+      "joint.create",
+      "joint.delete",
+      "joint.list",
+      "joint.rigid_group",
+      "joint.solve"
     ],
     "prefixes": [
       "sketch.",
@@ -553,11 +558,11 @@
       "id": "body.remove_history",
       "kind": "command",
       "source": "crates/engine/src/cmd/remove_history.rs:40",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#body.remove_history",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: makes an independent body beside the parametric one, with provenance and what it no longer reads; upstream's replaces the body's features"
     },
     {
       "id": "body.rename",
@@ -633,11 +638,11 @@
       "id": "browser.find",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:324",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/browser.ts#browser.find",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over names, kinds and placements with references (upstream types into its browser's search field)"
     },
     {
       "id": "browser.group",
@@ -723,11 +728,11 @@
       "id": "browser.show_hidden_at",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:187",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/browser.ts#browser.show_hidden_at",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read along a world ray with ordered hits; shows and hides nothing (upstream reveals bodies under the cursor)"
     },
     {
       "id": "browser.swap_visibility",
@@ -923,11 +928,11 @@
       "id": "component.capture_position",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:391",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.capture_position",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a named pose from transforms and joint values, checked before it is kept; upstream's keeps what a drag left; component.revert_position is undo here"
     },
     {
       "id": "component.copies",
@@ -983,11 +988,11 @@
       "id": "component.edit_in_place",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:156",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#component.edit_in_place",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a revision-checked edit of a linked design from one of its instances, with the destination named (here or its file)"
     },
     {
       "id": "component.extract",
@@ -1037,7 +1042,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: the file's copy is an asset; one file.import_design_body step per body, built by a replay of its own (cached by copy and values); what fails in the linked design is a warning, not a refusal; no configurations, no flexible placements (no joints)"
+      "notes": "ca999a7d371d: 2027-01-01: the file's copy is an asset; one file.import_design_body step per body, built by a replay of its own (cached by copy and values); what fails in the linked design is a warning, not a refusal; no configurations, no flexible placements (a linked design's joints stay in its file)"
     },
     {
       "id": "component.link_mode",
@@ -1047,7 +1052,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: an amend of the link step; references to its bodies go along; flexible answers as upstream does for a design without joints"
+      "notes": "ca999a7d371d: 2027-01-01: an amend of the link step; references to its bodies go along; flexible keeps the components and warns that the linked design's joints stay in its file"
     },
     {
       "id": "component.links",
@@ -1143,11 +1148,11 @@
       "id": "component.paste_from_design",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:275",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#component.paste_from_design",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: named objects of a named source revision, with their steps or as finished shapes, at a place that is said"
     },
     {
       "id": "component.paste_new",
@@ -1273,11 +1278,11 @@
       "id": "component.unlock",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:252",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.unlock",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: joints by id, or the rigid joints at placements; parts stay; answers the freedom after"
     },
     {
       "id": "component.update_links",
@@ -1593,11 +1598,11 @@
       "id": "document.certify_geometry",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:116",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.certify_geometry.ts#document.certify_geometry",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "document.inspect",
@@ -1903,11 +1908,11 @@
       "id": "file.revert_saved",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:132",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#file.revert_saved",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: moves the head, nothing is lost: answers what is set aside, what comes back and the call that goes forward again; also to a revision of the log"
     },
     {
       "id": "file.save",
@@ -1983,11 +1988,11 @@
       "id": "inspect.accessibility",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:80",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.accessibility",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.analysis",
@@ -2113,11 +2118,11 @@
       "id": "inspect.curvature_map",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:87",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.curvature_map",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.distance_to_body",
@@ -2133,11 +2138,11 @@
       "id": "inspect.draft",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.analysis.ts#inspect.draft",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "inspect.environment_map",
@@ -2167,7 +2172,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: without joints, is_fastener and unseated_fastener; neighbours through inspect.clearance"
+      "notes": "ca999a7d371d: 2027-01-01: counts joints for dof and lists them; without is_fastener and unseated_fastener; neighbours through inspect.clearance"
     },
     {
       "id": "inspect.hole_stacks",
@@ -2277,7 +2282,7 @@
       "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "0b976da3bc24: ported. Left out: mass_g (not worked out for a candidate yet), joints_lost and joints_flipped (no joints), folded (the solver does not report it). NuoCAD adds `requirements`: those met now and not at the candidate make it not ok. Steps are named by step id with the timeline's name.; ca999a7d371d: #43841 (in the data area's list) adds `suppress` {feature: true|false} to each variant and makes `set` optional. Left out, as NuoCAD cannot suppress a feature."
+      "notes": "0b976da3bc24: ported. Left out: mass_g (not worked out for a candidate yet), joints_lost and joints_flipped (not reported here; edit.try reports opened joints), folded (the solver does not report it). NuoCAD adds `requirements`: those met now and not at the candidate make it not ok. Steps are named by step id with the timeline's name.; ca999a7d371d: #43841 (in the data area's list) adds `suppress` {feature: true|false} to each variant and makes `set` optional. Left out, as NuoCAD cannot suppress a feature."
     },
     {
       "id": "inspect.section",
@@ -2433,11 +2438,11 @@
       "id": "inspect.where_used",
       "kind": "command",
       "source": "crates/engine/src/cmd/where_used.rs:46",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/otherDesigns.ts#inspect.where_used",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: every design in a folder that uses this one, with instance paths, revisions, cycles and what could not be read"
     },
     {
       "id": "inspect.zebra",
@@ -2448,6 +2453,56 @@
       "lastReconciled": null,
       "workflowTag": "unresolved",
       "notes": ""
+    },
+    {
+      "id": "joint.create",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:76",
+      "target": "src/ops/commands/joints.ts#joint.create",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: an interface of NuoCAD's own: two sides by reference, frame or placement, values in degrees and mm, limits, bring; changes a joint by id; seven kinds; no relations (parallel, tangent, in_slot), offsets, expressions, selection; a logged entry, evaluated when read, never re-placed by an edit"
+    },
+    {
+      "id": "joint.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:204",
+      "target": "src/ops/commands/joints.ts#joint.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: joints by id or name, and every broken one; one undo"
+    },
+    {
+      "id": "joint.list",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:209",
+      "target": "src/ops/commands/joints.ts#joint.list",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: with state (holds, open, broken), gap, values, limits and each part's freedom, worked out at the read"
+    },
+    {
+      "id": "joint.rigid_group",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:104",
+      "target": "src/ops/commands/joints.ts#joint.rigid_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: rigid joints from the first placement to each other one, those held already left out"
+    },
+    {
+      "id": "joint.solve",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:238",
+      "target": "src/ops/commands/joints.ts#joint.solve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
+      "workflowTag": "unresolved",
+      "notes": "ca999a7d371d: 2027-01-01: re-places the parts of a component by the shortest way, with joint values asked for; only when called, where upstream does it at every solve"
     },
     {
       "id": "material.assign",
@@ -2687,7 +2742,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: the sides and rules of solid.align in world coordinates, by reference; always captured, no joint origins (no joints)"
+      "notes": "ca999a7d371d: 2027-01-01: the sides and rules of solid.align in world coordinates, by reference; always captured, refuses moves that would open a joint unless keep_joints: false, no joint origins"
     },
     {
       "id": "occurrence.bom_type",
@@ -2713,11 +2768,11 @@
       "id": "occurrence.drag",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:350",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#occurrence.drag",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a target point or pose in the world; answers what moved, what is left and the joints, limits and parts that hold it; lands as one change, where upstream's moves a picture until Capture Position"
     },
     {
       "id": "occurrence.enable",
@@ -2747,7 +2802,7 @@
       "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: A1: local (parent frame, about origin) or world transform; amends the placing entry, not a history step (decision 47); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a move re-places every live read across components into it (a root sketch on a moved part's face follows it), while a frame recorded at the pick keeps its reader where it was made; session cross-component-frames; 0b976da3bc24: port: column-major refusal (#33360), thousands separator in typed offsets (#35009); #35621 does not apply; 0b976da3bc24: ported (#33360): a column-major 4×4 is refused as column-major (also occurrence.copy, component.create, solid.move, file.insert_step); ca999a7d371d: Changed by #39331: with capture: false a warning says when joints will put the part back. No parameter changed. Left out: NuoCAD has no joints."
+      "notes": "b01cd9515700: A1: local (parent frame, about origin) or world transform; amends the placing entry, not a history step (decision 47); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a move re-places every live read across components into it (a root sketch on a moved part's face follows it), while a frame recorded at the pick keeps its reader where it was made; session cross-component-frames; 0b976da3bc24: port: column-major refusal (#33360), thousands separator in typed offsets (#35009); #35621 does not apply; 0b976da3bc24: ported (#33360): a column-major 4×4 is refused as column-major (also occurrence.copy, component.create, solid.move, file.insert_step); ca999a7d371d: Changed by #39331: with capture: false a warning says when joints will put the part back. No parameter changed. Left out (NuoCAD has no capture: false); occurrence.move refuses moves that would open a joint unless keep_joints: false."
     },
     {
       "id": "occurrence.properties",
@@ -3153,11 +3208,11 @@
       "id": "sketch.auto_constrain_from_datum",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:58",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.auto_constrain_from_datum",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: answers per constraint what it took, moved and conflicts with"
     },
     {
       "id": "sketch.auto_project",
@@ -3333,11 +3388,11 @@
       "id": "sketch.constrainer",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentReads.ts#sketch.constrainer",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read that ranks every plausible constraint; the caller adds one"
     },
     {
       "id": "sketch.constraint.along_axis",
@@ -3473,11 +3528,11 @@
       "id": "sketch.constraint.pierce",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_pierce.rs:23",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.constraint.pierce",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a recorded choice among several crossings, worked out exactly; a lost crossing fails the step instead of taking the nearest"
     },
     {
       "id": "sketch.constraint.polygon",
@@ -3883,11 +3938,11 @@
       "id": "sketch.fit_curves_to_section",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:79",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.fit_curves_to_section",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: built anew for agents: the body by a step, solids exact, deviation answered and measured again by sketch.section_deviation; docs/plans/2027-01-01-agent-command-interfaces.md"
     },
     {
       "id": "sketch.freeze_link",
@@ -3933,11 +3988,11 @@
       "id": "sketch.group.open",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:50",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.group.open",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one step that holds its edits; the outside is held and checked; sketch.group.close has no counterpart"
     },
     {
       "id": "sketch.group.properties",
@@ -4123,11 +4178,11 @@
       "id": "sketch.loose_ends.tie",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_ends.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.loose_ends.tie",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: each tie tried with the solver, left ones answered with why"
     },
     {
       "id": "sketch.merge_lines",
@@ -4423,11 +4478,11 @@
       "id": "sketch.replace",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_clipboard.rs:57",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.replace",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: built with an interface for agents (docs/plans/2027-01-01-agent-command-interfaces.md)"
     },
     {
       "id": "sketch.resume_link",
@@ -4613,11 +4668,11 @@
       "id": "sketch.spline.handles",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:228",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.spline.handles",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: handles set by direction and strength at named fit points, the curve kept until then; remove stands for sketch.spline.reset_handles"
     },
     {
       "id": "sketch.spline.insert_point",
@@ -4703,11 +4758,11 @@
       "id": "sketch.toggle_diameter",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:84",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchAgentEdits.ts#sketch.toggle_diameter",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: named state instead of a toggle; the dimension's step keeps its expression"
     },
     {
       "id": "sketch.toggle_driven",
@@ -4993,11 +5048,11 @@
       "id": "solid.loft.handles",
       "kind": "command",
       "source": "crates/engine/src/cmd/loft_handles.rs:18",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/solid.loft.handles.ts#solid.loft.handles",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read for agents, in numbers; docs/plans/2027-01-01-agent-command-interfaces.md says what differs"
     },
     {
       "id": "solid.mirror",
@@ -5603,11 +5658,11 @@
       "id": "timeline.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:149",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: features by step id or name, never the selection; dependents refuse (default, with the whole impact), delete or keep_failing; one unit of retracts"
     },
     {
       "id": "timeline.dependents",
@@ -5673,11 +5728,11 @@
       "id": "timeline.move_to_group",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:179",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.move_to_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies; a reorder it needs is refused with what it moves and does unless order says reorder or keep"
     },
     {
       "id": "timeline.paste",
@@ -5753,11 +5808,11 @@
       "id": "timeline.roll_to",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:196",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.roll_to",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read: built on a copy up to a feature, a place or the first failure, with any other read answered there; no marker stays in the history"
     },
     {
       "id": "timeline.roll_to_end",
@@ -5817,7 +5872,7 @@
       "status": "ported",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (Folded.suppressed), in the app's timeline menu as Suppress Features and Unsuppress Features; no timeline groups and no joints; warned lists changed warnings"
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (Folded.suppressed), in the app's timeline menu as Suppress Features and Unsuppress Features; timeline groups and joints are not suppressed here (suppress their features); warned lists changed warnings"
     },
     {
       "id": "timeline.ungroup",
@@ -5833,11 +5888,11 @@
       "id": "timeline.use_rebuilt",
       "kind": "command",
       "source": "crates/engine/src/cmd/kept_body.rs:22",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/history.ts#timeline.use_rebuilt",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: body results saved with file.save's results are compared by timeline.compare_saved; use rebuilt drops a saved one, use saved brings it in as an import with provenance"
     },
     {
       "id": "view.ambient_occlusion",
@@ -5913,11 +5968,11 @@
       "id": "view.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:138",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: by name; one undo"
     },
     {
       "id": "view.fit",
@@ -5933,11 +5988,11 @@
       "id": "view.frame",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:172",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.frame",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: front and top by direction or reference, kept in the design"
     },
     {
       "id": "view.front",
@@ -6053,11 +6108,11 @@
       "id": "view.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:154",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.list",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: says of each view whether its targets are current, moved, stale or untied"
     },
     {
       "id": "view.navigate",
@@ -6093,11 +6148,11 @@
       "id": "view.normal_to",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:232",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.normal_to",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read that answers a camera for a reference, asking for the side where there is none"
     },
     {
       "id": "view.orbit_mode",
@@ -6223,11 +6278,11 @@
       "id": "view.save",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:121",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.save",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a camera with its revision and targets; stale ones are told"
     },
     {
       "id": "view.scale_bar",
@@ -6273,11 +6328,11 @@
       "id": "view.status_details",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:74",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/view.ts#view.status_details",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the session's continuity evaluations and whether each still applies"
     },
     {
       "id": "view.status_items",
@@ -6423,11 +6478,11 @@
       "id": "CapturePosition",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/joints.ts#component.capture_position",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kept beside the history, evaluated when read"
     },
     {
       "id": "CellGrid",

@@ -30,7 +30,7 @@ pub fn determined(sketch: &Sketch) -> Result<Determined, Fault> {
     let built_on_determined = |shape: &SketchShape| match shape {
         SketchShape::Line { start, end } => held(&[start, end]),
         SketchShape::Arc { center, start, end } => held(&[center, start, end]),
-        SketchShape::Spline { points: on, .. } => held(&on.iter().collect::<Vec<_>>()),
+        SketchShape::Spline { points: on, handles, .. } => held(&on.iter().chain(handles.iter().flatten()).collect::<Vec<_>>()),
         SketchShape::Circle { .. } | SketchShape::Ellipse { .. } => false,
     };
     let curves = sketch.curves.iter().enumerate().filter(|(i, c)| report.curve_determined.get(*i) == Some(&true) || built_on_determined(&c.shape));

@@ -2,9 +2,9 @@
 // sweep_clearance.rs at ca999a7d371d45aae4e5380d6d927442a1d949fd, MIT OR Apache-2.0, taken under MIT; see NOTICE and
 // ATTRIBUTION.md): which placed parts nothing holds, and what a part meets on its way along a line.
 //
-// Where NuoCAD differs: it has no joints, no contact sets and no library of standard parts. So every occurrence of the
-// design that is not grounded is free in all six ways, only a mirrored placement follows another, no fastener is told
-// apart, and a sweep goes along a direction, never a joint. Nothing is placed anew for a sweep: the kernel measures a pair
+// Where NuoCAD differs: it has no contact sets and no library of standard parts. So only a mirrored placement follows
+// another, no fastener is told apart, and a sweep goes along a direction, never a joint (occurrence.drag moves a part by
+// its joints). Nothing is placed anew for a sweep: the kernel measures a pair
 // with one body shifted, and only a pair that touches is put there to see what volume it shares.
 
 import { applyDir, IDENTITY_MAT, invertRigid, type Mat34 } from "../../geom/placement.js";
@@ -17,6 +17,8 @@ import { exactBody, measured, plain, worldOf } from "../entities.js";
 import { badParams, fail, ok, unresolvedReference, type ErrorBase } from "../errors.js";
 import { componentInstances, mirrorSpecOf, occurrenceName, resolveOccurrence, samePath, type MirrorSpec } from "../occurrences.js";
 import { defineCommand, type ReadContext } from "../registry.js";
+import { assemblyOf, jointScene, jointsNow, MAX_MOVING } from "../joints/model.js";
+import { freedoms } from "../joints/solve.js";
 import { declaredContact } from "../requirements.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point3, string, text, tuple, union } from "../schema.js";
 import { between, clearance, MAX_CLEARANCE } from "./inspect.clearance.js";
@@ -50,14 +52,15 @@ const holderOf = (doc: ReadContext, id: string): string | null => {
 export const inspectFreeOccurrences = defineCommand({
   id: "inspect.free_occurrences",
   effects: "read-only",
-  summary: "Which parts placed in the design nothing holds: each occurrence that is not grounded, with the nearest other part and whether they touch, and the mirrored ones that follow another.",
+  summary: "Which parts placed in the design nothing holds: each occurrence that is neither grounded nor held by its joints, with the ways it can still go, the nearest other part and whether they touch, and the mirrored ones that follow another.",
   params: object({ occurrences: optional(array(text(MAX_ID_CHARS), { max: 1000 }, "only these placements, by id or name (default: every one in the design itself)")) }),
   result: object({
     occurrences: array(
       object({
         occurrence: string("its id"),
         name: string("its name, `<component>:<n>`"),
-        dof: integer("the ways it can still move: 6, as NuoCAD has no joints that take some"),
+        dof: integer(`the ways it can still go where it stands: 6 for one nothing holds, fewer for one that joints guide, 0 for one that waits for another part of its chain to move, as at a dead centre; -1: not worked out, as more than ${MAX_MOVING} parts hang together`),
+        joints: array(string(), {}, "the joints at it, by id: joint.list says what they hold"),
         nearest_neighbor: nullable(object({ occurrence: nullable(string(), "its id; null: a body of the design itself"), name: string("the occurrence, or that body"), body: string("the body of it that is nearest"), distance_mm: number(), touching: flag() }), "null: there is no other body"),
       }),
       {},
@@ -68,7 +71,7 @@ export const inspectFreeOccurrences = defineCommand({
     unchecked_count: integer("mesh bodies and pairs that could not be measured: above 0, a nearer neighbour may be missing"),
   }),
   supported: ["every occurrence placed in the design itself; what a component holds inside moves with it"],
-  rejected: ["joints and fasteners (upstream's `joints`, `is_fastener`, `unseated_fastener`): NuoCAD has neither joints nor a library of standard parts"],
+  rejected: ["fasteners (upstream's `is_fastener`, `unseated_fastener`): NuoCAD has no library of standard parts"],
   read: (p, doc) => measured("inspect.free_occurrences", () => {
     const ID = "inspect.free_occurrences", { occurrences } = doc.state, only = new Set<string>();
     for (const [k, v] of (p.occurrences ?? []).entries()) {
@@ -77,10 +80,16 @@ export const inspectFreeOccurrences = defineCommand({
       only.add(at.id);
     }
     const mirrors = mirrorsOf(doc);
-    const held = (id: string): boolean => { const up = holderOf(doc, id); return up === null ? occurrences.get(id)!.grounded : held(up); };
+    const scene = doc.folded.joints?.size ? jointScene(doc, worldOf(doc)) : null, joints = scene ? jointsNow(scene) : [], chain = scene && assemblyOf(scene, ROOT_COMPONENT, joints);
+    const each = chain && chain.m.held.filter((x) => !x).length <= MAX_MOVING ? freedoms(chain.m).each : null;
+    const dofOf = (id: string): number => { const g = chain?.group.get(id); return !g ? 6 : g.body < 0 || chain!.m.held[g.body] ? 0 : (each?.[g.body] ?? -1); };
+    // A part that can't go where it stands is held only when nothing of its chain can: at a dead centre the crank still turns.
+    const fixed = (id: string): boolean => dofOf(id) === 0 && !(chain!.group.get(id)!.body >= 0 && !chain!.m.held[chain!.group.get(id)!.body] && freedoms(assemblyOf(scene!, ROOT_COMPONENT, joints, new Set(), id).m).all > 0);
+    const jointsAt = (id: string): string[] => [...(doc.folded.joints?.values() ?? [])].filter((j) => j.component === ROOT_COMPONENT && (j.a.path[0] === id || j.b.path[0] === id)).map((j) => j.id);
+    const held = (id: string): boolean => { const up = holderOf(doc, id); return up === null ? occurrences.get(id)!.grounded || fixed(id) : held(up); };
     // A mirrored placement is as free as what it follows, however many mirrors lie between.
     const source = (id: string): string => { const seen = new Set<string>(); let at = id; while (mirrors.has(at) && !seen.has(at)) { seen.add(at); at = mirrors.get(at)!.of; } return at; };
-    const loose = [...occurrences.values()].filter((o) => o.parent === ROOT_COMPONENT && !o.grounded && !held(source(o.id)) && (!p.occurrences || only.has(o.id)));
+    const loose = [...occurrences.values()].filter((o) => o.parent === ROOT_COMPONENT && !o.grounded && (mirrors.has(o.id) || !fixed(o.id)) && !held(source(o.id)) && (!p.occurrences || only.has(o.id)));
     const free = loose.filter((o) => !mirrors.has(o.id)), freeIds = new Set(free.map((o) => o.id));
     const world = worldOf(doc), owner = (body: string) => world.bodies.get(body)!.path[0] ?? null;
     const names = [...world.bodies.values()].filter((b) => !isMeshBody(b.body)).map((b) => b.name), subjects = names.filter((n) => freeIds.has(owner(n) ?? ""));
@@ -98,7 +107,7 @@ export const inspectFreeOccurrences = defineCommand({
     return ok({
       occurrences: free.map((o) => {
         const n = nearest.get(o.id), at = n && owner(n.body);
-        return { occurrence: o.id, name: nameOf(doc, o.id), dof: 6, nearest_neighbor: n ? { occurrence: at ?? null, name: at ? nameOf(doc, at) : n.body, body: n.body, distance_mm: n.distance_mm, touching: n.distance_mm <= TOUCHING } : null };
+        return { occurrence: o.id, name: nameOf(doc, o.id), dof: dofOf(o.id), joints: jointsAt(o.id), nearest_neighbor: n ? { occurrence: at ?? null, name: at ? nameOf(doc, at) : n.body, body: n.body, distance_mm: n.distance_mm, touching: n.distance_mm <= TOUCHING } : null };
       }),
       driven: loose.filter((o) => mirrors.has(o.id)).map((o) => { const of = mirrors.get(o.id)!.of; return { occurrence: o.id, name: nameOf(doc, o.id), follows: of, follows_name: nameOf(doc, of), by: "mirror" as const }; }),
       summary: { free: free.length },
@@ -176,7 +185,7 @@ export const inspectSweepClearance = defineCommand({
   params: sweepParams,
   result: sweepResult,
   supported: ["a translation of any occurrence, with what mirrors it", "a clearance, contact refined to a tolerance, pairs left alone after their first contact"],
-  rejected: ["`joint`: NuoCAD has no joints, so a part slides along a `direction` and does not turn", "mesh bodies: listed as unchecked", "a proof that nothing touches between two positions: `step` sets how close they are"],
+  rejected: ["`joint`: a part slides along a `direction` and does not turn; occurrence.drag moves it by its joints, inspect.interference looks there", "mesh bodies: listed as unchecked", "a proof that nothing touches between two positions: `step` sets how close they are"],
   check: (p) => {
     if (!(len3(p.direction) > 1e-12)) return badParams(SWEEP, "/direction", "a direction that is not zero", p.direction);
     if (!(p.step > 0)) return badParams(SWEEP, "/step", "mm above 0", p.step);

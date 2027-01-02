@@ -1,12 +1,13 @@
 //! Where a plane cuts a body, and how a body looks from a side.
 
 use crate::curves::curve_of;
+use crate::edges::{curve_in_pieces, pieces_of};
 use crate::fault::{Explain, Fault, Result, refused};
 use crate::parts::{edges_of, faces_of};
 use crate::surfaces::face_surfaces;
 use crate::wires::in_space;
 use crate::{MIN_LENGTH_MM, trace};
-use nuocad_kernel_api::{EdgeCurve, FaceSurface, Frame, Plane, SectionRegion, Vec3};
+use nuocad_kernel_api::{EdgeCurve, FaceSurface, Frame, Plane, SectionRegion, SpacePiece, Vec3};
 use nuocad_kernel_geom::curve::lift_curve;
 use nuocad_kernel_geom::js::{self, json_numbers};
 use nuocad_kernel_geom::vec3::{along, dist, dot, length, sub, unit_or_zero};
@@ -24,10 +25,28 @@ pub fn section(shape: &Shape, frame: &Frame, face_at: Option<Vec3>) -> Result<Ve
         if matches!(face, Some(None)) {
             return Ok(Vec::new());
         }
-        let made = trace::stage("intersect", || face.flatten().as_ref().unwrap_or(shape).section(frame.origin, frame.normal))?;
+        let made = trace::stage("intersect", || face.flatten().as_ref().unwrap_or(shape).section(frame.origin, frame.normal, false))?;
         trace::stage("read the curves", || edges_of(&made)?.iter().map(curve_of).collect())
     };
     cut().explain("section", || format!("plane through {}", json_numbers(&frame.origin)))
+}
+
+/// The curves in which a plane cuts a body, each as its exact pieces.
+pub fn section_pieces(shape: &Shape, plane: &Plane) -> Result<Vec<Vec<SpacePiece>>> {
+    let cut = || -> Result<Vec<Vec<SpacePiece>>> {
+        let made = trace::stage("intersect", || shape.section(plane.origin, plane.normal, true))?;
+        trace::stage("read the curves", || {
+            let mut out = Vec::new();
+            for e in edges_of(&made)? {
+                trace::in_time()?;
+                if let Some(curve) = curve_in_pieces(&e)? {
+                    out.push(pieces_of(&e, &curve)?);
+                }
+            }
+            Ok(out)
+        })
+    };
+    cut().explain("sectionPieces", || format!("plane through {}", json_numbers(&plane.origin)))
 }
 
 /// The first face of a body that holds a point.

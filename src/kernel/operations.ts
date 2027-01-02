@@ -750,6 +750,9 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   // f. Sections and outlines
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section: { input: (r) => `plane through ${at(r.frame.origin)}` },
+  /** The curves in which a plane cuts `body`, each as its exact pieces end to end (as edgePieces gives an edge's): what a
+   *  fit to a section is measured against. In no order, and a curve's pieces run as its edge does. */
+  sectionPieces: { input: (r) => `plane through ${at(r.plane.origin)}` },
   /** The separate regions where a plane cuts a solid body, from its exact faces: largest first, none where it misses. A
    *  plane within 1e-6 mm of a flat face, on either side, measures that face. */
   sectionRegions: { input: (r) => `plane through ${at(r.plane.origin)}` },
@@ -766,6 +769,10 @@ export const OPERATIONS: { readonly [O in Op]: Operation<RequestOf<O>> } = {
   /** Places spread over faces with their two principal curvatures (1/mm), positive where the face is hollow as seen from
    *  outside. At least one place of every face that has a normal anywhere. */
   sampleFaces: { input: (r) => `${facesWord(r.faces)}, ${r.across} across`, refused: (r, check) => picked(r.body, r.faces, check) },
+  /** Faces as exact patches (or the place of a flat or round surface) with their edges in the surface's own parameters, so that
+   *  a caller can bound them over their whole extent (src/ops/bounds). A surface of revolution, and one offset from it, has
+   *  no patches; an edge without an exact form, or one that is not drawn alike on both its faces, no pieces. */
+  faceNets: { input: (r) => facesWord(r.faces), refused: (r, check) => picked(r.body, r.faces, check) },
   /** The smallest radius of curvature of faces and edges, and where: looked for on a grid and then closed in on, so a dip
    *  narrower than a 24th of a face or a 128th of an edge may be missed. Null for what is straight or flat. */
   tightest: {

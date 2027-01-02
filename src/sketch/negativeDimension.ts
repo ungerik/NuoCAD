@@ -90,6 +90,7 @@ export function placeFreeSide(m: SketchModel, k: DimensionKind, mag: number, way
     case "point_line_distance": {
       const l = curveById(m, k.curve);
       if (l.type !== "line") return false;
+      if (k.across) mag /= 2;
       const la = at(l.start), lb = at(l.end), d = [lb[0] - la[0], lb[1] - la[1]], len = Math.sqrt(d[0]! ** 2 + d[1]! ** 2);
       if (!(len > 0)) return false;
       const n: Vec2 = [-d[1]! / len, d[0]! / len], p = at(k.point);

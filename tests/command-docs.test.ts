@@ -537,7 +537,7 @@ const CASES: readonly Case[] = [
   { id: "component.paste_new", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", in_place: true }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0] }, { component: "Part", in_place: "yes" }] }) },
   { id: "component.mirror", design: () => ({ ops: placed().ops, takes: [{ components: ["Part"], plane: "YZ", as: "opposite_hand" }, { components: ["Part"], plane: { origin: [60, 0, 0], normal: [1, 0, 0] }, as: "instance", symmetry: "X", follow: true }], refuses: [{ components: ["Part"] }, { components: ["Part"], plane: "YZ", follow: false }, { components: ["Part"], plane: "YZ", as: "copy" }, { components: ["Part"], plane: { origin: [60, 0, 0] } }] }) },
   { id: "occurrence.copy", design: () => ({ ops: placed().ops, takes: [{ component: "Part", translate: [60, 0, 0] }, { occurrence: "Part:1", transform: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] }], refuses: [{ translate: [60, 0, 0] }, { component: "Part", translate: [60, 0, 0], transform: [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0] }] }) },
-  { id: "occurrence.move", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, capture: true, keep_joints: false }, { occurrence: "Part:1", space: "world", axis: [0, 0, 1], angle: "90 deg", move_grounded: true }, { occurrence: "Part:1", to: { position: [5, 5, 5] }, move_grounded: true }], refuses: [{ translate: [0, 0, 7] }, { occurrence: "Part:1" }, { occurrence: "Part:1", angle: 90 }, { occurrence: "Part:1", translate: [0, 0, 7], origin: [0, 0, 0] }, { occurrence: "Part:1", translate: [0, 0, 7], to: { position: [5, 5, 5] } }, { occurrence: "Part:1", to: { position: [5, 5, 5], angle: 90 } }, { occurrence: "Part:1", translate: [0, 0, 7], capture: false }, { occurrence: "Part:1", translate: [0, 0, 7], keep_joints: true }, { occurrence: "Part:1", translate: [0, 0, 7], until_contact: {} }, { occurrence: "Part:1", translate: [0, 0, 7], space: "view" }] }) },
+  { id: "occurrence.move", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, capture: true, keep_joints: false }, { occurrence: "Part:1", translate: [0, 0, 7], move_grounded: true, keep_joints: true }, { occurrence: "Part:1", space: "world", axis: [0, 0, 1], angle: "90 deg", move_grounded: true }, { occurrence: "Part:1", to: { position: [5, 5, 5] }, move_grounded: true }], refuses: [{ translate: [0, 0, 7] }, { occurrence: "Part:1" }, { occurrence: "Part:1", angle: 90 }, { occurrence: "Part:1", translate: [0, 0, 7], origin: [0, 0, 0] }, { occurrence: "Part:1", translate: [0, 0, 7], to: { position: [5, 5, 5] } }, { occurrence: "Part:1", to: { position: [5, 5, 5], angle: 90 } }, { occurrence: "Part:1", translate: [0, 0, 7], capture: false }, { occurrence: "Part:1", translate: [0, 0, 7], until_contact: {} }, { occurrence: "Part:1", translate: [0, 0, 7], space: "view" }] }) },
   { id: "occurrence.ground", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1" }, { occurrence: "Part:1", grounded: false }], refuses: [{}, { occurrence: "Part:1", grounded: "yes" }] }) },
   { id: "occurrence.reparent", design: () => ({ ops: placed().ops, takes: [{ occurrence: "Part:1", parent: "Frame" }], refuses: [{ occurrence: "Part:1" }, { parent: "Frame" }, { occurrence: "Part:1", parent: true }] }) },
 ];
@@ -576,10 +576,13 @@ describe("a command's description and what it takes", () => {
       "sketch.equation_curve": [{ sketch: "Bits", explicit: true, y: "sin(36 * x) + 90", start: 0, end: 10 }],
       "sketch.point.divide": [{ sketch: "Bits", curve: "l3", segments: 2 }],
       "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.group.open": [{ sketch: "Bits", group: "grp1", edits: [{ command: "sketch.construction", params: { curves: ["l3"], value: true } }] }],
       "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
       "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
       "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
       "sketch.constraint.on_plane": [{ sketch: "Bits", point: "w1.end", plane: "xy" }],
+      "sketch.spline.handles": [{ sketch: "Bits", curve: "s1" }],
+      "sketch.constraint.pierce": [{ sketch: "Bits", point: "l1.start", curve: { sketch: "Rail", curve: "l2" } }],
       "sketch.helix": [{ sketch: "Bits", face: { step: "TOP", role: "side" }, turns: 3 }],
       "sketch.intersection_curve": [{ sketch: "Bits", a: { body: { step: "TOP" } }, b: { sketch: "Rail", curve: "l2" } }],
       "sketch.project_to_surface": [{ sketch: "Bits", curves: [{ sketch: "Ground", curve: "l1" }], face: { step: "TOP", role: "top" } }],
@@ -587,6 +590,14 @@ describe("a command's description and what it takes", () => {
       "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
       "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
       "sketch.update_references": [{ sketch: "Bits", reproject: true }],
+      "sketch.toggle_diameter": [{ sketch: "Bits", constraint: "ROUND", diameter: true }],
+      "sketch.loose_ends.tie": [{ sketch: "Bits" }],
+      "sketch.auto_constrain_from_datum": [{ sketch: "Bits", datum: "l1.start" }],
+      "sketch.constrainer": [{ sketch: "Bits", entities: ["l1", "l3"] }],
+      "sketch.replace": [{ sketch: "Plan", from: "Bits", breaking: "keep" }],
+      "sketch.fit_curves_to_section": [{ sketch: "Bits", body: { step: "TOP" } }],
+      "sketch.section_deviation": [{ sketch: "Bits" }],
+      "joint.create": [{ kind: "ball", a: { on: { sketch: "Plan" } }, b: { occurrence: "Part:1" } }],
       "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
@@ -600,11 +611,17 @@ describe("a command's description and what it takes", () => {
       "solid.rib": [{ sketch: "Plan", curves: ["l1"], thickness: 1, depth: 2 }],
       "solid.web": [{ sketch: "Plan", curves: ["l1", "l2"], thickness: 1, depth: 2 }],
       "solid.sweep": [{ sketch: "Plan", path_sketch: "Rail", path: ["l4"] }, { sketch: "Plan", path_sketch: "Rail", path: [{ sketch: "Rail", curve: "l4" }] }],
+      "view.frame": [{ front: { sketch: "Rail" }, top: [0, 0, 1] }],
+      "view.normal_to": [{ target: { sketch: "Plan" } }],
+      "inspect.accessibility": [{ from: [{ sketch: "Plan" }] }],
+      "inspect.draft": [{ pull: { sketch: "Plan" } }],
+      "view.save": [{ name: "Of the plan", camera: { eye: [0, 0, 100], target: [0, 0, 0] }, targets: [{ sketch: "Plan" }] }],
     };
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
-      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
+      let round = "";
+      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|fit_curves_to_section|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });
@@ -625,23 +642,24 @@ describe("a command's description and what it takes", () => {
         run("sketch.spline.fit_point", { points: [[100, 40], [110, 45], [120, 40]] });
         for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
         run("sketch.constraint.equal", { a: "c1", b: "c2" });
+        if (id === "sketch.toggle_diameter") round = run("sketch.dimension", { entities: ["c1"], type: "radius", value: 4 }).created!.dimensions![0]!;
         run("sketch.project", { refs: [{ plane: "YZ" }] });
         if (/^sketch\.constraint\.(along_axis|on_plane)$/.test(id)) {
           run("sketch.options", { sketch_3d: true });
           run("sketch.line3d", { points: [[0, 0, 50], [10, 2, 50]] });
         }
-        // Curves of their own for the commands on groups: a group, grp1, where one is to be taken apart.
-        if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
+        // Curves of their own for the commands on groups: a group, grp1, where one is to be edited or taken apart.
+        if (id === "sketch.group.ungroup" || id === "sketch.group.open") run("sketch.group.make", { curves: ["l3"] });
         run("sketch.finish", {});
       }
-      if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });
+      if (id === "occurrence.align" || id === "joint.create") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
-      return { ops, width, height, top };
+      return { ops, width, height, top, round };
     };
-    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.constrainer", "sketch.section_deviation", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep", "view.normal_to", "inspect.accessibility", "inspect.draft"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
-      const { ops, width, height, top } = drawn(id);
-      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top)) as Record<string, unknown>;
+      const { ops, width, height, top, round } = drawn(id);
+      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top).replace("ROUND", round)) as Record<string, unknown>;
       const r = reads.has(id) ? ops.read(id, params) : ops.execute(id, params, meta(ops, "by its name"));
       return r.ok ? [] : [`${id} ${JSON.stringify(params)}: ${r.error.what}`];
     }));

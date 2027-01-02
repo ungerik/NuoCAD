@@ -1,6 +1,8 @@
 // What the commands that work on a sketch's 3D curves read from the design: the plane a 3D point is held on
 // (sketch.constraint.on_plane), the face a helix winds on (sketch.helix), the two things whose surfaces cross
-// (sketch.intersection_curve) and the curves and faces of a projection onto a surface (sketch.project_to_surface). Each
+// (sketch.intersection_curve), the curves and faces of a projection onto a surface (sketch.project_to_surface),
+// and, for a planar sketch, the curve a point is held on where it goes through the plane (sketch.constraint.pierce), and the
+// body it cuts (sketch.fit_curves_to_section). Each
 // reference has the form a Project step's has (projectedGeometry.ts LinkRef), so replay finds, conflicts and rebinds it
 // the same way; this file says where it sits in the params.
 
@@ -14,11 +16,11 @@ export function isSpaceCurve(command: string): command is SpaceCurveCommand {
   return (SPACE_CURVES as readonly string[]).includes(command);
 }
 
-export type SpaceCommand = SpaceCurveCommand | "sketch.constraint.on_plane";
+export type SpaceCommand = SpaceCurveCommand | "sketch.constraint.on_plane" | "sketch.constraint.pierce" | "sketch.fit_curves_to_section";
 
-/** Whether a command reads the design for 3D curves, by the reading of this file. */
+/** Whether a command's references sit where this file says. */
 export function isSpaceCommand(command: string): command is SpaceCommand {
-  return command === "sketch.constraint.on_plane" || isSpaceCurve(command);
+  return command === "sketch.constraint.on_plane" || command === "sketch.constraint.pierce" || command === "sketch.fit_curves_to_section" || isSpaceCurve(command);
 }
 
 export type SpacePlaneName = keyof typeof SPACE_PLANES;
@@ -30,6 +32,9 @@ export function spacePlane(v: unknown): SpacePlaneName | null {
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** `{step, path?}` of a body as a link's source has it. */
+const bodyRef = (v: unknown) => { const { path, ...body } = (v ?? {}) as Record<string, unknown>; return { body, ...(path !== undefined ? { path } : {}) }; };
 
 /** The references such a step reads, in order, each as a link source has it; null when it reads none. */
 export function spaceRefs(command: SpaceCommand, p: Record<string, unknown>): unknown[] | null {
@@ -44,6 +49,8 @@ export function spaceRefsAt(command: SpaceCommand, p: Record<string, unknown>): 
   const face = (v: unknown) => ({ face: v });
   switch (command) {
     case "sketch.constraint.on_plane": return spacePlane(p["plane"]) ? [] : at("plane", (v) => (typeof v === "string" ? { construction_plane: v } : v));
+    case "sketch.constraint.pierce": return at("curve");
+    case "sketch.fit_curves_to_section": return at("body", bodyRef);
     case "sketch.helix": return at("face", face);
     case "sketch.intersection_curve": return [...at("a"), ...at("b")];
     case "sketch.project_to_surface": return [...all("curves"), ...at("face", face), ...all("faces", face)];
@@ -54,7 +61,7 @@ export function spaceRefsAt(command: SpaceCommand, p: Record<string, unknown>): 
 export function withSpaceRef(p: Record<string, unknown>, path: string, ref: unknown): Record<string, unknown> {
   const [key, i] = path.slice(1).split("/") as [string, string | undefined];
   const r = ref as Record<string, unknown>;
-  const v = key === "plane" ? (r["construction_plane"] ?? r) : key === "face" || key === "faces" ? r["face"] : r;
+  const v = key === "body" ? { ...(r["body"] as object), ...(r["path"] !== undefined ? { path: r["path"] } : {}) } : key === "plane" ? (r["construction_plane"] ?? r) : key === "face" || key === "faces" ? r["face"] : r;
   return { ...p, [key]: i === undefined ? v : list(p[key]).map((x, k) => (k === Number(i) ? v : x)) };
 }
 

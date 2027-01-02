@@ -49,7 +49,12 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
     else if (c.type === "circle") n = addCircle(m, { pos: f(pointById(m, c.center).pos), ref: image(c.center) }, c.r * k);
     // A spline through (or over) the images of its points: the same curve moved, turned or mirrored.
     else if (c.type === "ellipse") n = addEllipse(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, image(c.major)).pos, ref: image(c.major) }, c.r * k);
-    else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic, undefined, c.weights);
+    else if (c.type === "spline") {
+      const made = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic, undefined, c.weights);
+      // The tangents go along with the points they are at.
+      n = c.handles ? { ...made, handles: c.handles.map(image) } : made;
+      m.curves[m.curves.length - 1] = n;
+    }
     else {
       const [s, e] = flips ? [image(c.end), image(c.start)] : [image(c.start), image(c.end)];
       // `<copy>.start` names the image of the seed's start (upstream copy_through: `reversed` kept, or turned over by a

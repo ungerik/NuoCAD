@@ -5,6 +5,9 @@
 // line or arc meeting an arc; then a diameter for each circle, a radius for each arc and a length for each line; then
 // every point's horizontal and vertical distance from the datum. The step records what it added (SketchDecision), so a
 // replay after an earlier change applies the same constraints instead of inferring again.
+//
+// sketch.auto_constrain_from_datum (upstream's runs the same inference) is NuoCAD's own way with the same candidates:
+// what goes in and in which order is the caller's, and every one tried is answered for.
 
 import type { Vec2 } from "../kernel/types.js";
 import { groupGuard } from "./groups.js";
@@ -33,16 +36,9 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
   const atol = (tolerance(p["angle_tolerance"], DEFAULT_ANGLE_TOLERANCE) * Math.PI) / 180;
   if (p["dimensions"] !== undefined && typeof p["dimensions"] !== "boolean") throw new RangeError("dimensions must be true or false");
   const dims = p["dimensions"] !== false;
-  let datum = ORIGIN;
-  if (p["datum"] !== undefined) {
-    const d = typeof p["datum"] === "string" ? resolvePoint(m, p["datum"]) : null;
-    if (!d) throw new RangeError(`unknown point ${String(p["datum"])}`);
-    datum = d;
-  }
+  const datum = p["datum"] === undefined ? ORIGIN : datumOf(m, p["datum"]);
   // The values of existing dimensions applied: a sketch whose constraints conflict is refused.
-  const start = solve(m);
-  if (start.status !== "ok") throw new RangeError(`the sketch constraints conflict (${start.conflicting.join(", ") || "it does not solve"})`);
-  let dof = start.dof;
+  let dof = solvable(m, solve);
   const added: string[] = [];
   let trials = 0;
   /** Upstream try_add: keep `k` when it removes a degree of freedom and the sketch still solves; else leave it as it was. */
@@ -67,27 +63,95 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
     dof = rep.dof;
     added.push(id);
   };
+  for (const phase of ["coincident", "direction", "tangent", ...(dims ? (["sizes", "positions"] as const) : [])] as const) candidates(m, phase, { tol, atol, datum }, attempt);
+  return { added, dof };
+}
+
+/** The point a `datum` param names. */
+export function datumOf(m: SketchModel, v: unknown): string {
+  const d = typeof v === "string" ? resolvePoint(m, v) : null;
+  if (!d) throw new RangeError(`unknown point ${String(v)}`);
+  return d;
+}
+
+/** The freedom of a sketch that solves; throws for one that does not. */
+export function solvable(m: SketchModel, solve: Solve): number {
+  const start = solve(m);
+  if (start.status !== "ok") throw new RangeError(`the sketch constraints conflict (${start.conflicting.join(", ") || "it does not solve"})`);
+  return start.dof;
+}
+
+/** What a phase looks for: points that lie together, level and upright lines, curves that run on smoothly, the diameter of
+ *  each circle with the radius of each arc (`round`) and the length of each line (`lengths`), both in the order drawn
+ *  (`sizes`), and each point's distances along x and y from the datum. */
+export type Phase = "coincident" | "direction" | "tangent" | "round" | "lengths" | "sizes" | "positions";
+
+/** Offers `attempt` each candidate of a phase, read from the sketch as it stands then: `attempt` may change it. `only`: of
+ *  candidates that name others than these curves and points, none. */
+export function candidates(m: SketchModel, phase: Phase, { tol, atol, datum, only }: { tol: number; atol: number; datum: string; only?: ReadonlySet<string> }, attempt: (k: ConstraintKind) => void): void {
   const at = (q: string) => pointById(m, q).pos;
-  // Coincident points.
-  const ids = m.points.map((q) => q.id);
-  for (let i = 0; i < ids.length; i++) {
-    for (let j = i + 1; j < ids.length; j++) {
-      const a = at(ids[i]!), b = at(ids[j]!);
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= tol) attempt({ kind: "coincident", a: ids[i]!, b: ids[j]! });
+  const may = (id: string) => !only || only.has(id);
+  const curveIds = m.curves.map((c) => c.id).filter(may);
+  switch (phase) {
+    case "coincident": {
+      const ids = m.points.map((q) => q.id);
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          if (!may(ids[i]!) && !may(ids[j]!)) continue;
+          const a = at(ids[i]!), b = at(ids[j]!);
+          if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= tol) attempt({ kind: "coincident", a: ids[i]!, b: ids[j]! });
+        }
+      }
+      return;
+    }
+    // Horizontal and vertical lines.
+    case "direction":
+      for (const id of curveIds) {
+        const c = curveById(m, id);
+        if (c.type !== "line") continue;
+        const a = at(c.start), b = at(c.end), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (Math.asin(Math.abs(Math.sin(ang))) <= atol) attempt({ kind: "horizontal", curve: id });
+        else if (Math.asin(Math.abs(Math.cos(ang))) <= atol) attempt({ kind: "vertical", curve: id });
+      }
+      return;
+    case "tangent": return tangentJoints(m, curveIds, atol, attempt);
+    // Construction curves have degrees of freedom too: they are dimensioned like profile curves.
+    case "round":
+    case "lengths":
+    case "sizes":
+      for (const id of curveIds) {
+        const c = curveById(m, id);
+        if (c.type === "line" ? phase === "round" : phase === "lengths") continue;
+        if (c.type === "circle") attempt({ kind: "diameter", curve: id, value: 2 * c.r });
+        // sqrt, not Math.hypot (model.ts radiusOf): the value is recorded, and hypot's last bit differs between engines.
+        else if (c.type === "arc") {
+          const o = at(c.center), s = at(c.start);
+          attempt({ kind: "radius", curve: id, value: Math.sqrt((s[0] - o[0]) ** 2 + (s[1] - o[1]) ** 2) });
+        }
+        else if (c.type === "line") {
+          const a = at(c.start), b = at(c.end);
+          // sqrt, not Math.hypot: the value is recorded, and hypot's last bit differs between JavaScript engines.
+          attempt({ kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) });
+        }
+      }
+      return;
+    case "positions": {
+      const d = at(datum);
+      for (const q of m.points.map((x) => x.id)) {
+        if (q === datum || !may(q)) continue;
+        const pos = at(q);
+        attempt({ kind: "distance_x", a: datum, b: q, value: Math.abs(pos[0] - d[0]) });
+        attempt({ kind: "distance_y", a: datum, b: q, value: Math.abs(pos[1] - d[1]) });
+      }
     }
   }
-  // Horizontal and vertical lines.
-  const curveIds = m.curves.map((c) => c.id);
-  for (const id of curveIds) {
-    const c = curveById(m, id);
-    if (c.type !== "line") continue;
-    const a = at(c.start), b = at(c.end), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    if (Math.asin(Math.abs(Math.sin(ang))) <= atol) attempt({ kind: "horizontal", curve: id });
-    else if (Math.asin(Math.abs(Math.cos(ang))) <= atol) attempt({ kind: "vertical", curve: id });
-  }
-  // Tangent joints: a line or an arc and an arc meeting at an end, their directions there parallel. NuoCAD joins drawn
-  // ends with a coincident tie where upstream shares one point, so an end meets another when the two are one point or
-  // tied (the ties the coincident pass just added included).
+}
+
+/** Tangent joints: a line or an arc and an arc meeting at an end, their directions there parallel. NuoCAD joins drawn
+ *  ends with a coincident tie where upstream shares one point, so an end meets another when the two are one point or
+ *  tied (the ties the coincident pass just added included). */
+function tangentJoints(m: SketchModel, curveIds: readonly string[], atol: number, attempt: (k: ConstraintKind) => void): void {
+  const at = (q: string) => pointById(m, q).pos;
   const groups = coincidentGroups(m), group = (q: string) => groups.get(q) ?? q;
   for (let i = 0; i < curveIds.length; i++) {
     for (let j = i + 1; j < curveIds.length; j++) {
@@ -115,30 +179,4 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
       if (u && v && Math.abs(u[0] * v[1] - u[1] * v[0]) <= Math.sin(atol)) attempt({ kind: "tangent", a: ci.id, b: cj.id });
     }
   }
-  if (dims) {
-    // Construction curves have degrees of freedom too: they are dimensioned like profile curves.
-    for (const id of curveIds) {
-      const c = curveById(m, id);
-      if (c.type === "circle") attempt({ kind: "diameter", curve: id, value: 2 * c.r });
-      // sqrt, not Math.hypot (model.ts radiusOf): the value is recorded, and hypot's last bit differs between engines.
-      else if (c.type === "arc") {
-        const o = at(c.center), s = at(c.start);
-        attempt({ kind: "radius", curve: id, value: Math.sqrt((s[0] - o[0]) ** 2 + (s[1] - o[1]) ** 2) });
-      }
-      else if (c.type === "line") {
-        const a = at(c.start), b = at(c.end);
-        // sqrt, not Math.hypot: the value is recorded, and hypot's last bit differs between JavaScript engines.
-        attempt({ kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) });
-      }
-    }
-    // Positions from the datum.
-    const d = at(datum);
-    for (const q of m.points.map((x) => x.id)) {
-      if (q === datum) continue;
-      const pos = at(q);
-      attempt({ kind: "distance_x", a: datum, b: q, value: Math.abs(pos[0] - d[0]) });
-      attempt({ kind: "distance_y", a: datum, b: q, value: Math.abs(pos[1] - d[1]) });
-    }
-  }
-  return { added, dof };
 }

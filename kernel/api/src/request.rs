@@ -222,6 +222,8 @@ requests! {
 
     /// The curves where a plane cuts a body.
     Section(Section) = "section" in Sections -> Vec<crate::EdgeCurve>;
+    /// The curves where a plane cuts a body, each as exact pieces end to end.
+    SectionPieces(SectionPieces) = "sectionPieces" in Sections -> Vec<Vec<SpacePiece>>;
     /// The separate regions where a plane cuts a solid, largest first.
     SectionRegions(SectionRegions) = "sectionRegions" in Sections -> Vec<SectionRegion>;
     /// A body's outline seen along a frame's normal, laid onto the frame's plane.
@@ -233,6 +235,8 @@ requests! {
     FaceForms(OfBody) = "faceForms" in Inspection -> Vec<FaceForm>;
     /// Places spread over faces, and how each face bends there; per face that was picked, in their order.
     SampleFaces(SampleFaces) = "sampleFaces" in Inspection -> Vec<Vec<FaceSample>>;
+    /// Faces' surfaces and borders as exact polynomial patches and pieces, for bounds; per face that was picked, in their order.
+    FaceNets(FaceNets) = "faceNets" in Inspection -> Vec<FaceNet>;
     /// The smallest radius that faces and edges bend with.
     Tightest(Tightest) = "tightest" in Inspection -> TightestBends;
     /// How the faces at edges meet, place by place; null for an edge that has not two faces.

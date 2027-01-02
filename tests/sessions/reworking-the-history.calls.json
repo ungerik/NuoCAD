@@ -1,0 +1,29 @@
+{
+  "description": "The history reworked with its costs named (docs/plans/2027-01-01-agent-command-interfaces.md): edit.try of a delete, a batch and an amend that builds nothing, each leaving the design as it is; timeline.roll_to before a feature with a measure read there, and to the first failure; timeline.delete refused for what stands on the feature, then with it, and undone; timeline.move_to_group refused where another feature stands between, then with the order kept, a second group by a reorder, a rename, and out of a group; body.remove_history, whose copy stays when the original is changed and deleted; file.revert_saved to an earlier revision and forward again; and a delete of a feature that is not there refused.",
+  "calls": [
+    { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 0], "length": 60, "width": 40, "height": 20, "operation": "new", "name": "Block" } } },
+    { "intent": "a hole through it", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 20, 20], "direction": [0, 0, -1], "diameter": 8 } } },
+    { "intent": "a cube beside it", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [80, 0, 0], "length": 10, "width": 10, "height": 10, "operation": "new", "name": "Cube" } } },
+    { "intent": "an upright edge rounded", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "radius": 5 } } },
+    { "read": "edit.try", "params": { "id": "timeline.delete", "params": { "features": ["$0"] } }, "intent": "may the block go", "expect": { "would": "refuse", "error": { "code": "BadParams" } } },
+    { "read": "edit.try", "params": { "id": "timeline.delete", "params": { "features": ["$0"], "dependents": "delete" } }, "intent": "and with what stands on it", "expect": { "would": "land", "harm": false, "impact": { "bodies": [{ "body": "Block", "change": "removed" }] } } },
+    { "read": "edit.try", "params": { "amend": "$3", "params": { "radius": 90 } }, "intent": "a rounding larger than the block", "expect": { "would": "land_unbuilt", "harm": true, "apply": { "tool": "amend" } } },
+    { "read": "edit.try", "params": { "steps": [{ "id": "solid.box", "params": { "corner": [0, 80, 0], "length": 5, "width": 5, "height": 5, "operation": "new", "name": "Trial" } }, { "id": "timeline.move_to_group", "params": { "features": ["Box3"], "name": "Trials" } }] }, "intent": "one made and grouped", "expect": { "would": "land" } },
+    { "read": "timeline.roll_to", "params": { "before": "$1", "read": { "id": "inspect.measure", "params": { "body": "Block" } } }, "intent": "the block before its hole", "expect": { "position": 1, "first_failure": null, "last": { "feature": "$0" }, "next": { "feature": "$1" }, "read": { "ok": true } } },
+    { "intent": "the block goes and nothing is said of the rest", "refused": "BadParams", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["$0"] } } },
+    { "intent": "it goes with what stands on it", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["$0"], "dependents": "delete" } } },
+    { "intent": "all back at once", "call": { "op": "undo" } },
+    { "intent": "the cube stands between", "refused": "BadParams", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$1", "$3"], "name": "Details" } } },
+    { "intent": "grouped where they are", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$1", "$3"], "name": "Details", "order": "keep" } } },
+    { "intent": "two bodies together, the cube moved up", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$0", "$2"], "name": "Bodies", "order": "reorder" } } },
+    { "intent": "a better name", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$2"], "group": "Bodies", "name": "Blanks" } } },
+    { "intent": "the rounding on its own", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$3"], "group": null } } },
+    { "read": "document.inspect", "params": {}, "intent": "the groups there are", "expect": { "groups": [{ "name": "Details" }, { "name": "Blanks" }] } },
+    { "intent": "the block as it is, for a fixture", "call": { "op": "execute", "id": "body.remove_history", "params": { "body": "Block", "name": "Blank" } } },
+    { "intent": "a wider hole in the original alone", "call": { "op": "amend", "stepId": "$1", "params": { "diameter": 12 } } },
+    { "intent": "the original goes, the copy stays", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["$0"], "dependents": "delete" } } },
+    { "intent": "a feature there is not", "refused": "BadParams", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["Hole9"] } } },
+    { "intent": "back to before the copy", "call": { "op": "execute", "id": "file.revert_saved", "params": { "revision": "$16.revision" } } },
+    { "intent": "and forward again", "call": { "op": "execute", "id": "file.revert_saved", "params": { "revision": "$20.revision" } } }
+  ]
+}

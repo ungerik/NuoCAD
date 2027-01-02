@@ -69,7 +69,7 @@ export type SketchCurve = { id: string,
 /**
  * Projected from elsewhere: a circle or an ellipse keeps its radius.
  */
-linked?: boolean, } & ({ "type": "line", start: string, end: string, } | { "type": "circle", center: string, r: number, } | { "type": "arc", center: string, start: string, end: string, } | { "type": "ellipse", center: string, major: string, r: number, } | { "type": "spline", points: ReadonlyArray<string>, control: boolean, degree: number, periodic: boolean, weights?: ReadonlyArray<number>, });
+linked?: boolean, } & ({ "type": "line", start: string, end: string, } | { "type": "circle", center: string, r: number, } | { "type": "arc", center: string, start: string, end: string, } | { "type": "ellipse", center: string, major: string, r: number, } | { "type": "spline", points: ReadonlyArray<string>, control: boolean, degree: number, periodic: boolean, weights?: ReadonlyArray<number>, handles?: ReadonlyArray<string>, });
 
 /**
  * Points and radii that go toward a place, as near as the constraints let them. A place that cannot be reached is no

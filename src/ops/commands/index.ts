@@ -6,6 +6,10 @@ import { documentInspect, documentRevision, documentUnits } from "./document.ins
 import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
 import { BODY_STEP_COMMANDS } from "./bodySteps.js";
 import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomType } from "./placing.js";
+import { browserFind, browserShowHiddenAt } from "./browser.js";
+import { componentApplyPosition, componentCapturePosition, componentDeletePosition, componentPositions, componentUnlock, jointCreate, jointDelete, jointList, jointRigidGroup, jointSolve, occurrenceDrag } from "./joints.js";
+import { viewDelete, viewFrame, viewList, viewNormalTo, viewSave, viewStatusDetails } from "./view.js";
+import { bodyRemoveHistory, editTry, fileRevertSaved, timelineCompareSaved, timelineDelete, timelineMoveToGroup, timelineResults, timelineRollTo, timelineUseRebuilt } from "./history.js";
 import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
@@ -29,6 +33,7 @@ import { fileInsertMesh } from "./file.insert_mesh.js";
 import { fileExportFaceDxf } from "./file.export_face_dxf.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
 import { fileVerifyExport } from "./file.verify_export.js";
+import { componentEditInPlace, componentPasteFromDesign, inspectWhereUsed } from "./otherDesigns.js";
 import { componentCopies, componentExtract, componentInsertDesign, componentLinkMode, componentReplaceWithLink, componentSetLinkParameters, filePackage } from "./linked.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
@@ -37,6 +42,9 @@ import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { modelBodyFeatures, modelEdges, modelFaces, modelMesh, modelSelect, modelThreads } from "./model.js";
 import { inspectHoles, inspectHoleStacks } from "./inspect.holes.js";
+import { solidLoftHandles } from "./solid.loft.handles.js";
+import { documentCertifyGeometry } from "./document.certify_geometry.js";
+import { inspectAccessibility, inspectCurvatureMap, inspectDraft } from "./inspect.analysis.js";
 import { inspectClassifyPoints, inspectContinuity, inspectFaceKernelInfo, inspectMinimumRadius, inspectThickness } from "./inspect.faces.js";
 import { inspectFreeOccurrences, inspectSweepClearance } from "./inspect.placed.js";
 import { inspectToleranceStack } from "./inspect.tolerance_stack.js";
@@ -51,6 +59,8 @@ import { inspectParameterSweep, inspectParameterVariants } from "./inspect.param
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchAlongAxis, sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchHelix, sketchIntersectionCurve, sketchMergeLines, sketchMovePoints, sketchOnPlane, sketchPointDivide, sketchProjectToSurface, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
+import { sketchAutoConstrainFromDatum, sketchFitCurvesToSection, sketchGroupOpen, sketchLooseEndsTie, sketchPierce, sketchReplace, sketchSplineHandles, sketchToggleDiameter } from "./sketchAgentEdits.js";
+import { sketchConstrainer, sketchSectionDeviation } from "./sketchAgentReads.js";
 import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
@@ -136,6 +146,28 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   timelineReorderMany,
   timelineDependents,
   timelineComputeAll,
+  editTry,
+  timelineDelete,
+  timelineRollTo,
+  timelineMoveToGroup,
+  timelineResults,
+  timelineCompareSaved,
+  timelineUseRebuilt,
+  fileRevertSaved,
+  bodyRemoveHistory,
+  browserFind,
+  browserShowHiddenAt,
+  viewFrame,
+  viewNormalTo,
+  viewSave,
+  viewList,
+  viewDelete,
+  viewStatusDetails,
+  inspectCurvatureMap,
+  inspectDraft,
+  inspectAccessibility,
+  documentCertifyGeometry,
+  solidLoftHandles,
   modelFaces,
   modelEdges,
   modelSelect,
@@ -193,6 +225,30 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   sketchRemoveLink,
   sketchRepairLink,
   sketchUpdateReferences,
+  jointCreate,
+  jointRigidGroup,
+  jointDelete,
+  jointList,
+  jointSolve,
+  occurrenceDrag,
+  componentUnlock,
+  componentCapturePosition,
+  componentApplyPosition,
+  componentDeletePosition,
+  componentPositions,
+  componentEditInPlace,
+  componentPasteFromDesign,
+  inspectWhereUsed,
+  sketchToggleDiameter,
+  sketchLooseEndsTie,
+  sketchAutoConstrainFromDatum,
+  sketchPierce,
+  sketchSplineHandles,
+  sketchGroupOpen,
+  sketchFitCurvesToSection,
+  sketchReplace,
+  sketchConstrainer,
+  sketchSectionDeviation,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

@@ -527,6 +527,8 @@ Choices of the build, departing from the text above:
 - **Marks are depth-tested,** so a highlight does not show through other bodies.
 - **Named views:** `view.save`, `view.list` and the other named-view commands are design data and undo steps upstream
   (`crates/engine/src/cmd/browser.rs`), so they wait for a port of their own with the Named Views folder.
+  *(2027-01-01: `view.save`, `view.list`, `view.delete` and `view.frame` are built as registry commands, and `view.apply` takes `saved`:
+  [2027-01-01-agent-command-interfaces.md](2027-01-01-agent-command-interfaces.md). The folder is left.)*
 - **`agent_cursor`** (~930 lines upstream) waits for its own round too.
 - **No `view` effect class in the registry:** the view commands are not registry commands (they change no design), so
   `list_commands` and `describe_command` do not list them; the `view` tool's description names each with its params,

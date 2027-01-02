@@ -9,7 +9,7 @@
 import { prefs, type SketchExitView } from "./prefs";
 import { useStore } from "./store";
 import { axes, camera, dot, type OrbitCamera } from "./viewport/camera";
-import { standardView } from "./viewport/gestures";
+import { designView } from "./viewport/designViews";
 import { reloadOnHotUpdate } from "./hot";
 
 /** The views around opening the open sketch: from before it, and the one facing it then (null until the look-at runs). */
@@ -84,7 +84,7 @@ export function extrudeOpened(): void {
   const p = prefs();
   if (!p.extrude_view_isometric) return;
   preExtrude = p.extrude_view_return ? before : null;
-  camera.animateTo(standardView(camera.goal(), 6));
+  camera.animateTo(designView(camera.goal(), 6));
 }
 
 /** Extrude closed, however it closed: the view goes back to where it was before Extrude turned it. */

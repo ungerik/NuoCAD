@@ -38,8 +38,9 @@ import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { featureCurves } from "../../sketch/link";
 import { ORIGIN } from "../../sketch/model";
+import { showsDiameter } from "../../sketch/diameter";
 import { lookAtSketch } from "./lookAtSketch.js";
-import { pickSketch, profileAt } from "../../sketch/geom";
+import { asModel, pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
 import { pathCurveAt, pathDialogSketches, sweepRegionAt, usedUpSketches } from "../dialogs/pathPicks";
 import { gridShownIn } from "../sketch/grid";
@@ -90,6 +91,7 @@ import { useStorageDialog } from "../dialogs/storageState";
 import { back, camera, fit, HOME, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
+import { designHome } from "./designViews";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { feedWheelHint, sampleOf } from "./wheelHint";
@@ -634,6 +636,14 @@ export async function toggleDrivenDimension(id: string): Promise<void> {
   const c = activeSketch()?.constraints.find((k) => k.id === id);
   if (!c) return;
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id } }, c.driven ? `make ${id} driving` : `make ${id} a reference`);
+}
+
+/** Upstream sketch.toggle_diameter from the right-click menu: a radius becomes a diameter, or the other way. */
+export async function toggleDiameter(id: string): Promise<void> {
+  const sk = activeSketch(), c = sk?.constraints.find((k) => k.id === id);
+  const now = sk && c ? showsDiameter(asModel(sk), c) : null;
+  if (now === null) return;
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.toggle_diameter", params: { constraint: id, diameter: !now } }, now ? `show ${id} as a radius` : `show ${id} as a diameter`);
 }
 
 /** Turns the view onto the named bodies, keeping its direction (a replay showing a new feature). */
@@ -1247,6 +1257,7 @@ export function Viewport() {
               ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
               // An offset's distance always drives its copies: it has no driven form to toggle to.
               ...(dim && sk?.constraints.find((c) => c.id === dim)?.kind.kind !== "offset_distance" ? [{ label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
+              ...(dim && sk && showsDiameter(asModel(sk), sk.constraints.find((c) => c.id === dim)!) !== null ? [{ label: "Toggle Radius / Diameter", icon: "dimension", run: () => void toggleDiameter(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
               ...(linkedIds.length ? [{ label: "Break Link", icon: "sketch_break", run: () => void breakLinks(linkedIds) }] : []),
               ...(sk && ids.some((id) => patternOfEntity(sk, id)) ? [{ label: "Edit Pattern", icon: "sketch_rect_pattern", run: () => void editPatternOf(sk, ids.find((id) => patternOfEntity(sk, id))!) }] : []),
@@ -1434,7 +1445,7 @@ export function Viewport() {
           {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
         </group>
       </Canvas>
-      <Compass />
+      <Compass home={designHome} />
       <NavBar mode={mode} setMode={setMode} />
 
       <SectionStatus />

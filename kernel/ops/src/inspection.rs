@@ -95,8 +95,8 @@ pub fn face_forms(shape: &Shape) -> Result<Vec<FaceForm>> {
     read().explain("faceForms", || "the body's faces".into())
 }
 
-fn face_form(f: &Shape) -> Result<FaceForm> {
-    let kind = match f.surface()? {
+fn form_of(surface: Surface) -> FormKind {
+    match surface {
         Surface::Plane => FormKind::Plane,
         Surface::Cylinder => FormKind::Cylinder,
         Surface::Cone => FormKind::Cone,
@@ -108,7 +108,11 @@ fn face_form(f: &Shape) -> Result<FaceForm> {
         Surface::Extrusion => FormKind::Extrusion,
         Surface::Offset => FormKind::Offset,
         Surface::Other => FormKind::Other,
-    };
+    }
+}
+
+fn face_form(f: &Shape) -> Result<FaceForm> {
+    let kind = form_of(f.surface()?);
     let sized = matches!(kind, FormKind::Cylinder | FormKind::Cone | FormKind::Sphere | FormKind::Torus);
     let sizes = if sized { Some(f.face_sizes()?) } else { None };
     let of = |which: &[FormKind], k: usize| sizes.filter(|_| which.contains(&kind)).map(|s| s.sizes[k]);
@@ -215,6 +219,42 @@ fn places_on(f: &Shape, across: usize) -> Result<Vec<[f64; 2]>> {
         out.push(f.parameters(inside_point(f)?)?);
     }
     Ok(out)
+}
+
+pub fn face_nets(shape: &Shape, pick: &FacePick) -> Result<Vec<FaceNet>> {
+    let read = || -> Result<Vec<FaceNet>> {
+        let (all, edges) = (faces_of(shape)?, edges_of(shape)?);
+        let places = Places::of(&edges);
+        let faces = match pick {
+            FacePick::All(_) => all.iter().collect(),
+            FacePick::At(list) => picked("faceNets", &all, list)?,
+        };
+        faces.into_iter().map(|f| face_net(f, &edges, &places)).collect()
+    };
+    read().explain("faceNets", || "the faces' patches".into())
+}
+
+fn face_net(f: &Shape, edges: &[Shape], places: &Places) -> Result<FaceNet> {
+    let range = f.exact_range()?;
+    let net = f.net(&range)?;
+    let mut borders = Vec::new();
+    for (e, pieces) in f.explore(Kind::Edge)?.iter().zip(net.borders) {
+        let edge = places.find(edges, e).ok_or_else(|| missing("faceNets", "an edge of the face is not one of the body's", "the faces' patches"))? as u32;
+        let piece = |p: nuocad_kernel_occt::NetPiece| match p {
+            nuocad_kernel_occt::NetPiece::Bezier { over: [from, to], points, weights } => NetPiece::Bezier { from, to, points, weights },
+            nuocad_kernel_occt::NetPiece::Round { over: [from, to], center, x, y, angles: [start, end] } => NetPiece::Round { from, to, center, x, y, start, end },
+        };
+        borders.push(NetBorder { edge, pieces: pieces.into_iter().map(piece).collect() });
+    }
+    Ok(FaceNet {
+        kind: form_of(net.surface),
+        reversed: f.is_reversed()?,
+        domain: [range.u, range.v],
+        offset: net.offset,
+        place: net.place.map(|p| SurfacePlace { origin: p.origin, x: p.x, y: p.y, axis: p.axis, sizes: p.sizes }),
+        patches: net.patches.into_iter().map(|p| NetPatch { u: p.u, v: p.v, degree: p.degree, points: p.points, weights: p.weights }).collect(),
+        borders,
+    })
 }
 
 /// The faces that were picked, by their numbers.

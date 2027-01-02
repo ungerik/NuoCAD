@@ -55,7 +55,7 @@ function pointById(m: SketchModel, id: string): SketchPoint {
 }
 
 /** The distance from `p` to a curve between its ends. */
-function curveDistance(m: SketchModel, c: SketchCurve, p: Vec2): number {
+export function curveDistance(m: SketchModel, c: SketchCurve, p: Vec2): number {
   if (c.type === "line") {
     const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
     const d: Vec2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2;

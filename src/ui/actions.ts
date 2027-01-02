@@ -3,7 +3,9 @@
 
 import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
+import { asModel } from "../sketch/geom";
 import { isDimension, ORIGIN } from "../sketch/model";
+import { showsDiameter } from "../sketch/diameter";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OccurrenceView } from "../ops/occurrences";
@@ -233,6 +235,7 @@ export function disabledReason(id: string): string | null {
     case "sketch.finish":
     case "sketch.cancel":
     case "sketch.toggle_driven":
+    case "sketch.toggle_diameter":
     case "sketch.delete":
     case "sketch.break_link":
       return sketching ? null : "no sketch is being edited";
@@ -808,6 +811,17 @@ export async function start(id: string): Promise<void> {
       if (!dims.length) return s.say("Select a dimension first: click one in the sketch.");
       const { toggleDrivenDimension } = await import("./viewport/Viewport");
       for (const id of dims) await toggleDrivenDimension(id);
+      return;
+    }
+    case "sketch.toggle_diameter": {
+      const sk = s.snapshot!.sketches.find((k) => k.stepId === state.activeSketch);
+      const dims = s.selection.flatMap((x) => {
+        const c = x.kind === "skcons" ? sk?.constraints.find((k) => k.id === x.id) : undefined;
+        return sk && c && showsDiameter(asModel(sk), c) !== null ? [c.id] : [];
+      });
+      if (!dims.length) return s.say("Select a radius or a diameter first: a circle's or an arc's, or a distance from a construction line.");
+      const { toggleDiameter } = await import("./viewport/Viewport");
+      for (const id of dims) await toggleDiameter(id);
       return;
     }
     case "sketch.delete": {

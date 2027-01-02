@@ -49,7 +49,7 @@ export const timelineSuppress = defineCommand({
     warned: array(warningRow, {}, "the features whose warning the change gave, changed or ended"),
   }),
   supported: ["feature, features, or both", "a sketch with its edits, an import with its bodies, an extension's step with the steps it made"],
-  rejected: ["groups (NuoCAD's timeline has no folders)", "joints (not ported)", "a step that is no feature: a parameter, a component, a look"],
+  rejected: ["groups of the timeline: name the features of one (document.inspect lists them)", "joints (joint.delete takes them away)", "a step that is no feature: a parameter, a component, a look"],
   check: (p) => (p.feature === undefined && p.features === undefined ? badParams("timeline.suppress", "/feature", "`feature` or `features`: what to suppress", undefined) : null),
 });
 

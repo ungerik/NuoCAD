@@ -1048,7 +1048,7 @@
           "type": "object"
         },
         {
-          "description": "Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes\nsmoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those\nof rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before.",
+          "description": "Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes\nsmoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those\nof rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before. With `handles`,\none for each fit point (a periodic one's last shares the first's), the curve leaves each fit point towards its handle:\nthe handle less the point, by a third of the mean chord beside it, is the derivative there per unit of chord. The last\nhandle of an open one lies behind its end.",
           "properties": {
             "control": {
               "type": "boolean"
@@ -1058,6 +1058,15 @@
               "maximum": 255,
               "minimum": 0,
               "type": "integer"
+            },
+            "handles": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "periodic": {
               "type": "boolean"

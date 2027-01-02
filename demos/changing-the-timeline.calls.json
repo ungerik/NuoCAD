@@ -2,7 +2,7 @@
   "title": "Changing the timeline",
   "group": "Parameters",
   "order": 9.5,
-  "description": "A bracket whose features are left out, brought back and put in another order: Extrude, Shell, a boss, Hole and Fillet; Suppress of the fillets to see the plain part, Unsuppress, a move of the boss to before the shell, so that it is hollowed along with the box, and the unit the lengths are shown in.",
+  "description": "A bracket whose features are left out, brought back and put in another order: Extrude, Shell, a boss, Hole and Fillet; Suppress of the fillets to see the plain part, Unsuppress, a move of the boss to before the shell, so that it is hollowed along with the box, a group for the features that finish it, the unit the lengths are shown in, which way the design faces, and saved views.",
   "calls": [
     { "intent": "the housing's block", "say": "Box makes the block of a small housing: 60 by 40 mm and 25 mm high.", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [-30, -20, 0], "length": 60, "width": 40, "height": 25, "operation": "new", "name": "Housing" } } },
     { "intent": "round the upright edges", "say": "Fillet rounds its four upright edges.", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "-x|-y" }, { "step": "$0", "role": "+x|-y" }, { "step": "$0", "role": "+y|-x" }, { "step": "$0", "role": "+x|+y" }], "radius": 6 } } },
@@ -11,6 +11,11 @@
     { "intent": "leave the rounded edges out", "say": "Suppress leaves a feature out without deleting it: here is the housing with its plain corners. The feature stays in the timeline, dimmed.", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$1"] } } },
     { "intent": "bring them back", "say": "Unsuppress brings the rounded edges back as they were.", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$1"], "suppressed": false } } },
     { "intent": "the boss before the shell", "say": "Made after the shell, the boss is solid. Moved to before it in the timeline, it is hollowed along with the block.", "call": { "op": "execute", "id": "timeline.reorder_many", "params": { "features": ["$3"], "before": "$2" } } },
-    { "intent": "show lengths in inches", "say": "The unit the lengths are shown in is the design's own. No size changes with it.", "call": { "op": "execute", "id": "document.units", "params": { "units": "in" } } }
+    { "intent": "a group for the finishing", "say": "Features that belong together go into a named group of the timeline. The order they are built in stays.", "call": { "op": "execute", "id": "timeline.move_to_group", "params": { "features": ["$1", "$2"], "name": "Finish", "order": "keep" } } },
+    { "intent": "show lengths in inches", "say": "The unit the lengths are shown in is the design's own. No size changes with it.", "call": { "op": "execute", "id": "document.units", "params": { "units": "in" } } },
+    { "intent": "the boss side is the front", "say": "The design can say which way it faces: Front, Top, Home and the other standard views then look that way. The part itself stays where it is.", "call": { "op": "execute", "id": "view.frame", "params": { "front": [1, 0, 0], "top": [0, 0, 1] } } },
+    { "intent": "the boss from above, for later", "say": "A view is saved with what it shows, so that it can be told later whether it still shows that.", "call": { "op": "execute", "id": "view.save", "params": { "name": "Boss", "camera": { "eye": [0, 0, 200], "target": [0, 0, 37] }, "targets": [{ "body": "Housing" }] } } },
+    { "intent": "a view that is not needed", "say": "And one from the side.", "call": { "op": "execute", "id": "view.save", "params": { "name": "Side", "camera": { "eye": [200, 0, 12], "target": [0, 0, 12] } } } },
+    { "intent": "it goes again", "say": "A saved view is deleted without a trace in the part.", "call": { "op": "execute", "id": "view.delete", "params": { "name": "Side" } } }
   ]
 }

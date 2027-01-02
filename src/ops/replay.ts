@@ -26,18 +26,23 @@
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
-import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchLink, type SketchModel } from "../sketch/model.js";
+import { emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchLink, type SketchModel } from "../sketch/model.js";
 import { isKeptPick, keptPicks, pickedOutlines, regionPieces, type KeptPick } from "../sketch/profileFallback.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport, type WireSolveReport } from "../sketch/solver.js";
 import { needsWireSolve, wireConstraintsOf, wireConstraintWires, type WireMoves } from "../sketch/wire.js";
 import { isSpaceCurve, linkReads } from "./spaceRefs.js";
+import { readPierce } from "./pierce.js";
+import { sectionOf, sectionSource, type SectionSource } from "./sectionCut.js";
+import type { SectionContour } from "../sketch/sectionFit.js";
+import { isThroughRecord } from "../sketch/throughPlane.js";
 import { MissesFace, readSpaceSource, spaceCurves, type Recall, type SpaceSource } from "./spaceCurves.js";
 import type { AnswerOf, Kernel, KernelRequest, RequestOf } from "../kernel/kernel.js";
 import { faultOf, type Fault } from "./failures.js";
 import { namedAs, type RepairReport, type SplitTool, type EdgeAt, type BooleanResult, type ChamferSize, type FaceSetRefusal, type FaceSetTool, KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type PointToSkin, type BooleanOperation, type DisplayTessellation, type EdgeTopology, type FaceDescriptor, type FaceInfo, type FaceSurface, type Notice, type RoledBody, type Extent, type Frame, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type SplitCut, type SplitLump, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim, type SectionRegion } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
+import type { SketchClip } from "../sketch/replace.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, closedUp, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, inTheWay, isCounter, isSketchDecision, isSketchEdit, mints, namedPlaces, solveEdit, type DimensionStart, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { AXIS_ROLE, conflictKey, foldPath, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep, type LogEntry } from "../log/document.js";
@@ -101,7 +106,7 @@ import { heldRefs, parseSources, type PickedPlace, type PickedPlaces, recordedSo
 import { errorText } from "../util/error.js";
 import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placedBomType, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, middlesOf, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placedBomType, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, losesPlacements, losesPlacementsText, pickedPlacement, placementChains, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { add, cross, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
@@ -208,7 +213,7 @@ export interface StepResult {
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs; /** What the command answers beside (SketchEdit.reply). */ readonly reply?: Readonly<Record<string, unknown>> };
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved; readonly linked?: LinkedRefs; /** What the command answers beside (SketchEdit.reply). */ readonly reply?: Readonly<Record<string, unknown>>; /** The step changed nothing (SketchEdit.unchanged). */ readonly unchanged?: true };
   /** canvas.straighten: the turn it made, in radians. */
   readonly turned?: number;
   /** A surface extrude, engrave, pipe or sweep whose listed curves a later Break or Trim cut: the curves it swept or cut,
@@ -311,6 +316,9 @@ export interface ReplayState {
   /** Per sketch.project step that built on this pass, the sketch as the step left it: what its links held before the steps
    *  after it, which a freeze of the projection records. */
   readonly projected: ReadonlyMap<string, Readonly<SketchModel>>;
+  /** Per sketch.fit_curves_to_section step, the body its section was cut from as it stands at the step's place now, or why
+   *  there is none: what sketch.section_deviation measures the step's curves against. */
+  readonly sectioned: ReadonlyMap<string, SectionSource | { readonly error: string }>;
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
@@ -532,8 +540,9 @@ interface Memo {
 /** What a trial run (cadops.ts trial) knows of the step it tries. */
 export interface TrialStart {
   readonly stepId: string;
-  /** Where the free side of an amended dimension starts from, for the step it decides afresh. */
-  readonly start?: DimensionStart;
+  /** What the step it decides afresh starts from: where the free side of an amended dimension is, or the contents a
+   *  sketch.replace puts in. */
+  readonly start?: DimensionStart | SketchClip;
   /** An amended step as it was. Absent for a new one. */
   readonly was?: FoldedStep;
   /** The step lands or is edited now, and holds nothing yet that would refuse it: a pipe whose path rules it out is refused
@@ -612,6 +621,8 @@ interface Ctx {
   removed: Map<string, TrimmedPath["removed"]>;
   /** ReplayState.projected, filled as the pass runs. */
   projected: Map<string, Readonly<SketchModel>>;
+  /** ReplayState.sectioned, filled as the pass runs. */
+  sectioned: Map<string, SectionSource | { readonly error: string }>;
   /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
    *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
   relied: Map<string, { step: string; result: StepResult }[]>;
@@ -1086,7 +1097,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>, trialStart: TrialStart | undefined, certain: ReadonlySet<string>, failing: ReadonlySet<string>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null; needed: string[]; failed: string[] } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), copied: new Map(), splitPieces: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, trialStart, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), applied: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), sectioned: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), metadata: {}, contacts: [], savedSections: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), materials: emptyMaterials(), materialChanges: [], importedPaint: new Map(), threads: [], countedMoves: new Set(), failingMoves: failing };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -1427,16 +1438,7 @@ export class Replayer {
     }
     // Mirrored placements follow their source's place in the world as it stands at the end (step A1).
     if (ctx.mirrored.size) {
-      const failed = resolveMirroredPlacements(ctx.occurrences, ctx.mirrored, (component, axis) => {
-        let lo = Infinity, hi = -Infinity;
-        for (const b of ctx.bodies.values()) {
-          if (b.component !== component) continue;
-          const box = this.measure(b.body).bbox;
-          lo = Math.min(lo, box.min[axis]);
-          hi = Math.max(hi, box.max[axis]);
-        }
-        return lo <= hi ? (lo + hi) / 2 : null;
-      });
+      const failed = resolveMirroredPlacements(ctx.occurrences, ctx.mirrored, middlesOf(ctx.bodies, (b) => this.measure(b).bbox));
       for (const [id, why] of failed) {
         const s = folded.steps.find((x) => x.stepId === id);
         if (s) results.set(id, stepFailed(s, why).result);
@@ -1465,7 +1467,7 @@ export class Replayer {
     });
     const threads = marks.filter((t) => !t.plain), drilled = marks.filter((t) => t.plain);
     for (const c of ctx.materialChanges.sort((a, b) => a.at - b.at)) c.apply(ctx.materials);
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, keptByDeletes: ctx.keptByDeletes, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, keptByDeletes: ctx.keptByDeletes, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, copied: ctx.copied, splitOf: new Map([...ctx.splitPieces].flatMap(([split, x]) => [...x.pieces.keys()].map((piece) => [piece, ctx.order.get(split) ?? 0] as const))), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, sectioned: ctx.sectioned, canvases: ctx.canvases, planes: ctx.planes, axes: ctx.axes, points: ctx.points, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, savedSections: ctx.savedSections, threads, drilled, appearances: ctx.appearances, materials: ctx.materials, named: new Map([...ctx.bodies].flatMap(([name, b]) => { const t = ctx.topologyOf.get(b.body); return t ? [[name, t] as const] : []; })), looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved, needed, failed };
@@ -5082,16 +5084,36 @@ export class Replayer {
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation as BooleanOperation);
     if (scope && "result" in scope) return scope;
     const tool = () => {
-      const { crosses, ...made } = this.kernel.take({ op: "loftProfiles", sections: sections.map(({ sketch, param }, i): LoftSection => {
-          if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
-          const picked = this.pickedProfiles(sketch, param.profiles ?? NESTED);
-          if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
-          return { frame: sketch.frame, profile: picked[0]! };
-        }) });
+      const { crosses, ...made } = this.kernel.take({ op: "loftProfiles", sections: sections.map(({ sketch, param }, i) => this.loftSection(sketch, param, i)) });
       return { ...made, ...(crosses ? { refused: LOFT_CROSSES } : {}) };
     };
     const shape = [step.stepId, ...reads];
     return this.ownBodyOrApplied(step, folded, ctx, operation as BooleanOperation | "new", scope, shape, tool);
+  }
+
+  /** A section of a solid loft as the kernel takes it. */
+  private loftSection(sketch: Readonly<SketchState>, param: LoftSectionParam, i: number): LoftSection {
+    if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
+    const picked = this.pickedProfiles(sketch, param.profiles ?? NESTED);
+    if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
+    return { frame: sketch.frame, profile: picked[0]! };
+  }
+
+  /** A loft by itself, as its sections make it, before it joins or cuts anything and before later steps (solid.loft.handles):
+   *  the sections' outlines in their planes, and the walls through them. `picks`: what the step recorded of its picks. */
+  loftAlone(state: Pick<ReplayState, "sketches">, command: "solid.loft" | "surface.loft", params: Record<string, unknown>, picks?: unknown): { readonly sections: readonly LoftOutline[]; readonly body: Body; readonly topology: Topology; readonly crosses: boolean } {
+    const given = loftSections(params)!.map((x, i) => {
+      const sketch = state.sketches.get(x.sketch), pick = Array.isArray(picks) ? picks[i] : undefined;
+      if (!sketch) throw new RangeError(`section ${i}: sketch ${x.sketch} is not in the design`);
+      return { sketch, param: pick && "profiles" in x ? { ...x, profiles: pick } : x };
+    });
+    if (command === "surface.loft") {
+      const sections = given.map(({ sketch, param }, i) => ({ frame: sketch.frame, chain: loftChain(sketch.model, this.profiles(sketch), param, i, sketch.stepId) }));
+      const made = this.kernel.take({ op: "loftSheet", sections, options: { faced: params["faced"] !== false, solid: false } });
+      return { sections: sections.map((x, i) => ({ sketch: given[i]!.sketch.stepId, frame: x.frame, loops: [x.chain] })), body: made.body, topology: made.topology, crosses: false };
+    }
+    const sections = given.map(({ sketch, param }, i) => this.loftSection(sketch, param, i)), made = this.kernel.take({ op: "loftProfiles", sections });
+    return { sections: sections.map((x, i) => ({ sketch: given[i]!.sketch.stepId, ...("point" in x ? { point: x.point } : { frame: x.frame, loops: [x.profile.outer, ...x.profile.holes].map((l) => l.segments) }) })), body: made.body, topology: made.topology, crosses: made.crosses };
   }
 
   /** A sketch a sweep's path or a loft's section is drawn in: on the path, finished, in the step's component. */
@@ -5361,7 +5383,7 @@ export class Replayer {
     }), drawn, spatial);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
       const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), ...(placed ? [placed] : []), ...(fitHeld ? [`held ${fitHeld}`] : [])];
-      return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
+      return hash([...base, ...(sources ? [sources] : []), ...(read?.section && !d ? [read.section.contours] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : []), ...(start && !d ? [start] : [])]);
     };
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -5463,7 +5485,8 @@ export class Replayer {
       // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : start ? { ...params, start } : params, target.model, solve, read, owner, target.frame);
-      const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
+      // A replacement was told the ids its earlier run gave (SketchClip.ids).
+      const kept = prior && !e.replaced ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
@@ -5509,7 +5532,7 @@ export class Replayer {
     if (shapesRec) placeLinkShapes(target.model, shapesRec);
     let report: SolveReport;
     try {
-      report = this.solveEdit(target.model, edit, solve, solved);
+      report = solveEdit(target.model, edit, solve, solved);
     } catch (e) {
       aborted = true;
       if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
@@ -5546,7 +5569,7 @@ export class Replayer {
           edit = decided
             ? apply(p, drivenDecision(decided))
             : apply({ ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined }, undefined);
-          report = this.solveEdit(target.model, edit, solve, solved);
+          report = solveEdit(target.model, edit, solve, solved);
         } catch (e) {
           return failed(describe(e));
         }
@@ -5600,7 +5623,7 @@ export class Replayer {
     const determined = !decided && p["if_redundant"] === "refuse" && command.startsWith("sketch.constraint.") && report.status === "ok" && free !== undefined && free < (edit.removes ?? 1);
     const landRefusal = closed ? COLLAPSES : determined ? "that would over-constrain the sketch (it is already determined by other constraints)" : undefined;
     if (shaping && edit.reply) ctx.decided.set(step.stepId, { shapes: linkShapes(target.model, edit.reply(target.model)["frozen"] as string[]) });
-    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}), ...(edit.reply ? { reply: edit.reply(target.model) } : {}) }, memoHit: false }, trim);
+    return settle({ ...base, status: "ok", ...(landRefusal ? { landRefusal } : {}), ...(closed ? { warning: "the dimension holds only by shrinking a curve to nothing" } : {}), sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}), ...(edit.spatial ? { spatial: edit.spatial } : {}), ...(edit.linked ? { linked: edit.linked } : {}), ...(edit.reply ? { reply: edit.reply(target.model) } : {}), ...(edit.unchanged ? { unchanged: true as const } : {}) }, memoHit: false }, trim);
   }
 
   /**
@@ -6161,6 +6184,7 @@ export class Replayer {
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
     const frozen = isFrozenLink(step);
     const sources: (SpaceSource | Error | null)[] = [];
+    let pierced: ReadRefs["pierced"], section: ReadRefs["section"];
     const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
@@ -6192,9 +6216,23 @@ export class Replayer {
       const seenFrom = worldOf(effective, refs.length - 1);
       try {
         if (isSpaceCurve(command)) sources.push(readSpaceSource(seenFrom, effective));
-        else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
+        else if (command === "sketch.constraint.pierce") {
+          const d = step.decided?.["sketch"], was = isSketchDecision(d) ? d.links?.[0]?.crossing : undefined;
+          const read = readPierce(seenFrom, effective, step.params, isThroughRecord(was) ? was : undefined);
+          pierced = read;
+          geom.push(read.geom);
+        } else if (command === "sketch.fit_curves_to_section") {
+          // The step keeps the curves it chose: once it has, its body is only looked up, for who asks how far they are off.
+          const chosen = isSketchDecision(step.decided?.["sketch"]);
+          if (chosen) ctx.sectioned.set(step.stepId, { error: "its body was not read" });
+          const source = sectionSource(seenFrom, effective);
+          ctx.sectioned.set(step.stepId, source);
+          if (!chosen) section = { source, contours: this.sectionContours(source) };
+          geom.push(null);
+        } else geom.push(command === "sketch.constraint.on_plane" ? readHeldPlane(seenFrom, effective) : readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
         unlessStopped(e);
+        if (ctx.sectioned.has(step.stepId)) ctx.sectioned.set(step.stepId, { error: describe(e) });
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
         const without: StepResult =
@@ -6215,7 +6253,7 @@ export class Replayer {
         (isSpaceCurve(command) ? sources : geom).push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom } };
+    if (!isSpaceCurve(command) || frozen) return { read: { refs, geom, ...(pierced ? { pierced } : {}), ...(section ? { section } : {}) } };
     const made = spaceCurves(this.reads, command, step.params, sources, target.frame, this.recallSpace);
     // A curve that can no longer be made matters only to a link that still follows it: the step made none where a curve
     // missed its face, and a later Break Link may free one.
@@ -6231,6 +6269,11 @@ export class Replayer {
       return null;
     });
     return { read: { refs, geom: freed, notes: made.notes } };
+  }
+
+  /** The contours in which a sketch's plane cuts a body (ReplayState.sectioned); none where it misses it. */
+  sectionContours(source: SectionSource): SectionContour[] {
+    return sectionOf(source, (body, plane) => this.reads.take({ op: "sectionPieces", body, plane }));
   }
 
   /**
@@ -6387,57 +6430,6 @@ export class Replayer {
     return { whole, own };
   }
 
-  /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
-   *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
-   *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
-   *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
-   *  as they are now and anything gone is let go. */
-  private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve, solved: NonNullable<SolveOptions["solved"]>): SolveReport {
-    // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
-    if (edit.solved) return edit.solved;
-    const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
-    const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
-    let plain: SolveReport | null = null;
-    for (const hold of [edit.holdFirst, edit.holdSecond]) {
-      if (!hold) continue;
-      for (const t of holdTries(hold)) {
-        const trial = structuredClone(model);
-        // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
-        const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
-          const c = trial.curves.find((x) => x.id === id)!;
-          if (c.type === "line") return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }];
-          // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
-          // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
-          if (c.type !== "ellipse") return [];
-          const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
-          return [
-            { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
-            { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
-          ];
-        });
-        trial.constraints = [...trial.constraints, ...keep];
-        const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
-        if (!ok || collapsed(model, trial)) {
-          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
-          // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
-          // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
-          // up to nine solves). A solution that only misses the tolerance (`reason`) is no conflict: the next try may meet it.
-          if (!t.sized) plain ??= solve(structuredClone(model), { solved });
-          if (plain && plain.status !== "ok" && plain.conflicting.length && !plain.reason) return plain;
-          continue;
-        }
-        // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
-        // offsets and id counters go with the curves, so the two never disagree.
-        model.points = trial.points;
-        model.curves = trial.curves;
-        model.counters = trial.counters;
-        if (trial.offsets) model.offsets = trial.offsets;
-        return solve(model, { solved });
-      }
-    }
-    return solve(model, { solved });
-  }
-
   /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
   crossings(sk: Readonly<SketchState>): ReturnType<typeof crossingRegions> {
     let found = this.crossingCache.get(sk.hash);
@@ -6452,6 +6444,14 @@ export class Replayer {
   /** Solves a sketch model in place through the replayer's solver (for read-only probes such as sketch.sweep on a copy). */
   solveSketch(model: SketchModel, options?: SolveOptions): SolveReport {
     return this.solver.solve(model, options);
+  }
+
+  /** A sketch edit tried on a copy of `model`, as a step would run it: the sketch as the edit left it (`drawn`) and as the
+   *  solve did (`model`; where it was drawn when the solve fails). Throws what the edit refuses, as a RangeError. */
+  trySketchEdit(model: SketchModel, command: SketchEditCommand, params: Record<string, unknown>): { readonly drawn: SketchModel; readonly model: SketchModel; readonly edit: SketchEdit; readonly report: SolveReport } {
+    const copy = structuredClone(model), solve: Solve = (m, options) => this.solver.solve(m, options);
+    const edit = applySketchEdit(command, params, copy, solve), drawn = structuredClone(copy);
+    return { drawn, edit, report: solveEdit(copy, edit, solve, () => model), model: copy };
   }
 
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
@@ -10006,6 +10006,37 @@ export class Replayer {
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
   }
 
+  /**
+   * The edge `ref` names (`{step, role}`: a role of that step's topology) on body `name` now, by index in its edge order:
+   * found as a step finds one it names (edgeOnBody). An error, with the edges the step named, when the step did not build or
+   * names no such edge, when no edge passes the middle it had any more, or when a later step cut it in two.
+   */
+  edgeIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number } | { readonly error: string; readonly candidates: readonly string[] } {
+    const b = state.bodies.get(name);
+    if (!b) return { error: `${name} is no body`, candidates: [] };
+    const s = state.steps.find((x) => x.stepId === ref.step);
+    if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
+    const kept = partOn(state, ref.step, b.maker);
+    if (!kept) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
+    const part = this.partAt(kept, state.motions), candidates = part.topology.edges.map((e) => e.role);
+    const edge = part.topology.edges.find((e) => e.role === ref.role);
+    if (!edge) return { error: `edge ${ref.role} does not exist on step ${ref.step}`, candidates };
+    // A placed body's edges are found on the body as its steps built it: the index is the same on the placed one.
+    const own = b.own?.body ?? b.body;
+    let index: readonly number[];
+    try {
+      const mids = this.reads.take({ op: "edgeShapes", body: own });
+      index = standingEdges(this.reads, part.body, own, edge.midpoint).flatMap((e) => mids.filter((m) => dist3(m.mid, e.mid) <= 1e-6).map((m) => m.index));
+    } catch (e) {
+      // A body the kernel reads no curves of (a mesh): what is left of the edge is not known.
+      if (!(e instanceof KernelFailure)) throw e;
+      index = [];
+    }
+    if (!index.length) return { error: `edge ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+    if (index.length > 1) return { error: `edge ${ref.role} of step ${ref.step} is in ${index.length} pieces on ${name} (edges ${index.join(", ")} in its order): name one of them`, candidates };
+    return { index: index[0]! };
+  }
+
   /** For each named edge of a step's body, the faces it bounds, by the body's own index, and the names without numbers of
    *  those at its ends. */
   private readonly edgeFaces = new WeakMap<Topology, readonly { readonly faces: readonly number[]; readonly ends: ReadonlySet<string> }[]>();
@@ -11461,7 +11492,7 @@ function blended(kernel: Kernel, request: RequestOf<"fillet" | "chamfer">): { re
 }
 
 /** Reads of one body, which Replayer.reads caches. */
-const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces", "edgeShapes", "faceForms", "holds"] as const;
+const READS = ["edgeCurve", "faceInside", "facesAmong", "faceGeometry", "section", "silhouette", "faceSurfaces", "faceDescriptors", "edgeTopology", "facesAt", "faceNormal", "openEdges", "edgePieces", "sectionPieces", "edgesAt", "edgeEnds", "faceNearest", "smoothFaces", "edgeShapes", "faceForms", "holds"] as const;
 type ReadRequest = RequestOf<(typeof READS)[number]>;
 const isRead = (request: KernelRequest): request is ReadRequest => (READS as readonly string[]).includes(request.op);
 
@@ -11796,7 +11827,7 @@ export function pointPick(x: unknown): Vec2 | null {
 const PROFILE_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.coil", "solid.emboss", "surface.extrude", "surface.revolve", "surface.sweep", "surface.loft", "surface.patch"]);
 
 /** The sketches whose profiles a step of these params builds from: its `sketch`, a loft's sections'. */
-function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
+export function profileSketches(command: string, params: Readonly<Record<string, unknown>>): string[] {
   if (!PROFILE_COMMANDS.has(command)) return [];
   const sections = Array.isArray(params["sections"]) ? params["sections"].map((x) => (x as { sketch?: unknown } | null)?.sketch) : [];
   return [params["sketch"], ...sections].filter((x): x is string => typeof x === "string");
@@ -11805,7 +11836,7 @@ function profileSketches(command: string, params: Readonly<Record<string, unknow
 /** The profiles a step takes of its `i`th sketch (profileSketches): what it recorded, else what its call named, else a
  *  patch every one and any other step the default rule. (A surface that is extruded, revolved or swept takes curves too, and
  *  its default hangs on them.) */
-function givenProfiles(step: FoldedStep, i = 0): unknown {
+export function givenProfiles(step: FoldedStep, i = 0): unknown {
   if (!step.command.endsWith(".loft")) return step.decided?.["profiles"] ?? step.params["profiles"] ?? (step.command === "surface.patch" ? "all" : NESTED);
   const sections = step.decided?.["section_profiles"];
   return (Array.isArray(sections) ? sections[i] : undefined) ?? (step.params["sections"] as { profiles?: unknown }[])[i]?.profiles ?? NESTED;
@@ -12122,6 +12153,9 @@ function saying<T>(why: string | null | undefined, make: () => T): T {
     throw why ? new RangeError(why) : e;
   }
 }
+
+/** A loft's section: its outlines in its sketch's plane, the outer one first, or the point it closes at. */
+export type LoftOutline = { readonly sketch: string } & ({ readonly frame: Frame; readonly loops: readonly SegmentChain[] } | { readonly point: Vec3 });
 
 /** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
  *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */

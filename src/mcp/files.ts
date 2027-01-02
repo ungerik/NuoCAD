@@ -13,11 +13,12 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import { designContent, linkCycle } from "../project/content.js";
 import type { LinkEntry, LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
-import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { assetsOf, MAX_PART_BYTES, newProject, PREVIEW_FILE, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
 import { isSolidcraftFile } from "../solidcraftImport/file.js";
 import { projectOf, toldOf } from "../solidcraftImport/report.js";
 import { encodeMaxPng } from "../project/png.js";
@@ -30,7 +31,7 @@ import { renderScene } from "../view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { imageOf } from "../view/headless.js";
 import { PaintStore } from "../view/paintTextures.js";
-import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, REVISION_FILES } from "../project/tree.js";
+import { entryDigests, isManagedProjectPath, LOG_FILE, MANIFEST_FILE, projectToEntries, RESULTS_FILE, REVISION_FILES } from "../project/tree.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -44,6 +45,7 @@ import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
 import { badParams } from "../ops/errors.js";
+import type { DesignWriter } from "./definition.js";
 import type { CommandHandler, DesignTarget, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
@@ -204,6 +206,18 @@ function isOwnWork(now: string, before: string | null, project: Project): boolea
     const [name, digest] = part.split(":");
     return was.includes(part) || own.get(name!) === digest!.replace(IGNORED, "");
   });
+}
+
+/** What a project keeps of its bodies' results (file.save's `results`, which a later save goes on with). */
+function resultsKept(project: Project | null): "none" | "measures" | "shapes" {
+  const part = project?.files.get(RESULTS_FILE);
+  if (!part) return "none";
+  const text = new TextDecoder().decode(part);
+  try {
+    return (JSON.parse(text) as { with_shapes?: unknown } | null)?.with_shapes === true ? "shapes" : "measures";
+  } catch {
+    return "none";
+  }
 }
 
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
@@ -404,7 +418,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
               const paints = Object.values(snapRes.snapshot.meshes).flatMap((m) => (m.paint ? [m.paint] : []));
               const textures = await new PaintStore((asset, n) => imageOf(ctx, asset, n)).want(paints);
               const scene = { ...sceneOfSnapshot(snapRes.snapshot), textures };
-              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
+              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene), snapRes.snapshot.state.viewFrame);
               const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
               autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);
             }
@@ -412,6 +426,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         } catch {
           // Best-effort: never fail a save if headless preview rendering fails.
         }
+      }
+    }
+    // What the bodies came out as, read at the very revision saved (src/ops/agent/saved.ts).
+    const keeps = params["results"] ?? resultsKept(current.project);
+    let results: Uint8Array | null = null;
+    if (keeps === "measures" || keeps === "shapes") {
+      if (!isDirTarget && ext === ".jsonl") warnings.push(`${given}: a bare log holds no results: save a project (.nuocad) to keep them`);
+      else {
+        const built = await ctx.read("timeline.results", { shapes: keeps === "shapes" });
+        if (!built.ok || built.value.revision !== r.revision) {
+          unstage();
+          return { structured: null, error: built.ok ? { code: "Conflict", what: `${given}: the design changed while its results were read; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/results" } } : built.error };
+        }
+        results = new TextEncoder().encode(JSON.stringify({ nuocad: version, ...(built.value.value as object) }) + "\n");
       }
     }
     // Past the last await: the design and its project are taken as they are now, so an export record added meanwhile
@@ -423,6 +451,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     let saved: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
+    if (results) files.set(RESULTS_FILE, results);
+    else if (isDirTarget || ext !== ".jsonl") files.delete(RESULTS_FILE);
     if (autoPreviewComputed) saved = applyAutoPreview(saved, autoPreviewPng);
     const rows: { format: AlsoExportFormat; path: string; error?: string; evidence?: string }[] = [];
     if (at) {
@@ -478,19 +508,24 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
         // Compressing and staging a large design takes a while: looked at once more, right before the file is replaced.
         const tmp = stage(target, bytes);
-        const late = moved();
-        if (late) {
+        let late: ReturnType<typeof moved>;
+        try {
+          late = whileLocked(target, (still) => {
+            const no = moved();
+            if (!no) still(), putInPlace(tmp, target);
+            return no;
+          });
+        } finally {
           fs.rmSync(tmp, { force: true });
-          unstage();
-          return late;
         }
-        putInPlace(tmp, target);
+        if (late) return unstage(), late;
         writtenBytes = bytes.length;
         written = new Map([["", digestOf(bytes)]]);
       }
       hold(target, contentsBeside(target, written, savedBy));
     } catch (e) {
       unstage();
+      if (e instanceof Locked) return { structured: null, error: { code: "Conflict", what: `${given}: ${e.message}; nothing was written`, recovery: "save again in a moment", sideEffects: "none", context: { pointer: "/path" } } };
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
       if (e instanceof ProjectBoundsError || (e instanceof StorageError && (e.code === "TooLarge" || e.code === "Conflict"))) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
@@ -509,7 +544,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     current = { file: target, project: saved };
     options.onFile?.(target, r.revision);
     if (!isDirTarget && ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) options.onUnsavedRecord?.();
-    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
+    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(results ? { results: keeps as "measures" | "shapes" } : {}), ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
   /** An export with a `path` (PATH_EXPORTS): the read run without it, its file written there, and its record kept. */
@@ -793,6 +828,89 @@ function putInPlace(tmp: string, target: string): void {
   }
 }
 
+/** How long a writer waits for another that holds a file's lock, and after how long a lock is one left by a program that
+ *  ended, in ms. Nothing slow is done under it. */
+const LOCK_WAIT_MS = 2000, LOCK_STALE_MS = 30_000;
+/** One whose writer still runs on this computer is not left behind, only slow (a program that was stopped for a while), until
+ *  this much later: another program may have got its number by then. A writer stopped for longer than that between its last look
+ *  and the replacing itself would still undo what another one wrote meanwhile: a file system has no way to do both at once. */
+const LOCK_HELD_MS = 600_000;
+/** What this computer is called in a lock: no name that says anything to others. */
+const HERE = digestOf(new TextEncoder().encode(os.hostname())).slice(0, 12);
+
+/** Thrown where another program is writing the file: nothing was written here. */
+class Locked extends Error {}
+
+/** Runs `run`, which looks at `target` once more and replaces it, while no other NuoCAD server does the same: both would find
+ *  the file as they left it, and the one that writes last would undo the other's change. `still`, asked right before the file
+ *  is replaced, throws where another writer took this one for gone meanwhile, as of a computer that slept. */
+function whileLocked<T>(target: string, run: (still: () => void) => T): T {
+  const lock = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.lock`), turn = randomUUID(), mine = `${HERE} ${process.pid} ${startedAt()} ${turn}`;
+  for (const began = Date.now(); ; ) {
+    try {
+      fs.writeFileSync(lock, mine, { flag: "wx" });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const old = staleText(lock);
+      if (old !== null) {
+        // Taken away by a name of its own, which only one writer can do. Where that was another's by then, it goes back.
+        const aside = `${lock}.${turn}`;
+        try {
+          fs.renameSync(lock, aside);
+          if (readText(aside) !== old) fs.linkSync(aside, lock);
+          fs.rmSync(aside, { force: true });
+          continue;
+        } catch {
+          // Another writer was first, or it can't be taken away here: waited for like any other.
+          fs.rmSync(aside, { force: true });
+        }
+      }
+      if (Date.now() - began > LOCK_WAIT_MS) throw new Locked(`another program is writing it (${path.basename(lock)} beside it says so)`, { cause: e });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return run(() => { if (readText(lock) !== mine) throw new Locked("another program took its turn to write it"); });
+  } finally {
+    // One that another writer took for left behind is that one's now.
+    if (readText(lock) === mine) fs.rmSync(lock, { force: true });
+  }
+}
+
+/** What a lock says that was left behind, or null for one in use or gone. */
+function staleText(lock: string): string | null {
+  const text = readText(lock), there = fs.statSync(lock, { throwIfNoEntry: false }), age = there ? Date.now() - there.mtimeMs : 0;
+  if (text === null || age <= LOCK_STALE_MS) return null;
+  const [computer, pid, since] = text.split(" ");
+  return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid), Number(since)) ? null : text;
+}
+
+/** When this program started, in seconds: in Node the same for all its threads. */
+const startedAt = (): number => Math.round(Date.now() / 1000 - process.uptime());
+
+/** Whether the program of that number, started at `since`, runs on this computer. One of this program's own number that started
+ *  at another time is an earlier one, as of a container that was started again. */
+function runs(pid: number, since: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return Math.abs(since - startedAt()) <= 5;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** A file's text, or null where it can't be read. */
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 /** `bytes` written beside `target` under a fresh name: the staged file's path, for a rename over the target. */
 function stage(target: string, bytes: Uint8Array): string {
   // The name's start only: a name near the file system's limit must not make its staging name too long.
@@ -913,10 +1031,72 @@ export function nodeDesignTarget(options: { readonly root: string; readonly proj
   };
 }
 
-/** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are
- *  (nuocadTools' `designFiles`): the server puts its bytes in for the read and lets them go after it. */
+/** Writes the files of linked designs for component.edit_in_place (nuocadTools' `designWriter`), confined to `root`: one that
+ *  is there and not read-only, whole or not at all. */
+export function nodeDesignWriter(options: { readonly root: string }): DesignWriter {
+  const root = fs.realpathSync(options.root);
+  return {
+    refuses: (file) => (readOnlyOnDisk(file) ? "the file is read-only on disk" : null),
+    replace(file, { before, after, design }) {
+      const r = readConfined(root, file, MAX_PART_BYTES);
+      if ("refused" in r) throw new Error(r.refused);
+      const content = designContent(r.bytes);
+      if (content === after) return true;
+      if (content !== before) return false;
+      const bytes = withHistory(r.bytes, design);
+      if (readOnlyOnDisk(r.real)) throw new Error("the file is read-only on disk");
+      const tmp = stage(r.real, bytes);
+      // Written by another program while this was staged: that one's is not replaced.
+      try {
+        whileLocked(r.real, (still) => {
+          const again = readConfined(root, file, MAX_PART_BYTES);
+          if (!("bytes" in again) || digestOf(again.bytes) !== digestOf(r.bytes)) throw new Error("it was changed while it was written");
+          still();
+          putInPlace(tmp, r.real);
+        });
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+      return true;
+    },
+  };
+}
+
+/** The project at `now` with the history of `edited`: its other parts stay, but for the results and the picture taken of
+ *  the history it had. A bare log stays one, unless the history names files. */
+function withHistory(now: Uint8Array, edited: Uint8Array): Uint8Array {
+  const was = readDesignFile(now), is = readDesignFile(edited);
+  if (!was.ok || !is.ok) throw new Error("it is no design file");
+  const assets = [...is.project.files].filter(([name]) => name.startsWith("assets/"));
+  if (!was.zip) {
+    if (assets.length) throw new Error("it is a bare log, which can't hold the files the linked design now reads: save it as a project (.nuocad) and relink it");
+    return new TextEncoder().encode(is.project.log);
+  }
+  const stale = new Set([RESULTS_FILE, ...(screenshotsOf(was.project).preview.mode === "auto" ? [PREVIEW_FILE] : [])]);
+  const project: Project = { manifest: was.project.manifest, log: is.project.log, files: new Map([...[...was.project.files].filter(([name]) => !stale.has(name)), ...assets]) };
+  return writeProject(project);
+}
+
+/** Reads a design file (.nuocad, a .jsonl log, or a project's folder) for a command that looks at it, as
+ *  inspect.compare_designs, confined to `root` as the file handlers are (nuocadTools' `designFiles`): the server puts its
+ *  bytes in for the call and lets them go after it. */
 export function nodeDesignReader(options: { readonly root: string }): ImageReader {
-  return nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed");
+  const root = fs.realpathSync(options.root);
+  const file = nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed");
+  return async (given) => {
+    let real: string;
+    try {
+      real = fs.realpathSync(path.resolve(root, given));
+      if (!isBelow(path.relative(root, real)) || !fs.statSync(real).isDirectory()) return file(given);
+    } catch {
+      return file(given);
+    }
+    try {
+      return { bytes: writeProject(loadDirectory(real, localLocator(real, "directory")).project, undefined, { includeSessions: false }), file: real };
+    } catch (e) {
+      return { error: { code: "BadParams", what: `${given}: ${errorText(e)}`, recovery: `name a design file or a project's folder inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    }
+  };
 }
 
 /** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */

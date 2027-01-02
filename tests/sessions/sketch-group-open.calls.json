@@ -1,0 +1,27 @@
+{
+  "description": "A group of curves edited in place (sketch.group.open, docs/plans/2027-01-01-agent-command-interfaces.md): a window in a plate, grouped, held from the plate's corner and turned; a fillet of one member and an edit that reaches outside are refused; then corners rounded and a bore added with a parameter for its size; the group follows that parameter and an amend of its height, and turns on in its new shape.",
+  "calls": [
+    {"intent": "a bore's size", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "bore", "expression": "4 mm"}}},
+    {"intent": "a plate's sketch", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Plate"}}},
+    {"intent": "its outline", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [80, 50]}}},
+    {"intent": "a window in it", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [25, 15], "p1": [55, 35]}}},
+    {"intent": "its width", "call": {"op": "execute", "id": "sketch.dimension", "params": {"entities": ["$3.created.curves.0"], "type": "length", "value": 30}}},
+    {"intent": "its height", "call": {"op": "execute", "id": "sketch.dimension", "params": {"entities": ["$3.created.curves.1"], "type": "length", "value": 20}}},
+    {"intent": "the window as one thing", "call": {"op": "execute", "id": "sketch.group.make", "params": {"curves": "$3.created.curves", "name": "Window"}}},
+    {"intent": "held from the plate's corner", "call": {"op": "execute", "id": "sketch.dimension", "params": {"entities": ["$6.origin", "l1.start"], "type": "distance", "value": 47}}},
+    {"intent": "turned", "call": {"op": "execute", "id": "sketch.transform", "params": {"entities": ["$3.created.curves.0"], "angle": 20, "center": [40, 25]}}},
+    {"intent": "a wider window, tried on one curve alone", "call": {"op": "execute", "id": "sketch.fillet", "params": {"point": "l5.end", "radius": 3}}, "refused": "BadParams"},
+    {"intent": "the plate's edge is not the window's", "call": {"op": "execute", "id": "sketch.group.open", "params": {"group": "$6.group", "edits": [{"command": "sketch.delete", "params": {"entities": ["l1"]}}]}}, "refused": "BadParams"},
+    {"read": "edit.try", "params": {"id": "sketch.group.open", "params": {"group": "$6.group", "edits": [{"command": "sketch.fillet", "params": {"points": ["l5.end", "l6.end"], "radius": 3}}]}}, "intent": "rounded corners, tried", "expect": {"would": "land"}},
+    {"intent": "wider, its corners rounded, and a bore in the web beside it", "call": {"op": "execute", "id": "sketch.group.open", "params": {"group": "$6.group", "edits": [{"command": "sketch.fillet", "params": {"points": ["l5.end", "l6.end"], "radius": 3}}, {"command": "sketch.circle.center", "params": {"center": [40, 8], "radius": 2}}, {"command": "sketch.dimension", "params": {"entities": ["$1.created.curves.0"], "type": "diameter", "value": "bore"}}]}}},
+    {"read": "sketch.inspect", "params": {}, "intent": "what the group is now"},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$1", "distance": 4, "name": "Plate"}}},
+    {"read": "inspect.measure", "params": {"body": "Plate"}, "intent": "its size"},
+    {"intent": "a larger bore", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "bore", "expression": "6 mm"}}},
+    {"intent": "a higher window", "call": {"op": "amend", "stepId": "$5.feature", "params": {"value": 22}}},
+    {"read": "inspect.measure", "params": {"body": "Plate"}, "intent": "its size now"},
+    {"intent": "turned on, in its new shape", "call": {"op": "execute", "id": "sketch.transform", "params": {"sketch": "$1", "entities": ["l5"], "angle": 10, "center": [40, 25]}}},
+    {"read": "inspect.measure", "params": {"body": "Plate"}, "intent": "the same size"}
+  ]
+}

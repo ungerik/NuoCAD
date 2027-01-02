@@ -4,6 +4,7 @@
 // through `parent` (the head at append time), so the effective path is root→head and entries undone and
 // then superseded stay in the log but off the path.
 
+import type { ViewFrame } from "../geom/types.js";
 import { listsSteps, placeGeneratedSteps } from "./stepOrder.js";
 
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
@@ -71,7 +72,14 @@ export type Entry =
        *  import's file asks again. */ readonly sources?: readonly unknown[];
        /** `moved`: the matching of a changed linked file (component.apply_link_update) rebound the reference to a face it
         *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved" } & EntryMeta)
-  | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
+  /** The head moved to the entry `to`: an undo or a redo, or back to a checkpoint. With `from`, where the head was, the move is
+   *  a change of its own (file.revert_saved): the head stays on this entry, which stands on `to`, and an undo goes back to `from`. */
+  | ({ readonly kind: "head"; readonly to: number; readonly from?: number } & EntryMeta);
+
+/** The command whose entry is a head move that is a change of its own (`from`). */
+export const REVERT_COMMAND = "file.revert_saved";
+/** Where a head move that is a change of its own came from; undefined for every other entry. */
+export const revertedFrom = (e: Entry): number | undefined => (e.kind === "head" ? e.from : undefined);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
 export type RequirementCheck = "clearance" | "no_overlap";
@@ -141,6 +149,16 @@ export interface Folded {
   readonly suppressed?: ReadonlySet<string>;
   /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
   readonly units?: DesignUnit;
+  /** The named groups of the timeline (GROUP_COMMAND), by id, each with the steps in it. Absent: none. */
+  readonly groups?: ReadonlyMap<string, TimelineGroup>;
+  /** Which way the design faces in the standard views (VIEW_FRAME_COMMAND). Absent: FRONT along -Y, TOP along +Z. */
+  readonly viewFrame?: ViewFrame;
+  /** The saved views (VIEW_SAVE_COMMAND), by name, in the order of their last save. Absent: none. */
+  readonly views?: ReadonlyMap<string, SavedView>;
+  /** The joints between placements (JOINT_CREATE_COMMAND), by id, in the order they were made. Absent: none. */
+  readonly joints?: ReadonlyMap<string, StoredJoint>;
+  /** The poses kept (POSITION_CAPTURE_COMMAND), by component and name (positionKey). Absent: none. */
+  readonly positions?: ReadonlyMap<string, StoredPosition>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -149,6 +167,64 @@ export interface Folded {
   /** The entries it was folded from, so that a replay can look at the design as it was before one of them: a prefix of
    *  them is that design's own path (foldPath). */
   readonly path?: readonly LogEntry[];
+}
+
+/** A named group of the timeline: it says how the history is read, and never what is built. */
+export interface TimelineGroup {
+  readonly name: string;
+  readonly steps: ReadonlySet<string>;
+}
+
+/** A camera saved with the design under a name. */
+export interface SavedView {
+  readonly name: string;
+  /** As the view tools take one: mm and degrees. */
+  readonly camera: Record<string, unknown>;
+  /** What it was made to show, each as a call names it and as it was then (src/ops/agent/looked.ts Print). */
+  readonly targets: readonly { readonly ref: Record<string, unknown>; readonly print: unknown }[];
+  /** The design's revision after the save. */
+  readonly revision: number;
+  readonly intent: string;
+}
+
+/** One side of a joint: a placement in the joint's component, and the joint's frame on what is placed there. */
+export interface JointSide {
+  /** Occurrence ids from the joint's component down; empty: the component itself. */
+  readonly path: readonly string[];
+  /** What the frame stands on, as a call names it, without the body's name: `maker` is the step that made the body. Absent:
+   *  the frame is fixed in the part. */
+  readonly ref?: Record<string, unknown>;
+  readonly maker?: string;
+  /** With `ref`: the frame of what it names as it was, and the joint's then; else the joint's. In the coordinates of the
+   *  component the path ends at, as placements are written (row-major 3×4). */
+  readonly was?: readonly number[];
+  readonly at: readonly number[];
+}
+
+/** A joint between two placements of one component (src/ops/joints/model.ts). */
+export interface StoredJoint {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  /** The component whose placements it joins, by id: it holds wherever that component is placed. */
+  readonly component: string;
+  readonly a: JointSide;
+  readonly b: JointSide;
+  /** Per value of its kind from and to, mm or degrees; null: no end. */
+  readonly limits?: readonly (readonly [number | null, number | null] | null)[];
+}
+
+/** A pose of a component's placements kept under a name. */
+export interface StoredPosition {
+  readonly name: string;
+  readonly component: string;
+  /** Where each of its placements stands in it. */
+  readonly placements: Readonly<Record<string, readonly number[]>>;
+  /** The values its joints have there, by joint id: mm and degrees. */
+  readonly joints: Readonly<Record<string, readonly number[]>>;
+  /** The design's revision after the capture. */
+  readonly revision: number;
+  readonly intent: string;
 }
 
 /** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
@@ -161,8 +237,28 @@ export const UNITS_COMMAND = "document.units";
 /** The units a design may be shown in (upstream DESIGN_UNITS). What is stored, and every number of a call, stays mm. */
 export const DESIGN_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
 export type DesignUnit = (typeof DESIGN_UNITS)[number];
+/** Params: `{steps, group, name?}`: the steps go into the group `group` (an id; null: into none), leaving the one they were
+ *  in, and `name` names it. A group nothing is left in is gone. The order of the steps stays. */
+export const GROUP_COMMAND = "timeline.move_to_group";
+/** Params: `{front, top}`, unit vectors square to each other, or `{reset: true}`. */
+export const VIEW_FRAME_COMMAND = "view.frame";
+/** Params: `{name, camera, targets}`: saves a view, in place of the one of that name. */
+export const VIEW_SAVE_COMMAND = "view.save";
+/** Params: `{name}`. */
+export const VIEW_DELETE_COMMAND = "view.delete";
+/** Params: `{joints: StoredJoint[]}`: each joint takes the place of the one of its id, or is new. */
+export const JOINT_CREATE_COMMAND = "joint.create";
+/** Params: `{joints: ids}`. */
+export const JOINT_DELETE_COMMAND = "joint.delete";
+/** Params: `{name, component, placements, joints}`: keeps a pose, in place of the one of that name in that component. */
+export const POSITION_CAPTURE_COMMAND = "component.capture_position";
+/** Params: `{name, component}`. */
+export const POSITION_DELETE_COMMAND = "component.delete_position";
+const FOLD_OPS: ReadonlySet<string> = new Set([JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, SUPPRESS_COMMAND, REORDER_COMMAND, UNITS_COMMAND, GROUP_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, VIEW_DELETE_COMMAND]);
+/** What a kept pose goes by: a name is its component's own. */
+export const positionKey = (component: string, name: string): string => `${component}\n${name}`;
 /** Whether `command` is one the fold applies itself. */
-export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND;
+export const isFoldOp = (command: string): boolean => FOLD_OPS.has(command);
 
 /** `steps` with those of `moved` put, in their order, just before the step `before` (null, or a step not there: last). */
 export function reordered<T extends { readonly stepId: string }>(steps: readonly T[], moved: ReadonlySet<string>, before: string | null): T[] {
@@ -248,20 +344,23 @@ export class DocumentLog {
     return this.byOperation.get(operationId);
   }
 
-  /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. A `head` entry's target
+  /** Appends any entry; a `head` entry moves the head, every other entry (also one with `from`) becomes the new head. A `head` entry's target
    *  is an earlier entry or -1 (the empty design): anything else would make `path()` loop or read past the log. */
   append(entry: Entry): LogEntry {
     const index = this.entries.length;
     if (entry.kind === "head" && !(Number.isInteger(entry.to) && entry.to >= -1 && entry.to < index)) {
       throw new RangeError(`a head entry at index ${index} moves to ${String(entry.to)}: it must be an earlier entry or -1`);
     }
-    const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
+    const from = revertedFrom(entry);
+    if (from !== undefined && from !== this._head) throw new RangeError(`a head entry at index ${index} says the head was at ${String(from)}, and it is at ${this._head}`);
+    const moves = entry.kind === "head" && from === undefined;
+    const record: LogEntry = { index, parent: entry.kind === "head" && !moves ? entry.to : this._head, revision: this._revision + 1, entry };
     this.entries.push(record);
     this.byOperation.set(entry.operationId, record);
     // A change of several entries is found by its own operationId too (each entry has one of its own): its last entry.
     if (entry.unit !== undefined) this.byOperation.set(entry.unit, record);
     this._revision = record.revision;
-    if (entry.kind !== "head") this.undone = [];
+    if (!moves) this.undone = [];
     // A move back along the head's own path is an undo, also where an earlier one came from there (after a checkpoint beside
     // it was gone back to). A move to where an undo came from is a redo, of that undo and those after it. Another move
     // forward, to an entry that builds on the head (a checkpoint's), leaves nothing behind, so as after an edit there is
@@ -273,7 +372,7 @@ export class DocumentLog {
     else if (this.undone.includes(entry.to)) this.undone.length = this.undone.lastIndexOf(entry.to);
     else if (this.buildsOn(entry.to, this._head)) this.undone = [];
     else this.undone.push(this._head);
-    this._head = entry.kind === "head" ? entry.to : index;
+    this._head = moves ? entry.to : index;
     return record;
   }
 
@@ -320,14 +419,19 @@ export class DocumentLog {
     return out.reverse();
   }
 
-  /** The op entry index before the one at the current head, for undo (`head` entry target): before the whole unit when
-   *  the head's entry is part of one. */
+  /** The change that the entry at `index` is the last of: its first entry (of the whole unit when it is part of one, whose
+   *  entries follow each other in the log), and where the head was before it. */
+  changeAt(index: number): { readonly first: number; readonly before: number } {
+    const unit = this.entries[index]!.entry.unit;
+    let first = index;
+    while (unit !== undefined && first > 0 && this.entries[first - 1]!.entry.unit === unit) first--;
+    const e = this.entries[first]!;
+    return { first, before: revertedFrom(e.entry) ?? e.parent };
+  }
+
+  /** Where the head was before the change it is on, for undo (`head` entry target). */
   previousOnPath(): number {
-    if (this._head < 0) return -1;
-    const unit = this.entries[this._head]!.entry.unit;
-    let p = this.entries[this._head]!.parent;
-    while (unit !== undefined && p >= 0 && this.entries[p]!.entry.unit === unit) p = this.entries[p]!.parent;
-    return p;
+    return this._head < 0 ? -1 : this.changeAt(this._head).before;
   }
 
   /** Where the log stands now. */
@@ -365,6 +469,10 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   const retracted = new Set<string>();
   const suppressed = new Set<string>();
   let units: DesignUnit = "mm";
+  const groups = new Map<string, { name: string; steps: Set<string> }>();
+  const views = new Map<string, SavedView>();
+  let viewFrame: ViewFrame | null = null;
+  const joints = new Map<string, StoredJoint>(), positions = new Map<string, StoredPosition>();
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -386,6 +494,30 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           units = DESIGN_UNITS.find((u) => u === e.params["units"]) ?? units;
           break;
         }
+        if (e.command === VIEW_FRAME_COMMAND) {
+          viewFrame = e.params["reset"] === true ? null : (copy({ front: e.params["front"], top: e.params["top"] }) as unknown as ViewFrame);
+          break;
+        }
+        if (e.command === VIEW_SAVE_COMMAND || e.command === VIEW_DELETE_COMMAND) {
+          const { name, camera, targets } = copy(e.params) as { name: string; camera: Record<string, unknown>; targets?: SavedView["targets"] };
+          views.delete(name);
+          if (e.command === VIEW_SAVE_COMMAND) views.set(name, { name, camera, targets: targets ?? [], revision: rec.revision, intent: e.intent });
+          break;
+        }
+        if (e.command === JOINT_CREATE_COMMAND) {
+          for (const j of copy(e.params["joints"]) as unknown as StoredJoint[]) joints.set(j.id, j);
+          break;
+        }
+        if (e.command === JOINT_DELETE_COMMAND) {
+          for (const id of e.params["joints"] as string[]) joints.delete(id);
+          break;
+        }
+        if (e.command === POSITION_CAPTURE_COMMAND || e.command === POSITION_DELETE_COMMAND) {
+          const p = copy(e.params) as unknown as StoredPosition, key = positionKey(p.component, p.name);
+          positions.delete(key);
+          if (e.command === POSITION_CAPTURE_COMMAND) positions.set(key, { ...p, revision: rec.revision, intent: e.intent });
+          break;
+        }
         if (isFoldOp(e.command)) {
           const named = new Set(Array.isArray(e.params["steps"]) ? (e.params["steps"] as unknown[]).filter((x): x is string => typeof x === "string" && byStep.has(x)) : []);
           if (e.command === SUPPRESS_COMMAND) {
@@ -393,6 +525,18 @@ export function foldPath(path: readonly LogEntry[]): Folded {
             for (const id of named) {
               if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
               else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
+            }
+          } else if (e.command === GROUP_COMMAND) {
+            const { group: to, name } = e.params;
+            for (const [id, g] of groups) {
+              for (const s of named) g.steps.delete(s);
+              if (!g.steps.size && id !== to) groups.delete(id);
+            }
+            if (typeof to === "string") {
+              const g = groups.get(to) ?? { name: to, steps: new Set<string>() };
+              if (typeof name === "string") g.name = name;
+              for (const s of named) g.steps.add(s);
+              if (g.steps.size) groups.set(to, g);
             }
           } else {
             place();
@@ -479,7 +623,12 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   // What a step made stays when that step alone is taken out of the design: then nothing manages it any more, as the
   // component of a link whose history came in (component.break_link).
   if (retracted.size) steps = steps.map((s) => (s.owner === undefined || !retracted.has(s.owner) || suppressed.has(s.owner) || retracted.has(s.stepId) ? s : free(s)));
-  return { steps, retracted, resolutions, path, ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  // A step taken out of the design is in no group any more; a suppressed one still is.
+  for (const [id, g] of groups) {
+    for (const s of g.steps) if (retracted.has(s) && !suppressed.has(s)) g.steps.delete(s);
+    if (!g.steps.size) groups.delete(id);
+  }
+  return { steps, retracted, resolutions, path, ...(groups.size ? { groups } : {}), ...(viewFrame ? { viewFrame } : {}), ...(views.size ? { views } : {}), ...(joints.size ? { joints } : {}), ...(positions.size ? { positions } : {}), ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
 }
 
 /** `s` as a step nothing else made. */

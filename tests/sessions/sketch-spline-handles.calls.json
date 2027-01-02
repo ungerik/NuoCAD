@@ -1,0 +1,24 @@
+{
+  "description": "How a spline leaves its fit points (sketch.spline.handles, docs/plans/2027-01-01-agent-command-interfaces.md): a cam's lift, its tangents read, handles added without a change, then directions and a strength set, one held level by a constraint on its handle's line; the cam follows a moved point, an amend with one more point and a reversal, and is the natural curve again when the handles go.",
+  "calls": [
+    {"intent": "a cam's sketch", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Cam"}}},
+    {"intent": "its lift", "call": {"op": "execute", "id": "sketch.spline.fit_point", "params": {"points": [[0, 10], [20, 12], [40, 24], [60, 24]]}}},
+    {"intent": "and the block under it", "call": {"op": "execute", "id": "sketch.line", "params": {"points": ["$1.created.points.3", [60, 0], [0, 0], "$1.created.points.0"], "connect": false}}},
+    {"read": "sketch.inspect", "params": {}, "intent": "how the curve leaves its points"},
+    {"read": "edit.try", "params": {"id": "sketch.spline.handles", "params": {"curve": "s1", "set": [{"point": "$1.created.points.0", "direction": 0}]}}, "intent": "level at its start, tried", "expect": {"would": "land"}},
+    {"intent": "handles, the curve as it is", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "s1"}}},
+    {"intent": "level at both ends, and a strong one where it rises", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "s1", "set": [{"point": "$1.created.points.0", "direction": 0, "strength": 1}, {"point": "$1.created.points.1", "strength": 1.5}, {"point": "$1.created.points.3", "direction": 0}]}}},
+    {"intent": "a control point of no spline", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "l1", "set": []}}, "refused": "BadParams"},
+    {"intent": "no point of it", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "s1", "set": [{"point": "l2.end", "direction": 3}]}}, "refused": "BadParams"},
+    {"intent": "the end stays level", "call": {"op": "execute", "id": "sketch.constraint.horizontal_vertical", "params": {"line": "s1t4"}}},
+    {"intent": "done", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the cam", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$0", "distance": 6, "name": "Cam"}}},
+    {"read": "inspect.measure", "params": {"body": "Cam"}, "intent": "its size"},
+    {"intent": "a higher lift", "call": {"op": "execute", "id": "sketch.move_points", "params": {"sketch": "$0", "moves": [{"point": "$1.created.points.3", "to": [60, 28]}]}}},
+    {"read": "sketch.inspect", "params": {"sketch": "$0"}, "intent": "still level at the end"},
+    {"intent": "one point more", "call": {"op": "amend", "stepId": "$1.feature", "params": {"points": [[0, 10], [20, 12], [40, 24], [60, 24], [75, 20]]}}},
+    {"intent": "drawn the other way", "call": {"op": "execute", "id": "sketch.spline.reverse", "params": {"sketch": "$0", "curve": "s1"}}},
+    {"intent": "the natural curve again", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"sketch": "$0", "curve": "s1", "remove": true}}},
+    {"read": "inspect.measure", "params": {"body": "Cam"}, "intent": "the cam now"}
+  ]
+}

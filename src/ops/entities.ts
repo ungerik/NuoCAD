@@ -42,7 +42,10 @@ export function measured<T>(id: string, read: () => Result<T>, recovery = "look 
   }
 }
 
-export function worldOf(doc: ReadContext, state: ReplayState = doc.state): World {
+/** What finding a body, a face or an edge needs of a read's design: a change has it too, half way through (agent/host.ts). */
+export type Scene = Pick<ReadContext, "state" | "folded" | "replayer">;
+
+export function worldOf(doc: Scene, state: ReplayState = doc.state): World {
   const bodies = worldBodies(state, doc.replayer);
   return { state: worldState(state, doc.replayer, bodies), bodies };
 }
@@ -174,7 +177,7 @@ export type Named = Ref | { readonly body: string; readonly index: number };
 
 /** The body and the place in its order of the face or edge `n` names: on body `on` when the call gives one, else on the
  *  first body that has it. */
-export function findEntity(doc: ReadContext, world: World, id: string, kind: "face" | "edge", n: Named, pointer: string, on?: string): { readonly body: string; readonly index: number } | { readonly error: ErrorBase } {
+export function findEntity(doc: Scene, world: World, id: string, kind: "face" | "edge", n: Named, pointer: string, on?: string): { readonly body: string; readonly index: number } | { readonly error: ErrorBase } {
   if ("index" in n) {
     const b = exactBody(id, world, n.body, `${pointer}/body`);
     if ("error" in b) return b;
@@ -191,6 +194,10 @@ export function findEntity(doc: ReadContext, world: World, id: string, kind: "fa
     } else {
       const at = edgeRows(doc, world, name).find((e) => e.ref?.step === n.step && e.ref.role === n.role);
       if (at) return { body: name, index: at.index };
+      // A name an earlier step gave it, which later steps did not take up.
+      const was = doc.replayer.edgeIndexOn(world.state, name, n);
+      if ("index" in was) return { body: name, index: was.index };
+      if (on !== undefined) why = was.error;
     }
   }
   return { error: badParams(id, pointer, `a${kind === "edge" ? "n edge" : " face"} as model.${kind}s names it now: ${why.replace("an face", "a face")}`, { step: n.step, role: n.role }) };

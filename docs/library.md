@@ -63,7 +63,7 @@ for `handle`.
 | `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
 | `nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm` | The two WebAssembly files, for a host that serves them itself | — |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `nodeLinkedDesignReader`, `nodeDesignTarget`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `nodeLinkedDesignReader`, `nodeDesignTarget`, `nodeDesignWriter`, `nodeWhereUsed`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`, `WhereUsed`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
@@ -311,7 +311,10 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `list_commands`, `describe_command`, `get_state`, `get_history` (the log's entries, each with its unit and whether it
   is on the design's path), `get_operation` (whether a change sent with an `operationId` landed), `amend`, `retract`,
   `resolve`, and `file` and `external` (below). A mutation carries `intent` and `expected_revision`, and optionally an
-  `operationId` (a retry with the same one returns the committed result). Exclude any with `exclude`.
+  `operationId` (a retry with the same one returns the committed result; a resend after a file it read changed or is
+  gone is refused as `Conflict` at `/operationId`), `expected_document` (the design id) and `expected_files` (what
+  each file the call names held, in the order it names them; a mismatch is `Conflict`; `edit.try`'s
+  `apply` carries both, and `batch` and `amend` read files as `execute` does). Exclude any with `exclude`.
 - **File and external commands run in the host:** the runtime holds no files and runs no external command, so the host
   passes handlers by command id: `nuocadTools({files: {"file.save": save, "doc.open": open}, external: {"my.ext/analyse":
   analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
@@ -333,8 +336,14 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `linkFiles: nodeLinkFiles({root, projectDir, own})` (`own`: the design's own file, so that no link leads back to it)
   and merge `linkHandlers(linkFiles, stepFiles, designReader)` into `files` on
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. Pass `linkedDesigns: nodeLinkedDesignReader({root, projectDir, own})`
-  (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path, and
-  `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one. A handler in `files` for a
+  (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path,
+  `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one,
+  `designWriter: nodeDesignWriter({root})` to let `component.edit_in_place` write to a linked design's file (with `designTarget` for a new file),
+  `whereUsed: nodeWhereUsed({root, own})` (`own`: a getter returning the open design's file path) to let `inspect.where_used` scan design files under a folder, and
+  `ownDesign` (a getter returning the open design's file path, for `file.revert_saved`, `timeline.compare_saved` and `timeline.use_rebuilt`; `inspect.where_used` takes it from `nodeWhereUsed`'s `own`).
+  Writing a design file (`file.save` and `nodeDesignWriter`) takes a lock file `.<name>.lock` beside it for the moment of the write;
+  a lock older than 30 s is taken over unless the program that holds it still runs on the same computer (then after 10 minutes).
+  A handler in `files` for a
   read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf`, `file.export_face_dxf`,
   `file.export_step`, `file.package`, `inspect.failure_report` and `sketch.solver_report`) lets the `file` tool write
   that export to a `path`, with an export record kept with the design for design exports; the export's read checks its
@@ -561,8 +570,13 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   at the path the model gives relative to its folder (`../` allowed), else by file name beside it or in a `textures/`
   subfolder, always inside the served directory (the `beside` that `nodeMeshReader` answers with a file). A side
   of `inspect.compare_designs` may name another design by its path there (`nodeDesignReader`, given to `nuocadTools` as
-  `designFiles`): it is read for that one comparison and never kept in the design. `component.insert_design`
-  and `component.replace_with_link` take a design file by its path and link it, `component.extract` writes one, and
+  `designFiles`): it is read for that one comparison and never kept in the design; `component.paste_from_design`,
+  `file.revert_saved`, `timeline.compare_saved` and `timeline.use_rebuilt` read design files through the same host
+  options (`designFiles`, `ownDesign`), and `file.save` with `results` writes `results.json` into the design file.
+  `component.insert_design`
+  and `component.replace_with_link` take a design file by its path and link it, `component.extract` writes one,
+  `component.edit_in_place` writes a linked design's file or a new file (`nodeDesignWriter`), `inspect.where_used`
+  scans a folder for designs that link the current one (`nodeWhereUsed`), and
   `file.package` is written to a `path` as the exports are. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked
   unless `link` is enabled), recording a path relative to the open design file's folder (updated via `onFile` on

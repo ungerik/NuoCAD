@@ -371,6 +371,18 @@ export function nearestOwnAxis(sourceWorld: Mat34, normal: Vec3): 0 | 1 | 2 {
   return best;
 }
 
+/** What `resolveMirroredPlacements` asks for the middle of a part: of the box round the bodies of a component. */
+export const middlesOf = <B>(bodies: ReadonlyMap<string, { readonly component: string; readonly body: B }>, boxOf: (body: B) => { readonly min: Vec3; readonly max: Vec3 }) => (component: string, axis: 0 | 1 | 2): number | null => {
+  let lo = Infinity, hi = -Infinity;
+  for (const b of bodies.values()) {
+    if (b.component !== component) continue;
+    const box = boxOf(b.body);
+    lo = Math.min(lo, box.min[axis]);
+    hi = Math.max(hi, box.max[axis]);
+  }
+  return lo <= hi ? (lo + hi) / 2 : null;
+};
+
 /** Resolves every mirrored placement in creation order (one may mirror another): each gets its transform from its
  *  source's place in the world as it stands now. Returns the ones that could not be placed, with why (their source is
  *  gone, or it or their parent is placed nowhere); those keep the identity. `midOf` answers the middle of a component's
@@ -514,7 +526,6 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
         if (t["angle"] !== undefined && readAngleRad(t["angle"]) === null) return r("/to/angle", "`to.angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", t["angle"]);
       }
       if (p["capture"] === false) return r("/capture", "`capture: false` keeps a move pending until Capture Position, which is not ported: every move is captured (placements in the log, step A1)");
-      if (p["keep_joints"] === true) return r("/keep_joints", "`keep_joints` changes joints, which are not ported (joint.* is outside the extensions plan)");
       if (p["until_contact"] !== undefined) return r("/until_contact", "`until_contact` is not ported yet: a move that stops at the first contact waits for a swept-volume check");
       return first(ref("occurrence", true), path("path"), vec("translate"), vec("axis"), vec("origin"), bool("capture"), bool("move_grounded"), bool("keep_joints"));
     }

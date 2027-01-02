@@ -4,6 +4,8 @@
 // its constraints in one call. Dimensions stay steps of their own (sketch.dimension), so each can be edited.
 
 import type { Vec2 } from "../kernel/types.js";
+import { checkSpline, splinePieces } from "./spline.js";
+import { splineById } from "./splineHandles.js";
 import {
   addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, curveById, idTaken, MAX_ENTITIES, MODEL_RANGE_MM, ORIGIN, pointById,
   type ConstraintKind, type PointArg, type SketchModel,
@@ -43,7 +45,7 @@ export type InsertedCurve = { readonly id?: string; readonly construction?: bool
   /** Counter-clockwise from `start` to `end`. */
   | { readonly type: "arc"; readonly center: string; readonly start: string; readonly end: string; readonly reversed?: boolean }
   | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly minor_radius: number }
-  | { readonly type: "spline"; readonly points: readonly string[]; readonly control?: boolean; readonly degree?: number; readonly periodic?: boolean }
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly control?: boolean; readonly degree?: number; readonly periodic?: boolean; readonly handles?: readonly string[] }
 );
 export interface InsertedConstraint { readonly type: InsertedConstraintType; readonly a?: string; readonly b?: string; readonly point?: string; readonly curve?: string }
 
@@ -64,7 +66,7 @@ const CURVE_KEYS: Readonly<Record<InsertedCurve["type"], readonly string[]>> = {
   circle: ["center", "radius"],
   arc: ["center", "start", "end", "reversed"],
   ellipse: ["center", "major", "minor_radius"],
-  spline: ["points", "control", "degree", "periodic"],
+  spline: ["points", "control", "degree", "periodic", "handles"],
 };
 
 type Bad = readonly [path: string, expected: string, value: unknown];
@@ -119,6 +121,7 @@ export function insertGeometryError(p: Record<string, unknown>): Bad | null {
     if (c["type"] === "spline") {
       if (!(Array.isArray(c["points"]) && c["points"].length >= 2 && c["points"].length <= MAX_ENTITIES && c["points"].every(ref))) return [`${path}/points`, "2 or more point ids", c["points"]];
       if (c["degree"] !== undefined && !(Number.isInteger(c["degree"]) && (c["degree"] as number) >= 1)) return [`${path}/degree`, "a whole number, 1 or more", c["degree"]];
+      if (c["handles"] !== undefined && !(Array.isArray(c["handles"]) && c["handles"].length <= MAX_ENTITIES && c["handles"].every(ref))) return [`${path}/handles`, "point ids, one for each fit point but the last of a periodic spline", c["handles"]];
     }
   }
   for (const [i, v] of ((p["constraints"] ?? []) as unknown[]).entries()) {
@@ -138,6 +141,15 @@ export function insertGeometryError(p: Record<string, unknown>): Bad | null {
 function reserve(m: SketchModel, id: string): void {
   const n = /^([a-z]+)([1-9][0-9]{0,8})$/.exec(id);
   if (n) m.counters[n[1]!] = Math.max(m.counters[n[1]!] ?? 0, Number(n[2]));
+}
+
+/** Makes `handles` the tangent handles of the fit spline `id`. */
+function giveHandles(m: SketchModel, id: string, handles: readonly string[]): void {
+  const s = { ...splineById(m, id), handles: [...handles] };
+  for (const h of handles) pointById(m, h);
+  checkSpline(m, s);
+  splinePieces(m, s);
+  m.curves = m.curves.map((c) => (c.id === id ? s : c));
 }
 
 /** Adds the points, then the curves on them or on points the sketch has, then the constraints. */
@@ -163,7 +175,7 @@ export function insertGeometry(m: SketchModel, p: InsertGeometryParams): void {
         made = addEllipse(m, at(c.center), at(c.major), c.minor_radius, c.id).id;
         break;
       }
-      case "spline": made = addSpline(m, c.points.map(at), c.control === true, c.degree ?? 3, c.periodic === true, c.id).id; break;
+      case "spline": made = addSpline(m, c.points.map(at), c.control === true, c.degree ?? 3, c.periodic === true, c.id).id; if (c.handles) giveHandles(m, made, c.handles); break;
     }
     if (c.construction === true) curveById(m, made).construction = true;
   }

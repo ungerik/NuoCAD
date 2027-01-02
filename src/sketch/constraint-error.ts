@@ -364,6 +364,7 @@ export function constraintError(m: SketchModel, c: SketchConstraint): number {
     case "angle": return Math.abs(turn(measureDimension(m, k) - k.value)) * Math.min(norm(way(m, k.a)), norm(way(m, k.b)));
     case "pattern_point": return dist(patternImage(m, k), at(m, k.q));
     case "pattern_radius": return Math.abs(radiusOf(m, curveById(m, k.a)) - radiusOf(m, curveById(m, k.b)));
+    case "point_line_distance": return Math.abs(measureDimension(m, k) - k.value) / (k.across ? 2 : 1);
     default: return Math.abs(measureDimension(m, k) - k.value);
   }
 }

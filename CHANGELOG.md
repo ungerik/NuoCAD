@@ -4,6 +4,83 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.26.0 (2027-01-02): agents can try a change before they make it
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
+`docs/plans/2027-01-01-agent-command-interfaces.md` lists every command with what differs from solidcraft.
+
+### Added
+
+- **Agents can try any change first.** `edit.try` runs a command, a batch or an edit on a copy of the design and says what it would do
+  to bodies, features, references, requirements and sketches. The design stays as it is, and the answer holds the call that makes the
+  change.
+- **Agents can delete features knowing what goes with them** (`timeline.delete`), put features into named groups
+  (`timeline.move_to_group`), and look at the design as it was at any place of its timeline without moving it (`timeline.roll_to`).
+- **Back to the saved file without losing anything.** `file.revert_saved` takes the design back to its file or to an earlier revision,
+  says what it set aside, and how to get that back.
+- **A saved design can keep what its bodies came out as.** With `results`, `file.save` stores their measures or exact shapes.
+  `timeline.compare_saved` later says whether the design still builds the same, and `timeline.use_rebuilt` takes a saved body back.
+- **A copy of a body without its history** (`body.remove_history`), for a fixture or to hand on: the original stays as it is.
+- **Agents can find things in a design** by name, kind or placement (`browser.find`), and see along a line what hides behind what
+  (`browser.show_hidden_at`) without changing what you see.
+- **A design can say which side is its front.** `view.frame` turns the standard views, Home and the agents' pictures to it (the view
+  cube's axis tips stay on the world's axes). Nothing in the design moves.
+- **Saved views that know when they are out of date.** `view.save` keeps a camera with the faces or parts it is of. When they move, the
+  view goes along, and when they change, it says so. `view.normal_to` gives the camera that looks straight at a face.
+- **Agents can judge a shape before it is made.** `inspect.curvature_map` finds corners too tight for a cutter, `inspect.draft` walls that
+  will not leave a mould, and `inspect.accessibility` what a tool can't reach and what is in its way. Each names the faces and places.
+- **Blends, shells and offsets can be proven** (`document.certify_geometry`): that a fillet has its radius and runs smoothly into its faces
+  everywhere, not only where someone measured. What can't be proven is listed as such.
+- **How a loft joins its sections** (`solid.loft.handles`): which corner goes to which, how far it twists and how its walls leave the ends,
+  also before the loft is made.
+- **Placed parts can be joined** (`joint.create`): hinges, sliders, pins in slots, balls and rigid joints, with limits, on the faces and
+  edges that meet. `joint.list` says what can still move, and `joint.solve` turns a joint to a value or closes what an edit opened.
+- **Parts move as their joints let them** (`occurrence.drag`), and the answer says what held them where they stopped. Moving or aligning
+  a part so that a joint would open is refused unless `keep_joints: false` is passed, which leaves the joint open for `joint.solve` to close.
+- **Positions of an assembly are kept by name** (`component.capture_position`, `component.apply_position`), such as shut and open.
+  `component.unlock` lets parts go that were held together.
+- **A linked part can be changed where it is used** (`component.edit_in_place`): drilled along a rod that only this design has, for
+  example. The agent says whether the part's file changes, a new file is made or only this design, and sees every place it would change.
+- **Parts of another design can be brought over** (`component.paste_from_design`), with their steps or as finished shapes, also as they
+  were at an earlier revision.
+- **Which designs use a part** (`inspect.where_used`): every design in a folder that links it, itself or through others, which revision
+  each one holds, and which files could not be read.
+- **Agents can tidy a roughly drawn sketch and say what they did.** `sketch.loose_ends.tie` joins ends that only touch, each tried first,
+  and says which it left and why. `sketch.auto_constrain_from_datum` places a sketch from one point and answers for every constraint.
+  `sketch.constrainer` lists what two lines or points could be to each other, with what each would move.
+- **Radius or diameter, as you like.** A circle's dimension can show either, and so can a distance from a construction line, for turned
+  parts (`sketch.toggle_diameter`, and "Toggle Radius / Diameter" in the right-click menu). It goes on following its parameter.
+- **A section that stays on its path.** `sketch.constraint.pierce` holds a point where a curve of an earlier sketch, or an edge, goes
+  through the sketch's plane. Where it does so more than once you say which place you mean, and that one is kept when the curve moves.
+- **Say how a spline leaves its points.** `sketch.spline.handles` adds a tangent handle at each fit point without moving the curve, and sets
+  the direction and strength where you want another one. Each handle is a point with a construction line, so a constraint or a dimension
+  can hold it, and you can drag it. `sketch.constraint.curvature` now works on a fit spline once it has tangent handles. `sketch.inspect`
+  lists the curve's direction, strength and curvature at every fit point.
+- **Splines with tangent handles come over from solidcraft files as they are.** They used to lose their handles and change shape.
+- **Change the curves of a group without ungrouping it.** `sketch.group.open` runs edits inside a group in one step: a fillet, another size,
+  a new hole. Everything outside stays where it is, what ties the group to the sketch is kept, and the group closes on its new shape.
+  An edit that would reach outside is refused.
+- **The outline of a body, as curves to work with.** `sketch.fit_curves_to_section` draws where a sketch's plane cuts a solid, a surface or
+  an imported mesh, as few lines, arcs, circles and splines as keep within a tolerance, and says how far off each outline is. The curves
+  are free to edit. When the body changes later, `sketch.section_deviation` says by how much they no longer fit it.
+- **Another outline under a finished part.** `sketch.replace` gives a sketch a copy of another sketch's contents, with its constraints,
+  dimensions, patterns and groups. The new curves take over the names of those they stand for, and everything built on the sketch is compared
+  before and after: where a feature would fail, lose the face it stands on or get another one for it, the call is refused, says so, and lists
+  the curves that could stand for the missing one.
+- **Points on a broken link stay together.** After Break Link, a point held on the freed geometry no longer moves half way when the
+  link's old source is changed.
+- **Joints and saved positions go along** when a component becomes a design of its own, comes back from one, or is packaged.
+- **Results of smoothness checks stay available for the session** (`view.status_details`, the last 32 evaluations until the design is
+  closed), with whether they still hold for the design as it is now.
+- **No app UI yet for joints, positions, saved views and timeline groups.** Those features are for agents only so far (`TODOS.md`).
+- **File commands for agents in the browser app.** Because the browser app reads no folders and writes no file besides its own, agents
+  there cannot run `inspect.where_used`, can only run `component.edit_in_place` with `destination: "here"`, and cannot read or write
+  external design files by disk path (`component.paste_from_design`, `file.revert_saved`, `timeline.compare_saved`, `timeline.use_rebuilt`,
+  `component.extract`).
+- **Library (`nuocad/mcp`, `nuocad/mcp/server`).** Exported `nodeDesignWriter` and `nodeWhereUsed`, added `designWriter`, `whereUsed` and
+  `ownDesign` options to `nuocadTools`, and added `expected_document` and `expected_files` guards on mutations (carried by `edit.try`'s
+  `apply`).
+
 ## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The plan `docs/plans/2027-01-01-agent-cad-commands.md` lists

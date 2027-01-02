@@ -16,7 +16,9 @@ import { annotationProblem, annotationRow, scaledTolerance, type Annotation, typ
 import { BLEND_ORDERS, blendControls, type Continuity } from "../sketch/blend.js";
 import { CURVE_MODES, drawConstructionLine, SECOND_CURVE_MODES, type LineMode } from "../sketch/constructionLine.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
-import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups } from "../sketch/groups.js";
+import { editGroup, type GroupEditCall } from "./groupEdit.js";
+import { groupGuard, makeGroup, pruneGroups, ungroup, withGroups, type SketchGroup } from "../sketch/groups.js";
+import { clearContents, keepSplits, middleOf as curveMiddle, renamedOffset, renamedPattern, replaceContents, setValues, type Replaced, type ReplaceMatch, type SketchClip } from "../sketch/replace.js";
 import { conicWeights, divideCurves, transformEntities } from "../sketch/reshape.js";
 import { equationOf, fitEquation, placeEquationAgain, placeEquationAgain3 } from "./equation.js";
 import { detachPoint, mergeLines, unlinkCurveGroup } from "../sketch/rejoin.js";
@@ -29,24 +31,33 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { INSERT_GEOMETRY_KEYS, insertGeometry, type InsertGeometryParams } from "../sketch/insertGeometry.js";
 import { collinearRefusal, fixedInTheWay } from "../sketch/refusal.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
-import type { Solve, SolveReport } from "../sketch/solver.js";
-import { addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
+import type { Solve, SolveOptions, SolveReport } from "../sketch/solver.js";
+import { addLink, addWireLink, anchorsOf, breakLink, followAnchors, followLink, linksOf, markFrozen, markReference, namedLinks, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { projected } from "./spaceRefs.js";
+import type { Through } from "../sketch/throughPlane.js";
+import { drawSection } from "../sketch/sectionDraw.js";
+import type { FitCurves } from "../sketch/sectionFit.js";
 import { MissesFace } from "./spaceCurves.js";
 import { isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, refJson, type LinkedRefs, type ReadRefs } from "./projectedGeometry.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon, followCorners } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
+import { constrainFromDatum, type Include } from "../sketch/datumConstrain.js";
+import { showsDiameter, withDiameter } from "../sketch/diameter.js";
+import { tieLooseEnds } from "../sketch/looseTies.js";
+import type { Judge } from "../sketch/tries.js";
 import { arcLength, edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipsWhenNegative, placeFreeSide } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { consecutiveTogether, endLeg, fitEndDirection, ownPoints, SPLINE_DEGREE, splineCurve, splineDefect, splinePositions } from "../sketch/spline.js";
+import { addHandles, fitTangents, guidesOf, isNatural, removeHandles, reverseHandles, setHandles, splineById, splineOfHandle, type HandleSet } from "../sketch/splineHandles.js";
 import { meeting } from "../sketch/constraint-error.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
 import { addDrawing, planDrawing, planForSketch } from "../sketch/drawing.js";
 import { drawingInsertParams, formatOf, INSERT_DXF_KEYS, INSERT_SVG_KEYS } from "./svgops.js";
 import type { DrawingGeom } from "../sketch/svg.js";
 import {
+  emptySketch,
   addArc,
   addCircle,
   addConstraint,
@@ -169,6 +180,12 @@ export interface SketchEdit {
   readonly linked?: LinkedRefs;
   /** What the command answers beside the ids it made, read from the sketch once it is solved. */
   readonly reply?: (m: SketchModel) => Record<string, unknown>;
+  /** sketch.replace: what it put in (SketchDecision.replaced). */
+  readonly replaced?: Replaced;
+  /** sketch.fit_curves_to_section: what its decision records beside its curves. */
+  readonly section?: SectionRecord;
+  /** The sketch is as it was: what was asked is so already. As it lands the call makes no step (cadops.ts editOp). */
+  readonly unchanged?: true;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -223,6 +240,9 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.constraint.along_axis": ["line", "lines", "axis", "sketch"],
   "sketch.constraint.on_plane": ["point", "points", "plane", "sketch"],
+  "sketch.spline.handles": ["curve", "set", "remove", "sketch"],
+  "sketch.constraint.pierce": ["point", "curve", "crossing", "near", "sketch"],
+  "sketch.fit_curves_to_section": ["body", "tolerance", "curves", "near", "construction", "sketch"],
   "sketch.helix": ["face", "input", "turns", "pitch", "start", "end", "direction", "sketch"],
   "sketch.intersection_curve": ["a", "b", "sketch"],
   "sketch.project_to_surface": ["curves", "face", "faces", "direction", "flip", "past_edge", "sketch"],
@@ -230,6 +250,9 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "far", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
+  "sketch.toggle_diameter": ["constraint", "diameter", "sketch"],
+  "sketch.loose_ends.tie": ["points", "leave", "within", "max_move", "sketch"],
+  "sketch.auto_constrain_from_datum": ["datum", "include", "entities", "tolerance", "angle_tolerance", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
@@ -264,6 +287,8 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.point.divide": ["curve", "curves", "segments", "sketch"],
   "sketch.group.make": ["curves", "scale", "origin", "name", "show_constraints", "sketch"],
   "sketch.group.ungroup": ["group", "sketch"],
+  "sketch.group.open": ["group", "edits", "broken", "sketch"],
+  "sketch.replace": ["from", "map", "match", "values", "breaking", "sketch"],
   "sketch.transform": ["entities", "factor", "scale_x", "scale_y", "angle", "center", "translate", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
@@ -393,6 +418,21 @@ export interface SketchDecision {
    *  a replay brings one back under these ids when that earlier step no longer makes it (retracted, or amended onto
    *  another axis), or names the axis line the sketch has by now, so the step stays on the axis it named. */
   readonly axisLines?: readonly AxisLineRecord[];
+  /** sketch.fit_curves_to_section: the body its curves were fitted to, by name, and how far they were from its section. */
+  readonly section?: SectionRecord;
+  /** sketch.replace: what it put in, whose it was and the ids it has here. The step's lists hold all of the sketch then. */
+  readonly replaced?: Replaced;
+}
+
+/** What a section fit was when it landed (SketchDecision.section). */
+export interface SectionRecord {
+  readonly body: string;
+  readonly mesh: boolean;
+  readonly tolerance: number;
+  /** In mm, to a nanometre. */
+  readonly deviation: number;
+  /** The curves the sketch had already of it, which were left as they are: they trace the section with the step's own. */
+  readonly twins?: readonly string[];
 }
 
 /** One sketch axis line a step used (SketchDecision.axisLines): its link, its line and the line's two points. */
@@ -408,7 +448,7 @@ export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
 /** The edits that change only what their params name, so that they make no id. */
-const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
+const MAKES_NOTHING: ReadonlySet<string> = new Set(["sketch.construction", "sketch.toggle_driven", "sketch.toggle_diameter", "sketch.delete", "sketch.break_link", "sketch.freeze_link", "sketch.remove_link", "sketch.move_points", "sketch.spline.reverse", "sketch.dimension_tolerance", "sketch.options"]);
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
@@ -420,7 +460,7 @@ export function mints(command: SketchStepCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.transform"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.merge_lines", "sketch.detach_point", "sketch.unlink_curve_group", "sketch.group.make", "sketch.group.ungroup", "sketch.group.open", "sketch.transform", "sketch.spline.handles"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -439,6 +479,8 @@ function decides(command: SketchStepCommand, p: Record<string, unknown>): boolea
 /** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
 export function decisionOf(command: SketchStepCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
   if (!decides(command, p)) return undefined;
+  // A replacement leaves nothing that was there, though what it put in may go by the same ids.
+  if (edit.replaced) before = { ...before, points: before.points.filter((q) => q.id === ORIGIN), curves: [], constraints: [], links: [], patterns: [], offsets: [], wires: [], wireConstraints: [] };
   const old = new Set([...before.points, ...before.curves, ...before.constraints, ...(before.wires ?? []), ...(before.wireConstraints ?? [])].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
@@ -473,6 +515,8 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
     ...(edit.placed ? { placed: true as const } : {}),
     ...(patterns.length ? { patterns } : {}),
     ...(offsets.length ? { offsets } : {}),
+    ...(edit.section ? { section: edit.section } : {}),
+    ...(edit.replaced ? { replaced: edit.replaced } : {}),
   };
 }
 
@@ -536,6 +580,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
  * it.
  */
 export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs, held = 0): SketchEdit {
+  if (command === "sketch.replace") clearContents(m);
   const d = unmerged(withAxisLines(m, recorded));
   const counters = countersOf(d);
   const before = sketchIds(m);
@@ -620,6 +665,13 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   if (patterns) followPatternSeeds(m);
   if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  if (command === "sketch.replace") {
+    if (!d.replaced) throw new RangeError("the record of what the sketch was replaced by is missing");
+    if (d.replaced.groups?.length) m.groups = structuredClone(d.replaced.groups) as SketchGroup[];
+    pruneGroups(m);
+    keepSplits(m);
+    setValues(m, valuesOf(p), d.replaced.ids, d.replaced.name);
+  }
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   const pair: unknown = d.coincidentMerge;
   const mergeAfterSolve = pair !== undefined && primary?.kind.kind === "coincident" ? coincidentMergeOf(pair, primary.kind) : undefined;
@@ -944,8 +996,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
-  if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
-  if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}), ...(o.leftOut ? { leftOut: o.leftOut.map(id) } : {}) }));
+  if (m.patterns) m.patterns = m.patterns.map((x) => renamedPattern(x, id));
+  if (m.offsets) m.offsets = m.offsets.map((o) => renamedOffset(o, id));
   if (m.splits) m.splits = m.splits.map((x) => ({ ...x, curve: id(x.curve), pieces: x.pieces.map(id) }));
   recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds, ...wireIds.ids]);
   const hold = (h: Hold | undefined): Hold | undefined =>
@@ -1043,11 +1095,10 @@ function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<
 
 /** The edits that may not change linked reference geometry, with the word upstream's refusal names them by. */
 const KEEPS_LINKS: Readonly<Record<string, string>> = { "sketch.trim": "Trim", "sketch.trim.path": "Trim", "sketch.extend": "Extend", "sketch.break": "Break", "sketch.fillet": "Fillet", "sketch.chamfer.equal_distance": "Chamfer", "sketch.chamfer.two_distance": "Chamfer", "sketch.chamfer.distance_angle": "Chamfer", "sketch.move": "Move", "sketch.mirror": "Mirror" };
-/** A pattern record with its entity ids passed through `id` (an amended pattern step keeping the ids it gave). */
-function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPattern {
-  const k = p.kind;
-  const kind = k.type === "circular" ? { ...k, center: id(k.center) } : { ...k, direction: k.direction === null ? null : id(k.direction), direction2: k.direction2 === null ? null : id(k.direction2) };
-  return { ...p, entities: p.entities.map(id), kind, instances: p.instances.map((i) => ({ ...i, curves: i.curves.map(id), points: i.points.map(([a, b]) => [id(a), id(b)] as const), constraints: i.constraints.map(id) })) };
+
+/** sketch.replace's `values`, as the numbers they come to: a length in mm, an angle in radians. */
+function valuesOf(p: Record<string, unknown>): { dimension: string; value: number; angle: boolean }[] {
+  return ((p["values"] ?? []) as { dimension: string; length?: number; angle?: number }[]).map((v) => (v.angle !== undefined ? { dimension: v.dimension, value: (v.angle * Math.PI) / 180, angle: true } : { dimension: v.dimension, value: v.length!, angle: false }));
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -1061,7 +1112,8 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
   // A group keeps its shape: what changes one member alone, or drives wholly inside it, is refused (sketch/groups.ts).
-  const guard = groupGuard(m);
+  // A replacement takes the groups away with all else.
+  const guard = command === "sketch.replace" ? null : groupGuard(m, command === "sketch.group.open" && typeof p["group"] === "string" ? p["group"] : undefined);
   let edit = applyEdit(command, p, m, solve, read, owner, plane);
   if (guard) {
     const held = m.constraints.length;
@@ -1431,6 +1483,26 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       autoConstrain(m, p, solve);
       return { created: created(), strict: false };
     }
+    case "sketch.auto_constrain_from_datum": {
+      const numbers = (key: string, otherwise: number) => (typeof p[key] === "number" ? p[key] : otherwise);
+      const list = (key: string) => (Array.isArray(p[key]) ? { [key]: p[key] as string[] } : {});
+      const done = constrainFromDatum(m, { datum: str(p["datum"], "datum"), ...(list("include") as { include?: Include[] }), ...list("entities"), tolerance: numbers("tolerance", 0.01), angle: (numbers("angle_tolerance", 1) * Math.PI) / 180 }, judge(command, solve));
+      return { created: created(), strict: false, incidental: done.added.map((a) => a.constraint), reply: () => ({ ...done }), ...(done.added.length ? {} : { unchanged: true as const }) };
+    }
+    case "sketch.loose_ends.tie": {
+      const list = (key: string) => (Array.isArray(p[key]) ? { [key]: p[key] as string[] } : {});
+      const done = tieLooseEnds(m, { ...list("points"), ...list("leave"), ...(typeof p["within"] === "number" ? { within: p["within"] } : {}), ...(typeof p["max_move"] === "number" ? { maxMove: p["max_move"] } : {}) }, judge(command, solve));
+      return { created: created(), strict: false, incidental: done.tied.map((t) => t.constraint), reply: () => ({ ...done }), ...(done.tied.length ? {} : { unchanged: true as const }) };
+    }
+    case "sketch.toggle_diameter": {
+      const id = str(p["constraint"], "constraint"), diameter = p["diameter"] === true, now = withDiameter(m, id, diameter);
+      if (now) m.constraints = m.constraints.map((c) => (c.id === id ? now : c));
+      const reply = (x: SketchModel) => {
+        const c = x.constraints.find((k) => k.id === id)!;
+        return { constraint: id, diameter: showsDiameter(x, c) === true, value: (c.kind as DimensionKind).value, changed: now !== null, scaled_by: c.scaled ?? 1 };
+      };
+      return { created: created(), strict: false, reply, ...(now ? {} : { unchanged: true as const }) };
+    }
     case "sketch.constraint.polygon": {
       const list = p["lines"];
       if (!Array.isArray(list)) throw new RangeError("lines must list the lines of a closed chain");
@@ -1444,6 +1516,39 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       for (const id of lines) if (!isLineWire(wireById(m, id))) throw new RangeError(wireById(m, id) ? `\`${id}\` is not a 3D line` : `no 3D line \`${id}\``);
       const constraints = lines.map((line) => addWireConstraint(m, (prefix) => fresh(m, prefix), { type: "along_axis", line, axis }));
       return { created: created(), strict: false, reply: () => ({ constraints }) };
+    }
+    case "sketch.constraint.pierce": {
+      const g = read?.geom[0], pierced = read?.pierced, point = pointRef(m, p["point"], "point");
+      if (g instanceof Error) throw g;
+      if (!g || !pierced) throw new RangeError("the step's reference was not read");
+      const { link, points: [there] } = addLink(m, "intersect", refJson(read.refs[0]!), g, 0);
+      m.links = linksOf(m).map((l) => (l.id === link ? { ...l, crossing: structuredClone(pierced.record) } : l));
+      const words = { "1": "up", "0": "touch", "-1": "down" } as const, row = (x: Through, i: number) => ({ crossing: i + 1, at: [...x.at], way: words[`${x.way}`] });
+      return {
+        ...constrain(m, created, { kind: "coincident", a: there!, b: point }, [{ point: there! }], { point }),
+        reply: () => ({ link, point, crossing: pierced.record.index + 1, at: [...pierced.all[pierced.record.index]!.at], crossings: pierced.all.map(row) }),
+      };
+    }
+    case "sketch.fit_curves_to_section": {
+      const g = read?.geom[0], cut = read?.section;
+      if (g instanceof Error) throw g;
+      if (!cut) throw new RangeError("the step's body was not read");
+      const { name, mesh } = cut.source, tolerance = typeof p["tolerance"] === "number" ? p["tolerance"] : FIT_TOLERANCE.default;
+      const near = Array.isArray(p["near"]) ? p["near"].map((v, i) => vec2(v, `near[${i}]`)) : undefined;
+      const fit = drawSection(m, cut.contours, { tolerance, curves: (p["curves"] ?? "auto") as FitCurves, construction: p["construction"] === true, ...(near ? { near } : {}) }, name);
+      const worst = fit.rows.reduce((a, b) => (b.measured.mm > a.measured.mm ? b : a)).measured;
+      const reply = (now: SketchModel) => {
+        let at = fit.after;
+        return {
+          body: { name, kind: mesh ? "mesh" : "solid" },
+          contours: fit.rows.map(({ curves, closed, length, exact, measured }) => ({
+            curves: now.curves.slice(at, (at += curves)).map((c) => c.id), closed, length_mm: length, exact, deviation_mm: measured.mm, at: [...measured.at], ...(measured.facets ? { facets_mm: measured.facets.mm } : {}),
+          })),
+          deviation_mm: worst.mm,
+          left_out: { small: fit.small, drawn_already: fit.present },
+        };
+      };
+      return { created: created(), strict: false, reply, section: { body: name, mesh, tolerance, deviation: Math.round(worst.mm * 1e6) / 1e6, ...(fit.twins.length ? { twins: fit.twins } : {}) } };
     }
     case "sketch.constraint.on_plane": {
       const on = heldPlane(p, read);
@@ -1864,10 +1969,34 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (c.type !== "spline") throw new RangeError(`\`${curve}\` is not a spline`);
       if (c.link !== undefined) throw new RangeError(`\`${curve}\` is projected from the model and follows its source's direction: break its link first`);
       if ((m.offsets ?? []).some((o) => o.outputs.includes(curve) || o.sources.some((x) => x.curve === curve))) throw new RangeError(`\`${curve}\` is part of an offset, which follows its direction: delete the offset's distance first`);
-      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse(), ...(x.weights ? { weights: [...x.weights].reverse() } : {}) } : x));
+      const handles = reverseHandles(m, c);
+      m.curves = m.curves.map((x) => (x.id === curve && x.type === "spline" ? { ...x, points: [...x.points].reverse(), ...(handles ? { handles } : {}), ...(x.weights ? { weights: [...x.weights].reverse() } : {}) } : x));
       // A point that divides it stays where it is: its share is counted from the other end now.
       if (!c.periodic) m.constraints = m.constraints.map((k) => (k.kind.kind === "point_along" && k.kind.curve === curve ? { ...k, kind: { ...k.kind, at: 1 - k.kind.at } } : k));
       return { created: created(), strict: false, reply: () => ({ curve }) };
+    }
+    case "sketch.spline.handles": {
+      const curve = curveRef(m, p["curve"], "curve"), had = splineById(m, curve), before = splineCurve(m, had), remove = p["remove"] === true;
+      const sets = ((p["set"] ?? []) as HandleSet[]).map((x, i) => ({ ...x, point: pointRef(m, x.point, `set[${i}].point`) }));
+      const missing = !remove && (!had.handles || guidesOf(m, had).length < had.handles.length);
+      if (remove) removeHandles(m, curve);
+      else addHandles(m, curve);
+      const asked = remove ? new Map<string, Vec2>() : setHandles(m, curve, sets);
+      const reply = (now: SketchModel) => {
+        const s = splineById(now, curve), at = splineCurve(now, s);
+        // Both are sampled at the same share of each span.
+        const moved = before.reduce((best, q, i) => { const d = dist(q, at[i]!); return d > best.mm ? { mm: d, at: [...at[i]!] as Vec2 } : best; }, { mm: 0, at: [...at[0]!] as Vec2 });
+        return {
+          curve,
+          handles: !s.handles ? [] : fitTangents(now, s).map((f) => {
+            const to = asked.get(f.handle!);
+            return { ...f, at: [...pointById(now, f.handle!).pos], ...(to ? { reached: dist(to, pointById(now, f.handle!).pos) <= 1e-6 } : {}) };
+          }),
+          natural: !s.handles || isNatural(splinePositions(now, s), s.handles.map((h) => pointById(now, h).pos), s.periodic),
+          moved,
+        };
+      };
+      return { created: created(), strict: false, reply, ...(!missing && !remove && !sets.length ? { unchanged: true as const } : {}) };
     }
     case "sketch.spline.fit_tolerance": {
       const list = p["points"];
@@ -1927,6 +2056,46 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.group.ungroup": {
       const made = ungroup(m, str(p["group"], "group"));
       return { created: created(), strict: true, reply: () => made };
+    }
+    case "sketch.replace": {
+      const clip = p["start"] as SketchClip | undefined;
+      if (!clip) throw new RangeError("the record of what the sketch was replaced by is missing");
+      const was = structuredClone(m), all = sketchIds(emptySketch());
+      const made = replaceContents(m, clip, (p["match"] ?? "place") as ReplaceMatch, (p["map"] ?? []) as { id: string; from: string }[]), { ids } = made.replaced;
+      setValues(m, valuesOf(p), ids, clip.name);
+      const reply = (now: SketchModel) => {
+        const at = new Map(now.points.map((q) => [q.id, q.pos])), then = new Map(was.points.map((q) => [q.id, q.pos]));
+        return {
+          from: { sketch: clip.sketch, name: clip.name },
+          ids: Object.fromEntries(Object.entries(ids).filter(([, id]) => at.has(id) || now.curves.some((c) => c.id === id))),
+          kept: made.kept.map(({ id, from }) => {
+            const a = was.curves.find((c) => c.id === id), b = now.curves.find((c) => c.id === id);
+            const [x, y] = a && b ? [curveMiddle(a, then), curveMiddle(b, at)] : [then.get(id) ?? at.get(id)!, at.get(id) ?? then.get(id)!];
+            return { id, from, moved_mm: dist(x, y), ...(a && b && a.type !== b.type ? { was: a.type, is: b.type } : {}) };
+          }),
+          removed: made.removed,
+          dimensions: clip.model.constraints.flatMap((k) => {
+            const here = now.constraints.find((c) => c.id === ids[k.id]);
+            return here && isDimension(here.kind) ? [{ dimension: here.id, from: k.id, value: isAngle(here.kind) ? (here.kind.value * 180) / Math.PI : here.kind.value, unit: isAngle(here.kind) ? "deg" : "mm", driven: here.driven }] : [];
+          }),
+          unlinked: clip.unlinked.map((u) => ({ curves: u.curves.map((c) => ids[c]!), points: u.points.map((q) => ids[q]!), construction: u.reference })),
+        };
+      };
+      return { created: createdBetween(all, m), strict: true, reply, replaced: made.replaced };
+    }
+    case "sketch.group.open": {
+      if (!solve) throw new RangeError("sketch.group.open needs the solver");
+      const made = editGroup(m, str(p["group"], "group"), p["edits"] as GroupEditCall[], p["broken"] === "drop" ? "drop" : "refuse", {
+        solve,
+        apply: (inner, params, x, held) => applySketchEdit(inner, lowerDimensionWords(inner, params), x, held, read, owner, plane),
+        settle: (x, edit, held) => solveEdit(x, edit, held, () => undefined),
+        refusal: (was, now, edit, report, held) => {
+          const added = edit.constraint ? now.constraints.find((c) => c.id === edit.constraint)?.kind : undefined;
+          if (report.status !== "ok") return report.reason ?? conflictsWith(inTheWay(now, was, report, held), was, added);
+          return degenerateCurve(now) ?? (collapsed(was, now) || closedUp(was, now) ? COLLAPSES : null);
+        },
+      });
+      return { created: created(), strict: true, reply: () => ({ ...made }) };
     }
     case "sketch.transform": {
       const n = (key: string, otherwise: number) => (typeof p[key] === "number" ? p[key] : otherwise), even = n("factor", 1);
@@ -2159,6 +2328,12 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
 /** The most constraints a sketch may have for its conflict to be looked for one by one (upstream CONFLICT_PROBE_MAX). */
 const MOST_PROBED = 64;
 
+/** What the edits that try with the solver ask of this module (sketch/tries.ts). */
+function judge(command: string, solve: Solve | undefined): Judge {
+  if (!solve) throw new RangeError(`${command} needs the solver`);
+  return { solve, inTheWay, collapsed };
+}
+
 /** The constraints an edit conflicts with, of those the sketch had before it (`before`), not the ones the edit itself added
  *  (upstream settle: a polygon's own equals are no reason). The solver names the ones it could not meet, which may leave out
  *  some the conflict needs, a Fix always, and take in others. So each constraint without which the edited sketch `m` still
@@ -2202,6 +2377,62 @@ export function inTheWay(m: SketchModel, before: SketchModel, { conflicting }: S
  *  (inTheWay), and the curves Fix holds among them. A Collinear (`added`) says what keeps its lines apart. */
 export function conflictsWith(others: readonly string[], before: SketchModel, added?: ConstraintKind): string {
   return collinearRefusal(before, added, others) ?? `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})${fixedInTheWay(before, others)}`;
+}
+
+/** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
+ *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
+ *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
+ *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
+ *  as they are now and anything gone is let go. */
+export function solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve, solved: NonNullable<SolveOptions["solved"]>): SolveReport {
+  // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
+  if (edit.solved) return edit.solved;
+  const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
+  const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
+  let plain: SolveReport | null = null;
+  for (const hold of [edit.holdFirst, edit.holdSecond]) {
+    if (!hold) continue;
+    for (const t of holdTries(hold)) {
+      const trial = structuredClone(model);
+      // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
+      const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
+        const c = trial.curves.find((x) => x.id === id)!;
+        if (c.type === "line") {
+          const [a, b] = lineEnds(trial, c);
+          // sqrt, not Math.hypot (dist): what is solved with it may be measured and recorded, and hypot's last bit differs
+          // between JavaScript engines.
+          return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) }, driven: false }];
+        }
+        // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
+        // held it slides whole; the solver otherwise meets a tangency by stretching or turning the axis.
+        if (c.type !== "ellipse") return [];
+        const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
+        return [
+          { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
+          { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
+        ];
+      });
+      trial.constraints = [...trial.constraints, ...keep];
+      const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
+      if (!ok || collapsed(model, trial)) {
+        // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
+        // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
+        // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
+        // up to nine solves). A solution that only misses the tolerance (`reason`) is no conflict: the next try may meet it.
+        if (!t.sized) plain ??= solve(structuredClone(model), { solved });
+        if (plain && plain.status !== "ok" && plain.conflicting.length && !plain.reason) return plain;
+        continue;
+      }
+      // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
+      // offsets and id counters go with the curves, so the two never disagree.
+      model.points = trial.points;
+      model.curves = trial.curves;
+      model.counters = trial.counters;
+      if (trial.offsets) model.offsets = trial.offsets;
+      return solve(model, { solved });
+    }
+  }
+  return solve(model, { solved });
 }
 
 /** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
@@ -3296,7 +3527,13 @@ export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
     else if (m.constraints.some((c) => c.id === id)) cons.add(id);
     else throw new RangeError(`unknown sketch entity ${id}`);
   }
+  for (const q of points) {
+    const s = splineOfHandle(m, q);
+    if (s && !curves.has(s.id) && !s.points.some((p) => points.has(p))) throw new RangeError(`\`${q}\` is a tangent handle of \`${s.id}\`: take its handles away with sketch.spline.handles {curve: "${s.id}", remove: true}, or set the one there`);
+  }
   for (const c of m.curves) if (curvePoints(c).some((q) => points.has(q))) curves.add(c.id);
+  // The lines that show a spline's tangents go with it.
+  for (const c of m.curves) if (c.type === "spline" && curves.has(c.id)) for (const g of guidesOf(m, c)) curves.add(g);
   const owned = m.curves.filter((c) => curves.has(c.id)).flatMap(curvePoints);
   m.curves = m.curves.filter((c) => !curves.has(c.id));
   const used = new Set(m.curves.flatMap(curvePoints));

@@ -376,11 +376,22 @@ export function linksMeant(p: Record<string, unknown>, owner: (entity: string) =
   return new Set(ids.filter((x): x is string => typeof x === "string"));
 }
 
-/** The points and circles a sketch.break_link step frees (its `link`, or the links of its `entities`), as the sketch is
+/** The points and circles a sketch.break_link step frees, and the free points held on those (its `link`, or the links of its `entities`), as the sketch is
  *  before it; none when the params name nothing linked (the step then fails on them). */
 export function freedBy(m: SketchModel, p: Record<string, unknown>): { points: string[]; circles: string[]; wires: string[] } {
   const links = linksMeant(p, (id) => linkedThing(m, id)?.link);
-  return { wires: wiresOf(m).filter((w) => w.link !== undefined && links.has(w.link)).map((w) => w.id), points: m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id), circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
+  // With them the free points held on them: recorded apart, the two would meet half way once the source has moved.
+  const points = new Set(m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id));
+  const own = new Set(m.points.filter((q) => q.link === undefined && !q.fixed).map((q) => q.id));
+  for (let before = -1; before !== points.size;) {
+    before = points.size;
+    for (const { kind: k } of m.constraints) {
+      if (k.kind !== "coincident") continue;
+      if (points.has(k.a) && own.has(k.b)) points.add(k.b);
+      else if (points.has(k.b) && own.has(k.a)) points.add(k.a);
+    }
+  }
+  return { wires: wiresOf(m).filter((w) => w.link !== undefined && links.has(w.link)).map((w) => w.id), points: [...points], circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
 }
 
 /** One link's geometry as a Freeze Link step records it: what the link's curves and points are, under their ids. */

@@ -1,0 +1,20 @@
+{
+  "title": "Tidying up a sketch",
+  "group": "Sketch editing",
+  "order": 4.6,
+  "description": "A shaft sketched by eye and made exact: gaps closed by tying loose ends, the bearing seat's distance from the axis shown as the diameter it is turned to, and the rest placed from one end. Then a larger bearing, and the seat follows.",
+  "calls": [
+    {"intent": "a sketch along the shaft", "say": "This shaft is turned on a lathe, so its sketch is half of its section.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Shaft"}}},
+    {"intent": "the axis", "say": "A construction line is the axis the shaft is turned about.", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[0, 0], [90, 0]], "construction": true, "connect": false}}},
+    {"intent": "the seat's size", "say": "The bearing that sits on the shaft is 20 mm wide inside. That gets a parameter.", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "bearing", "expression": "20 mm"}}},
+    {"intent": "the thick part", "say": "The outline of the thick part, drawn by eye: its top is not quite level.", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[0, 0], [0, 16], [55, 16.3], [55, 10]], "connect": false}}},
+    {"intent": "the seat", "say": "The seat for the bearing and the way back along the axis, as rough. The ends only lie near the lines they should meet.", "call": {"op": "execute", "id": "sketch.line", "params": {"points": [[55.003, 10], [90, 10.1], [90.004, 0], [0.002, 0]], "connect": false}}},
+    {"intent": "close the gaps", "say": "Tie Loose Ends joins each end to what it nearly touches, and tries every tie with the solver first.", "call": {"op": "execute", "id": "sketch.loose_ends.tie", "params": {"within": 0.01}}},
+    {"intent": "the seat's distance from the axis", "say": "Dimension holds the seat half a bearing away from the axis.", "call": {"op": "execute", "id": "sketch.dimension", "params": {"entities": ["$4.created.points.0", "$1.created.curves.0"], "type": "distance", "value": "bearing / 2"}}},
+    {"intent": "as a diameter", "say": "On a lathe diameters are measured. The same dimension now shows 20 mm across, and still follows the parameter.", "call": {"op": "execute", "id": "sketch.toggle_diameter", "params": {"constraint": "$6.created.dimensions.0", "diameter": true}}},
+    {"intent": "the rest, from the left end", "say": "Auto Constrain from a datum makes the lines level and upright and places all that is left from the axis's left end.", "call": {"op": "execute", "id": "sketch.auto_constrain_from_datum", "params": {"datum": "$1.created.points.0"}}},
+    {"intent": "the sketch is done", "say": "Nothing can move any more, so the sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the shaft", "say": "Revolve turns the half section into the shaft.", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": {"sketch": "$0", "curve": "$1.created.curves.0"}, "name": "Shaft"}}},
+    {"intent": "a larger bearing", "say": "A bearing 26 mm wide: the seat follows, and everything else stays where it was.", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "bearing", "expression": "26 mm"}}}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "title": "A group edited in place",
+  "group": "Sketch editing",
+  "order": 4.7,
+  "description": "A slanted window in a plate, grouped so that it turns as one thing. The group is then opened in one step: the window gets wider and its corners round, while the plate around it stays as it is.",
+  "calls": [
+    {"intent": "a sketch for the plate", "say": "A plate with a slanted window.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": "XY", "name": "Plate"}}},
+    {"intent": "the outline", "say": "Its outline is a rectangle.", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [80, 50]}}},
+    {"intent": "the window", "say": "So is the window, for now.", "call": {"op": "execute", "id": "sketch.rectangle.two_point", "params": {"p0": [25, 16], "p1": [55, 34]}}},
+    {"intent": "one thing", "say": "Group makes the window's four lines one thing that keeps its shape.", "call": {"op": "execute", "id": "sketch.group.make", "params": {"curves": "$2.created.curves", "name": "Window"}}},
+    {"intent": "turned", "say": "It turns as a whole.", "call": {"op": "execute", "id": "sketch.transform", "params": {"entities": ["$2.created.curves.0"], "angle": 20, "center": [40, 25]}}},
+    {"intent": "another window", "say": "Now the group is edited in place: wider, with round corners. The plate around it stays where it is.", "call": {"op": "execute", "id": "sketch.group.open", "params": {"group": "$3.group", "edits": [{"command": "sketch.dimension", "params": {"entities": ["l5"], "type": "length", "value": 42}}, {"command": "sketch.fillet", "params": {"points": ["l5.start", "l5.end", "l7.start", "l7.end"], "radius": 6}}]}}},
+    {"intent": "turned back a little", "say": "It is still one thing, in its new shape.", "call": {"op": "execute", "id": "sketch.transform", "params": {"entities": ["l5"], "angle": -8, "center": [40, 25]}}},
+    {"intent": "done", "say": "The sketch is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "say": "Extrude makes the plate with its window.", "call": {"op": "execute", "id": "solid.extrude", "params": {"sketch": "$0", "distance": 6, "name": "Plate"}}}
+  ]
+}

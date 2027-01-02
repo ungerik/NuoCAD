@@ -128,7 +128,10 @@ pub enum SketchShape {
     },
     /// Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes
     /// smoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those
-    /// of rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before.
+    /// of rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before. With `handles`,
+    /// one for each fit point (a periodic one's last shares the first's), the curve leaves each fit point towards its handle:
+    /// the handle less the point, by a third of the mean chord beside it, is the derivative there per unit of chord. The last
+    /// handle of an open one lies behind its end.
     Spline {
         points: Vec<String>,
         control: bool,
@@ -137,6 +140,9 @@ pub enum SketchShape {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         weights: Option<Vec<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        handles: Option<Vec<String>>,
     },
 }
 

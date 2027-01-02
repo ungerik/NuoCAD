@@ -5,7 +5,7 @@
 
 import { badParams, fail, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { array, flag, object, oneOf, optional, point2, sketchRef, string, text, union } from "../schema.js";
+import { integer, array, flag, object, oneOf, optional, point2, sketchRef, string, text, union } from "../schema.js";
 import { looseEnds } from "../../sketch/ends.js";
 import { pointById } from "../../sketch/model.js";
 import { curveChain } from "../../sketch/rejoin.js";
@@ -71,6 +71,7 @@ export const sketchReferences = defineCommand({
         points: ids("its points"),
         wires: ids("its 3D curves (sketch.helix, sketch.intersection_curve, sketch.project_to_surface)"),
         construction: flag("whether all its curves are construction curves"),
+        crossing: optional(object({ number: integer("counted along the curve from 1"), of: integer("how many there were when it was chosen") }, "of sketch.constraint.pierce: which crossing of the curve with the sketch's plane holds the point")),
         reason: optional(string("why it is lost, or that a frozen one's source is gone")),
       }),
     ),

@@ -47,7 +47,7 @@ pub enum Surface {
 }
 
 impl Surface {
-    fn of(kind: i32) -> Self {
+    pub(crate) fn of(kind: i32) -> Self {
         match kind {
             ffi::NK_PLANE => Self::Plane,
             ffi::NK_CYLINDER => Self::Cylinder,

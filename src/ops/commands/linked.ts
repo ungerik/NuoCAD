@@ -12,7 +12,8 @@
 // components and their placements are steps too. The other design is built from its history on its own (linkedDesign.ts).
 //
 // Where NuoCAD differs:
-// - A design has no joints: `flexible` changes nothing and says so, as upstream's does for a design without joints.
+// - The linked design's joints stay in its file: `flexible` keeps the components and says that they stand still. An edit of
+//   that design (component.edit_in_place) moves them.
 // - A design has no configurations: `configuration` and `configuration_identity` are refused.
 // - `document` (a design open in the session without a file) is refused: the design is given as a file.
 // - What fails in the linked design is a warning and the bodies that build come in; upstream refuses such a design unless
@@ -45,7 +46,7 @@ const params = object({
   parent: optional(component("the component it goes into (default: the active one); only when it is inserted")),
   parameters: optional(given(NAMED_VALUES)),
   structure: optional(flag("default false: every body goes into the one new component, whatever components the design has; true: the design's own components and their placements are kept as components inside the new one, each with its part properties, and stay where that design has them")),
-  flexible: optional(flag("default false; true: the components are kept as with `structure`. A design has no joints to move them by, so the placement stays rigid, with a warning")),
+  flexible: optional(flag("default false; true: the components are kept as with `structure`. The linked design's joints stay in its file, so the placement stays rigid, with a warning")),
   matrix: optional(rigidMatrix("where the new component is placed in its parent: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows; its translation entries (4, 8 and 12) may be length expressions, and the component follows their parameters unless it is grounded or was moved since; a scale, shear or mirror is refused")),
   to_matrix: optional(rigidMatrix("the same as matrix (upstream takes both names)")),
   translate: optional(moveBy("where the new component is moved to in its parent, in mm, after the turn; not with matrix")),
@@ -172,18 +173,18 @@ export const componentLinkMode = defineCommand({
     component: component("a component linked to a design"),
     occurrence: optional(text(200, "one of its placements, by id or name, to make flexible or rigid (default: every one)")),
     structure: optional(flag("true: the linked design's components are components inside this one; false: every body is in this one (default: as the link is)")),
-    flexible: optional(flag("true: the linked design's joints move its components here; a design has none, so nothing becomes flexible and the answer says so; needs structure")),
+    flexible: optional(flag("true: the components are kept as with `structure`; the linked design's joints stay in its file, so nothing becomes flexible and the answer says so; needs structure")),
   }),
   result: openObject({
     revision: integer("the design's revision after the change"),
     component: string("the component, by id"),
     structure: flag("whether the linked design's components are kept"),
-    flexible: array(string(), {}, "the flexible placements, by id: none, as a design has no joints"),
+    flexible: array(string(), {}, "the flexible placements, by id: none, as the linked design's joints stay in its file"),
     subcomponents: array(string(), {}, "the linked design's components inside this one, by id"),
-    joints: integer("0"),
+    joints: integer("how many joints move them here: 0"),
     warnings: array(string()),
   }),
-  supported: ["structure", "flexible, answered as upstream answers for a design without joints"],
+  supported: ["structure", "flexible, which keeps the components and says that they stand still"],
   rejected: ["neither structure nor flexible", "a linked STEP file, whose parts are components unless it was inserted with flatten"],
   check: (p) => (p.structure === undefined && p.flexible === undefined ? badParams("component.link_mode", "/structure", "`structure` or `flexible`: what to change", null) : p.flexible === true && p.structure === false ? badParams("component.link_mode", "/flexible", "absent with structure: false, which keeps no components to move", true) : null),
 });
@@ -243,7 +244,7 @@ export const componentExtract = defineCommand({
     warnings: array(string()),
     copies: array(object({ component: string(), name: string() }), {}, "components that build the same bodies (component.replace_with_link)"),
   }),
-  supported: ["the steps, parameters they read, looks, materials and part properties go along", "every placement stays, and what other features built on the bodies goes on with the linked ones", "where the host writes files (nuocad-mcp), the file is written and the component linked to it, or neither; elsewhere this design alone keeps the new one, and notices says so"],
+  supported: ["the steps, parameters they read, looks, materials, part properties, and the joints and poses inside it go along", "every placement stays, and what other features built on the bodies goes on with the linked ones", "where the host writes files (nuocad-mcp), the file is written and the component linked to it, or neither; elsewhere this design alone keeps the new one, and notices says so"],
   rejected: ["a linked component", "a component whose steps use something outside it, or that something outside changed: the refusal names both", "a file that is there already"],
 });
 
@@ -275,7 +276,7 @@ export const filePackage = defineCommand({
   summary: "Saves a copy of the design with every design it links brought in as components with their own history, as one design file to send; the open design and its files stay as they are.",
   params: packageParams,
   result: packageResult,
-  supported: ["linked designs at every level, brought in as component.break_link does", "linked STEP files, which keep their bodies and are no longer linked", "keep_history and as_mesh"],
+  supported: ["linked designs at every level, brought in as component.break_link does, with their joints and poses", "linked STEP files, which keep their bodies and are no longer linked", "keep_history and as_mesh"],
   rejected: ["format: json (upstream's second format)"],
   check: (p) => (typeof p.path === "string" ? pathRefused("file.package", p.path) : (p.as_mesh !== undefined || p.chord !== undefined) && p.keep_history !== false ? badParams("file.package", p.as_mesh !== undefined ? "/as_mesh" : "/chord", "only with keep_history: false", p.as_mesh ?? p.chord) : p.chord !== undefined && !(p.chord > 0 && p.chord <= 10) ? badParams("file.package", "/chord", "above 0 and at most 10 mm", p.chord) : null),
   read: (p, doc) => doc.packaged(p),

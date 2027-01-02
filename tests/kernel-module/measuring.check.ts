@@ -76,6 +76,28 @@ describe("bends, seams and rays", () => {
     for (const s of inside!) expect(s.bends).toEqual([expect.closeTo(0.2, 9), expect.closeTo(0, 9)]);
     for (const s of outside) expect(s.bends).toEqual([expect.closeTo(0, 9), expect.closeTo(-0.2, 9)]);
   });
+  it("gives a face's surface and borders without fitting anything", () => {
+    const nets = k.take({ op: "faceNets", body: drilled.body, faces: "all" }), edges = k.take({ op: "edgeShapes", body: drilled.body }), hole = nets[face(drilled.topology, "hole")]!, top = nets[face(drilled.topology, "+z")]!;
+    expect(hole).toMatchObject({ kind: "cylinder", reversed: true, offset: null, patches: [], place: { sizes: [expect.closeTo(5, 12), 0] } });
+    expect(hole.place!.origin.slice(0, 2)).toEqual([expect.closeTo(20, 9), expect.closeTo(15, 9)]);
+    expect(top).toMatchObject({ kind: "plane", reversed: false });
+    // The surface at the middle of a border is the middle of its edge, on both faces of every edge.
+    const place = ({ place: p }: typeof hole, u: number, v: number): Vec3 => [0, 1, 2].map((c) => (p!.sizes[0] ? p!.origin[c]! + p!.sizes[0] * (p!.x[c]! * Math.cos(u) + p!.y[c]! * Math.sin(u)) + p!.axis[c]! * v : p!.origin[c]! + p!.x[c]! * u + p!.y[c]! * v)) as unknown as Vec3;
+    let looked = 0;
+    for (const net of nets) for (const b of net.borders) for (const p of b.pieces) {
+      if (p.from !== 0 || p.to !== 1) continue;
+      const half = (p.kind === "round" ? p.start + p.end : 0) / 2, uv = p.kind === "round" ? [0, 1].map((c) => p.center[c]! + p.x[c]! * Math.cos(half) + p.y[c]! * Math.sin(half)) : p.points.length === 2 ? [0, 1].map((c) => (p.points[0]![c]! + p.points[1]![c]!) / 2) : null;
+      if (!uv) continue;
+      expect(place(net, uv[0]!, uv[1]!)).toEqual(edges[b.edge]!.mid.map((x) => expect.closeTo(x, 6)));
+      looked++;
+    }
+    expect(looked).toBeGreaterThanOrEqual(28);
+    // A ball's own patches there are none of: its place says all. A swept spline comes as patches with their weights.
+    const wave = k.take({ op: "fillet", body: combined("join", cylinder(10, 60), rename(rename(rename(k.take({ op: "primitive", solid: { kind: "cylinder", radius: 6, height: 30 }, frame: { origin: [0, 0, 30], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] } }), "side", "arm"), "top", "arm top"), "bottom", "arm bottom")).body, edges: "all", radius: 0.5 });
+    const free = k.take({ op: "faceNets", body: wave.body, faces: "all" }).filter((n) => n.patches.length);
+    expect(free.length).toBeGreaterThan(0);
+    for (const n of free) for (const p of n.patches) expect(p.points).toHaveLength((p.degree[0]! + 1) * (p.degree[1]! + 1));
+  });
   it("finds an ellipse's tightest place, and none on a straight edge", () => {
     // A cylinder cut at 45° has an ellipse of 5 by 5√2 for its rim: its tightest radius is b²/a.
     const cut = k.take({ op: "trim", source: k.take({ op: "unstitch", source: cylinder(5, 30), faces: [face(cylinder(5, 30).topology, "side")] }).taken, tool: { kind: "plane", origin: [0, 0, 15], normal: [1, 0, 1] }, keep: { side: [0, 5, 1] } });

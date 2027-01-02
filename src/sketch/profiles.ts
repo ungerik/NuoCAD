@@ -1385,7 +1385,7 @@ export function namingPicks(profiles: readonly Profile[], shapes?: readonly Regi
   return outers.map((o, i) => {
     if (bySet.get(sets[i]!) === 1 || byExact.get(exact[i]!) === 1) return { curves: o };
     regions ??= profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
-    const q = pointIn(regions, i);
+    const q = interiorPointOf(regions, i);
     return q ? { point: q } : { curves: o };
   });
 }
@@ -1393,7 +1393,7 @@ export function namingPicks(profiles: readonly Profile[], shapes?: readonly Regi
 /** A point that names region `i` (profileAtPoint): the middle of its widest scanline stretch, rounded where that still
  *  names it; for a region too thin for the scanlines, a point just inside one of its longest sides (the outer loop runs
  *  counter-clockwise, so its inside is on the left). Null when none names it. */
-function pointIn(regions: readonly RegionOutline[], i: number): Vec2 | null {
+export function interiorPointOf(regions: readonly RegionOutline[], i: number): Vec2 | null {
   const { outer, holes } = regions[i]!;
   const tries: Vec2[] = [];
   const q = interiorPoint(outer, holes);

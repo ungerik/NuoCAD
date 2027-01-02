@@ -20,6 +20,7 @@ import { badArgument as bad, defineTool, refusal, type Tool, type ToolResult, ty
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { eyeAngles } from "../view/orbit.js";
+import type { ViewListResult } from "../ops/commands/view.js";
 import type { EdgesResult } from "../ops/commands/inspect.edges.js";
 import { SELECT_RULES, SELECT_SETTINGS, SelectRefused, type SelectRule, type SelectSetting } from "../view/selectNames.js";
 
@@ -730,7 +731,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       },
     },
     { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
-    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera (as screenshot takes it: eye and target, or angles): {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
+    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera (as screenshot takes it: eye and target, or angles) or a saved view (view.save), which is refused once what it was saved to show has changed: {view | camera | saved, stale?, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
     { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, {plane: step id or name}, {axis: step id or name}, {construct_point: step id or name}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
     { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
     {
@@ -796,7 +797,29 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       return unavailable(`${id}: no answer: ${errorText(err)}`, "try again");
     }
   }
+  /** view.apply {saved}: the saved view's camera as the design stands now (view.list), or why it is not to be trusted. */
+  async function savedCamera(p: Record<string, unknown>, ctx: ToolContext): Promise<{ readonly camera: unknown; readonly said: string; readonly row: Record<string, unknown> } | ToolResult> {
+    const { saved, stale } = p;
+    if (typeof saved !== "string" || !saved) return bad("saved is a saved view's name (read view.list lists them)", "/params/saved", saved);
+    if (p["view"] !== undefined || p["camera"] !== undefined) return bad("give saved, view or camera, one of them", "/params", p);
+    if (stale !== undefined && stale !== "refuse" && stale !== "use") return bad('stale is "refuse" (the default) or "use", which looks from where the view was saved though what it showed has changed', "/params/stale", stale);
+    const r = await ctx.read("view.list", { name: saved });
+    if (!r.ok) return refusal({ ...r.error, context: { ...r.error.context, pointer: "/params/saved" } });
+    const row = (r.value.value as ViewListResult).views[0]!, off = row.targets.filter((t) => t.status === "changed" || t.status === "missing");
+    const why = off.length ? off.map((t) => `${t.label}: ${t.what ?? t.status}`).join("; ") : "what it shows has moved apart";
+    if (row.status === "stale" && stale !== "use") return refusal({ code: "UnresolvedReference", what: `view.apply: the saved view "${saved}" no longer shows what it was saved to show: ${why}`, recovery: 'look at the targets in context, then save it anew (view.save with replace: true), or look from there all the same (stale: "use")', sideEffects: "none", context: { pointer: "/params/saved", saved_at_revision: row.saved_at_revision, targets: row.targets } });
+    const said = row.status === "moved" ? "It went along with what it shows, which has moved since." : row.status === "stale" ? `It looks from where it was saved, though ${why}.` : row.status === "untied" ? "It was saved without a target, so nothing says whether it still shows the same." : "What it shows is as it was when it was saved.";
+    return { camera: row.camera_now ?? row.camera, said, row: { name: saved, status: row.status, saved_at_revision: row.saved_at_revision } };
+  }
   async function move(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
+    if (id === "view.apply" && p["saved"] !== undefined) {
+      const from = await savedCamera(p, ctx);
+      if ("text" in from) return from;
+      const { saved: _saved, stale: _stale, ...rest } = p;
+      void _saved, void _stale;
+      const r = await move(id, { ...rest, camera: from.camera }, ctx, e);
+      return r.isError ? r : { ...r, structured: { ...(r.structured as Record<string, unknown>), saved: from.row }, text: `${r.text}\n${from.said}` };
+    }
     const r = moveRequest(id, p, session(ctx));
     if ("structured" in r) return r;
     try {

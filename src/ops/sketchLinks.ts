@@ -26,6 +26,8 @@ export interface LinkRow {
   /** Its 3D curves. */
   wires: string[];
   construction: boolean;
+  /** Of a pierced curve: which of its crossings with the sketch's plane holds the point, and how many there were. */
+  crossing?: { number: number; of: number };
   reason?: string;
 }
 
@@ -87,6 +89,7 @@ export function linkRows(id: string, key: string | undefined, doc: Pick<ReadCont
           curves: [...parts.curves],
           points: [...parts.points],
           wires: [...(parts.wires ?? [])],
+          ...(was.crossing ? { crossing: { number: was.crossing.index + 1, of: was.crossing.all.length } } : {}),
           construction: curves.length > 0 && curves.every((c) => c.construction),
           ...(!l ? { reason: result?.error ?? `the step that made it is ${result?.status ?? "gone"}` } : gone !== undefined ? { reason: `its source is gone: step ${gone} does not build` } : {}),
         });

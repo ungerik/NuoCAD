@@ -7,11 +7,12 @@
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import { annotationRow } from "./annotation.js";
-import { constraintName, curveById, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel } from "./model.js";
+import { constraintName, curveById, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel, type SketchSpline } from "./model.js";
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
 import { conicRho, inactiveConstraints } from "./spline.js";
+import { fitTangents, type FitTangent } from "./splineHandles.js";
 import { toWorld } from "../geom/frame.js";
 
 /** A curve as the report lists it: its id, its kind and points (ids and positions), and how it is held. */
@@ -32,7 +33,9 @@ export type InspectedCurve = {
   /** `major` the end of the axis as drawn, `radius` the radius across it (upstream's minor radius). */
   | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly center_at: Vec2; readonly major_at: Vec2; readonly radius: number }
   /** Fit points, or control points when `control`; a periodic spline's last point is its first. */
-  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean; readonly weights?: readonly number[]; readonly rho?: number }
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean; readonly weights?: readonly number[]; readonly rho?: number;
+      /** How a fit spline goes through each of its fit points (splineHandles.ts). */
+      readonly tangents?: readonly FitTangent[] }
 );
 
 export interface InspectedPoint {
@@ -200,7 +203,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
         return { ...held, type: "ellipse", center: c.center, major: c.major, center_at: at(c.center), major_at: at(c.major), radius: c.r };
       case "spline": {
         const rho = conicRho(c);
-        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: [...c.weights] } : {}), ...(rho === null ? {} : { rho }) };
+        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: [...c.weights] } : {}), ...(rho === null ? {} : { rho }), ...(c.control ? {} : { tangents: tangentsOf(m, c) }) };
       }
     }
   });
@@ -278,4 +281,13 @@ function regionCentroid(p: Profile): Vec2 {
 
 function distinct(ids: readonly string[]): string[] {
   return [...new Set(ids)];
+}
+
+/** A fit spline's tangents; none for one whose points an edit left without a curve. */
+function tangentsOf(m: SketchModel, s: SketchSpline): FitTangent[] {
+  try {
+    return fitTangents(m, s);
+  } catch {
+    return [];
+  }
 }

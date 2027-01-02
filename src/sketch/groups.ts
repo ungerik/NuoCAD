@@ -1,15 +1,17 @@
 // Groups of sketch curves that keep their shape while they move, turn and, with a free scale, grow as one. Ported from
 // solidcraft's crates/sketch/src/group.rs at ca999a7d371d45aae4e5380d6d927442a1d949fd (MIT OR Apache-2.0, taken under MIT;
-// see NOTICE and ATTRIBUTION.md): make_group, capture, inside, ungroup, release and prune_groups.
+// see NOTICE and ATTRIBUTION.md): make_group, capture, inside, ungroup, release, open_group, close_group and prune_groups.
 //
 // A group's place is the two points of a construction line of its own, the axis: its start is the group's origin. Every
 // member point is held at the place it had in that frame, `origin + u·d + v·perp(d)` with `d` from the axis's start to its
 // end, and every member circle's radius at its share of the axis's length. The constraints wholly inside the group are kept
-// but not solved while it exists (`held`). Not ported: text, a group open for editing, and groups copied by a pattern.
+// but not solved while it exists (`held`). A group is open only within one step (groupEdit.ts): none stays open in a sketch.
+// Not ported: text, and groups copied by a pattern.
 
 import type { Vec2 } from "../kernel/types.js";
 import { constraintError, SMOOTH_FACTOR, toleranceOf, type Miss } from "./constraint-error.js";
-import { addConstraint, addLineAt, constraintRefs, curvePoints, dist, fresh, isAngle, isDimension, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, type ConstraintKind, type SketchConstraint, type SketchLine, type SketchModel } from "./model.js";
+import { addConstraint, addLineAt, constraintName, constraintRefs, curvePoints, dist, fresh, isAngle, isDimension, lineEnds, MODEL_RANGE_MM, ORIGIN, pointById, radiusOf, type ConstraintKind, type SketchConstraint, type SketchLine, type SketchModel } from "./model.js";
+import { guidesOf } from "./splineHandles.js";
 
 /** Whether a group keeps its size, or only its proportions, which one length dimension then sizes. */
 export type GroupScale = "fixed" | "free";
@@ -68,7 +70,8 @@ function inside(r: Reach, k: ConstraintKind): boolean {
   return (points.some((p) => r.points.has(p)) || curves.some((c) => r.curves.has(c))) && points.every((p) => r.points.has(p) || r.axis.has(p)) && curves.every((c) => r.curves.has(c) || r.axis.has(c));
 }
 
-/** The curves `ids` with every curve of the patterns they belong to, and those patterns' points on no curve. */
+/** The curves `ids` with every curve of the patterns they belong to and the lines of their splines' tangent handles, and
+ *  those patterns' points on no curve. */
 function withPatterns(m: SketchModel, ids: readonly string[]): { curves: string[]; loose: string[]; relations: string[] } {
   const all = new Set(m.curves.map((c) => c.id)), curves = new Set(ids), points = new Set<string>(), relations = new Set<string>();
   for (let before = -1; before !== curves.size; ) {
@@ -86,6 +89,7 @@ function withPatterns(m: SketchModel, ids: readonly string[]): { curves: string[
       if (centre && centre.id !== ORIGIN && !centre.fixed && !m.curves.some((c) => curvePoints(c).includes(centre.id))) points.add(centre.id);
     }
   }
+  for (const c of m.curves) if (c.type === "spline" && c.handles && curves.has(c.id)) for (const id of guidesOf(m, c)) curves.add(id);
   const on = new Set(m.curves.filter((c) => curves.has(c.id)).flatMap(curvePoints));
   const elsewhere = new Set(m.curves.filter((c) => !curves.has(c.id)).flatMap(curvePoints));
   return { curves: [...curves], loose: [...points].filter((p) => !on.has(p) && !elsewhere.has(p)), relations: [...relations] };
@@ -187,19 +191,21 @@ export function makeGroup(m: SketchModel, g: MakeGroup): { group: string; axis: 
   return { group: id, axis: axis.id, origin: axis.start, held: [...made.held] };
 }
 
+/** Whether a constraint holds as the geometry stands; false where it names what is gone. */
+function holdsNow(m: SketchModel, c: SketchConstraint, tolerance: number): boolean {
+  try {
+    return constraintError(m, c) <= (c.kind.kind === "smooth" ? SMOOTH_FACTOR : 1) * tolerance;
+  } catch {
+    return false;
+  }
+}
+
 /** Lets constraints drive again that hold as the geometry stands, and removes the others. */
 function release(m: SketchModel, ids: readonly string[]): { restored: string[]; dropped: string[] } {
   const restored: string[] = [], dropped: string[] = [], tolerance = toleranceOf(m);
   for (const id of ids) {
     const c = m.constraints.find((k) => k.id === id);
-    if (!c) continue;
-    let error = NaN;
-    try {
-      error = constraintError(m, c);
-    } catch {
-      // It names what is gone.
-    }
-    (error <= (c.kind.kind === "smooth" ? SMOOTH_FACTOR : 1) * tolerance ? restored : dropped).push(id);
+    if (c) (holdsNow(m, c, tolerance) ? restored : dropped).push(id);
   }
   const gone = new Set(dropped);
   m.constraints = m.constraints.filter((k) => !gone.has(k.id));
@@ -223,6 +229,100 @@ export function ungroup(m: SketchModel, id: string): { curves: string[]; restore
   }
   setGroups(m, groupsOf(m).filter((x) => x !== g));
   return { curves: [...g.curves], ...release(m, g.held) };
+}
+
+/** A group open for editing, and what it must leave as it finds it. */
+export interface OpenGroup {
+  readonly group: SketchGroup;
+  /** Its place among the sketch's groups. */
+  readonly at: number;
+  /** Its held constraints that drive again, those of them now read against the axis, and those that no longer hold. */
+  readonly restored: string[];
+  readonly converted: { id: string; was: string; now: string }[];
+  readonly broken: { id: string; kind: string }[];
+  /** Constraints that drove wholly inside it when it was closed, as a free group's one size: they stay out of it. */
+  readonly driving: ReadonlySet<string>;
+  /** What is not the group's, its axis included: the curves, and the points, with those the two share. */
+  readonly outside: { readonly curves: ReadonlySet<string>; readonly points: ReadonlySet<string> };
+}
+
+/** Upstream direction_on_axis: a direction in the sketch that a turned group no longer has, as the line's direction to the
+ *  group's axis where both lie now: Parallel, Perpendicular or an angle. */
+function onAxis(m: SketchModel, c: SketchConstraint, axis: string, tolerance: number): ConstraintKind | null {
+  const k = c.kind;
+  if ((k.kind !== "horizontal" && k.kind !== "vertical" && k.kind !== "line_angle") || k.curve === axis) return null;
+  const way = (id: string): Vec2 | null => {
+    const l = m.curves.find((x) => x.id === id);
+    if (l?.type !== "line") return null;
+    const [a, b] = lineEnds(m, l);
+    return [b[0] - a[0], b[1] - a[1]];
+  };
+  const u = way(k.curve), w = way(axis);
+  if (!u || !w) return null;
+  const theta = Math.atan2(Math.abs(u[0] * w[1] - u[1] * w[0]), u[0] * w[0] + u[1] * w[1]);
+  const as: ConstraintKind[] = [{ kind: "parallel", a: k.curve, b: axis }, { kind: "perpendicular", a: k.curve, b: axis }];
+  for (const value of [theta, Math.PI - theta]) if (value > 0 && value < Math.PI) as.push({ kind: "angle", a: k.curve, b: axis, value }, { kind: "angle", a: k.curve, b: axis, value, flip: true });
+  return as.find((kind) => holdsNow(m, { ...c, kind }, tolerance)) ?? null;
+}
+
+/** Upstream open_group: the group out of the sketch until it is closed again, its curves plain ones, its held constraints
+ *  driving where they hold. */
+export function openGroup(m: SketchModel, id: string): OpenGroup {
+  const g = groupsOf(m).find((x) => x.id === id);
+  if (!g) throw new RangeError(`unknown sketch group \`${id}\`${groupsOf(m).length ? `: the sketch has ${groupsOf(m).map((x) => x.id).join(", ")}` : ": the sketch has none"}`);
+  const frame = frameOf(m, g);
+  if (!frame) throw new RangeError(`group ${label(g)} has lost its axis`);
+  const growth = frame.length / g.length, held = new Set(g.held);
+  if (g.scale === "free" && Math.abs(growth - 1) > 1e-9) m.constraints = m.constraints.map((c) => (held.has(c.id) && isDimension(c.kind) && !isAngle(c.kind) ? scaledDimension(c, growth) : c));
+  const reach = reachOf(m, g.curves, g.loose ?? [], g.axis), tolerance = toleranceOf(m);
+  const driving = new Set(m.constraints.flatMap((c) => (!held.has(c.id) && inside(reach, c.kind) ? [c.id] : [])));
+  const restored: string[] = [], converted: OpenGroup["converted"] = [], broken: OpenGroup["broken"] = [];
+  m.constraints = m.constraints.flatMap((c) => {
+    if (!held.has(c.id)) return [c];
+    if (holdsNow(m, c, tolerance)) return restored.push(c.id), [c];
+    const kind = onAxis(m, c, g.axis, tolerance);
+    if (!kind) return broken.push({ id: c.id, kind: constraintName(c.kind) }), [];
+    const now = { ...c, kind };
+    converted.push({ id: c.id, was: constraintName(c.kind), now: constraintName(kind) });
+    return [now];
+  });
+  const members = new Set(g.curves), others = m.curves.filter((c) => !members.has(c.id)), shared = new Set(others.flatMap(curvePoints));
+  const at = groupsOf(m).indexOf(g);
+  setGroups(m, groupsOf(m).filter((x) => x !== g));
+  return { group: g, at, restored, converted, broken, driving, outside: { curves: new Set(others.map((c) => c.id)), points: new Set(m.points.flatMap((p) => (!reach.points.has(p.id) || shared.has(p.id) ? [p.id] : []))) } };
+}
+
+/** Upstream close_group: the group again, in the shape its curves have now about its axis, which did not move; curves and
+ *  points drawn while it was open join it, and what lies wholly inside is held again. */
+export function closeGroup(m: SketchModel, { group: g, at, driving, outside }: OpenGroup): { curves: string[]; added: string[]; removed: string[]; held: string[] } {
+  const frame = frameOf(m, g);
+  if (!frame) throw new RangeError(`group ${label(g)} has lost its axis`);
+  const was = new Set(g.curves), there = new Set(m.curves.map((c) => c.id));
+  const old = g.curves.filter((c) => there.has(c)), added = m.curves.flatMap((c) => (outside.curves.has(c.id) || was.has(c.id) ? [] : [c.id]));
+  if (!old.length && !added.length) throw new RangeError(`that leaves group ${label(g)} without a curve: delete the group's curves with sketch.delete instead`);
+  for (const id of added) {
+    const why = memberRefusal(m, id);
+    if (why) throw new RangeError(`${why}, so it can't be drawn inside group ${label(g)}`);
+  }
+  const { curves, loose: patterned, relations } = withPatterns(m, [...old, ...added]), of = new Set(curves);
+  const spans = curves.find((c) => outside.curves.has(c));
+  if (spans) throw new RangeError(`\`${spans}\` is outside group ${label(g)}, and a pattern would span both`);
+  const on = new Set(m.curves.flatMap(curvePoints));
+  // A point drawn on no curve joins too.
+  const loose = [...new Set([...(g.loose ?? []).filter((p) => m.points.some((q) => q.id === p)), ...patterned, ...m.points.flatMap((p) => (outside.points.has(p.id) || on.has(p.id) ? [] : [p.id]))])].filter((p) => !on.has(p));
+  const reach = reachOf(m, curves, loose, g.axis), ties = new Set(relations);
+  const held = m.constraints.filter((k) => !k.driven && !driving.has(k.id) && (ties.has(k.id) || inside(reach, k.kind))).map((k) => k.id);
+  const { loose: _was, ...kept } = g;
+  setGroups(m, [...groupsOf(m).slice(0, at), {
+    ...kept,
+    curves,
+    length: frame.length,
+    points: [...reach.points].map((p): [string, Vec2] => [p, placeIn(frame, pointById(m, p).pos)]),
+    radii: m.curves.flatMap((c): [string, number][] => (of.has(c.id) && (c.type === "circle" || c.type === "ellipse") ? [[c.id, c.r / frame.length]] : [])),
+    held,
+    ...(loose.length ? { loose } : {}),
+  }, ...groupsOf(m).slice(at)]);
+  return { curves, added, removed: g.curves.filter((c) => !there.has(c)), held };
 }
 
 function setGroups(m: SketchModel, groups: readonly SketchGroup[]): void {
@@ -314,8 +414,8 @@ export function withGroups(m: SketchModel, ids: readonly string[]): { ids: strin
 
 /** What an edit must leave alone of the groups it finds: read before it, checked after it (upstream GroupGuard and
  *  refuse_members). A member changes only with its whole group, and nothing may drive wholly inside one. Null without
- *  groups. */
-export function groupGuard(m: SketchModel): ((after: SketchModel, deletes: boolean) => void) | null {
+ *  groups. `open`: the group the edit itself opens, which it may change. */
+export function groupGuard(m: SketchModel, open?: string): ((after: SketchModel, deletes: boolean) => void) | null {
   if (!m.groups?.length) return null;
   const shape = (x: SketchModel, id: string) => {
     const c = x.curves.find((k) => k.id === id);
@@ -323,7 +423,7 @@ export function groupGuard(m: SketchModel): ((after: SketchModel, deletes: boole
     const { construction: _c, ...rest } = c;
     return JSON.stringify("r" in rest ? { ...rest, r: 0 } : rest);
   };
-  const were = groupsOf(m).map((g) => ({ id: g.id, label: label(g), curves: g.curves.map((c) => [c, shape(m, c)] as const) }));
+  const were = groupsOf(m).filter((g) => g.id !== open).map((g) => ({ id: g.id, label: label(g), curves: g.curves.map((c) => [c, shape(m, c)] as const) }));
   const drove = new Set(m.constraints.flatMap((c) => (c.driven ? [] : [c.id])));
   return (after, deletes) => {
     for (const w of were) {
@@ -332,13 +432,13 @@ export function groupGuard(m: SketchModel): ((after: SketchModel, deletes: boole
         const now = shape(after, c);
         return now === null ? !deletes : now !== was;
       });
-      if (changed) throw new RangeError(`\`${changed[0]}\` is part of group ${w.label}, which keeps its shape: ungroup it first`);
+      if (changed) throw new RangeError(`\`${changed[0]}\` is part of group ${w.label}, which keeps its shape: edit it with sketch.group.open, or ungroup it first`);
     }
     for (const g of groupsOf(after)) {
       if (!were.some((w) => w.id === g.id)) continue;
       const reach = reachOf(after, g.curves, g.loose ?? [], g.axis), held = new Set(g.held);
       const locks = after.constraints.find((c) => !c.driven && !drove.has(c.id) && !held.has(c.id) && inside(reach, c.kind) && !(g.scale === "free" && isDimension(c.kind) && !isAngle(c.kind)));
-      if (locks) throw new RangeError(`\`${locks.id}\` would lie wholly inside group ${label(g)}, which keeps its shape: constrain its axis \`${g.axis}\` to something outside it, or ungroup it first`);
+      if (locks) throw new RangeError(`\`${locks.id}\` would lie wholly inside group ${label(g)}, which keeps its shape: constrain its axis \`${g.axis}\` to something outside it, edit it with sketch.group.open, or ungroup it first`);
     }
   };
 }

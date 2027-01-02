@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { House } from "lucide-react";
 import { PALETTE } from "../../view/palette.js";
-import { axes, camera as defaultCamera, dot, HOME, turnedTo, type CameraController, type V3 } from "./camera";
+import { axes, camera as defaultCamera, dot, HOME, turnedTo, type CameraController, type OrbitCamera, type V3 } from "./camera";
 
 const TIPS: { label: string; d: V3; color: string }[] = [
   { label: "X", d: [1, 0, 0], color: PALETTE.axis_x },
@@ -17,7 +17,8 @@ const TIPS: { label: string; d: V3; color: string }[] = [
   { label: "-Z", d: [0, 0, -1], color: PALETTE.axis_z },
 ];
 
-export function Compass({ controller = defaultCamera }: { readonly controller?: CameraController } = {}) {
+/** `home`: the camera turned to what Home is here (of the open design, designViews.ts). */
+export function Compass({ controller = defaultCamera, home = (c) => ({ ...c, ...HOME }) }: { readonly controller?: CameraController; readonly home?: (c: OrbitCamera) => OrbitCamera } = {}) {
   const [, setTick] = useState(0);
   const [hover, setHover] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -56,7 +57,7 @@ export function Compass({ controller = defaultCamera }: { readonly controller?: 
       <button
         type="button"
         title="Home"
-        onClick={() => controller.animateTo({ ...controller.get(), ...HOME })}
+        onClick={() => controller.animateTo(home(controller.get()))}
         style={{ position: "absolute", left: cx - 44 - 9, top: cy - 44 - 9, width: 18, height: 18, padding: 0, border: "none", borderRadius: 3, background: "var(--overlay)", display: "flex" }}
       >
         <House size={16} aria-hidden />

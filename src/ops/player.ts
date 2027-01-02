@@ -5,7 +5,7 @@
 // forwards or backwards cost one step's work, not the whole path's (the walk itself is still the prefix's length).
 
 import type { Kernel } from "../kernel/kernel.js";
-import type { Entry, LogEntry } from "../log/document.js";
+import { revertedFrom, type Entry, type LogEntry } from "../log/document.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { AssetStore } from "./assets.js";
 import { DesignOps } from "./cadops.js";
@@ -28,7 +28,7 @@ export function historyOf(entries: readonly LogEntry[], history: History): Entry
   const onPath = new Set<number>();
   // The head after the last entry, walked back through parents, as DocumentLog.path() does.
   let head = -1;
-  for (const r of entries) head = r.entry.kind === "head" ? r.entry.to : r.index;
+  for (const r of entries) head = r.entry.kind === "head" && revertedFrom(r.entry) === undefined ? r.entry.to : r.index;
   for (let i = head; i >= 0; i = entries[i]!.parent) if (entries[i]!.entry.kind !== "head") onPath.add(i);
   return entries.filter((r) => onPath.has(r.index)).map((r) => r.entry);
 }

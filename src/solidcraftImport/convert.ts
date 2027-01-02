@@ -353,7 +353,7 @@ const BUILT_NOT_READ: ReadonlySet<string> = new Set(["align", "scale", "split_fa
 
 /** What a design holds beside its features that NuoCAD has no place for, and what the report says of it. */
 const NO_PLACE: Readonly<Record<string, readonly [name: string, type: string, why: string]>> = {
-  assembly: ["Joints", "assembly", "NuoCAD has no joints yet: the components stand where the file has them"],
+  assembly: ["Joints", "assembly", "joints are not read from such a file yet: the components stand where it has them, and joint.create joins them"],
   drawings: ["Drawings", "drawing", "NuoCAD has no drawings yet"],
   configs: ["Configurations", "configuration", "NuoCAD has no configurations yet: the design is the one that was active"],
   links: ["Linked designs", "link", "they are as they were saved, and follow the files they came from no longer"],
@@ -686,10 +686,10 @@ const pointsOf = (k: InsertedCurve): string[] => {
     case "circle": return [k.center];
     case "arc": return [k.center, k.start, k.end];
     case "ellipse": return [k.center, k.major];
-    case "spline": return [...k.points];
+    case "spline": return [...k.points, ...(k.handles ?? [])];
   }
 };
-const pointsOfModel = (k: SketchCurve): string[] => (k.type === "line" ? [k.start, k.end] : k.type === "circle" ? [k.center] : k.type === "arc" ? [k.center, k.start, k.end] : k.type === "spline" ? [...k.points] : []);
+const pointsOfModel = (k: SketchCurve): string[] => (k.type === "line" ? [k.start, k.end] : k.type === "circle" ? [k.center] : k.type === "arc" ? [k.center, k.start, k.end] : k.type === "spline" ? [...k.points, ...(k.handles ?? [])] : []);
 
 function renamed(k: InsertedCurve, id: string, named: (id: string) => string): InsertedCurve {
   switch (k.type) {
@@ -697,7 +697,7 @@ function renamed(k: InsertedCurve, id: string, named: (id: string) => string): I
     case "circle": return { ...k, id, center: named(k.center) };
     case "arc": return { ...k, id, center: named(k.center), start: named(k.start), end: named(k.end) };
     case "ellipse": return { ...k, id, center: named(k.center), major: named(k.major) };
-    case "spline": return { ...k, id, points: k.points.map(named) };
+    case "spline": return { ...k, id, points: k.points.map(named), ...(k.handles ? { handles: k.handles.map(named) } : {}) };
   }
 }
 

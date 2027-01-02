@@ -15,7 +15,7 @@ import { sketchRefused, type ErrorBase } from "./errors.js";
 import { applySketchEdit, DIMENSION_STARTS, dimensionReading, madeMiddles, primaryOf, sketchDecision, startFlags, startOf, type DimensionStart, type SketchDecision } from "./sketchops.js";
 
 /** What a trial run comes to (DesignOps.trial): the refusal, or what the replay decided and the sketch as it stands then. */
-export type Tried = { error: ErrorBase } | { decided: Decided | undefined; model?: SketchModel | undefined };
+export type Tried = { error: ErrorBase } | { decided: Decided | undefined; model?: SketchModel | undefined; /** What a sketch edit that would change nothing answers (SketchEdit.unchanged). */ unchanged?: Readonly<Record<string, unknown>> };
 
 /** An amend that can land: the params it records and the decision, or undefined for one that decides afresh. */
 interface Amended {

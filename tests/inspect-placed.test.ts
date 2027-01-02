@@ -116,8 +116,8 @@ describe("inspect.free_occurrences", () => {
     const { ops, a, b } = blocks(), c = block(ops, "C", "BC", 30);
     expect(read(ops, "inspect.free_occurrences")).toEqual({
       occurrences: [
-        { occurrence: b, name: "B:1", dof: 6, nearest_neighbor: { occurrence: c, name: "C:1", body: "BC", distance_mm: 0, touching: true } },
-        { occurrence: c, name: "C:1", dof: 6, nearest_neighbor: { occurrence: b, name: "B:1", body: "BB", distance_mm: 0, touching: true } },
+        { occurrence: b, name: "B:1", dof: 6, joints: [], nearest_neighbor: { occurrence: c, name: "C:1", body: "BC", distance_mm: 0, touching: true } },
+        { occurrence: c, name: "C:1", dof: 6, joints: [], nearest_neighbor: { occurrence: b, name: "B:1", body: "BB", distance_mm: 0, touching: true } },
       ],
       driven: [],
       summary: { free: 2 },
@@ -127,6 +127,17 @@ describe("inspect.free_occurrences", () => {
     expect(read(ops, "inspect.free_occurrences").occurrences.map((o: any) => o.occurrence)).toEqual([b]);
     expect(read(ops, "inspect.free_occurrences", { occurrences: [a] })).toMatchObject({ occurrences: [], summary: { free: 0 } });
     no(ops, "inspect.free_occurrences", { occurrences: ["Nope"] });
+  });
+
+  it("counts what joints hold, and leaves out a part they hold for good", () => {
+    const { ops, a, b } = blocks(), c = block(ops, "C", "BC", 60);
+    const hinge = (run(ops, "joint.create", { kind: "revolute", a: { occurrence: a, frame: { origin: [0, 0, 0], z: [0, 0, 1] } }, b: { occurrence: b } }) as any).joint;
+    const list = () => read(ops, "inspect.free_occurrences").occurrences.map((o: any) => [o.occurrence, o.dof, o.joints]);
+    expect(list()).toEqual([[b, 1, [hinge]], [c, 6, []]]);
+    run(ops, "joint.rigid_group", { occurrences: [b, c] });
+    expect(list().map((x: any) => x.slice(0, 2))).toEqual([[b, 1], [c, 1]]);
+    run(ops, "joint.create", { joint: hinge, kind: "rigid" });
+    expect(list()).toEqual([]);
   });
 
   it("names a body of the design itself, and nobody when it is alone", () => {

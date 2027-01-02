@@ -11,17 +11,18 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1289 commands at the pin)
-filtered by the ledger's `scope` block (601 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (606 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: twenty-eight in-scope namespaces in the catalogue (`sketch`,
+- the `CadOps` namespaces: twenty-nine in-scope namespaces in the catalogue (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`, `measurement`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `joint`, `material`, `mesh`, `canvas`, `assembly`, `appearance`, `measurement`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
   `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1; `material` is
-  implemented since 2026-12-27; `measurement`, new upstream at `ca999a7d`, has no command here yet; draft
-  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly`, `appearance` and `measurement`), method name = upstream id
+  implemented since 2026-12-27; `measurement`, new upstream at `ca999a7d`, has no command here yet; `joint` adds its
+  five `joint.*` ids since 2027-01-01; draft
+  `spec/cad-api.ts` still lists the earlier 25 namespaces without `assembly`, `appearance`, `measurement` and `joint`), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the legacy per-command `toolName` per entry (`sketch_rectangle_two_point`) kept in the overlay for token-floor
@@ -51,7 +52,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 141 definitions (79 `read-only`, 9 `file-io`, and 53 `mutating`, backing 130 `"registry": true` overlay entries);
+now holds 187 definitions (98 `read-only`, 9 `file-io`, and 80 `mutating`, backing 169 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -73,8 +74,8 @@ that matches and applies new copies of linked STEP files in one undo step (2026-
 upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.edges`, `inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `inspect.compare_designs`, `component.apply_link_update` and the file commands
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20; `inspect.compare_designs`, 2026-12-25; `sketch.solver_report`, 2026-12-28; `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions` and `sketch.section_deviation`, 2027-01-01) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`inspect.edges`, `sketch.sweep`, `sketch.picture`, `sketch.solver_report`, `inspect.failure_report`, `edit.try`, `timeline.results`, `timeline.compare_saved`, `component.positions`, `sketch.section_deviation`, `inspect.compare_designs`, `component.apply_link_update`, `component.apply_position`, `component.delete_position` and the file commands
 `doc.link` and `doc.open_link`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
@@ -82,7 +83,7 @@ sketch's constraints only and does not detect bodies colliding or 3D motion.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
-`view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
+`view.*` except `view.frame`, `view.save` and `view.delete` which change the design and are batchable, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
 `file.insert_step` without IGES, FreeCAD or Rhino files, `file.insert_mesh` without OpenUSD files, `mesh.convert`
 without `method: reconstruct`, `solid.fillet` without point picks, `sketch.trim.path` without
@@ -112,11 +113,20 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds. An older id in the log answers `committed(revision)` without its result,
   and any resend of it is `BadParams`. A change to the section on show alone
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
+- On `execute`, `batch` and `amend`, the MCP tools also accept optional `expected_document` (the design id)
+  and `expected_files` (what each file the call names held, in the order it names them). A call
+  made for another design, or after a file it read was changed, is refused as `Conflict`. `edit.try`'s `apply`
+  carries both, and `batch` and `amend` read files as `execute` does. A call resent after it landed whose file
+  changed or is gone is refused as `Conflict` at `/operationId`.
+- `file.revert_saved` is one undo step (recorded as a `head` entry carrying `from`), also inside a batch, where
+  undo brings the state before it back; reverting to a revision inside one batch is refused, and `recover` after
+  a revert within a batch goes back to before the whole batch.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`,
-`model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.links`, `component.copies`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+Reads (`edit.try`, `sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.section_deviation`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `sketch.constrainer`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `document.certify_geometry`, `timeline.dependents`, `timeline.compute_all`, `timeline.roll_to`, `timeline.results`, `timeline.compare_saved`,
+`browser.find`, `browser.show_hidden_at`, `view.normal_to`, `view.list`, `view.status_details`,
+`model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`, `solid.loft.handles`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.curvature_map`, `inspect.draft`, `inspect.accessibility`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `inspect.where_used`, `requirement.list`, `assembly.intended_contact.list`,
+`component.list`, `component.links`, `component.copies`, `component.positions`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`, `joint.list`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
@@ -444,11 +454,12 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-30 with `--dry-run`
-at the `ca999a7d` pin (no API key was available in the implementation session): 607 tools (601 catalogue
-+ 6 non-catalogue), 255 params schemas (authored, code or registry), 346 of 601 fell
-back to a draft from the params doc (609 params were opaque and carry only a description; every draft
-validates as JSON Schema), 970,366 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2027-01-02 with `--dry-run`
+at the `ca999a7d` pin (no API key was available in the implementation session): 612 tools (606 catalogue
++ 6 non-catalogue), 372 params schemas (authored, code or registry), 234 of 606 fell
+back to a draft from the params doc (412 params were opaque and carry only a description; every draft
+validates as JSON Schema), 1,190,977 bytes of serialised tool definitions (970,366 on 2026-12-30 with 255
+params schemas, before the agents' commands; 940,183 on 2026-12-27 with 245
 params schemas, before the pin moved; 853,671 on 2026-12-25 with 211 params
 schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
@@ -676,7 +687,7 @@ upstream at `b01cd951`):
 ## 7. Seams
 
 - `Kernel` (`src/kernel/kernel.ts`; its operations in `src/kernel/operations.ts`): extrude, revolve, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, split (a body cut by planes, faces, whole bodies or curves into its connected pieces, of which joinLumps makes the bodies wanted; 2026-12-25, in two calls since 2026-12-28), faceSetTool (the pocket, hole or boss that picked faces close in, as a solid to cut or join again elsewhere, which a pattern of `faces` builds on; 2026-12-25), fillet, a full round, chamfer, shell,
-  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), measure,
+  offsetFaces, transform, section, sectionRegions (the exact regions a plane cuts from a body), sectionPieces (its section curves as exact pieces), measure,
   tessellate, topology, lumps, and the reads reference
   geometry, emboss and face tracking need (edgeCurve, edgePieces, edgesAt, edgeEnds, faceNearest, smoothFaces,
   faceInside, faceGeometry, faceSurfaces, facesShare, faceStays,
@@ -933,8 +944,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   may not remove `fixed` or `value`; geometry steps report the sketch's solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 346 of 601 commands in the overlay;
-255 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 234 of 606 commands in the overlay;
+372 have authored, code or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

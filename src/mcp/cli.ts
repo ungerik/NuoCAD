@@ -28,7 +28,8 @@ import { isSolidcraftFile } from "../solidcraftImport/file.js";
 import { projectOf, summaryOf } from "../solidcraftImport/report.js";
 import { loadDirectory, localLocator } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
-import { designContents, FILE_INSTRUCTIONS, nodeDesignReader, nodeDesignTarget, nodeFileHandlers, nodeImageReader, nodeLinkedDesignReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { designContents, FILE_INSTRUCTIONS, nodeDesignReader, nodeDesignTarget, nodeDesignWriter, nodeFileHandlers, nodeImageReader, nodeLinkedDesignReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { nodeWhereUsed } from "./whereUsed.js";
 import { linkHandlers } from "./links.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
@@ -208,6 +209,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     // component.insert_design and component.replace_with_link name a design file by its path, component.extract writes one.
     const linkedDesigns = nodeLinkedDesignReader({ root, projectDir, own: ownFile });
     const designTarget = nodeDesignTarget({ root, projectDir });
+    const designWriter = nodeDesignWriter({ root });
     const files = { ...nodeFileHandlers({ root, file: own, project, contents, ...(noFetch ? { fetch: null } : {}), onFile: (f, revision) => { currentFile = f; savedRevision = revision; unsavedRecord = false; }, onUnsavedRecord: () => { unsavedRecord = true; } }), ...linkHandlers(linkFiles, stepFiles, linkedDesigns) };
     /** Whether an agent can save here: the file tool is served, and takes file.save. */
     const saves = !exclude.includes("file") && commandServed({ ...(commands ? { commands } : {}), files }, "file.save", "file-io");
@@ -224,10 +226,10 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
       // In auto mode the list names the tab's tools and view resources too (ui, user, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
-      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, linkedDesigns, designTarget, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...userTools(null), ...localLongCallTools()] : [])],
+      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, designFiles, ownDesign: ownFile, linkedDesigns, designTarget, designWriter, whereUsed: nodeWhereUsed({ root, own: ownFile }), linkFiles }), ...views, ...(auto ? [...uiTools(null), ...userTools(null), ...localLongCallTools()] : [])],
       // The live 3D view's HTML (V11) beside the design's resources, when show_design is served.
       resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(liveView ? [viewerResource()] : []), ...(auto ? [...viewResources(viewEndpoint), ...userResources(null)] : [])],
-      instructions: [defaultInstructions(), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : []), ...(auto ? [USER_INSTRUCTIONS] : [])].join("\n"),
+      instructions: [defaultInstructions({ ...(commands ? { commands } : {}) }), ...(saves ? [FILE_INSTRUCTIONS] : []), ...(views.length ? [liveView ? HEADLESS_VIEW_INSTRUCTIONS : HEADLESS_CANVAS_INSTRUCTIONS] : []), ...(auto ? [USER_INSTRUCTIONS] : [])].join("\n"),
     };
   };
   if (auto) {

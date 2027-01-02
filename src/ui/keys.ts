@@ -41,7 +41,7 @@ import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
 import { selectAll } from "./selectAll";
-import { standardView } from "./viewport/gestures";
+import { designView } from "./viewport/designViews";
 import { REPORT_CLASS, WINDOW_CLASS } from "./shell/focus";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -148,7 +148,7 @@ export function installKeys(): () => void {
     // on macOS, so there Ctrl is the key that reaches the page.
     if (mod && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
       e.preventDefault();
-      if (!e.repeat) camera.animateTo(standardView(camera.goal(), Number(e.key) - 1));
+      if (!e.repeat) camera.animateTo(designView(camera.goal(), Number(e.key) - 1));
       return;
     }
     if (mod && e.key.startsWith("Arrow")) {

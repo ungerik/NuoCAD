@@ -161,6 +161,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   // Sections
   call({ op: "section", body: holed.body, frame: at([0, 0, 5]) });
   call({ op: "section", body: holed.body, frame: at([0, 0, 5]), faceAt: [30, 10, 5] });
+  call({ op: "sectionPieces", body: holed.body, plane: { origin: [0, 0, 5], normal: [0, 0.6, 0.8] } });
   call({ op: "sectionRegions", body: holed.body, plane: { origin: [0, 10, 0], normal: [0, 1, 0] } });
   call({ op: "silhouette", body: holed.body, frame: XZ });
 
@@ -169,6 +170,7 @@ export function everyCall(kernel: Kernel, stepFile: Uint8Array): Call[] {
   call({ op: "faceForms", body: holed.body });
   call({ op: "faceForms", body: curved.body });
   call({ op: "sampleFaces", body: curved.body, faces: "all", across: 4 });
+  call({ op: "faceNets", body: curved.body, faces: "all" });
   call({ op: "tightest", body: holed.body, faces: [0, wall], edges: [rim] });
   const arris = edgeAt(softened.topology, (p) => Math.abs(p[2] - 5) < 1e-6 && Math.abs(p[0] - 30) < 1e-6 && p[1] > 10);
   call({ op: "seams", body: softened.body, edges: [arris], samples: 3 });

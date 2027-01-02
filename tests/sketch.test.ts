@@ -2221,7 +2221,7 @@ describe("amend and retract of each sketch edit kind", () => {
 });
 
 /** Sketch edits whose params are all optional, so a bare {} is a call that lands. */
-const ALL_OPTIONAL: ReadonlySet<string> = new Set(["sketch.auto_constrain"]);
+const ALL_OPTIONAL: ReadonlySet<string> = new Set(["sketch.auto_constrain", "sketch.loose_ends.tie"]);
 
 describe("hostile params", () => {
   // Value: protects=the guide's §10 hostile-params pattern over every sketch edit: each key alone with null, ±1e308,

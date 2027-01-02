@@ -54,11 +54,11 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `inspect.classify_points` | built | `read inspect.classify_points`: inside, outside or on, with the face and its normal. |
 | `inspect.continuity` | built | `read inspect.continuity`: gap, angle and jumps of the bend along each edge, G0 to G4. A sampled measure, which the answer says. `add` and `clear` are about upstream's view and left out. |
 | `inspect.face_kernel_info` | built | `read inspect.face_kernel_info`: the surface the kernel stores, its spline net, range, borders and maker. No build times, as NuoCAD keeps none per feature. |
-| `inspect.free_occurrences` | built | `read inspect.free_occurrences`: the occurrences not grounded, their nearest neighbour, and mirrored ones apart. NuoCAD has no joints and no standard parts, so dof is always 6 and no fastener is told apart. |
+| `inspect.free_occurrences` | built | `read inspect.free_occurrences`: the occurrences not grounded, their nearest neighbour, and mirrored ones apart. Counts joints for `dof` and lists them; NuoCAD has no standard parts, so no fastener is told apart. |
 | `inspect.hole_stacks` | built | `read inspect.hole_stacks`: the holes of several parts that line up for one bolt. |
 | `inspect.holes` | built | `read inspect.holes`: each hole's whole profile, thread, fit and source, cut ones too, grouped by size. |
 | `inspect.minimum_radius` | built | `read inspect.minimum_radius`: of sketch curves, edges and faces, and how curves join. Without targets it reads every face, not the view's selection. |
-| `inspect.sweep_clearance` | built | `read inspect.sweep_clearance`: along a direction. `joint` is refused, as NuoCAD has no joints. A sampled measure, which the answer says. |
+| `inspect.sweep_clearance` | built | `read inspect.sweep_clearance`: along a direction. `joint` is refused (slides along a direction; `occurrence.drag` moves a part by its joints). A sampled measure, which the answer says. |
 | `inspect.thickness` | built | `read inspect.thickness`: by ray or ball, at places spread over the exact faces. A sampled measure: the answer says so, and says when a place was not measured. `focus` and `clear` are about upstream's view and left out. |
 | `inspect.tolerance_stack` | built | `read inspect.tolerance_stack`: worst case, root sum square and a seeded simulation. No `drawing_dimension`, as NuoCAD has no drawings. |
 | `sketch.blend_curve` | built | `sketch.blend_curve`: a curve between two ends, tangent to both (g1) or sharing derivatives up to the fourth (g4). |
@@ -106,7 +106,7 @@ Status: `todo`, `built` (new, with tests), `existed` (NuoCAD did it already; a t
 | `component.copy_bodies` | built | `component.copy_bodies`: copies of bodies in another component, where the bodies stand, each following its body. |
 | `component.extract` | built | `component.extract`: a component's history into a design file of its own, and the component linked to it. The MCP server writes the file; what could not go along is refused or named in `notices`. |
 | `component.insert_design` | built | `component.insert_design`: a design file as a component linked to it, built with the link's values for its parameters; its own components kept or not (`structure`). The MCP server takes a file path. |
-| `component.link_mode` | built | `component.link_mode`: whether a linked design's own components are components here. `flexible` is answered with a warning, as designs have no joints. |
+| `component.link_mode` | built | `component.link_mode`: whether a linked design's own components are components here. `flexible` keeps the components and answers with a warning, as a linked design's joints stay in its file. |
 | `component.replace_with_link` | built | `component.replace_with_link`: components with the same bodies replaced by placements of a linked one; what was built on them goes on. |
 | `component.set_link_parameters` | built | `component.set_link_parameters`: the values a linked design is built with, numbers or expressions over this design's parameters, which the component follows. |
 | `occurrence.align` | built | `occurrence.align`: placed components moved so that a face, edge, corner, plane or frame of one meets one of what stays. |

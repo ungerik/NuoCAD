@@ -4,6 +4,7 @@
 // changed; and the unit its lengths are shown in.
 
 import { DESIGN_UNITS, ROOT_COMPONENT } from "../../log/document.js";
+import { groupsOf } from "../agent/history.js";
 import { ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { FEATURE_KIND_NAMES } from "../replay.js";
@@ -52,6 +53,7 @@ export const documentInspect = defineCommand({
       points: optional(integer("a sketch's points")),
       constraints: optional(integer("a sketch's constraints")),
     }))),
+    groups: optional(array(object({ group: string("its id, as timeline.move_to_group takes it"), name: string(), features: array(string(), {}, "its features, by step id, in their order"), contiguous: flag("whether nothing else stands between them") }), {}, "with the timeline: its named groups; absent when it has none")),
     timeline_total: optional(integer()),
     timeline_truncated: optional(flag()),
     offset: optional(integer()),
@@ -60,7 +62,7 @@ export const documentInspect = defineCommand({
     redo_history: optional(undoRows),
   }),
   supported: ["measure, sketch_counts, history", "timeline as summary, bodies as names", "limit and offset"],
-  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "rolled_back (NuoCAD's history has no marker)", "folders, joints and drawings (not ported)"],
+  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "rolled_back (NuoCAD's history has no marker)", "joints (joint.list has them)", "drawings (not ported)"],
   read: (p, doc) => {
     const { state, folded } = doc;
     const offset = p.offset ?? 0, paged = p.limit !== undefined || p.offset !== undefined;
@@ -93,6 +95,7 @@ export const documentInspect = defineCommand({
       };
     });
     const more = (all: number) => offset + (p.limit ?? all) < all;
+    const groups = timeline ? groupsOf(doc) : [];
     const history = p.history ? doc.undoable() : undefined;
     return ok({
       document_id: doc.documentId,
@@ -106,6 +109,7 @@ export const documentInspect = defineCommand({
       conflicts: state.conflicts.length,
       ...(bodies ? { bodies, ...(paged ? { bodies_total: names.length, bodies_truncated: more(names.length) } : {}) } : {}),
       ...(timeline ? { timeline, ...(paged ? { timeline_total: features.length, timeline_truncated: more(features.length) } : {}) } : {}),
+      ...(groups.length ? { groups } : {}),
       ...(paged ? { offset, truncated: (bodies !== undefined && more(names.length)) || (timeline !== undefined && more(features.length)) } : {}),
       ...(history ? { undo_history: history.undo.map((r) => ({ ...r })), redo_history: history.redo.map((r) => ({ ...r })) } : {}),
     });

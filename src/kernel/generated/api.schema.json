@@ -1213,6 +1213,21 @@
         }
       ]
     },
+    "FaceNets": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "faces": {
+          "$ref": "#/$defs/FacePick"
+        }
+      },
+      "required": [
+        "body",
+        "faces"
+      ],
+      "type": "object"
+    },
     "FacePick": {
       "anyOf": [
         {
@@ -3906,6 +3921,20 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/SectionPieces",
+          "description": "The curves where a plane cuts a body, each as exact pieces end to end.",
+          "properties": {
+            "op": {
+              "const": "sectionPieces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/SectionRegions",
           "description": "The separate regions where a plane cuts a solid, largest first.",
           "properties": {
@@ -3967,6 +3996,20 @@
           "properties": {
             "op": {
               "const": "sampleFaces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/FaceNets",
+          "description": "Faces' surfaces and borders as exact polynomial patches and pieces, for bounds; per face that was picked, in their order.",
+          "properties": {
+            "op": {
+              "const": "faceNets",
               "type": "string"
             }
           },
@@ -4615,6 +4658,21 @@
       "required": [
         "body",
         "frame"
+      ],
+      "type": "object"
+    },
+    "SectionPieces": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "plane": {
+          "$ref": "#/$defs/Plane"
+        }
+      },
+      "required": [
+        "body",
+        "plane"
       ],
       "type": "object"
     },
@@ -6149,6 +6207,12 @@
             }
           ]
         },
+        "faceNets": {
+          "items": {
+            "$ref": "#/$defs/answered.FaceNet"
+          },
+          "type": "array"
+        },
         "faceNormal": {
           "items": {
             "format": "double",
@@ -6348,6 +6412,15 @@
           },
           "type": "array"
         },
+        "sectionPieces": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/answered.SpacePiece"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
         "sectionRegions": {
           "items": {
             "$ref": "#/$defs/answered.SectionRegion"
@@ -6520,11 +6593,13 @@
         "writeStepAssembly",
         "meshToSolid",
         "section",
+        "sectionPieces",
         "sectionRegions",
         "silhouette",
         "edgeShapes",
         "faceForms",
         "sampleFaces",
+        "faceNets",
         "tightest",
         "seams",
         "rays",
@@ -7849,6 +7924,76 @@
       ],
       "type": "object"
     },
+    "answered.FaceNet": {
+      "description": "A face's surface and borders in a form that says something of every point of them, for bounds. Nothing in it is fitted: a\nsurface or a border that has no such form comes without.",
+      "properties": {
+        "borders": {
+          "items": {
+            "$ref": "#/$defs/answered.NetBorder"
+          },
+          "type": "array"
+        },
+        "domain": {
+          "description": "The range of the parameters that the face takes up: along u, along v.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.FormKind",
+          "description": "The kind of its surface, or of the one that it is offset from."
+        },
+        "offset": {
+          "description": "How far the face lies from the surface told here, along that surface's normal: of an offset surface.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "patches": {
+          "description": "Of a spline, a Bezier surface and a spline that is swept straight: the patches that the face's range overlaps.",
+          "items": {
+            "$ref": "#/$defs/answered.NetPatch"
+          },
+          "type": "array"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.SurfacePlace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a plane, cylinder, cone, ball or torus."
+        },
+        "reversed": {
+          "description": "Whether the face looks the other way than its surface does, whose normal is that along u × that along v.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "reversed",
+        "domain",
+        "offset",
+        "place",
+        "patches",
+        "borders"
+      ],
+      "type": "object"
+    },
     "answered.FaceOrigin": {
       "properties": {
         "face": {
@@ -8667,6 +8812,204 @@
         "normal"
       ],
       "type": "object"
+    },
+    "answered.NetBorder": {
+      "description": "An edge in the parameters of a face: a closed surface's seam comes twice.",
+      "properties": {
+        "edge": {
+          "description": "By its place in the body's order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pieces": {
+          "description": "Empty: it has no exact form here, or is no curve.",
+          "items": {
+            "$ref": "#/$defs/answered.NetPiece"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "edge",
+        "pieces"
+      ],
+      "type": "object"
+    },
+    "answered.NetPatch": {
+      "description": "One Bezier patch.",
+      "properties": {
+        "degree": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "points": {
+          "description": "Its control points, those along v first.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "u": {
+          "description": "The surface's parameters it spans.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "v": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "weights": {
+          "description": "Empty: all alike.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "u",
+        "v",
+        "degree",
+        "points",
+        "weights"
+      ],
+      "type": "object"
+    },
+    "answered.NetPiece": {
+      "description": "A piece of a border over a share of its edge, `from` to `to` of 0 to 1. The point of the surface at a share is the edge's\npoint there, within the edge's tolerance.",
+      "oneOf": [
+        {
+          "description": "By control points; `weights` empty: all alike.",
+          "properties": {
+            "from": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bezier",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "to": {
+              "format": "double",
+              "type": "number"
+            },
+            "weights": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "points",
+            "weights"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`center` + `x` cos + `y` sin, from the angle `start` to `end`, in radians.",
+          "properties": {
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "end": {
+              "format": "double",
+              "type": "number"
+            },
+            "from": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "round",
+              "type": "string"
+            },
+            "start": {
+              "format": "double",
+              "type": "number"
+            },
+            "to": {
+              "format": "double",
+              "type": "number"
+            },
+            "x": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "y": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "center",
+            "x",
+            "y",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "answered.NetworkSurface": {
       "properties": {
@@ -9668,6 +10011,65 @@
         "knots",
         "rational",
         "periodic"
+      ],
+      "type": "object"
+    },
+    "answered.SurfacePlace": {
+      "description": "Where a round or flat surface is, with OCCT's own parameters: u turns about `axis` from `x` toward `y` or runs along `x` on a\nplane; v runs along `y` on a plane, along the axis of a cylinder, along the side of a cone, and turns up from the middle on\na ball and a torus.",
+      "properties": {
+        "axis": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "origin": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sizes": {
+          "description": "A radius; a cone's at its origin and its half angle in radians; a torus's larger and smaller one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "x": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "y": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "x",
+        "y",
+        "axis",
+        "sizes"
       ],
       "type": "object"
     },

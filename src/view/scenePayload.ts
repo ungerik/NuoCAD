@@ -192,7 +192,7 @@ export function scenePayload(whole: ViewScene, max = MAX_SCENE_CHARS): ScenePayl
   };
   const sketches = snap.sketches.filter(isShown).map(drawn), usedSketches = snap.sketches.filter((k) => !isShown(k)).map(drawn);
   // Planes as the Home view of the design sizes them (the viewport sizes them by its zoom; the view keeps one size).
-  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(whole));
+  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(whole), snap.state.viewFrame);
   const hiddenPlanes = s.hiddenPlanes ?? new Set<string>();
   const all = snap.planes ?? [];
   const planes: ScenePlane[] = planesInScene(all, originSize(home), s).map((p) => ({

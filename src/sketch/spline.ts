@@ -14,15 +14,20 @@ export function splinePositions(m: SketchModel, s: SketchSpline): Vec2[] {
   return s.points.map((id) => pointById(m, id).pos);
 }
 
+/** The positions of a fit spline's tangent handles, one for each fit point but a periodic one's last; none without any. */
+export function handlePositions(m: SketchModel, s: SketchSpline): Vec2[] | undefined {
+  return s.handles?.map((id) => pointById(m, id).pos);
+}
+
 /** The spline's curve sampled as a polyline from its start to its end. */
 export function splineCurve(m: SketchModel, s: SketchSpline): Vec2[] {
-  return splinePolyline(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights);
+  return splinePolyline(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights, handlePositions(m, s));
 }
 
 /** The spline's curve as exact Bézier pieces, in order (cubic for a fit spline, `degree + 1` points for a control one). Those
  *  of a spline with weights are rational: take splineCourse, which gives the weights with them. */
 export function splinePieces(m: SketchModel, s: SketchSpline): Vec2[][] {
-  return splineBeziers(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights !== undefined);
+  return splineBeziers(splinePositions(m, s), s.control, s.degree, s.periodic, s.weights !== undefined, handlePositions(m, s));
 }
 
 /** The spline's exact pieces with their weights, where it has any: the one form every reader of its curve takes. */
@@ -57,6 +62,11 @@ export function checkSpline(m: SketchModel, s: SketchSpline): void {
     if (!s.control || s.periodic) throw new RangeError("only a control point spline has weights");
     if (s.weights.length !== s.points.length || (s.points.length - 1) % s.degree !== 0) throw new RangeError("a spline with weights has one for each point, and the points of whole Bézier pieces");
     if (!s.weights.every((w) => w >= 1 / MAX_WEIGHT && w <= MAX_WEIGHT)) throw new RangeError(`a weight is between ${1 / MAX_WEIGHT} and ${MAX_WEIGHT}`);
+  }
+  if (s.handles) {
+    const n = s.periodic ? s.points.length - 1 : s.points.length;
+    if (s.control) throw new RangeError("only a fit point spline has tangent handles");
+    if (s.handles.length !== n || new Set([...s.handles, ...s.points.slice(0, n)]).size !== 2 * n) throw new RangeError("a spline with tangent handles has one of its own for each fit point");
   }
   const pos = splinePositions(m, s);
   for (let i = 1; i < pos.length; i++) {
@@ -144,13 +154,22 @@ export function endLeg(s: SketchSpline, end: string): { end: string; next: strin
 }
 
 /** The unit direction a fit point spline (not periodic) leaves its end point `end` into its curve (upstream
- *  spline_end_tangent_mode: the natural cubic's derivative there), or null at no end or a degenerate one. It depends on
- *  every fit point (chord-length parameters). */
+ *  spline_end_tangent_mode: the natural cubic's derivative there, or towards its tangent handle), or null at no end or a
+ *  degenerate one. Without handles it depends on every fit point (chord-length parameters). */
 export function fitEndDirection(m: SketchModel, s: SketchSpline, end: string): Vec2 | null {
   if (s.control || s.periodic) return null;
-  const spans = fitSpans(splinePositions(m, s));
-  if (!spans.length) return null;
-  const d: Vec2 | null = end === s.points[0] ? spans[0]![2] : end === s.points.at(-1) ? [-spans.at(-1)![3][0], -spans.at(-1)![3][1]] : null;
+  const at = end === s.points[0] ? 0 : end === s.points.at(-1) ? s.points.length - 1 : null;
+  if (at === null) return null;
+  let d: Vec2 | null;
+  if (s.handles) {
+    // Either end's handle lies on the curve's side of it.
+    const p = pointById(m, end).pos, h = pointById(m, s.handles[at]!).pos;
+    d = [h[0] - p[0], h[1] - p[1]];
+  } else {
+    const spans = fitSpans(splinePositions(m, s));
+    if (!spans.length) return null;
+    d = at === 0 ? spans[0]![2] : [-spans.at(-1)![3][0], -spans.at(-1)![3][1]];
+  }
   // len, not Math.hypot: a recorded step keeps what this gives to the last bit, in every engine (curves.ts len).
   const l = d ? len(d[0], d[1]) : 0;
   return d && l > 1e-12 && Number.isFinite(l) ? [d[0] / l, d[1] / l] : null;
@@ -181,9 +200,9 @@ export function smoothRefusal(m: SketchModel, k: ConstraintKind): string | null 
   const pair = [a, b], rational = pair.find((c) => c.type === "spline" && c.weights);
   if (rational) return `${rational.id} is a conic or another curve whose points have weights: Curvature holds splines without weights, lines and arcs; draw a control point spline instead`;
   const has = (type: SketchCurve["type"]) => pair.some((c) => c.type === type);
-  const fit = pair.find((c) => c.type === "spline" && !c.control);
+  const fit = pair.find((c) => c.type === "spline" && !c.control && !c.handles);
   if (has("arc") && has("line")) return "a line and an arc cannot be curvature continuous: a line does not bend";
-  if (has("arc") && fit) return `${fit.id} is a fit point spline, which ends straight: it cannot be curvature continuous with an arc; draw a control point spline instead`;
+  if (has("arc") && fit) return `${fit.id} is a fit point spline, which ends straight: it cannot be curvature continuous with an arc; give it tangent handles (sketch.spline.handles) or draw a control point spline instead`;
   const high = has("line") ? undefined : pair.find((c): c is SketchSpline => c.type === "spline" && c.control && c.degree > SMOOTH_DEGREE);
   if (high) return `${high.id} has degree ${high.degree}: a control point spline of a degree above ${SMOOTH_DEGREE} is held curvature continuous with a line only`;
   return null;

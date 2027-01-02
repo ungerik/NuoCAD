@@ -16,6 +16,7 @@ import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveStat
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
 import { isApart } from "./spline.js";
+import { handleKeeper } from "./splineHandles.js";
 import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport, type WireSolveReport } from "./solver.js";
 import { placeFits, wireConstraintsOf, wiresOf, type WireConstraint, type WireMoves } from "./wire.js";
 
@@ -32,7 +33,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
   const { ignored } = offsetSolveTerms(m), held = heldByGroups(m);
   const constraints: SketchConstraint[] = [], groups = requestGroups(m);
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind: requestKind(kind) });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -54,6 +55,9 @@ function requestWireKind(k: WireConstraint["kind"]): WireConstraintKind {
   return k.type === "on_plane" ? { type: "on_plane", point: k.point, origin: k.plane.origin, normal: k.plane.normal } : k;
 }
 
+/** A distance shown as a diameter (`across`) as the solver has it: half its value. */
+const requestKind = <K extends ConstraintKind>(kind: K): K => (kind.kind === "point_line_distance" && kind.across ? { kind: kind.kind, point: kind.point, curve: kind.curve, value: kind.value / 2 } as unknown as K : kind);
+
 /** An offset's distance is the offset's own, and no request has it as a constraint. */
 const isRequested = (kind: ConstraintKind): kind is ConstraintKind & SketchConstraintKind => kind.kind !== "offset_distance";
 
@@ -64,7 +68,7 @@ function requestCurve(c: ModelCurve): SketchCurve {
     case "circle": return { ...own, type: "circle", center: c.center, r: c.r };
     case "arc": return { ...own, type: "arc", center: c.center, start: c.start, end: c.end };
     case "ellipse": return { ...own, type: "ellipse", center: c.center, major: c.major, r: c.r };
-    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}) };
+    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}), ...(c.handles ? { handles: c.handles } : {}) };
   }
 }
 
@@ -73,7 +77,7 @@ export function solvedState(m: SketchModel): SolvedState {
   return {
     points: Object.fromEntries(m.points.map((p) => [p.id, p.pos])),
     radii: Object.fromEntries(m.curves.flatMap((c) => (c.type === "circle" || c.type === "ellipse" ? [[c.id, c.r]] : []))),
-    values: Object.fromEntries(m.constraints.flatMap(({ id, kind, driven }) => (!driven && "value" in kind ? [[id, kind.value]] : []))),
+    values: Object.fromEntries(m.constraints.flatMap(({ id, kind, driven }) => (!driven && "value" in kind ? [[id, (requestKind(kind) as { value: number }).value]] : []))),
   };
 }
 
@@ -83,6 +87,20 @@ export class KernelSolver implements SketchSolver {
   constructor(readonly kernel: Pick<SketchKernel, "run" | "reproduction">) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    const keep = handleKeeper(model, new Set(options.toward?.points?.map(([id]) => id)));
+    const report = this.held(model, options);
+    if (!keep || report.status !== "ok") return report;
+    const there = saveSolveState(model);
+    // What holds a handle or the curve is met again from where the handles went with their points.
+    if (!keep(model)) return report;
+    const again = this.held(model, options);
+    if (again.status === "ok") return again;
+    restoreSolveState(model, there);
+    return report;
+  }
+
+  /** A solve whose result holds every constraint, or the model as it was. */
+  private held(model: SketchModel, options: SolveOptions): SolveReport {
     pruneGroups(model);
     prunePatterns(model);
     const before = saveSolveState(model), { constraints } = model;

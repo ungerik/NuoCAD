@@ -5,6 +5,7 @@
 // own points are `<curve>.start`, `.end`, `.center`; every constraint, dimensions included, is `k1`…. Ids are
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
+import type { ThroughRecord } from "./throughPlane.js";
 import type { DimensionRole, DimensionTolerance } from "./annotation.js";
 import type { Vec2 } from "../kernel/types.js";
 import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
@@ -78,6 +79,10 @@ export interface SketchSpline {
   readonly periodic: boolean;
   /** One for each point; absent in a spline whose points all weigh alike. */
   readonly weights?: readonly number[];
+  /** A fit spline's tangent handles (sketch.spline.handles): a point for each fit point, but a periodic one's last. The
+   *  curve leaves the fit point towards it, and an open one's last lies behind its end. Without any the curve is the natural
+   *  one through its points (curves.ts handleBeziers). */
+  readonly handles?: readonly string[];
   construction: boolean;
   /** The link whose reference geometry the spline is (link.ts); never set yet, Project refuses a spline (projectedGeometry.ts NotPorted). */
   readonly link?: string;
@@ -125,7 +130,8 @@ export type ConstraintKind =
   | { readonly kind: "distance"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_x"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_y"; readonly a: string; readonly b: string; readonly value: number }
-  | { readonly kind: "point_line_distance"; readonly point: string; readonly curve: string; readonly value: number }
+  /** With `across`, `value` is twice the distance: the diameter of what turns about the line (upstream LinearDiameter). */
+  | { readonly kind: "point_line_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly across?: true }
   | { readonly kind: "length"; readonly curve: string; readonly value: number }
   /** The signed angle of a line's start-to-end direction from sketch +X (upstream LineAngle). */
   | { readonly kind: "line_angle"; readonly curve: string; readonly value: number }
@@ -249,7 +255,8 @@ export interface SketchConstraint {
   readonly tolerance?: DimensionTolerance;
   readonly role?: Exclude<DimensionRole, "normal">;
   readonly count?: number;
-  /** How many times as long as its step set it a later step made it (sketch.transform, sketch.group.ungroup); absent: 1. */
+  /** How many times as long as its step set it a later step made it (sketch.transform, sketch.group.ungroup,
+   *  sketch.toggle_diameter); absent: 1. */
   readonly scaled?: number;
 }
 
@@ -267,6 +274,9 @@ export interface SketchLink {
   readonly reference?: true;
   /** sketch.freeze_link, or a projection made `frozen`: the geometry stays as it is and no longer follows its source. */
   readonly frozen?: true;
+  /** sketch.constraint.pierce: which of its source's crossings with the sketch's plane the point is, and what that one is
+   *  known again by. */
+  readonly crossing?: ThroughRecord;
 }
 
 export interface SketchModel {
@@ -367,7 +377,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "distance": return "Distance";
     case "distance_x": return "Horizontal Distance";
     case "distance_y": return "Vertical Distance";
-    case "point_line_distance": return "Distance";
+    case "point_line_distance": return kind.across ? "Diameter" : "Distance";
     case "length": return "Length";
     case "line_angle": return "Angle";
     case "radius": return "Radius";
@@ -402,7 +412,7 @@ export function curvePoints(c: SketchCurve): string[] {
     case "line": return [c.start, c.end];
     case "circle": return [c.center];
     case "arc": return [c.center, c.start, c.end];
-    case "spline": return [...new Set(c.points)];
+    case "spline": return [...new Set([...c.points, ...(c.handles ?? [])])];
     case "ellipse": return [c.center, c.major];
   }
 }
@@ -540,7 +550,7 @@ export function renameCurve(c: SketchCurve, id: string, point: (p: string) => st
     case "line": return { ...c, id, start: point(c.start), end: point(c.end) };
     case "circle": return { ...c, id, center: point(c.center) };
     case "arc": return { ...c, id, center: point(c.center), start: point(c.start), end: point(c.end) };
-    case "spline": return { ...c, id, points: c.points.map(point) };
+    case "spline": return { ...c, id, points: c.points.map(point), ...(c.handles ? { handles: c.handles.map(point) } : {}) };
     case "ellipse": return { ...c, id, center: point(c.center), major: point(c.major) };
   }
 }
@@ -1062,7 +1072,7 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
     case "distance_y": return Math.abs(at(k.b)[1] - at(k.a)[1]);
     case "point_line_distance": {
       const [a, b] = lineEnds(m, curveById(m, k.curve)), q = at(k.point);
-      return Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b);
+      return ((k.across ? 2 : 1) * Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]))) / dist(a, b);
     }
     case "length": {
       const [a, b] = lineEnds(m, curveById(m, k.curve));

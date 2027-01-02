@@ -20,6 +20,7 @@ import { MAX_DIVIDED_CURVES, MAX_DIVIDING_POINTS, MAX_SEGMENTS, SCALE_RANGE } fr
 import { COORDINATES, MAX_FORMULA } from "../equation.js";
 import { MAX_HELIX_TURNS } from "../helix.js";
 import { faceRef as face } from "./bodySteps.js";
+import type { SketchAgentEdit } from "./sketchAgentEdits.js";
 import { MAX_MERGED_LINES } from "../../sketch/rejoin.js";
 import { FIT_TOLERANCE, MAX_FITTED_POINTS } from "../../sketch/toleranceFit.js";
 
@@ -377,7 +378,7 @@ export const sketchGroupMake = defineCommand({
   }),
   result: openObject({ ...made, group: string("the group"), axis: string("its axis, a construction line from its origin along sketch +X"), origin: string("its origin: the axis's start"), held: ids("the constraints wholly inside it, kept but not solved until it is ungrouped"), dof: nullable(integer(), "the sketch's degrees of freedom now") }),
   supported: ["nothing moves", "place it by constraints on its origin and axis, or move one member: the rest comes along", "sketch.inspect lists the groups"],
-  rejected: ["a curve of another group, a projected curve and an offset's copy", "an edit that changes one member alone, as a trim: ungroup it first", "a new constraint wholly inside it", "opening it to edit, and copies of it by a pattern (not ported)"],
+  rejected: ["a curve of another group, a projected curve and an offset's copy", "an edit that changes one member alone, as a trim, and a new constraint wholly inside it: make them with sketch.group.open", "copies of it by a pattern (not ported)"],
 });
 
 export const sketchGroupUngroup = defineCommand({
@@ -544,7 +545,7 @@ export const sketchProjectToSurface = defineCommand({
 });
 
 /** The commands above that edit one sketch in a step of their own. */
-export type RegistrySketchEdit = "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
+export type RegistrySketchEdit = SketchAgentEdit | "sketch.merge_lines" | "sketch.move_points" | "sketch.detach_point" | "sketch.unlink_curve_group" | "sketch.spline.reverse" | "sketch.spline.fit_tolerance" | "sketch.blend_curve" | "sketch.construction_line" | "sketch.dimension_tolerance" | "sketch.remove_link" | "sketch.freeze_link" | "sketch.conic" | "sketch.equation_curve" | "sketch.point.divide" | "sketch.group.make" | "sketch.group.ungroup" | "sketch.transform" | "sketch.constraint.along_axis" | "sketch.constraint.on_plane" | "sketch.helix" | "sketch.intersection_curve" | "sketch.project_to_surface";
 
 export type RepairLinkParams = Infer<(typeof sketchRepairLink)["params"]>;
 export type UpdateReferencesParams = Infer<(typeof sketchUpdateReferences)["params"]>;

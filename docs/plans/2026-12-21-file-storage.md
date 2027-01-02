@@ -273,6 +273,7 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
   screenshots.jsonl           optional index of all saved screenshots
   audio.jsonl                 optional voice notes index
   evidence.jsonl              optional export evidence index
+  results.json                optional saved body measures or exact shapes (`file.save` with `results`)
   assets/
     <sha256>.png              content-addressed screenshots, canvas images
     <sha256>.step             content-addressed imported STEP files
@@ -289,7 +290,9 @@ my-bracket/                   (or my-bracket.nuocad/ — plain dir or .nuocad-su
 - Folders, local Git and GitHub distinguish a NuoCAD manifest with a log from another program's files.
   A conflicting name such as another program's `manifest.json` requires confirmation or blocks the save.
   Names that differ only in case count as the same when checking for collisions.
-- NuoCAD manages the six root files above, assets named by hash and recorder tracks (`sessions/s<digits>.jsonl`).
+- NuoCAD manages the seven root files above (`results.json` stores `format`, `with_shapes`, `revision`, `history`,
+  `failed` and `bodies` from `file.save` with `results` and is excluded from revision checks), assets named by hash
+  and recorder tracks (`sessions/s<digits>.jsonl`).
   Only stale managed files of an existing project are removed. Other files stay, including personal files
   in `assets/` and `sessions/`. Unknown files carried by a design cannot displace a user's file at the destination.
   Hidden files and ignored extras are skipped. The default rules cover repository files such as `README.md`.

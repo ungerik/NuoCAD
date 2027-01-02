@@ -1,0 +1,17 @@
+{
+  "title": "A curve that leaves its points as you say",
+  "group": "Sketch drawing",
+  "order": 2.2,
+  "description": "A vase from one spline. Tangent handles say in which direction the curve goes through each of its points and how strongly, so that the foot, the belly and the rim come out as meant.",
+  "calls": [
+    {"intent": "a sketch for the outline", "say": "Half of a vase's outline is drawn beside its axis.", "call": {"op": "execute", "id": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Outline"}}},
+    {"intent": "the wall", "say": "A spline goes through four points of the wall.", "call": {"op": "execute", "id": "sketch.spline.fit_point", "params": {"points": [[18, 0], [32, 24], [12, 58], [22, 80]]}}},
+    {"intent": "the inside", "say": "Three lines close the outline along the axis.", "call": {"op": "execute", "id": "sketch.line", "params": {"points": ["$1.created.points.3", [0, 80], [0, 0], "$1.created.points.0"], "connect": false}}},
+    {"intent": "handles", "say": "Each point of the spline gets a tangent handle. The curve is still the same.", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "$1.created.curves.0"}}},
+    {"intent": "a flat foot and a wide belly", "say": "Now the wall leaves the foot nearly flat, and its belly is rounder.", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "$1.created.curves.0", "set": [{"point": "$1.created.points.0", "direction": 15}, {"point": "$1.created.points.1", "direction": 95, "strength": 1.6}]}}},
+    {"intent": "the rim", "say": "At the top it opens outwards, for a rim.", "call": {"op": "execute", "id": "sketch.spline.handles", "params": {"curve": "$1.created.curves.0", "set": [{"point": "$1.created.points.3", "direction": 35}]}}},
+    {"intent": "done", "say": "The outline is finished.", "call": {"op": "execute", "id": "sketch.finish", "params": {}}},
+    {"intent": "the vase", "say": "Turned around the axis, it is the vase.", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": "Z", "name": "Vase"}}},
+    {"intent": "a narrower neck", "say": "A point of the neck moves in, and the handles of the others stay as they were set.", "call": {"op": "execute", "id": "sketch.move_points", "params": {"sketch": "$0", "moves": [{"point": "$1.created.points.2", "to": [8, 58]}]}}}
+  ]
+}

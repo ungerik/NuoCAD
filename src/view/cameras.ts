@@ -3,7 +3,8 @@
 // tab and a headless runtime keep them alike; neither moves the user's view through them.
 
 import { ViewRefused, type MoveAnswer, type MoveTo, type PictureShown, type ViewCamera, type ViewName } from "../mcp/view.js";
-import { fit, fovOf, rollOf, standardView, type OrbitCamera } from "./orbit.js";
+import { fit, fovOf, rollOf, type OrbitCamera } from "./orbit.js";
+import { standardIn, type ViewFrame } from "./viewFrame.js";
 import { refsBounds } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
 
@@ -43,15 +44,18 @@ export function orbitCamera(v: ViewCamera): OrbitCamera {
 
 const STANDARD: Record<Exclude<ViewName, "fit">, number> = { front: 0, back: 1, left: 2, right: 3, top: 4, bottom: 5, iso: 6, home: 6 };
 
-/** `c` turned to a standard view and fitted to `bounds` (what is drawn), or fitted keeping its direction ("fit"). */
-export function turned(c: OrbitCamera, name: ViewName, aspect: number, bounds: Bounds | null): OrbitCamera {
-  const to = name === "fit" ? c : standardView(c, STANDARD[name]);
+/** Which way the design faces in its standard views (view.frame); undefined: as the world's axes say. */
+export const frameIn = (s: Pick<ViewScene, "snapshot">): ViewFrame | undefined => s.snapshot?.state.viewFrame;
+
+/** `c` turned to a standard view of `frame` and fitted to `bounds` (what is drawn), or fitted keeping its direction ("fit"). */
+export function turned(c: OrbitCamera, name: ViewName, aspect: number, bounds: Bounds | null, frame?: ViewFrame): OrbitCamera {
+  const to = name === "fit" ? c : standardIn(c, STANDARD[name], frame);
   return bounds ? fit(to, bounds.min, bounds.max, aspect) : to;
 }
 
 /** Where `to` takes the camera `from`, for a picture of `aspect`; refused when a fit finds none of its refs. */
 export function destination(from: OrbitCamera, to: MoveTo, aspect: number, scene: ViewScene, bounds: Bounds | null): { camera: OrbitCamera; framed?: MoveAnswer["framed"] } {
-  if ("view" in to) return { camera: turned(from, to.view, aspect, bounds) };
+  if ("view" in to) return { camera: turned(from, to.view, aspect, bounds, frameIn(scene)) };
   if ("camera" in to) return { camera: orbitCamera(to.camera) };
   if (to.fit === null) return { camera: turned(from, "fit", aspect, bounds) };
   const { box, found, missing } = refsBounds(to.fit, scene, from);

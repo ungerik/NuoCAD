@@ -13,7 +13,7 @@ import { arcSweep } from "../../sketch/wireGeom.js";
 import type { SketchInspected as InspectReport } from "../../sketch/inspect.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import type { SketchState } from "../replay.js";
-import { constraintRow, constraintRowSchema } from "../rows.js";
+import { constraintRow, constraintRowSchema, fitTangent } from "../rows.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, point2, point3, sketchRef, string, text, union, type Infer } from "../schema.js";
 import { profileViewParts } from "../views.js";
 
@@ -32,7 +32,7 @@ const curveSchema = union(
     object({ type: literal("circle"), center: text(), center_at: point2(), radius: number(), ...own }),
     object({ type: literal("arc"), center: text(), start: text(), end: text(), center_at: point2(), start_at: point2(), end_at: point2(), radius: number("the distance from its centre to its start"), ...own }),
     object({ type: literal("ellipse"), center: text(), major: text(undefined, "the end of the axis as drawn"), center_at: point2(), major_at: point2(), radius: number("the radius across the drawn axis (upstream's minor radius)"), ...own }),
-    object({ type: literal("spline"), points: array(text()), points_at: array(point2()), control: flag("the points are a B-spline's control points, not fit points"), degree: integer(), periodic: flag(), weights: optional(array(number(), {}, "one weight for each point: its curve is rational Bézier pieces of this degree, end to end")), rho: optional(number("for a conic (sketch.conic): how full it is, between 0 and 1; 0.5 is a parabola")), ...own }),
+    object({ type: literal("spline"), points: array(text()), points_at: array(point2()), control: flag("the points are a B-spline's control points, not fit points"), degree: integer(), periodic: flag(), weights: optional(array(number(), {}, "one weight for each point: its curve is rational Bézier pieces of this degree, end to end")), rho: optional(number("for a conic (sketch.conic): how full it is, between 0 and 1; 0.5 is a parabola")), tangents: optional(array(object(fitTangent), {}, "how a fit spline goes through each of its fit points, in order (a periodic one's last is its first and left out); sketch.spline.handles sets them")), ...own }),
   ],
   "a line, circle, arc, ellipse or spline",
 );
@@ -154,7 +154,7 @@ export const sketchInspect = defineCommand({
     "planar_dof (`dof` is the planar sketch's alone, and `wires_solve` has the 3D curves') and profiles_3d (3D profiles are step W9 of docs/plans/2026-12-18-3d-sketches.md), ink strokes, and visible (visibility is not ported)",
     "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
     "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
-    "a spline's tangent_handles and knots (not ported); a conic is a spline with weights and a rho",
+    "a spline's knots (not ported); a conic is a spline with weights and a rho",
     "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
   ],
   ownChecks: "inspectRead",

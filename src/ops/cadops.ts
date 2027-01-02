@@ -43,7 +43,22 @@ import type { DxfExport } from "../sketch/dxf.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { reportsOf } from "../kernel/reports.js";
 import { isCrash, recordOf, reportText, type Fault, type KernelRecord } from "./failures.js";
-import { conflictKey, DocumentLog, isFoldOp, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import type { SketchClip } from "../sketch/replace.js";
+import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
+import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
+import { retain, type Retained } from "./agent/retained.js";
+import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragOccurrence, rigidGroup, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams } from "./joints/change.js";
+import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
+import type { ContinuityResult } from "./commands/inspect.faces.js";
+import type { ViewFrame } from "../geom/types.js";
+import { revertSaved, useRebuilt, type RevertParams, type UseRebuiltParams } from "./agent/saved.js";
+import { provenanceError } from "./agent/provenance.js";
+import { removeHistory, type RemoveHistoryParams } from "./agent/snapshot.js";
+import { editInPlace, type EditInPlaceParams } from "./agent/definition.js";
+import { EDIT_IN_PLACE } from "./commands/otherDesigns.js";
+import { pasteFromDesign, type PasteFromDesignParams } from "./agent/transfer.js";
+import type { AgentHost, DesignCopy, DesignLink, OtherDesign } from "./agent/host.js";
+import { conflictKey, DocumentLog, GROUP_COMMAND, isFoldOp, isRefPath, JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, REORDER_COMMAND, reordered, REVERT_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, UNITS_COMMAND, VIEW_DELETE_COMMAND, VIEW_FRAME_COMMAND, VIEW_SAVE_COMMAND, type DesignUnit, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice, type StoredJoint } from "../log/document.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type RepairReport, type Frame, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
@@ -132,10 +147,12 @@ import { importPlan, type InsertStepParams, type LinkRecord } from "./commands/f
 import { DESIGN_ASSET, meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../project/container.js";
 import { placesIn, withoutPaths } from "../project/content.js";
+import { RESULTS_FILE } from "../project/tree.js";
 import { designFingerprint } from "./exportStamp.js";
 import { DESIGN_BODY, INSERT_DESIGN, componentOfLocal, linkValuesOf, localOfBody, localOfComponent, localOfPlacement, placeInDesign, TOO_DEEP, type DesignFileRead, type LinkedDesign, type LinkValues } from "./linkedDesign.js";
 import { linkedDesignOf } from "./linkedRead.js";
 import { copiedStep, firstNamed, narrowedSaying, rolesChanged, type CopyMap } from "./historyCopy.js";
+import { carriedJoints, renamedSides, type Carried } from "./joints/carry.js";
 import { designSteps, MAX_LINK_PARAMETERS, type InsertDesignParams, type Packaged, type PackageParams } from "./commands/linked.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate, type ObjectSchema } from "./schema.js";
@@ -162,6 +179,7 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { amendDimension, dimensionChanges, valueEdited, type Tried } from "./dimensionAmend.js";
 import { sketchRefuses, type MovedValue } from "./sketchTakes.js";
+import { SAYS_WHICH, type GroupEditCall } from "./groupEdit.js";
 import { DIMENSIONED_ROLES, editsSketch, frozenToggle, isSketchEdit, lowerDimensionWords, MAX_ALIGN_POINTS, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, primaryOf, SKETCH_EDIT_KEYS, sketchDecision, unknownDimensionWord, type DimensionStart, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, rebasePaths, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
@@ -481,6 +499,8 @@ export interface State {
   readonly section?: SectionState;
   /** The saved Section Analyses, in the order made. Absent while the design has none. */
   readonly savedSections?: readonly KeptSection[];
+  /** Which way the design faces in the standard views (view.frame). Absent: FRONT along -Y, TOP along +Z. */
+  readonly viewFrame?: ViewFrame;
   /** Threads recorded on live bodies (solid.hole, solid.thread). Absent while the design has none. */
   readonly threads?: readonly ThreadInfo[];
   /** Non-root components in creation order (C1). Absent when the design has only the root component. */
@@ -809,7 +829,7 @@ export type HistoryEntry =
   | { readonly revision: number; readonly kind: "op"; readonly stepId: string; readonly command: string; readonly intent: string; readonly component?: string }
   | { readonly revision: number; readonly kind: "amend" | "retract"; readonly stepId: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
-  | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string }
+  | { readonly revision: number; readonly kind: "head"; readonly to: number; /** Of a move that is a change of its own (file.revert_saved): where the head was. */ readonly from?: number; readonly intent: string }
   | { readonly revision: number; readonly kind: "requirement"; readonly stepId: string; readonly check: string | null; readonly intent: string };
 
 /** A log entry as get_history lists it: HistoryEntry with where it sits (its index, whether it is on the effective path,
@@ -1213,7 +1233,7 @@ const KEYS = {
   "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "target_features", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
-  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors"],
+  "file.import_body": ["path", "solid", "name", "up", "frame", "complex_unit_factors", "provenance"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   // NuoCAD's own: one body of a linked design, the step component.insert_design generates per body.
@@ -1552,7 +1572,7 @@ export class DesignOps implements CadOps {
   /** How often the kernel had started again when the design was built on it (rebuild). */
   private builtOn: number;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), keptByDeletes: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), keptByDeletes: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), sectioned: new Map(), canvases: new Map(), planes: new Map(), axes: new Map(), points: new Map(), named: new Map(), metadata: {}, contacts: [], savedSections: [], requirements: [], threads: [], drilled: [], appearances: emptyAppearances(), materials: emptyMaterials(), looks: new Map(), motions: new Map(), copied: new Map(), splitOf: new Map(), parameters: EMPTY_TABLE };
   /** The Section Analysis on show and its undo: view state every client of the document shares, never logged. */
   private readonly section = new SectionHistory();
   /** Active component (session state, not logged; `"root"` for the design itself). */
@@ -1595,6 +1615,8 @@ export class DesignOps implements CadOps {
   /** True while retractExtension is retracting an extension's own generated steps (finish + create in one unit). */
   private retractingExtension = false;
   private previews = 0;
+  /** An amend of a sketch.replace step is under way (agent/replace.ts amendReplace, which looks at what it does). */
+  private amendingReplace = false;
   /** Set while preview() runs its mutation (a trial inside a commit sets `draft` too, but is no preview). */
   private previewing = false;
   /** The step id the last preview of an AHEAD_COMMANDS call built under, with the call and the revision it answered
@@ -3070,6 +3092,7 @@ export class DesignOps implements CadOps {
         if (params["up"] !== undefined) p["up"] = params["up"];
         if (params["frame"] !== undefined) p["frame"] = params["frame"];
         if (factors) p["complex_unit_factors"] = true;
+        if (params["provenance"] !== undefined) p["provenance"] = params["provenance"];
         return this.appendOp(id, p, meta, this.mintStep());
       }),
     insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
@@ -3236,6 +3259,10 @@ export class DesignOps implements CadOps {
 
   /** The look appearance.copy kept for appearance.paste: the session's, never the log's (upstream's clipboard). */
   private copiedLook: Look | null = null;
+
+  /** What view.status_details reads (agent/retained.ts), and how many there have been. */
+  private readonly retained: Retained[] = [];
+  private evaluations = 0;
 
   /** The look a paste gives. Null when nothing was copied. A runtime serving several clients keeps each one's and sets
    *  it here for each request (CadRuntime.handle), as it does the active component. */
@@ -4364,6 +4391,8 @@ export class DesignOps implements CadOps {
     }
     next = tidyMat(orthonormalised(next));
     if (!isPlacement(next)) return fail(occurrenceRefused(id, "/translate", "the move would place it out of range (within 1e9 mm)", params["translate"] ?? params["to"] ?? params["to_matrix"] ?? params["matrix"]));
+    const open = params["keep_joints"] === false ? null : wouldOpen(this.agentHost(), id, new Map([[occ.id, next]]));
+    if (open) return fail(open);
     const r = this.amendPlacement(id, occ.id, { transform: isIdentityMat(next) ? null : next }, meta);
     if (!r.ok) return r;
     return ok({ ...r.value, pending: false });
@@ -4439,6 +4468,8 @@ export class DesignOps implements CadOps {
       return tidyMat(orthonormalised(mulMat(invertRigid(parent), mulMat(motion, instance.world))));
     });
     if (next.some((m) => !isPlacement(m))) return fail(occurrenceRefused(id, "/to", "it would be placed out of range (within 1e9 mm)", params["to"]));
+    const open = params["keep_joints"] === false ? null : wouldOpen(this.agentHost(), id, new Map(moving.map((m, k) => [m.occ.id, next[k]!])));
+    if (open) return fail(open);
     const land = (k: number, m: Meta) => this.amendPlacement(id, moving[k]!.occ.id, { transform: isIdentityMat(next[k]!) ? null : next[k] }, m);
     if (moving.length === 1) {
       const r = land(0, meta);
@@ -4474,6 +4505,8 @@ export class DesignOps implements CadOps {
     if (componentDepth(this.state.components, parent) >= MAX_COMPONENT_DEPTH) return fail(occurrenceRefused(id, "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, params["parent"]));
     const placing = this.folded.steps.find((s) => s.stepId === occ.id)!;
     if (mirrorSpecOf(placing.params)) return fail(disabled(id, "a mirror's placement follows its source", "component.mirror into another parent"));
+    const lose = wouldLose(this.agentHost(), id, occ.id);
+    if (lose) return fail(lose);
     // It keeps its place in the world (upstream).
     const into = this.parentPlace(id, parent, params["parent_path"]);
     if (!into.ok) return into;
@@ -6312,7 +6345,7 @@ export class DesignOps implements CadOps {
       memoryBefore ??= now;
       return now > KERNEL_MEMORY_FULL && now > memoryBefore;
     };
-    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
+    const doc: ReadContext = { state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, section: this.section.state, sectionPlanes: this.sectionPlanes(), retained: this.retained, dates: this.logDates(), designAt: this.designReader(id), logAt: (source, pointer, label) => logAt(this.designContext(id), source, pointer, label), stepBytes: (name) => this.assets.stepBytes(name), designBytes: (name) => this.assets.designBytes(name), documentId: this.documentId, undoable: () => this.undoable(), componentCopies: (c) => this.componentCopies(c), packaged: (p) => this.packaged(p), aside: (run) => this.asideCopy(run), without: (steps) => this.replayer.aside(() => this.replayer.replay({ ...this.folded, retracted: new Set([...this.folded.retracted, ...steps]) })), rebuilt: () => this.rebuiltAside(), solverCrash: this.solver.crash ?? null, failures: this.failures, shortOfMemory, withParameters: (changes) => {
       const tried = this.withParameters(changes);
       return def.extension && tried.built.ok ? { ...tried, built: ok(withOwnSketches(tried.built.value)) } : tried;
     } };
@@ -6321,6 +6354,11 @@ export class DesignOps implements CadOps {
     const r = def.read!(resolved.value, doc);
     const fault = r.ok ? null : faultBehind(r.error);
     if (!r.ok && fault) this.keepRefused(id, params, r.error.what, fault);
+    if (r.ok && id === "inspect.continuity") {
+      const evaluation = retain(this.retained, this.evaluations + 1, (params ?? {}) as Record<string, unknown>, r.value as ContinuityResult, doc);
+      if (evaluation === `continuity-${this.evaluations + 1}`) this.evaluations++;
+      return ok({ evaluation, ...(r.value as ContinuityResult) });
+    }
     if (!r.ok || !id.startsWith("appearance.")) return r;
     // The looks a read answers with are the design's own objects: the caller gets copies, so changing one changes nothing.
     const value = structuredClone(r.value);
@@ -6350,27 +6388,27 @@ export class DesignOps implements CadOps {
   /** ReadContext.undoable: the log's changes an undo takes back, one after the other, and those a redo brings back. */
   private undoable(): ReturnType<ReadContext["undoable"]> {
     const all = this.log.all(), commands = new Map(this.log.all().flatMap(({ entry: e }) => (e.kind === "op" ? [[e.stepId, e.command] as const] : e.kind === "requirement" ? [[e.stepId, commandOf(e.check)] as const] : [])));
-    const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind);
-    // The entries of a path, latest first, as the changes they came in: those of one unit are one.
-    const rows = (entries: readonly LogEntry[]): UndoRow[] => {
-      const out: (UndoRow & { unit: string | undefined })[] = [];
-      for (const { entry: e } of entries) {
-        const last = out.at(-1);
-        if (last && e.unit !== undefined && last.unit === e.unit) out[out.length - 1] = { ...last, label: label(e), intent: e.intent, entries: last.entries + 1 };
-        else out.push({ label: label(e), intent: e.intent, entries: 1, unit: e.unit });
+    const label = (e: Entry): string => (e.kind === "op" ? e.command : e.kind === "requirement" ? commandOf(e.check) : e.kind === "amend" || e.kind === "retract" ? `${e.kind} ${commands.get(e.stepId) ?? e.stepId}` : e.kind === "head" ? REVERT_COMMAND : e.kind);
+    // The changes that lead to the entry `at`, latest first, as far as `until`.
+    const rows = (at: number, until: (index: number) => boolean): UndoRow[] => {
+      const out: UndoRow[] = [];
+      for (let i = at; i >= 0 && !until(i); ) {
+        const { first, before } = this.log.changeAt(i), e = all[first]!.entry;
+        out.push({ label: label(e), intent: e.intent, entries: i - first + 1 });
+        i = before;
       }
-      return out.map(({ unit: _unit, ...row }) => row);
+      return out;
     };
     const redo: UndoRow[] = [];
     const copy = this.log.clone();
     for (let to = copy.redoTarget(); to !== undefined; to = copy.redoTarget()) {
       // A checkpoint may have been gone back to from beside it: what comes back begins where the two parted.
-      const here = new Set(copy.path().map((e) => e.index)), entries: LogEntry[] = [];
-      for (let i = to; i >= 0 && !here.has(i); i = all[i]!.parent) if (all[i]!.entry.kind !== "head") entries.push(all[i]!);
-      redo.push(...rows(entries));
+      const here = new Set<number>();
+      for (let i = copy.head; i >= 0; i = all[i]!.parent) here.add(i);
+      redo.push(...rows(to, (i) => here.has(i)));
       copy.append({ kind: "head", to, intent: "", operationId: `~redo-${copy.revision}`, at: "" });
     }
-    return { undo: rows([...this.log.path()].reverse()), redo };
+    return { undo: rows(this.log.head, () => false), redo };
   }
 
   /** ReadContext.withParameters: a document of its own made from this one's log, sharing the replayer and the assets, with
@@ -6381,6 +6419,157 @@ export class DesignOps implements CadOps {
       const started = performance.now();
       const r = copy.parameters.change({ changes }, { intent: "a copy with other parameter values", expected_revision: copy.log.revision, operationId: "~with-parameters" });
       return { ms: performance.now() - started, built: r.ok ? ok(copy.state) : r };
+    });
+  }
+
+  /** ReadContext.aside: a document of its own made from this one's log, with this one's session and a store of its own for
+   *  the files it takes in. What it builds shares the replayer's results, and nothing of it is kept there. */
+  private asideCopy<T>(run: (copy: DesignCopy) => T): T {
+    return this.replayer.aside(() => {
+      const copy = DesignOps.fromEntries(this.kernel, this.solver, this.log.all().map((e) => e.entry), { replayer: this.replayer, assets: this.assets.copy() });
+      copy._activeComponent = this._activeComponent;
+      copy._activePath = this._activePath;
+      let n = 0;
+      const next = (intent = "tried on a copy"): Meta => ({ intent, expected_revision: copy.log.revision, operationId: `~aside-${copy.log.revision}-${++n}` });
+      return run({
+        now: () => ({ state: copy.state, folded: copy.folded }),
+        call: (c) => {
+          switch (c.tool) {
+            case "execute": {
+              const bad = this.batchStepError({ command: c.id, params: c.params }, 0);
+              return bad ? fail({ ...bad, context: { ...bad.context, pointer: String(bad.context["pointer"] ?? "").replace(/^\/steps\/0\/command$/, "/id").replace(/^\/steps\/0/, "") } }) : copy.execute(c.id, structuredClone(c.params), next());
+            }
+            case "batch": return copy.batch(structuredClone(c.steps) as BatchStep[], next());
+            case "amend": return copy.amend(c.step_id, structuredClone(c.params), next(), c.current_names ? { current_names: true } : {});
+            case "retract": return copy.retract(c.step_id, next(), c.weaken);
+            case "resolve": return copy.resolve(c.conflict_key, structuredClone(c.choice) as ResolutionChoice, next());
+          }
+        },
+        leaveOut: (steps) => {
+          const r = copy.appendOp(SUPPRESS_COMMAND, { steps: [...steps], suppressed: true }, next(), copy.mintStep(), undefined, ROOT_COMPONENT);
+          if (!r.ok) throw new Error(r.error.what);
+        },
+        read: (id, params) => copy.read(id, params),
+      });
+    });
+  }
+
+  /** What the commands of src/ops/agent/ work with. */
+  private agentHost(): AgentHost {
+    return {
+      now: () => ({ state: this.draft?.state ?? this.state, folded: this.folded }),
+      stored: () => this.rawFolded ?? this.folded,
+      head: () => (this.draft?.log ?? this.log).head,
+      revision: () => this.log.revision,
+      entries: () => (this.draft?.log ?? this.log).all(),
+      path: () => (this.draft?.log ?? this.log).path(),
+      logAt: (source, pointer, label) => logAt(this.designContext("file.revert_saved"), source, pointer, label),
+      designBytes: (asset) => this.assets.designBytes(asset),
+      read: (id, params) => this.read(id, params),
+      addFile: (bytes) => {
+        const r = this.assets.add(bytes, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
+        if (!r.ok) return r;
+        // Held by the step that names it, or by nothing.
+        this.assets.release(r.value.asset);
+        return ok(r.value.asset);
+      },
+      addFiles: (files) => void this.assets.load(Object.entries(files)),
+      openDesign: (bytes, revision) => this.otherDesign(bytes, revision),
+      linkOf: (component) => this.linkOf(component),
+      linkUpdate: (id, updates, meta) => this.linkUpdate(id, updates, meta, true),
+      bringIn: (asset, o, next) => this.bringIn(asset, o, next),
+      landEntries: (entries) => this.landEntries(entries),
+      goBack: (to, meta) => this.appendEntry({ kind: "head", to, from: (this.draft?.log ?? this.log).head, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, ""),
+      activeComponent: () => this._activeComponent,
+      measure: (body) => this.replayer.measure(body),
+      replayer: () => this.replayer,
+      assets: this.assets,
+      unit: (meta, run) => this.unitOrPreview(meta, run),
+      execute: (id, params, meta) => this.execute(id, params, meta),
+      amend: (stepId, params, meta) => this.amend(stepId, params, meta),
+      retract: (stepId, meta) => this.retract(stepId, meta),
+      appendOp: (command, params, meta, stepId, component, decided) => this.appendOp(command, params, meta, stepId, decided as Decided | undefined, component),
+      place: (id, occurrence, transform, meta) => this.amendPlacement(id, occurrence, { transform: isIdentityMat(transform) ? null : [...transform] }, meta),
+      appendEntry: (entry, meta, feature) => this.appendEntry(entry, meta, feature),
+      mintStep: () => this.mintStep(),
+      stamp: () => this.stamp(),
+      unchanged: (meta) => this.sectionResult(meta),
+      reply: (meta, before, feature) => this.unitReply(meta, before, feature),
+    };
+  }
+
+  /** AgentHost.linkOf: the link that gives component `c` its bodies, its own or the one of the component it is part of. */
+  private linkOf(c: string): DesignLink | null {
+    const own = this.designLinkOf(c), top = own ? c : this.linkHolding(c), step = own ?? (top === null ? undefined : this.designLinkOf(top));
+    if (!step || top === null) return null;
+    const local = own ? null : (this.folded.steps.find((s) => s.stepId === c)?.local ?? null);
+    return { step, component: top, inner: local === null ? null : componentOfLocal(local) };
+  }
+
+  /** AgentHost.openDesign: a design file in a document of its own over this one's kernel, with its whole history; what is
+   *  done to it stays there until `bytes` writes it. */
+  private otherDesign(bytes: Uint8Array, revision?: number): { readonly design: OtherDesign } | { readonly error: string; readonly pointer?: "revision" } {
+    const read = readDesignFile(bytes);
+    if (!read.ok) return { error: `a design file that opens: ${read.what}` };
+    const log = parseLog(read.project.log, loadableCommands(), loadedParamsError);
+    if (!log.ok) return { error: `a design file that opens: ${log.error.what}` };
+    const all = log.log.entries.map((e) => e.entry), upTo = revision ?? all.length;
+    if (upTo > all.length) return { error: `a revision of that design, 0 to ${all.length}`, pointer: "revision" };
+    const unit = (e: Entry | undefined) => (e as { unit?: string } | undefined)?.unit;
+    if (upTo > 0 && unit(all[upTo]) !== undefined && unit(all[upTo - 1]) === unit(all[upTo])) {
+      const from = all.findIndex((e) => unit(e) === unit(all[upTo]));
+      return { error: `a revision between two changes of that design: ${upTo} lies inside the one from ${from} to ${all.length - [...all].reverse().findIndex((e) => unit(e) === unit(all[upTo]))}`, pointer: "revision" };
+    }
+    const assets = new AssetStore();
+    assets.load(Object.entries(assetsOf(read.project)));
+    let ops: DesignOps;
+    try {
+      ops = DesignOps.fromEntries(this.kernel, this.solver, all.slice(0, upTo), { replayer: this.replayer.within(), assets, now: this.now, random: this.random });
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      return { error: `a design the kernel builds: ${e.detail}` };
+    }
+    return {
+      design: {
+        host: ops.agentHost(),
+        check: (step, i) => ops.batchStepError(step, i),
+        notBuilt: (command, r) => ops.notBuilt(command, r),
+        activate: (c) => void (ops._activeComponent = c),
+        part: (id, c, pointer, key) => {
+          const history = ops.historyOf(id, c, pointer, key);
+          if (!history.ok) return history;
+          const { inside, steps } = history.value;
+          const part = ops.partDesign(id, c, inside, steps, key);
+          return part.ok ? ok({ ...part.value, structure: inside.size > 1 }) : part;
+        },
+        bytes: () => {
+          const files = new Map([...read.project.files].filter(([name]) => name !== RESULTS_FILE && !ASSET_NAMES_AT.test(name)));
+          for (const [name, file] of ops.assets.pick(ops.assetNames())) files.set(name, file);
+          return writeProject({ ...read.project, log: serializeLog(ops.entries(), this.stamp()), files });
+        },
+      },
+    };
+  }
+
+  /** AgentHost.bringIn: a design asset put in as a component with its own history, in the unit at hand. */
+  private bringIn(asset: string, o: { readonly name: string; readonly parent: string; readonly transform: Mat34; readonly structure: boolean }, next: (intent?: string) => Meta): Result<BroughtHistory & { readonly component: string }> {
+    const r = this.execute(INSERT_DESIGN, { path: asset, name: o.name, parent: o.parent, matrix: [...o.transform], ...(o.structure ? { structure: true } : {}) }, next());
+    if (!r.ok) return r;
+    const component = r.value.component!, link = this.designLinkOf(component);
+    if (!link) return fail(internal("the design that was put in has no link"));
+    const h = this.landLinkedHistory(link, next);
+    return h.ok ? ok({ ...h.value, component }) : h;
+  }
+
+  /** The joints and poses of this design that go with the components `inside` to where `ids` leads, under ids and names of
+   *  their own in `into`. */
+  private jointsGoing(inside: ReadonlySet<string>, ids: ReadonlyMap<string, string>, root: string, into: DesignOps | null): Carried {
+    const taken = new Set([...(into?.folded.joints?.values() ?? [])].map((j) => j.name));
+    return carriedJoints(this.rawFolded ?? this.folded, inside, ids, root, (id) => (into ? into.mintStep() : id), (name) => {
+      let free = name;
+      for (let k = 2; taken.has(free); k++) free = `${name} (${k})`;
+      taken.add(free);
+      return free;
     });
   }
 
@@ -6539,6 +6728,7 @@ export class DesignOps implements CadOps {
         if (id === "component.apply_link_update") return this.component.applyLinkUpdate(params, meta);
         if (id === "component.break_link") return this.component.breakLink(params, meta);
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (id === "sketch.replace") return this.mutate(id, params, meta, () => replaceSketch(this.agentHost(), params as unknown as ReplaceParams, meta, (p, m) => this.editOrReopen(id)(p as never, m)));
         if (def?.runs === "sketch" && isSketchEdit(id)) return this.editOrReopen(id)(params as never, meta);
         if (def?.runs) return this.runOwn(def, params, meta);
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
@@ -6591,7 +6781,10 @@ export class DesignOps implements CadOps {
 
   /** A registry command that lands no builder's steps (CommandDef.runs): its values checked by its definition, then run. */
   private runOwn(def: AnyCommandDef, sent: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    return this.mutate(def.id, sent, meta, () => this.expressed(def.id, sent ?? {}, meta, (params, meta) => {
+    // What the host found of a file changes with the file the first call wrote: no part of what a retry asks again.
+    const { host: _host, ...asked } = sent ?? {};
+    void _host;
+    return this.mutate(def.id, def.id === EDIT_IN_PLACE ? asked : sent, meta, () => this.expressed(def.id, sent ?? {}, meta, (params, meta) => {
       const bad = validate(def.id, def.params, params) ?? def.check?.(params);
       if (bad) return fail(bad);
       switch (def.id) {
@@ -6600,6 +6793,25 @@ export class DesignOps implements CadOps {
         case "edit.restore_checkpoint": return this.restoreCheckpoint(params as { checkpoint: number; forget?: boolean; keep?: boolean }, meta);
         case SUPPRESS_COMMAND: return this.suppressFeatures(params as { feature?: string; features?: string[]; suppressed?: boolean }, meta);
         case REORDER_COMMAND: return this.reorderFeatures(params as { features: string[]; position?: number; after?: string; before?: string; allow_errors?: boolean }, meta);
+        case "timeline.delete": return deleteFeatures(this.agentHost(), params as unknown as DeleteParams, meta);
+        case "file.revert_saved": return revertSaved(this.agentHost(), params as unknown as RevertParams, meta);
+        case "timeline.use_rebuilt": return useRebuilt(this.agentHost(), params as unknown as UseRebuiltParams, meta);
+        case "body.remove_history": return removeHistory(this.agentHost(), params as unknown as RemoveHistoryParams, meta);
+        case VIEW_FRAME_COMMAND: return setViewFrame(this.agentHost(), params as unknown as FrameParams, meta);
+        case VIEW_SAVE_COMMAND: return saveView(this.agentHost(), params as unknown as SaveParams, meta);
+        case VIEW_DELETE_COMMAND: return deleteView(this.agentHost(), params as { name: string }, meta);
+        case JOINT_CREATE_COMMAND: return createJoint(this.agentHost(), params as unknown as CreateParams, meta);
+        case "joint.rigid_group": return rigidGroup(this.agentHost(), params as unknown as Parameters<typeof rigidGroup>[1], meta);
+        case JOINT_DELETE_COMMAND: return deleteJoints(this.agentHost(), params as unknown as Parameters<typeof deleteJoints>[1], meta);
+        case "joint.solve": return solveJoints(this.agentHost(), params as unknown as Parameters<typeof solveJoints>[1], meta);
+        case "occurrence.drag": return dragOccurrence(this.agentHost(), params as unknown as DragParams, meta);
+        case POSITION_CAPTURE_COMMAND: return capturePosition(this.agentHost(), params as unknown as CaptureParams, meta);
+        case "component.apply_position": return applyPosition(this.agentHost(), params as { name: string; component?: string }, meta);
+        case POSITION_DELETE_COMMAND: return deletePosition(this.agentHost(), params as { name: string; component?: string }, meta);
+        case "component.unlock": return unlockContents(this.agentHost(), params as unknown as Parameters<typeof unlockContents>[1], meta);
+        case EDIT_IN_PLACE: return editInPlace(this.agentHost(), params as unknown as EditInPlaceParams, meta);
+        case "component.paste_from_design": return pasteFromDesign(this.agentHost(), params as unknown as PasteFromDesignParams, meta);
+        case GROUP_COMMAND: return moveToGroup(this.agentHost(), params as unknown as GroupParams, meta);
         case "browser.reparent": return this.reparentItems(params as Parameters<DesignOps["reparentItems"]>[0], meta);
         case "component.copy_bodies": return this.copyBodiesInto(params as Parameters<DesignOps["copyBodiesInto"]>[0], meta);
         case "occurrence.align": return this.alignOccurrences(params, meta);
@@ -7108,6 +7320,20 @@ export class DesignOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
     const current = options.current_names === true;
+    const replaces = this.amendingReplace ? undefined : this.folded.steps.find((s) => s.stepId === stepId && s.command === "sketch.replace");
+    if (replaces && params !== null && typeof params === "object" && !Array.isArray(params)) {
+      return this.mutate("amend", { stepId, params }, meta, () => {
+        const live = this.liveStep("amend", stepId);
+        return live.ok ? amendReplace(this.agentHost(), replaces, params, meta, (p, m) => {
+          this.amendingReplace = true;
+          try {
+            return this.amend(stepId, p, m);
+          } finally {
+            this.amendingReplace = false;
+          }
+        }) : live;
+      });
+    }
     return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withEdgeNames(stepId, params, current, (params) => this.withBodyNames(stepId, params, current, (params) => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
@@ -7300,9 +7526,11 @@ export class DesignOps implements CadOps {
         if (isSketchEdit(step.command)) {
           // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
           const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
-          const tryOut = (e: Entry, start?: DimensionStart) => this.trial(step.command, () => this.appendEntry(e, meta, stepId), stepId, solves, String(step.params["sketch"]), start);
+          const tryOut = (e: Entry, start?: DimensionStart | SketchClip) => this.trial(step.command, () => this.appendEntry(e, meta, stepId), stepId, solves, String(step.params["sketch"]), start);
           if (step.command !== "sketch.dimension") {
-            const tried = tryOut(entry(kept));
+            const clip = step.command === "sketch.replace" ? clipFrom({ state: this.state, folded: this.folded }, params["from"] ?? step.params["from"], String(step.params["sketch"]), (pointer) => ({ id: "amend", pointer: `/params${pointer}` }), sketchDecision(step)?.replaced?.ids) : undefined;
+            if (clip && !clip.ok) return clip;
+            const tried = tryOut(entry(kept), clip?.value);
             return "error" in tried ? fail(tried.error) : this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
           }
           // Its trials share one time: how many it takes shows nowhere in the design.
@@ -7661,6 +7889,7 @@ export class DesignOps implements CadOps {
       ...(this.state.requirements.length ? { requirements: requirementCounts(this.state.requirements), requirement_rows: this.state.requirements.map(requirementRow) } : {}),
       ...(this.section.state.planes.length ? { section: { planes: planeRows(this.section.state.planes), hatch: this.section.state.hatch, folder: this.section.state.folder } } : {}),
       ...(this.state.savedSections.length ? { savedSections: structuredClone([...this.state.savedSections]) } : {}),
+      ...(this.folded.viewFrame ? { viewFrame: this.folded.viewFrame } : {}),
       ...(this.state.threads.length ? { threads: structuredClone([...this.state.threads]) } : {}),
       ...(comps.length ? { components: comps } : {}),
       ...(this._activeComponent !== ROOT_COMPONENT ? { activeComponent: this._activeComponent } : {}),
@@ -7718,7 +7947,8 @@ export class DesignOps implements CadOps {
     };
     const view = (i: number | undefined): HistoryStepView | null => {
       const x = i === undefined || i < 0 ? undefined : all[i]?.entry;
-      if (!x || x.kind === "head") return null;
+      if (!x) return null;
+      if (x.kind === "head") return x.from === undefined ? null : { kind: "op", command: REVERT_COMMAND, intent: x.intent };
       if (x.kind === "op") return { kind: "op", command: x.command, intent: x.intent };
       // A requirement is a step of its own: named by the call that made it, as an op is.
       if (x.kind === "requirement") return { kind: "op", command: requirementCommand(x.check), intent: x.intent };
@@ -7861,7 +8091,7 @@ export class DesignOps implements CadOps {
    */
   preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
     const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
-    const active = this._activeComponent;
+    const active = this._activeComponent, letGo = this.assetsNow();
     this.draft = { state: this.state };
     this.previewing = true;
     try {
@@ -7880,6 +8110,7 @@ export class DesignOps implements CadOps {
       this._activeComponent = active;
       this.draft = null;
       this.previewing = false;
+      letGo();
     }
   }
 
@@ -7906,8 +8137,12 @@ export class DesignOps implements CadOps {
         const elsewhere = model ? this.ofAnotherSketch(command, p, sketch.value, model) : null;
         if (elsewhere) return fail(sketchRefused(command, elsewhere));
         const stepId = this.mintStep();
-        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value);
+        const clip = command === "sketch.replace" ? clipFrom({ state: this.state, folded: this.folded }, p["from"], sketch.value, (pointer) => ({ id: command, pointer })) : undefined;
+        if (clip && !clip.ok) return clip;
+        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value, clip?.value);
         if ("error" in tried) return fail(tried.error);
+        const { unchanged } = tried;
+        if (unchanged) return this.nothingChanged(meta, (r) => ({ ...r, created: { points: [], curves: [], constraints: [], dimensions: [] }, ...structuredClone(unchanged) }));
         return this.appendOp(command, p, meta, stepId, tried.decided, skComp);
       }));
   }
@@ -7921,16 +8156,22 @@ export class DesignOps implements CadOps {
       const key = params !== null && typeof params === "object" ? (params as { sketch?: unknown }).sketch : undefined;
       const named = !this.state.openSketch && typeof key === "string" ? this.sketchByKey(key) : null;
       if (!named || !this.state.sketches.get(named)?.closed) return edit(params, meta);
-      return this.mutate(command, params, meta, () =>
-        this.unitOrPreview(meta, (next) => {
+      return this.mutate(command, params, meta, () => {
+        let same: OpResult | undefined;
+        const run = this.unitOrPreview(meta, (next) => {
           const opened = this.sketch.edit({ sketch: named }, next());
           if (!opened.ok) return opened;
           const set = edit({ ...params, sketch: named }, next());
           if (!set.ok) return set;
+          // Nothing to change: what opened the sketch goes back too, and no step is made.
+          if (!set.value.feature) return (same = set.value), fail(disabled(command, "nothing to change", "the sketch as it is"));
           const done = this.sketch.finish({}, next());
           // What the finish rebuilt, with what the edit itself answered.
           return done.ok ? ok({ ...set.value, ...done.value, ...(set.value.created ? { created: set.value.created } : {}), feature: set.value.feature, operationId: meta.operationId }) : done;
-        }));
+        });
+        const held = same;
+        return held ? this.nothingChanged(meta, (r) => ({ ...held, revision: r.revision, head: r.head, operationId: r.operationId })) : run;
+      });
     };
   }
 
@@ -8121,7 +8362,7 @@ export class DesignOps implements CadOps {
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
    *  solve aborted), or what the replay decided for `stepId` (for the real append to record) and `sketch` as it stands then.
    *  An amended dimension's free side starts from `start` there. */
-  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart): Tried {
+  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string, start?: DimensionStart | SketchClip): Tried {
     const outer = this.draft;
     // A body step that holds what the refusal is about already (an earlier step's edit brought it there) may still be edited
     // (upstream refuse_emboss_apart).
@@ -8159,7 +8400,8 @@ export class DesignOps implements CadOps {
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
       if (r.value.dragged?.still) return { error: sketchRefused(command, r.value.dragged.still) };
-      return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model };
+      const made = this.draft.state.steps.find((s) => s.stepId === stepId)?.sketch;
+      return { decided: this.draft.state.decided.get(stepId), model: sketch === undefined ? undefined : this.draft.state.sketches.get(sketch)?.model, ...(made?.unchanged ? { unchanged: made.reply ?? {} } : {}) };
     } finally {
       this.draft = outer;
     }
@@ -8200,7 +8442,7 @@ export class DesignOps implements CadOps {
       }
       if (this.draft) return fail(disabled("batch", "a preview shows one step", "the batch itself"));
       return this.inUnit(meta, (next) => {
-        const results: OpResult[] = [];
+        const results: OpResult[] = [], was = this.log.revision;
         for (const [i, st] of steps.entries()) {
           const abort = (e: ErrorBase): Result<OpResult> => fail({ ...e, what: `batch step ${i} (${st.command}): ${e.what}`, sideEffects: "none", recovery: `fix step ${i}, then send the whole batch again (nothing of it landed)`, context: { ...e.context, index: i, command: st.command, completed: i, rolled_back: true } });
           let params: Record<string, unknown>;
@@ -8217,8 +8459,8 @@ export class DesignOps implements CadOps {
         }
         // The batch reports its last step that landed an entry: a design property step that changed nothing lands none
         // (an empty feature, no change report), and would hide the steps before it.
-        const last = [...results].reverse().find((r) => r.feature !== "") ?? results.at(-1)!;
-        return ok({ ...last, operationId: meta.operationId, batch: results });
+        const last = results.filter((r, i) => r.feature !== "" || r.revision > (results[i - 1]?.revision ?? was)).at(-1) ?? results.at(-1)!;
+        return ok({ ...last, revision: this.log.revision, operationId: meta.operationId, batch: results });
       });
     });
   }
@@ -8246,6 +8488,14 @@ export class DesignOps implements CadOps {
     if (ev.error) return ev.error;
     const why = ev.reason ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`;
     return { code: "EvaluationFailed", what: `${command} would be ${ev.status}: ${why}`, recovery: "change the params, or the steps it builds on", sideEffects: "none", context: { status: ev.status, ...(ev.conflict ? { conflict: ev.conflict } : {}) } };
+  }
+
+  /** Lets the files go that were put in with the design's since this was called. */
+  private assetsNow(): () => void {
+    const had = new Set(this.assets.names());
+    return () => {
+      for (const name of this.assets.names()) if (!had.has(name)) this.assets.drop(name);
+    };
   }
 
   /** What puts the log, the design and the committed results back as they are now. */
@@ -8459,8 +8709,8 @@ export class DesignOps implements CadOps {
     });
   }
 
-  /** The reply of a link's insert or change with what its design says: its warnings, the components it kept, and that a
-   *  design has no joints to be flexible by. */
+  /** The reply of a link's insert or change with what its design says: its warnings, the components it kept, and that its
+   *  joints make nothing flexible here. */
   private withLinkSaid(r: OpResult, v: Pick<InsertDesignParams, "path" | "parameters" | "flexible">): OpResult {
     const d = this.replayer.designFile(v.path, v.parameters ?? {});
     const warnings = [...("error" in d ? [] : d.warnings.map((w) => `the linked design: ${w}`)), ...(v.flexible ? [NO_JOINTS] : [])];
@@ -8760,6 +9010,10 @@ export class DesignOps implements CadOps {
         if (was !== null) placements.set(was, now);
       }
       entries.push(...this.letGoOf(new Set(makers.keys()), new Set([...inside].filter((x) => x !== c.id)), next));
+      // Its joints and poses went along into its design (partDesign).
+      const held = [...(this.folded.joints?.values() ?? [])].filter((j) => inside.has(j.component)).map((j) => j.id);
+      if (held.length) op(JOINT_DELETE_COMMAND, { joints: held }, "Its joints go to its own design", ROOT_COMPONENT);
+      for (const q of this.folded.positions?.values() ?? []) if (inside.has(q.component)) op(POSITION_DELETE_COMMAND, { name: q.name, component: q.component }, "Its poses go to its own design", ROOT_COMPONENT);
       for (const stepId of gone) entries.push({ kind: "retract", stepId, ...this.entryMeta(next(`${name} goes to its own design`)) });
       const landed = this.landEntries(entries);
       if (!landed.ok) return landed;
@@ -8852,6 +9106,10 @@ export class DesignOps implements CadOps {
       for (const d of table.driven) if (k.step.stepId === d.sketch && wanted.has(d.name)) driven.push(d);
     }
     for (const d of driven) op("parameters.name_driven", { sketch: d.sketch, constraint: d.constraint, name: here(d.name) }, `Parameter ${here(d.name)}`);
+    const going = this.jointsGoing(inside, ids, ROOT_COMPONENT, null);
+    if (going.joints.length) op(JOINT_CREATE_COMMAND, { joints: going.joints }, "Its joints");
+    for (const q of going.positions) op(POSITION_CAPTURE_COMMAND, q as unknown as Record<string, unknown>, `Pose ${q.name}`);
+    for (const l of going.left) notices.push(`joint ${l.name} does not come along: ${l.why}`);
     const assets = new AssetStore();
     assets.load([...this.assets.hold(JSON.stringify(entries).match(ASSET_NAMES) ?? [])]);
     let part: DesignOps;
@@ -8954,7 +9212,15 @@ export class DesignOps implements CadOps {
     for (const r of raw.requirements ?? []) if (!raw.retracted.has(r.stepId)) entries.push({ kind: "requirement", stepId: r.stepId, check: r.check, params: json(r.params), ...(r.decided ? { decided: json(r.decided) as Decided } : {}), ...at(r.intent) } as Entry);
     const off = [...asleep].filter((s) => there.has(s));
     if (off.length) entries.push({ kind: "op", stepId: this.mintStep(), command: SUPPRESS_COMMAND, params: { steps: off, suppressed: true }, ...at("Suppressed steps") });
+    for (const [group, g] of raw.groups ?? []) {
+      const held = [...g.steps].filter((s) => there.has(s));
+      if (held.length) entries.push({ kind: "op", stepId: this.mintStep(), command: GROUP_COMMAND, params: { steps: held, group, name: g.name }, ...at("The timeline's groups") });
+    }
     if (raw.units) entries.push({ kind: "op", stepId: this.mintStep(), command: UNITS_COMMAND, params: { units: raw.units }, ...at("The design's unit") });
+    if (raw.viewFrame) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_FRAME_COMMAND, params: json({ ...raw.viewFrame }), ...at("Which way the design faces") });
+    for (const v of raw.views?.values() ?? []) entries.push({ kind: "op", stepId: this.mintStep(), command: VIEW_SAVE_COMMAND, params: json({ name: v.name, camera: v.camera, targets: v.targets }) as Record<string, unknown>, ...at(v.intent) });
+    if (raw.joints) entries.push({ kind: "op", stepId: this.mintStep(), command: JOINT_CREATE_COMMAND, params: json({ joints: [...raw.joints.values()] }) as Record<string, unknown>, ...at("The design's joints") });
+    for (const { revision: _r, intent, ...kept } of raw.positions?.values() ?? []) entries.push({ kind: "op", stepId: this.mintStep(), command: POSITION_CAPTURE_COMMAND, params: json(kept) as Record<string, unknown>, ...at(intent) });
     return { entries, files: this.assets, whole };
   }
 
@@ -9036,6 +9302,7 @@ export class DesignOps implements CadOps {
       op(COMPONENT_METADATA_SET, { component: c.id, ...(Object.keys(c.metadata).length ? { values: c.metadata } : {}), ...(Object.keys(c.properties).length ? { properties: c.properties } : {}) }, `Part properties of ${c.name}`);
     }
     if (this.folded.units) op(UNITS_COMMAND, { units: this.folded.units }, "The design's unit");
+    if (this.folded.viewFrame) op(VIEW_FRAME_COMMAND, { ...this.folded.viewFrame }, "Which way the design faces");
     const s = this.state, count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
     left.push(
       ...count(s.sketches.size, "sketch", "sketches"),
@@ -9044,6 +9311,9 @@ export class DesignOps implements CadOps {
       ...count(s.canvases.size, "canvas", "canvases"),
       ...count(s.requirements.length, "requirement", "requirements"),
       ...count(s.savedSections.length, "saved section", "saved sections"),
+      ...count(this.folded.views?.size ?? 0, "saved view", "saved views"),
+      ...count(this.folded.joints?.size ?? 0, "joint", "joints"),
+      ...count(this.folded.positions?.size ?? 0, "kept pose", "kept poses"),
       ...count(s.threads.length, "thread record", "thread records"),
     );
     return ok({ entries, files, breps: exact, meshes: meshed, left_out: left });
@@ -9217,7 +9487,20 @@ export class DesignOps implements CadOps {
       const r = this.landEntries([this.withPicked(this.withSources(entry))]);
       if (!r.ok) return r;
     }
-    return ok(undefined);
+    // The joints that stand on those bodies, or hold placements that are others now.
+    const held = [...(this.folded.joints?.values() ?? [])].filter((j) => firstNamed([j.a, j.b], named) !== undefined), rejoined: StoredJoint[] = [];
+    for (const j of held) {
+      let wrong: string | null = null;
+      const now = renamedSides(j, (ref) => {
+        const p = rebindRefs(ref, rebinding);
+        if ("error" in p) wrong = p.error;
+        return whole("error" in p ? ref : p.value, new Map()) as Record<string, unknown>;
+      }, (x) => whole(x, new Map()) as string);
+      const left = firstNamed([now.a, now.b], named, o.came);
+      if (wrong !== null || left !== undefined) return fail(disabled("component.replace_with_link", `joint ${j.name} cannot go on: ${wrong ?? `it stands on ${labelOf(left!)}, which goes`}`, "joint.delete of that joint"));
+      rejoined.push(now);
+    }
+    return rejoined.length ? this.landEntries([{ kind: "op", stepId: this.mintStep(), command: JOINT_CREATE_COMMAND, params: json({ joints: rejoined }) as Record<string, unknown>, ...this.entryMeta(next("The joints go on")) }]) : ok(undefined);
   }
 
   /** What is otherwise than before (`prior`) in the steps and bodies that were to stay as they are, or null: a step that
@@ -9392,7 +9675,16 @@ export class DesignOps implements CadOps {
       const set = this.landEntries([op(COMPONENT_METADATA_SET, r.recorded, "The linked design's part properties")]);
       if (!set.ok) return set;
     }
+    const going = src.jointsGoing(new Set([ROOT_COMPONENT, ...src.state.components.keys()]), ids, component, this);
+    if (going.joints.length || going.positions.length) {
+      const set = this.landEntries([
+        ...(going.joints.length ? [op(JOINT_CREATE_COMMAND, { joints: going.joints }, "The linked design's joints")] : []),
+        ...going.positions.map((q) => op(POSITION_CAPTURE_COMMAND, q as unknown as Record<string, unknown>, `Pose ${q.name}`)),
+      ]);
+      if (!set.ok) return set;
+    }
     const notices = [
+      ...going.left.map((l) => `the linked design's joint ${l.name} stays in its file: ${l.why}`),
       ...(src.folded.requirements?.some((r) => !src.folded.retracted.has(r.stepId)) ? ["the linked design's requirements stay in its file"] : []),
       ...(src.state.savedSections.length ? ["the linked design's saved sections stay in its file"] : []),
       ...(table.groups.length ? ["the linked design's parameter groups stay in its file; its parameters came in"] : []),
@@ -9404,6 +9696,9 @@ export class DesignOps implements CadOps {
       renamed: [...renamed].map(([from, to]) => ({ from, to })),
       links: steps.filter((s) => !src.state.deletedSteps.has(s.stepId) && (LINKING.has(s.command) && s.params["link"] !== undefined && typeof s.params["link"] !== "boolean" || s.command === INSERT_DESIGN)).map((s) => ids.get(s.stepId)!),
       notices,
+      ids,
+      joints: going.joints.map((j) => ({ joint: j.id, name: j.name })),
+      poses: going.positions.map((q) => q.name),
     });
   }
 
@@ -10595,6 +10890,8 @@ export class DesignOps implements CadOps {
     const kernel = outermost && !this.draft ? restartsOf(this.kernel) : null;
     const back = kernel && kernel.crashed === null ? this.wayBack() : null;
     const limits = limitsOf(this.kernel);
+    // The files a change made and put in itself (a body's shape) go with it where it is refused, in a batch too.
+    const letGo = outermost && !this.draft ? this.assetsNow() : () => {};
     if (outermost) {
       this.fault = null;
       this.rawFolded = this.folded;
@@ -10617,16 +10914,19 @@ export class DesignOps implements CadOps {
       const error = kernelCrashed(id, crash);
       // The fault kept can be of another step, which came to nothing before the one that crashed.
       this.keepRefused(id, request, error.what, this.fault && isCrash(this.fault) ? this.fault : { crash });
+      letGo();
       return fail(error);
     }
     if (limits?.stopped) {
       // Whatever it came to, it came to it without all it asked for.
       back?.();
+      letGo();
       limits.stopWhenOver();
     }
     if (threw) {
       // Its entry can be in the log already.
       back?.();
+      letGo();
       throw threw.e;
     }
     r = r!;
@@ -10634,6 +10934,7 @@ export class DesignOps implements CadOps {
     const unbuilt = r.ok ? (this.draft ? r.value.evaluation.error : undefined) : r.error;
     const fault = unbuilt?.context["kernel"] ? (faultBehind(unbuilt) ?? this.fault) : null;
     if (outermost && fault) this.keepRefused(id, request, unbuilt!.what, fault);
+    if (!r.ok) letGo();
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
@@ -13733,7 +14034,7 @@ export class DesignOps implements CadOps {
     if (this.draft) this.draft.state = state;
     else {
       this.state = state;
-      if (entry.kind !== "head") this.section.appended();
+      if (entry.kind !== "head" || entry.from !== undefined) this.section.appended();
       if (this.rawFolded !== null) {
         this.rawFolded = folded;
         this.folded = this.evaluatedView(folded);
@@ -13937,7 +14238,7 @@ function historyEntry(e: LogEntry): HistoryEntry {
     case "amend":
     case "retract": return { revision: e.revision, kind: x.kind, stepId: x.stepId, intent: x.intent };
     case "resolution": return { revision: e.revision, kind: "resolution", conflictKey: x.conflictKey, intent: x.intent };
-    case "head": return { revision: e.revision, kind: "head", to: x.to, intent: x.intent };
+    case "head": return { revision: e.revision, kind: "head", to: x.to, ...(x.from !== undefined ? { from: x.from } : {}), intent: x.intent };
     case "requirement": return { revision: e.revision, kind: "requirement", stepId: x.stepId, check: x.check ?? null, intent: x.intent };
   }
 }
@@ -13995,6 +14296,8 @@ function withLocals(def: AnyCommandDef, g: GeneratedStep, generated: Readonly<Re
   return params ? { ...g, params } : g;
 }
 
+/** An asset's name by itself. */
+const ASSET_NAMES_AT = /^assets\/[0-9a-f]{64}\./;
 /** The assets a step names. */
 const ASSET_NAMES = /assets\/[0-9a-f]{64}\.[a-z0-9]+/g;
 /** The steps that hold a link to a file besides component.insert_design. */
@@ -14013,10 +14316,15 @@ interface BroughtHistory {
   /** The steps among them that link files themselves. */
   readonly links: readonly string[];
   readonly notices: readonly string[];
+  /** What its steps, components and placements are called here, by their ids there. */
+  readonly ids: ReadonlyMap<string, string>;
+  /** Its joints and poses, as they are called here. */
+  readonly joints: readonly { readonly joint: string; readonly name: string }[];
+  readonly poses: readonly string[];
 }
 
-/** What a flexible link answers in a design without joints, which is every one (upstream says it of such a design). */
-const NO_JOINTS = "the linked design has no joints, so its placement stays rigid: its components move with it";
+/** What a flexible link answers: the joints of a linked design move nothing here. */
+const NO_JOINTS = "the linked design's joints stay in its file, so its placement stays rigid: its components move with it";
 
 /** One linked design an update reads another copy of (DesignOps.linkUpdate): the file as it was, and as it is now. */
 interface DesignUpdate {
@@ -14433,7 +14741,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   const p = params as Record<string, unknown>;
   if (isCheckedEdit(id)) {
     const own = REGISTRY.get(id)!;
-    return validate(id, own.params, p) ?? own.check?.(p) ?? boundedValues(id, p);
+    return validate(id, own.params, p) ?? own.check?.(p) ?? boundedValues(id, id === "sketch.group.open" ? without(p, "edits") : p) ?? (id === "sketch.group.open" ? groupEditsError(id, p["edits"] as GroupEditCall[]) : null);
   }
   const listed = featureParamsError(id, p);
   if (listed) return badParams(id, listed[0], listed[1], brief(listed[2]));
@@ -14719,7 +15027,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         oneOf(id, p, "up", ["z", "y"]) ??
         oneOf(id, p, "frame", ["file", "part"]) ??
         (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null) ??
-        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"]))
+        (p["complex_unit_factors"] === undefined || typeof p["complex_unit_factors"] === "boolean" ? null : badParams(id, "/complex_unit_factors", "true or false", p["complex_unit_factors"])) ??
+        provenanceError(id, p["provenance"])
       );
     case "mesh.convert":
       return (
@@ -15380,6 +15689,23 @@ function nestedEditError(id: string, path: string, command: Exclude<SketchEditCo
   if (extra) return badParams(id, `${path}/${brief(extra)}`, `absent: ${command} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, params[extra]);
   const nested = editParamsError(command, params);
   return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
+}
+
+/** sketch.group.open's `edits`: each with the params its command takes, and none that reads the design. */
+function groupEditsError(id: string, edits: readonly GroupEditCall[]): ErrorBase | null {
+  for (const [i, e] of edits.entries()) {
+    const path = `/edits/${i}/params`, own = lowerDimensionWords(e.command, e.params as Record<string, unknown>), which = SAYS_WHICH[e.command];
+    if (Object.hasOwn(own, "sketch")) return badParams(id, `${path}/sketch`, "absent: the edit is in the group's sketch", own["sketch"]);
+    if (which && typeof own[which] !== "boolean") return badParams(id, `${path}/${which}`, `true or false: within a group ${e.command} says what it is to be`, own[which]);
+    if (own["scale_sketch"] === true) return badParams(id, `${path}/scale_sketch`, "absent: the rest of the sketch keeps its size", true);
+    const model = Object.entries(own).find(([, v]) => [v, ...(Array.isArray(v) ? v : [])].some((x) => isModelOperand(x) || (x !== null && typeof x === "object" && isModelOperand((x as { midpoint?: unknown }).midpoint))));
+    if (model) return badParams(id, `${path}/${brief(model[0])}`, "what the sketch has, by id: an edge or a vertex of the model is projected in a step of its own first", model[1]);
+    const wrong = isCheckedEdit(e.command) ? paramsError(e.command, own) : (nestedEditError(id, path, e.command as Exclude<SketchEditCommand, RegistrySketchEdit>, own) ?? dimensionWordError(e.command, e.command, own) ?? boundedValues(e.command, own));
+    if (!wrong) continue;
+    const at = typeof wrong.context?.["pointer"] === "string" ? wrong.context["pointer"] : "";
+    return { ...wrong, what: `edits[${i}]: ${wrong.what}`, context: { ...wrong.context, pointer: at.startsWith(path) ? at : `${path}${at}`, within: id } };
+  }
+  return null;
 }
 
 /** The constraints a Horizontal/Vertical of several points recorded, one for each point after the first. */
