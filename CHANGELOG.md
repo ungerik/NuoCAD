@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: commands for agents that design mechanical parts (2027-01-01)
+## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The plan `docs/plans/2027-01-01-agent-cad-commands.md` lists
 every command with what differs from solidcraft.
