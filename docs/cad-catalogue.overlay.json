@@ -103373,7 +103373,7 @@
               "include"
             ],
             "x-kind": "one-of",
-            "description": "the features these build on: \"include\" brings them in too, so the recipe stands on its own; \"list\" (the default) names them in `uses`"
+            "description": "the features these build on, and those that made the bodies they change: \"include\" brings them in too, so the recipe stands on its own; \"list\" (the default) names them in `uses`"
           }
         },
         "x-kind": "object"
@@ -103445,7 +103445,7 @@
                     "params": {
                       "type": "object",
                       "x-kind": "object",
-                      "description": "its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"
+                      "description": "its values, expressions as texts, as timeline.edit and amend take them; the bodies it names (`targets`, `target`, `tools`, `bodies`, `body`) stay as they were exported, the copy's are changed with timeline.edit"
                     },
                     "intent": {
                       "type": "string",
@@ -104982,7 +104982,7 @@
                     "params": {
                       "type": "object",
                       "x-kind": "object",
-                      "description": "its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"
+                      "description": "its values, expressions as texts, as timeline.edit and amend take them; the bodies it names (`targets`, `target`, `tools`, `bodies`, `body`) stay as they were exported, the copy's are changed with timeline.edit"
                     },
                     "intent": {
                       "type": "string",

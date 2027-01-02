@@ -610,6 +610,69 @@ it("keeps to the body a step had settled on, whatever bodies are called since, a
   expect(await a.log()).toBe(log);
 });
 
+it("knows a body by the step that made it when copies are shifted, whatever bodies are called since", async () => {
+  const a = agentClient(), box = async (at: AgentClient, name: string, corner: number[]) => (await at.run("solid.box", { corner, length: 20, width: 20, height: 20, name }))["feature"] as string;
+  const one = await box(a, "A", [0, 0, 0]), row = (await a.run("solid.pattern.rectangular", { bodies: ["A"], dir1: [1, 0, 0], count1: 2, spacing1: 30 }))["feature"] as string;
+  await a.run("body.rename", { body: "A", name: "C" });
+  // The body stays, so the row of it cannot go: it would be told as shifted and stand where it stood.
+  await noShift(a, [row], row);
+  // Called like a body that was renamed, another one holds nothing back: not here, and not in another design.
+  await box(a, "A", [0, 200, 0]);
+  const b = agentClient(), recipe = (await a.read("timeline.export_script", { features: [one, row] }))["recipe"];
+  await box(b, "A", [0, 200, 0]);
+  for (const [at, what] of [[a, { features: [one, row] }], [b, { recipe }]] as const) {
+    const before = ((await at.read("document.inspect"))["bodies"] as Said[]).map((x) => x["name"]);
+    await at.run("timeline.paste", { ...what, translate: [0, 50, 0] });
+    const fresh = ((await at.read("document.inspect"))["bodies"] as Said[]).map((x) => x["name"]).filter((x) => !before.includes(x));
+    expect((await Promise.all(fresh.map(async (x) => (await at.measure(x))["bbox"].min.map(Math.round)))).sort((x, y) => x[0] - y[0])).toEqual([[0, 50, 0], [30, 50, 0]]);
+  }
+});
+
+it("refuses another body written into a recipe also where a step takes one alone", async () => {
+  const a = agentClient();
+  for (const [name, x] of [["One", 0], ["Two", 50]] as const) {
+    const sketch = (await a.run("sketch.create", { plane: "XY" }))["feature"], made = await a.run("sketch.line", { points: [[x, 0], [x + 10, 0]] });
+    await a.run("sketch.finish", {});
+    await a.run("surface.extrude", { sketch, curves: made["created"].curves, distance: 5, name });
+  }
+  const turned = (await a.run("surface.reverse_normal", { body: "One" }))["feature"] as string, recipe = (await a.read("timeline.export_script", { features: [turned] }))["recipe"], log = await a.log();
+  recipe.steps[0].params.body = "Two";
+  expect((await a.refused("timeline.paste", { recipe }))["context"].pointer).toBe("/recipe/steps/0/params/body");
+  expect(await a.log()).toBe(log);
+});
+
+it.each([["a hole", 7987.434], ["a cut", 7952], ["a boss", 8048], ["a rounding on a cut body", 7745.708]] as const)("brings the body along that a feature changes without naming it: %s", async (what, left) => {
+  const a = agentClient(), block = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 20, name: "Block" }))["feature"] as string;
+  let last: string;
+  if (what === "a hole") last = (await a.run("solid.hole", { position: [5, 5, 20], diameter: 2, depth: 4 }))["feature"];
+  else if (what === "a rounding on a cut body") {
+    await a.run("solid.box", { corner: [5, 5, 10], length: 5, width: 5, height: 10, operation: "cut" });
+    last = (await a.run("solid.fillet", { edges: [((await a.read("model.edges", { body: "Block" }))["edges"] as Said[]).find((e) => e["mid"][0] === 0 && e["mid"][2] === 20)!["edge"]], radius: 1 }))["feature"];
+  } else {
+    const sketch = await outlined(a, { origin: [1, 1, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "On top");
+    last = (await a.run("solid.extrude", { sketch, distance: 2, ...(what === "a cut" ? { direction: "negative", operation: "cut" } : { operation: "join" }) }))["feature"];
+  }
+  expectClose(await volume(a, "Block"), left, 1e-3);
+  const recipe = (await a.read("timeline.export_script", { features: [last], build_on: "include" }))["recipe"], b = agentClient();
+  expect([recipe.steps[0].step, recipe.uses]).toEqual([block, []]);
+  await b.run("timeline.paste", { recipe });
+  expect((await b.read("document.inspect"))["bodies"]).toHaveLength(1);
+  expectClose(await volume(b, "Block"), left, 1e-3);
+});
+
+it.each(["join", "cut"] as const)("puts a rounding of a body that was changed on another such body (%s), by all the steps its edge goes by", async (operation) => {
+  const made = async () => {
+    const a = agentClient(), block = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 20, name: "Block" }))["feature"] as string;
+    const other = (await a.run("solid.box", { corner: [5, 5, operation === "cut" ? 10 : 20], length: 10, width: 10, height: 10, operation, targets: ["Block"] }))["feature"] as string;
+    return { a, block, other };
+  };
+  const one = await made(), two = await made(), edge = ((await one.a.read("model.edges", { body: "Block" }))["edges"] as Said[]).find((e) => e["mid"][0] === 5 && e["mid"][2] === 20)!["edge"];
+  const fillet = (await one.a.run("solid.fillet", { edges: [edge], radius: 1 }))["feature"] as string, recipe = (await one.a.read("timeline.export_script", { features: [fillet] }))["recipe"];
+  expect(recipe.uses.map((u: Said) => u["step"])).toEqual([one.block, one.other]);
+  await two.a.run("timeline.paste", { recipe, uses: { [one.block]: two.block, [one.other]: two.other } });
+  expectClose(await volume(two.a, "Block"), await volume(one.a, "Block"), 1e-9);
+});
+
 it("carries a feature built on another copied one to another imported file", async () => {
   const a = agentClient(), bodies: { name: string; step: string }[] = [];
   for (const [k, length] of [20, 30].entries()) {

@@ -28,7 +28,7 @@ const mutation = { revision: integer("the design's revision after the change"), 
 const recipeStep = object({
   step: text(MAX_ID_CHARS, "its id in the design it came from: other steps of the recipe name it by that"),
   command: text(MAX_ID_CHARS),
-  params: anyObject("its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"),
+  params: anyObject("its values, expressions as texts, as timeline.edit and amend take them; the bodies it names (`targets`, `target`, `tools`, `bodies`, `body`) stay as they were exported, the copy's are changed with timeline.edit"),
   intent: optional(text(MAX_INTENT_CHARS)),
   decided: optional(anyObject("what it settled when it landed: the ids of its curves, the bodies and faces it took. Leave it as it is")),
   owner: optional(text(MAX_ID_CHARS, "the step that made it")),
@@ -125,7 +125,7 @@ export const timelineExportScript = defineCommand({
   summary: "Features as a recipe: their steps, expressions and parameters as data, to keep, change and land again with timeline.paste, here or in another design.",
   params: object({
     features: optional(array(key(), { min: 1, max: MAX }, "default: every feature")),
-    build_on: optional(oneOf(["list", "include"], "the features these build on: \"include\" brings them in too, so the recipe stands on its own; \"list\" (the default) names them in `uses`")),
+    build_on: optional(oneOf(["list", "include"], "the features these build on, and those that made the bodies they change: \"include\" brings them in too, so the recipe stands on its own; \"list\" (the default) names them in `uses`")),
   }),
   result: object({ revision: integer("the design's revision"), recipe }),
   supported: ["everything a feature holds: a sketch with its curves, constraints and dimensions, picks by step and role, expressions, the parameters they read"],

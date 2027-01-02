@@ -40,7 +40,7 @@ export function carriedJoints(f: Pick<Folded, "joints" | "positions">, inside: R
     const c = inside.has(p.component) ? component(p.component) : undefined;
     if (c === undefined) return [];
     const placements = Object.entries(p.placements).flatMap(([o, m]) => (ids.has(o) ? [[ids.get(o)!, m] as const] : []));
-    return placements.length ? [{ name: p.name, component: c, placements: Object.fromEntries(placements), joints: Object.fromEntries(Object.entries(p.joints).flatMap(([j, v]) => (known.has(j) ? [[known.get(j)!, v] as const] : []))) }] : [];
+    return placements.length ? [{ name: p.name, component: c, placements: Object.fromEntries(placements), joints: Object.fromEntries(Object.entries(p.joints).flatMap(([j, v]) => (known.has(j) ? [[known.get(j)!, v] as const] : []))), ...(p.kinds ? { kinds: Object.fromEntries(Object.entries(p.kinds).flatMap(([j, k]) => (known.has(j) ? [[known.get(j)!, k] as const] : []))) } : {}) }] : [];
   });
   return { joints, positions, left };
 }

@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.27.1 (2027-01-02): features copied by agents land where they say
+
+Fixes from a review of code that 0.26.0 and 0.27.0 brought in after their last review.
+
+### Fixed
+
+- **A copy that was said to be moved stands where it was asked to.** `timeline.paste` with `translate` of a pattern alone, whose body had
+  been renamed, answered that it had worked and put the copies where the originals stand. It is refused now, as it is without a rename.
+  And a body that has come to bear the old name no longer gets a complete copy refused.
+- **A hole, a cut or a boss brings its body along.** `timeline.export_script` with `build_on: "include"` left out the body when the feature
+  did not name it. In another design the hole and the cut were refused, and the boss landed as a loose block.
+- **Roundings and bevels of a body that was joined or cut can go to another design.** The recipe's `uses` now lists every step their
+  edges go by. Before, one was missing and the paste was always refused.
+- **Another `body` written into a recipe is refused** in the design it came from, as other `targets` are, rather than ignored.
+- **A saved position of an assembly stays valid when a joint's limits change.** With limits that say the same angle as another turn (270°
+  for −90°), the position was called stale, and `component.apply_position` refused it although nothing had moved.
+
 ## v0.27.0 (2027-01-02): agents can do what the windows do
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
