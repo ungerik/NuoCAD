@@ -311,7 +311,7 @@ function turnedTo(m: Mechanism, asked: readonly Fixed[], long: (k: number) => bo
  *  the way between is not. */
 const jumped = (m: Mechanism, from: readonly Mat34[], to: readonly Mat34[]): boolean => m.links.some((l) => l.limits.some(Boolean) && limitedValues(l, between(l, from)).some((v, i) => {
   const [lo, hi] = l.limits[i] ?? [null, null];
-  return VALUES[l.kind][i]!.kind === "angle" && lo !== null && hi !== null && hi - lo < 2 * Math.PI - HOLDS_RAD && Math.abs(limitedValues(l, between(l, to))[i]! - v) > Math.PI;
+  return VALUES[l.kind][i]!.kind === "angle" && lo !== null && hi !== null && hi - lo < 2 * Math.PI - 1e-9 && Math.abs(limitedValues(l, between(l, to))[i]! - v) > Math.PI;
 }));
 
 export interface Dragged {

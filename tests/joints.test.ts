@@ -511,6 +511,20 @@ describe("parts that a command would move without being asked", () => {
     expect(list(ops).joints[0].values[0].value).toBeCloseTo(-5, 6);
   });
 
+  it("calls a pose valid only where it can be applied", () => {
+    const ops = new DesignOps(kernel, solver);
+    for (const name of ["One", "Two"]) part(ops, name, 1010, []);
+    part(ops, "Block", 10, [], [0, 500, 0]);
+    run(ops, "occurrence.ground", { occurrence: "One:1", grounded: false });
+    run(ops, "joint.create", { kind: "revolute", a: { occurrence: "One:1", frame: { origin: [1000, 0, 0], z: [0, 0, 1] } }, b: { occurrence: "Two:1" } });
+    run(ops, "component.capture_position", { name: "Home" });
+    run(ops, "occurrence.drag", { occurrence: "One:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 4e-6 } });
+    run(ops, "occurrence.ground", { occurrence: "One:1", grounded: true });
+    run(ops, "occurrence.move", { occurrence: "Block:1", translate: [20, 0, 0] });
+    const [home] = read(ops, "component.positions").positions, r = ops.execute("component.apply_position", { name: "Home" }, meta(ops, "home"));
+    expect(r.ok).toBe(home.status === "valid");
+  });
+
   it("moves no mirror that the call holds", () => {
     const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
     const said = [...placements, { occurrence: "Arm:2", transform: poses(ops)["Arm:2"] }];

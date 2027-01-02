@@ -222,9 +222,12 @@ describe("document.certify_geometry", () => {
     for (const [name, x, d, high] of [["Core", 420, 20, 10], ["Snug", 420, 19.998, 10.08], ["Coat", 420, 40.16, 10.08]] as const) run(ops, "solid.cylinder", { diameter: d, height: high, base: [x, 0, 0], name });
     const wall = (body: string) => faces(ops, body).find((f) => f.surface_type === "cylinder").face, round = (face: string, distance: number) => certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: wall(face), from: wall("Core"), distance }] }).claims[0];
     expect(round("Snug", 0.05).outcome).toBe("sampled");
-    expect(round("Coat", 10)).toMatchObject({ outcome: "disproven", off_at_least: expect.closeTo(Math.hypot(0.08, 0.08), 5) });
+    const coat = round("Coat", 10);
+    expect(coat.outcome).toBe("disproven");
+    expect(coat.off_at_least).toBeGreaterThan(0.1);
+    expect(coat.off_at_least).toBeLessThanOrEqual(Math.hypot(0.08, 0.08) + 1e-9);
     run(ops, "solid.cylinder", { diameter: 2020, height: 10, base: [420, 0, 0.025], name: "Far coat" });
-    expect(certify(ops, { tolerance_mm: 0.01, claims: [{ kind: "offset", face: wall("Far coat"), from: wall("Core"), distance: 1000 }] }).claims[0]).toMatchObject({ outcome: "disproven", off_at_least: expect.closeTo(0.025, 5) });
+    expect(certify(ops, { tolerance_mm: 0.01, claims: [{ kind: "offset", face: wall("Far coat"), from: wall("Core"), distance: 1000 }] }).claims[0]).toMatchObject({ outcome: "sampled", why: expect.stringMatching(/each to 0\.2\d* mm sideways/) });
     const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
     expect(dot.all_proven).not.toBe(true);
     expect(dot.claims[0].outcome).not.toBe("proven");
@@ -243,6 +246,26 @@ describe("document.certify_geometry", () => {
       if (c.outcome !== "disproven") { expect(c.off_at_least).toBeCloseTo(0.07, 2); return; }
     }
     throw new Error("disproven both ways round");
+  });
+
+  it("is not led astray through the axis of a round face, or beside its seam", () => {
+    const ops = fresh(), tube = (radius: number, name: string) => {
+      run(ops, "sketch.create", { plane: "XZ", name: `${name} wall` });
+      const wall = (run(ops, "sketch.spline.fit_point", { points: [[radius, 0], [radius, 8], [radius, 16]] }) as any).created.curves[0];
+      run(ops, "sketch.finish", {});
+      run(ops, "surface.revolve", { curves: [wall], axis: "Z", angle: 360, name });
+      return faces(ops, name)[0]!.face;
+    };
+    const wide = tube(10, "Wide tube"), thin = tube(0.5, "Thin tube");
+    run(ops, "solid.cylinder", { diameter: 10, height: 10, base: [0, 0, -13], name: "Inside" });
+    run(ops, "solid.cylinder", { diameter: 201, height: 10, base: [0, 0, -13], name: "Outside" });
+    run(ops, "solid.move", { bodies: ["Outside"], axis: [0, 0, 1], angle: 0.03 });
+    const side = (body: string) => faces(ops, body).find((f) => f.surface_type === "cylinder").face;
+    const ask = (face: string, from: unknown, distance: number, tolerance_mm: number) => certify(ops, { tolerance_mm, claims: [{ kind: "offset", face: side(face), from, distance, past_edges: true }] }).claims[0];
+    for (const distance of [15, -15]) expect(ask("Inside", wide, distance, 0.01).outcome).toBe("disproven");
+    run(ops, "solid.cylinder", { diameter: 22, height: 10, base: [0, 0, -13], name: "Next" });
+    for (const distance of [21, -21]) expect(ask("Next", wide, distance, 0.001).outcome).toBe("disproven");
+    expect([100, -100].map((d) => ask("Outside", thin, d, 0.001).outcome)).toContain("sampled");
   });
 
   it("bounds the far side of two cylinders that stand a hair apart", () => {

@@ -585,9 +585,10 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
   for (const [o, m] of Object.entries(v.placements)) {
     const now = s.doc.state.occurrences.get(o);
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
-    at.set(o, m);
-    const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS;
-    if (!m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn))) continue;
+    const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS, there = !m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn));
+    // Looked at as it would come out: a part that stands there but for rounding is not moved.
+    at.set(o, there ? now.transform : m);
+    if (there) continue;
     if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
     if (held === "mirrored") mirrors.push(o);
     else moved.set(o, m);
