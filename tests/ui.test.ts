@@ -566,7 +566,8 @@ describe("command model", () => {
     // The in-scope ids of the vendored registry at ca999a7d, canvas.* (canvas.decal since 2026-12-14), the three
     // assembly.intended_contact.* ids (2026-12-18) and appearance.* (2026-12-20) included, and NuoCAD's own
     // (src/ops/own-commands.ts).
-    expect(COMMANDS.length).toBe(597 + OWN_COMMANDS.length);
+    // At ca999a7d the joints that came into scope on 2027-01-01 and measurement.* (2027-01-02).
+    expect(COMMANDS.length).toBe(606 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
