@@ -1,8 +1,8 @@
 // The timeline, 40 px at the bottom (ui-egui timeline.rs:251-508): four playback buttons, the features as 28 px icon
 // buttons with their states, and the history marker. Double-click edits a feature in its dialog (an amend), right-click
-// opens its menu; Delete retracts the selected feature. While a dialog takes bodies, a click puts the whole step there. A plain vertical wheel scrolls the strip sideways (upstream #3356).
+// opens its menu. What is behind the marker is faded, and the buttons and a drag of the marker roll the history (historyMarker.ts). Delete retracts the selected feature. While a dialog takes bodies, a click puts the whole step there. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { editingStep, onDesignLeft, useStore } from "../store";
@@ -14,20 +14,20 @@ import { Menu } from "./Menu";
 import { pickFeature } from "../dialogs/featurePicks";
 import { showFeatureDims } from "../viewport/featureDims";
 import { scrollSideways } from "./scroll";
-import { SHOW_UNPORTED, unported } from "../unported";
+import { markerHeld, markerSlot, moveMarker, rollToSlot, type MarkerMove } from "./historyMarker";
 
-function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; title: string }) {
+function Play({ glyph, title, move, off }: { glyph: "first" | "back" | "forward" | "last"; title: string; move: MarkerMove; off: string | null }) {
   // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
   const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
   return (
     <Button
       variant="unstyled"
       size="unstyled"
-      className="play unported"
+      className="play"
       aria-label={title}
-      aria-disabled="true"
-      title={`${title}\n${unported().rollHistory}`}
-      onClick={() => useStore.getState().say(`${title}: ${unported().rollHistory}`)}
+      disabled={off !== null}
+      title={off === null ? title : `${title}\n${off}`}
+      onClick={() => void moveMarker(move)}
     >
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
         {glyph === "first" && <><rect x="6" y="6" width="1.6" height="10" /><path d={tri(-1, 8.5)} /></>}
@@ -41,6 +41,7 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
 
 function tip(f: FeatureItem): string {
   const lines = [`${f.name}  (${f.command})`];
+  if (f.rolledBack) lines.push("Behind the history marker: left out until the history is rolled forward");
   if (f.suppressed) lines.push("Suppressed: left out of what is built");
   if (f.error) lines.push(`Error: ${f.error}`);
   if (f.intent) lines.push(`Intent: ${f.intent}`);
@@ -60,6 +61,50 @@ export function Timeline() {
   const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
   useEffect(() => onDesignLeft(() => setMenu(null)), []);
   const features = snap ? featureList(snap) : [];
+  const strip = useRef<HTMLDivElement>(null);
+  // Where the marker is dragged to: the history rolls when it is let go, so that a drag is one undo step.
+  const [drag, setDrag] = useState<number | null>(null);
+  useEffect(() => onDesignLeft(() => setDrag(null)), []);
+  const slot = markerSlot(features), held = markerHeld(snap), shown = Math.min(drag ?? slot, features.length);
+  const atStart = "The history is at its start", atEnd = snap?.state.rolledBack ? null : "The history is at its end";
+  const slotAt = (x: number) => [...strip.current!.querySelectorAll(".tlitem")].filter((el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
+  const marker = features.length > 0 && (
+    <div
+      className={`tlmarker ${held ? "held" : ""} ${drag !== null ? "dragging" : ""}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="History marker"
+      title={`History marker\n${held ?? "Drag it to roll the history back or forward: new features go in at it"}`}
+      onPointerDown={(e) => {
+        if (held || e.button !== 0) return;
+        e.preventDefault();
+        setDrag(slot);
+      }}
+    />
+  );
+  // The marker moves to another place in the strip while it is dragged, so the window follows the pointer, not the marker.
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (e: PointerEvent) => setDrag(slotAt(e.clientX));
+    const up = (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      const to = slotAt(e.clientX), items = featureList(useStore.getState().snapshot!);
+      if (to === markerSlot(items)) return setDrag(null);
+      void rollToSlot(items, to).finally(() => setDrag(null));
+    };
+    const stop = () => setDrag(null), key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), stop());
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [dragging]);
   const s = useStore.getState();
   const selectStep = (step: string, toggle: boolean) => {
     s.select({ kind: "feature", step }, toggle ? "toggle" : "replace");
@@ -68,25 +113,23 @@ export function Timeline() {
 
   return (
     <div className="timeline">
-      {SHOW_UNPORTED && (
-        <>
-          <Play glyph="first" title="Roll back to the start" />
-          <Play glyph="back" title="Step back one feature" />
-          <Play glyph="forward" title="Step forward one feature" />
-          <Play glyph="last" title="Play to the end" />
-        </>
-      )}
-      <div className="strip" onWheel={scrollSideways}>
-        {features.map((f) => {
+      <Play glyph="first" title="Roll back to the start" move="timeline.roll_to_start" off={held ?? (slot === 0 ? atStart : null)} />
+      <Play glyph="back" title="Step back one feature" move="timeline.step_back" off={held ?? (slot === 0 ? atStart : null)} />
+      <Play glyph="forward" title="Step forward one feature" move="timeline.step_forward" off={held ?? atEnd} />
+      <Play glyph="last" title="Roll forward to the end" move="timeline.roll_to_end" off={held ?? atEnd} />
+      <div className="strip" ref={strip} onWheel={scrollSideways}>
+        {features.map((f, i) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = inField.has(f.step) || selection.some((x) => x.kind === "feature" && x.step === f.step) || picked.has(f.step);
           // The one open for editing is marked strongly, and once it closes the last one edited finely (upstream #33061).
           const edited = editing === f.step ? "editing" : editing === null && lastEdited === f.step ? "recent" : "";
           return (
-            <Button key={f.step}
+            <Fragment key={f.step}>
+            {i === shown && marker}
+            <Button
               variant="unstyled"
               size="unstyled"
-              className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""} ${f.suppressed ? "suppressed" : ""}`}
+              className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""} ${f.suppressed ? "suppressed" : ""} ${i >= shown ? "rolled-back" : ""}`}
               aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
               onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || selectStep(f.step, e.ctrlKey || e.metaKey)}
@@ -100,16 +143,10 @@ export function Timeline() {
               <Icon id={f.icon} size={20} />
               {broken && <span className="badge" />}
             </Button>
+            </Fragment>
           );
         })}
-        {SHOW_UNPORTED && (
-          <div
-            className="tlmarker unported"
-            aria-disabled="true"
-            title={`History marker\n${unported().rollHistory}`}
-            onClick={() => s.say(`History marker: ${unported().rollHistory}`)}
-          />
-        )}
+        {shown === features.length && marker}
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={featureMenuItems(menu.f)} onClose={() => setMenu(null)} />}
     </div>

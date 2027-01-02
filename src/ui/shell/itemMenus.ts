@@ -11,6 +11,7 @@ import { datumById, deleteDatum } from "../planeActions";
 import { resetToolPending } from "../sketch/tools";
 import { useStore } from "../store";
 import { SHOW_UNPORTED, unported } from "../unported";
+import { behindMarker, markerHeld, rollTo } from "./historyMarker";
 import { editDimensionsItem } from "../viewport/featureDims";
 import { featureList, type FeatureItem } from "./features";
 import type { MenuItem } from "./Menu";
@@ -26,18 +27,24 @@ export function featureMenuItems(f: FeatureItem, one = true): MenuItem[] {
     typeof dimensions === "object" ? { ...dimensions, ...many } : dimensions,
     ...(sketch ? [{ label: "Redefine Sketch Plane", icon: "plane", run: () => openRedefine(f.step), ...many } as MenuItem] : []),
     ...(sketch ? [{ label: "Export DXF…", icon: "export", run: () => void exportSketchDxf(f.step, f.name) } as MenuItem] : []),
-    ...(SHOW_UNPORTED
-      ? [
-          { label: "Rename", unported: unported().renameFeature },
-          { label: "Roll History Marker Here", unported: unported().rollHistory },
-        ]
-      : []),
+    ...(SHOW_UNPORTED ? [{ label: "Rename", unported: unported().renameFeature }] : []),
+    { label: "Roll History Marker Here", icon: "rollback", run: () => void rollTo(f), disabled: markerHeld(useStore.getState().snapshot), ...many },
     { label: f.suppressed ? "Unsuppress Features" : "Suppress Features", icon: "suppress", run: () => void suppressFeatures(f) },
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
     ...(f.kernel ? [{ label: "Kernel Failure Report…", run: () => void openFailureReport(f.step) } as MenuItem] : []),
     { label: "Delete", icon: "delete", key: "Del", run: () => deleteFeature(f.step, f.name) },
+    ...(one ? deleteAfterMarker(f) : []),
   ];
+}
+
+/** On a feature behind the history marker, all of them in one delete; not where that is this feature alone, which Delete
+ *  beside it does (upstream timeline.rs after_marker, #23191). */
+function deleteAfterMarker(f: FeatureItem): MenuItem[] {
+  const snap = useStore.getState().snapshot, features = f.rolledBack && snap ? behindMarker(featureList(snap)) : [];
+  if (features.length < 2) return [];
+  const label = `Delete ${features.length} Features after Marker`;
+  return [{ label, icon: "delete", run: () => (resetToolPending(), void useStore.getState().mutate({ op: "execute", id: "timeline.delete", params: { features } }, `delete the ${features.length} features behind the history marker`)) }];
 }
 
 /** Suppress or unsuppress the features selected, `f` among them, or `f` alone. */

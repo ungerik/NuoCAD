@@ -12,7 +12,7 @@ if [ -z "$(find "$ASSETS" -type f -name '*.js' -print -quit)" ]; then
   exit 1
 fi
 
-SENTINELS='doctab home|Keyboard Shortcuts|Roll History Marker Here|Continuous orbit|Show agent cursor|unported-field'
+SENTINELS='doctab home|Keyboard Shortcuts|Continuous orbit|Show agent cursor|unported-field'
 rc=0
 grep -rqE --include='*.js' "$SENTINELS" "$ASSETS" || rc=$?
 if [ "$rc" -eq 0 ]; then

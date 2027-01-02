@@ -79,7 +79,7 @@ export const timelineReorderMany = defineCommand({
     warned: array(warningRow, {}, "the features whose warning the move gave, changed or ended"),
   }),
   supported: ["position, after or before", "a sketch with its edits, an import with its bodies", "allow_errors"],
-  rejected: ["active (NuoCAD's history has no marker to keep features behind)", "a step that is no feature"],
+  rejected: ["active: a feature moved beside one behind the history marker is behind it, and in front otherwise", "a step that is no feature"],
   check: onePlace,
 });
 
@@ -133,8 +133,8 @@ export const timelineComputeAll = defineCommand({
     same: flag("whether every step and body came out as the design shows them"),
     differs: array(object({ name: string("the step id or the body's name"), was: string("as shown"), now: string("as built from nothing") }), {}, "what came out otherwise"),
   }),
-  supported: ["a build that reads nothing of an earlier one"],
-  rejected: ["a history marker (NuoCAD's history has none)", "replacing what is shown: NuoCAD's results are kept by what they are made from, so a kept one is what a new build gives; `differs` says where that did not hold"],
+  supported: ["a build that reads nothing of an earlier one", "a history rolled back: what is in front of the marker is built"],
+  rejected: ["replacing what is shown: NuoCAD's results are kept by what they are made from, so a kept one is what a new build gives; `differs` says where that did not hold"],
   read: (_p, doc) => {
     const { ms, state, bodies } = doc.rebuilt();
     const features = featuresOf(doc.state, doc.folded);

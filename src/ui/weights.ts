@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { Look } from "../ops/appearance";
 import { BUILT_IN, DEFAULT_MATERIAL, gramsOf } from "../ops/materials";
 import type { MaterialCard } from "../ops/materialCard";
-import { useStore } from "./store";
+import { rolledTo, useStore } from "./store";
 
 /** A material a body can be given (material.list). */
 export interface MaterialRow {
@@ -53,7 +53,7 @@ export async function readWeights(): Promise<Weights | { readonly error: string 
 
 /** The weights of the design as it is now, read again after each change; null until the first answer. */
 export function useWeights(): Weights | null {
-  const revision = useStore((x) => x.snapshot?.state.revision ?? 0);
+  const revision = useStore((x) => x.snapshot?.state.revision ?? 0), back = useStore(rolledTo);
   const [now, setNow] = useState<Weights | null>(null);
   useEffect(() => {
     let left = false;
@@ -63,7 +63,7 @@ export function useWeights(): Weights | null {
       else setNow(w);
     });
     return () => void (left = true);
-  }, [revision]);
+  }, [revision, back]);
   return now;
 }
 

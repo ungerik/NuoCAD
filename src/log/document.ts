@@ -55,8 +55,10 @@ export interface Owned {
 export type Decided = Readonly<Record<string, unknown>>;
 
 export type Entry =
-  /** `component`: the component this step belongs to (the stepId of its `component.create` entry); left out for the root. */
-  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly component?: string; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
+  /** `component`: the component this step belongs to (the stepId of its `component.create` entry); left out for the root.
+   *  `before`: the step it stands in front of, for one made while the history was rolled back (src/ops/marker.ts); left out
+   *  for the end, and no more than the end where that step is not on the path. */
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly component?: string; readonly before?: string; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
   /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
   | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
   /** A requirement (design.md §Requirements; src/ops/requirements.ts): design intent with its prose and source in
@@ -150,6 +152,9 @@ export interface Folded {
   /** The steps among `retracted` that are only suppressed (SUPPRESS_COMMAND): still in the design, left out of what is
    *  built until they are unsuppressed. Absent: none. */
   readonly suppressed?: ReadonlySet<string>;
+  /** The steps among `suppressed`, and the requirements, that are left out because the history is rolled back to before them
+   *  (src/ops/marker.ts), each with whether it is suppressed besides. Never from the log: a fold has none. */
+  readonly rolledBack?: ReadonlyMap<string, boolean>;
   /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
   readonly units?: DesignUnit;
   /** What the timeline calls features that were given a name (RENAME_COMMAND), by step id. Absent: none. */
@@ -499,7 +504,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   for (const rec of path) {
     const e = rec.entry;
     switch (e.kind) {
-      case "op":
+      case "op": {
         if (e.command === UNITS_COMMAND) {
           units = DESIGN_UNITS.find((u) => u === e.params["units"]) ?? units;
           break;
@@ -559,10 +564,18 @@ export function foldPath(path: readonly LogEntry[]): Folded {
           }
           break;
         }
-        byStep.set(e.stepId, steps.length);
         // A JSON copy: what replay and its results hand out never aliases the log.
-        steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
+        const made: FoldedStep = { stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at };
+        if (e.before !== undefined && byStep.has(e.before)) {
+          place();
+          steps.splice(byStep.get(e.before)!, 0, made);
+          steps.forEach((s, i) => byStep.set(s.stepId, i));
+        } else {
+          byStep.set(e.stepId, steps.length);
+          steps.push(made);
+        }
         break;
+      }
       case "requirement":
         byRequirement.set(e.stepId, requirements.length);
         requirements.push({ stepId: e.stepId, check: e.check ?? null, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });

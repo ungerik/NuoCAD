@@ -44,11 +44,12 @@ export const documentInspect = defineCommand({
       name: string("its name in the timeline"),
       type: string("what it is (Sketch, Extrude, Hole, …)"),
       command: optional(string("the command that made it")),
-      status: optional(oneOf(["ok", "failed", "conflict", "skipped", "suppressed"])),
+      status: optional(oneOf(["ok", "failed", "conflict", "skipped", "suppressed", "rolled_back"], "rolled_back: behind the history marker, so not there now")),
       component: optional(string("the component it belongs to, where that is not the design itself")),
       error: optional(string("why it is not built")),
       warning: optional(string("what it warns of")),
       suppressed: optional(literal(true)),
+      rolled_back: optional(literal(true)),
       plane: optional(anyObject("a sketch's plane: origin, x and y")),
       points: optional(integer("a sketch's points")),
       constraints: optional(integer("a sketch's constraints")),
@@ -62,7 +63,7 @@ export const documentInspect = defineCommand({
     redo_history: optional(undoRows),
   }),
   supported: ["measure, sketch_counts, history", "timeline as summary, bodies as names", "limit and offset"],
-  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "rolled_back (NuoCAD's history has no marker)", "joints (joint.list has them)", "drawings (not ported)"],
+  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "joints (joint.list has them)", "drawings (not ported)"],
   read: (p, doc) => {
     const { state, folded } = doc;
     const offset = p.offset ?? 0, paged = p.limit !== undefined || p.offset !== undefined;
@@ -77,7 +78,7 @@ export const documentInspect = defineCommand({
     const results = new Map(state.steps.map((s) => [s.stepId, s]));
     const brief = p.timeline === "summary";
     const timeline = p.timeline === false ? undefined : rows.map((f) => {
-      const own = results.get(f.id), off = folded.suppressed?.has(f.id) === true;
+      const own = results.get(f.id), back = folded.rolledBack?.has(f.id) === true, off = folded.suppressed?.has(f.id) === true, asleep = back ? folded.rolledBack!.get(f.id)! : off;
       // A feature is as its worst step is: a sketch fails with one of its edits, an import with one of its bodies.
       const bad = off ? undefined : [...groupOf(folded, f.id)].map((id) => results.get(id)).find((r) => r !== undefined && r.status !== "ok" && r.status !== "retracted");
       const sketch = p.sketch_counts ? state.sketches.get(f.id) : undefined;
@@ -86,11 +87,12 @@ export const documentInspect = defineCommand({
         id: f.id,
         name: f.name,
         type: FEATURE_KIND_NAMES[f.step.command] ?? f.step.command,
-        ...(brief ? {} : { command: f.step.command, status: off ? ("suppressed" as const) : ((bad?.status ?? "ok") as "ok" | "failed" | "conflict" | "skipped") }),
+        ...(brief ? {} : { command: f.step.command, status: back ? ("rolled_back" as const) : off ? ("suppressed" as const) : ((bad?.status ?? "ok") as "ok" | "failed" | "conflict" | "skipped") }),
         ...(!brief && component !== ROOT_COMPONENT ? { component } : {}),
         ...(bad ? { error: bad.error ?? `is ${bad.status}` } : {}),
         ...(own?.warning ? { warning: own.warning } : {}),
-        ...(off ? { suppressed: true as const } : {}),
+        ...(asleep ? { suppressed: true as const } : {}),
+        ...(back ? { rolled_back: true as const } : {}),
         ...(sketch ? { plane: structuredClone(sketch.frame) as unknown as Record<string, unknown>, points: sketch.model.points.length, constraints: sketch.model.constraints.length } : {}),
       };
     });

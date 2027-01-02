@@ -5,13 +5,13 @@
 import { useEffect, useState } from "react";
 import type { CenterOfMassResult } from "../../ops/commands/inspect.center_of_mass";
 import { centerOverlay, centerText, massRows, readCenterOfMass, skippedRows, type CenterOfMassState } from "../centerOfMass";
-import { useStore } from "../store";
+import { rolledTo, useStore } from "../store";
 import { guessedText, massText } from "../weights";
 import { Chip, Frame } from "./Dialogs";
 
 export function CenterOfMassDialog({ d }: { d: CenterOfMassState }) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision ?? 0);
+  const revision = useStore((x) => x.snapshot?.state.revision ?? 0), back = useStore(rolledTo);
   const [r, setR] = useState<CenterOfMassResult | null>(null);
   const asked = JSON.stringify(d.bodies);
   useEffect(() => {
@@ -30,7 +30,7 @@ export function CenterOfMassDialog({ d }: { d: CenterOfMassState }) {
       s.setOverlay(centerOverlay(a.result.center, a.revision, size));
     });
     return () => void (left = true);
-  }, [asked, revision]);
+  }, [asked, revision, back]);
   const rows = r ? massRows(r) : [];
   const guessed = r && guessedText(r.without_material);
   return (

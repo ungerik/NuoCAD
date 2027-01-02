@@ -7,12 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import type { CompareResult } from "../../ops/commands/inspect.compare";
 import { compareGroups, compareHeadline, compareOverlay, furtherPlaces, runCompare } from "../compareBodies";
 import { Button, Input } from "../components/ui/index.js";
-import { useStore, type CompareBodiesState } from "../store";
+import { rolledTo, useStore, type CompareBodiesState } from "../store";
 import { Chip, Frame } from "./Dialogs";
 
 export function CompareBodiesDialog({ d }: { d: CompareBodiesState }) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision ?? 0);
+  const revision = useStore((x) => x.snapshot?.state.revision ?? 0), back = useStore(rolledTo);
   const further = furtherPlaces(d, useStore((x) => x.snapshot?.bodies) ?? []);
   const [shown, setShown] = useState<{ result: CompareResult; revision: number; of: string } | null>(null);
   const [running, setRunning] = useState(false);
@@ -43,6 +43,9 @@ export function CompareBodiesDialog({ d }: { d: CompareBodiesState }) {
   useEffect(() => {
     if (shown && shown.of === asked && shown.revision !== revision) void compute();
   }, [revision]);
+  useEffect(() => {
+    if (shown && shown.of === asked) void compute();
+  }, [back]);
   // Other bodies, another tolerance, or a design changed while the comparison ran: the result no longer answers what is
   // asked, and its places leave the view.
   const r = shown && shown.of === asked && shown.revision === revision ? shown.result : null;

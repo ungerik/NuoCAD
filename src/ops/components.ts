@@ -105,8 +105,8 @@ export function parseComponentName(value: unknown): { readonly name: string } | 
 }
 
 /** Next unused default component name (`Component1`, `Component2`, …; upstream `document.rs:8909-8913`). */
-export function freshComponentName(components: ReadonlyMap<string, Readonly<ComponentState>>): string {
-  const taken = new Set([...components.values()].map((c) => c.name));
+export function freshComponentName(components: ReadonlyMap<string, Readonly<ComponentState>>, also: readonly string[] = []): string {
+  const taken = new Set([...[...components.values()].map((c) => c.name), ...also]);
   for (let k = components.size + 1; ; k++) {
     const name = `Component${k}`;
     if (!taken.has(name)) return name;

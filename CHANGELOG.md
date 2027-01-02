@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.28.0: roll the history back, and work at an earlier place
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The design is in `docs/plans/2027-01-01-agent-command-interfaces.md`,
+"Rolling the history back in the app".
+
+### Added
+
+- **The timeline rolls back.** Its four buttons step back and forward, to the start and to the end, and the marker between the features can
+  be dragged. The view then shows the design as it was there, the features behind the marker are faded, and a line over the view says how
+  many are left out, with a button to the end. A feature's menu has Roll History Marker Here and, behind the marker, Delete Features after Marker.
+- **New features go in where the marker stands.** The later features are built on them when the history rolls forward. One that can't be
+  built any more stays in the timeline with its error, and the app names it.
+- **Nothing behind the marker is lost.** Saving and the kept copy of unsaved work hold the complete design, and a file always opens complete.
+  Undo and redo take a move of the marker back in order with the other changes.
+- **Agents use the same marker** (`timeline.rollback`, `timeline.step_back`, `timeline.step_forward`, `timeline.roll_to_start`,
+  `timeline.roll_to_end`). Every answer to a change says while the history is rolled back, and where the change went in.
+
+### Changed
+
+- **Double-click on a feature behind the marker** rolls the history to it and opens it.
+- **Exports say when the history is rolled back.** STL, 3MF and STEP hold what is shown; the app asks before. Export on save then writes no
+  file, and a STEP file with the design's stamp is refused.
+
 ## v0.27.0 (2027-01-02): agents can do what the windows do
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan

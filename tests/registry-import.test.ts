@@ -86,7 +86,7 @@ describe("the command definitions", () => {
       "timeline.suppress",
       "timeline.reorder_many",
       "timeline.dependents",
-      "timeline.compute_all",
+      "timeline.compute_all", "timeline.rollback", "timeline.step_back", "timeline.step_forward", "timeline.roll_to_start", "timeline.roll_to_end",
       "edit.try",
       "timeline.delete",
       "timeline.roll_to",

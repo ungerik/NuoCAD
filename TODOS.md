@@ -195,7 +195,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22 (#31) and what that round left on 2026-11-23 (#40), except the UI half in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
-- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
+- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature in front of the marker is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
@@ -1691,7 +1691,7 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 | Editing and transforming sketch geometry | `sketch.drag_end`, `sketch.snap`, `sketch.line.segment_kind`, `sketch.snap.next`, `sketch.snap.previous` | 5 | — | — |
 | Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
 | **History** | | | | |
-| Roll back and play the timeline | `timeline.step_back`, `timeline.step_forward`, `timeline.play` | 3 | — | — |
+| Play the timeline | `timeline.play` | 1 | — | — |
 | Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group` | 3 | — | — |
 | Checkpoints, repeat | `edit.repeat` | 1 | — | — |
 | **Components and assemblies** | | | | |

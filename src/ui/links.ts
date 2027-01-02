@@ -86,7 +86,7 @@ export const useLinks = create<LinksState>(() => ({ links: [], error: null, noti
  *  stale when it changes. Empty when the design has none. */
 export function linkKey(s: Pick<AppState, "snapshot">): string {
   return (s.snapshot?.steps ?? [])
-    .filter((x) => (x.command === "file.insert_step" || x.command === "component.insert_design") && (!x.retracted || x.suppressed) && typeof x.params["link"] === "object" && x.params["link"] !== null)
+    .filter((x) => (x.command === "file.insert_step" || x.command === "component.insert_design") && (!x.retracted || x.suppressed || x.rolledBack) && typeof x.params["link"] === "object" && x.params["link"] !== null)
     .map((x) => JSON.stringify([x.stepId, x.params["path"], x.params["link"]]))
     .join("\n");
 }

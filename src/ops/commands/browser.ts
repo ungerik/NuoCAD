@@ -110,7 +110,7 @@ export const browserFind = defineCommand({
     for (const x of state.points.values()) everywhere(x.component, x.name, (path) => ({ point: x.stepId, ...(path ? { path } : {}) }), { id: x.stepId, what: "point" }, "construction");
     for (const x of state.canvases.values()) everywhere(state.stepComponent.get(x.id) ?? ROOT_COMPONENT, x.name, () => null, { id: x.id }, "canvas");
     const results = new Map(state.steps.map((s) => [s.stepId, s.status]));
-    for (const f of featuresOf(state, folded)) put("feature", { what: f.step.command, name: f.name, id: f.id, of: f.step.component ?? ROOT_COMPONENT, path: [], ref: null, status: folded.suppressed?.has(f.id) ? "suppressed" : (results.get(f.id) ?? "ok") });
+    for (const f of featuresOf(state, folded)) put("feature", { what: f.step.command, name: f.name, id: f.id, of: f.step.component ?? ROOT_COMPONENT, path: [], ref: null, status: folded.rolledBack?.has(f.id) ? "rolled_back" : folded.suppressed?.has(f.id) ? "suppressed" : (results.get(f.id) ?? "ok") });
     for (const g of groupsOf(doc)) put("group", { name: g.name, id: g.group, of: ROOT_COMPONENT, path: [], ref: null });
     for (const v of folded.views?.keys() ?? []) put("view", { name: v, id: v, of: ROOT_COMPONENT, path: [], ref: null });
     for (const j of folded.joints?.values() ?? []) put("joint", { what: j.kind, name: j.name, id: j.id, of: j.component, path: [], ref: null });

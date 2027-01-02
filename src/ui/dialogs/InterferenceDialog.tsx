@@ -8,12 +8,12 @@ import { useEffect, useState } from "react";
 import type { ClearanceResult } from "../../ops/commands/inspect.clearance";
 import { Button, Input } from "../components/ui/index.js";
 import { chosenPair, interferenceCsv, interferenceGroups, listedPairs, makeRequirement, markPair, runInterference } from "../interference";
-import { useStore, type InterferenceState } from "../store";
+import { rolledTo, useStore, type InterferenceState } from "../store";
 import { Chip, Frame } from "./Dialogs";
 
 export function InterferenceDialog({ d }: { d: InterferenceState }) {
   const s = useStore.getState();
-  const revision = useStore((x) => x.snapshot?.state.revision ?? 0);
+  const revision = useStore((x) => x.snapshot?.state.revision ?? 0), back = useStore(rolledTo);
   const busy = useStore((x) => x.busy);
   const [shown, setShown] = useState<{ result: ClearanceResult; revision: number; of: string } | null>(null);
   const [running, setRunning] = useState(false);
@@ -32,6 +32,9 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
   useEffect(() => {
     if (shown && shown.revision !== revision) void compute();
   }, [revision]);
+  useEffect(() => {
+    if (shown) void compute();
+  }, [back]);
   const stale = shown !== null && shown.of !== asked;
   // A pair is acted on only from a result for the design and the fields as they are: after a change the list may name a
   // pair that is no longer there or no longer apart, until it is computed again.

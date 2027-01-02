@@ -1,0 +1,32 @@
+{
+  "description": "The history rolled back and forward (docs/plans/2027-01-01-agent-command-interfaces.md, \"Rolling the history back in the app\"): timeline.rollback to a feature, a hole put in there, a colour said there, an edit in front of the marker, one behind it refused, the steps back and forward, to the start and to the end, a chamfer put in that the fillet behind it can't be built on, its undo, a feature behind the marker deleted, moves that can't be made while a sketch is open, and a parameter set for the whole design.",
+  "calls": [
+    { "intent": "the plate", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [0, 0, 0], "length": 60, "width": 40, "height": 20, "operation": "new", "name": "Plate" } } },
+    { "intent": "the size of the bores", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "bore", "expression": "8" } } },
+    { "intent": "a hole", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 20, 20], "direction": [0, 0, -1], "diameter": "bore" } } },
+    { "intent": "an upright edge rounded", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "radius": 5 } } },
+    { "intent": "back to the plate alone", "call": { "op": "execute", "id": "timeline.rollback", "params": { "feature": "$0" } } },
+    { "read": "document.inspect", "params": {}, "intent": "what is rolled back", "expect": { "timeline": [{ "status": "ok" }, { "status": "rolled_back" }, { "status": "rolled_back" }] } },
+    { "intent": "a hole that goes in before the others", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [45, 20, 20], "direction": [0, 0, -1], "diameter": 6 } } },
+    { "intent": "the plate is red", "call": { "op": "execute", "id": "appearance.assign", "params": { "bodies": ["Plate"], "color": "#cc2222" } } },
+    { "intent": "the plate is longer", "call": { "op": "amend", "stepId": "$0", "params": { "length": 70 } } },
+    { "intent": "the rounding behind the marker", "call": { "op": "amend", "stepId": "$3", "params": { "radius": 4 } }, "refused": "BadParams" },
+    { "intent": "one forward", "call": { "op": "execute", "id": "timeline.step_forward", "params": {} } },
+    { "intent": "one back", "call": { "op": "execute", "id": "timeline.step_back", "params": {} } },
+    { "intent": "larger bores, in the whole design", "call": { "op": "execute", "id": "parameters.change", "params": { "changes": { "bore": "10" } } } },
+    { "intent": "to the start", "call": { "op": "execute", "id": "timeline.roll_to_start", "params": {} } },
+    { "intent": "to the end", "call": { "op": "execute", "id": "timeline.roll_to_end", "params": {} } },
+    { "read": "document.inspect", "params": {}, "intent": "the whole design again", "expect": { "timeline": [{ "status": "ok" }, { "status": "ok" }, { "status": "ok" }, { "status": "ok" }] } },
+    { "intent": "back to before the rounding", "call": { "op": "execute", "id": "timeline.rollback", "params": { "position": 3 } } },
+    { "intent": "the edge cut off that the rounding needs", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }], "distance": 3 } } },
+    { "intent": "to the end, where the rounding has no edge", "call": { "op": "execute", "id": "timeline.roll_to_end", "params": {} } },
+    { "intent": "the roll taken back", "call": { "op": "undo" } },
+    { "intent": "and the chamfer", "call": { "op": "undo" } },
+    { "intent": "a sketch where the marker stands", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Foot" } } },
+    { "intent": "no roll while it is open", "call": { "op": "execute", "id": "timeline.roll_to_end", "params": {} }, "refused": "Disabled" },
+    { "intent": "the foot's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, 5], "p1": [30, 15] } } },
+    { "intent": "the sketch done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the hole in front of the marker, gone again", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["$6"] } } },
+    { "intent": "the rounding behind the marker deleted, and the marker is at the end", "call": { "op": "execute", "id": "timeline.delete", "params": { "features": ["$3"] } } }
+  ]
+}

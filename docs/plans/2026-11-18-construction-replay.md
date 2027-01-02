@@ -92,8 +92,8 @@ Missing:
   appended, so an undo is seen as an undo) and *the path* (only the entries the final design is built
   from). A third, the final steps with their later edits folded in ("how you would build it knowing the
   end"), is left out until someone wants it.
-- **Where the playback controls go.** The timeline's four disabled buttons (`src/ui/shell/Timeline.tsx`)
-  are upstream's history-marker buttons and belong to `timeline.roll_to`, which changes where new
+- **Where the playback controls go.** The timeline's four buttons (`src/ui/shell/Timeline.tsx`)
+  are upstream's history-marker buttons and belong to the history marker (`timeline.rollback`, built 2027-01-02), which changes where new
   features are inserted. Recommended: a replay bar of its own (play, pause, step, scrubber, mode, speed),
   shown in place of the timeline while a replay runs, and the marker buttons left for the marker.
 - **Where the log's header lives.** `docs/design.md` "Log schema versioning" proposes entry 0 as a
@@ -258,8 +258,9 @@ Each step lands with its tests and ends with something a person can try.
 - **Autosave and crash recovery:** built 2026-12-30 as a copy of the unsaved design in IndexedDB, written shortly after
   each change ([file storage plan](2026-12-21-file-storage.md), 2.7). The zip stays the save and export form. The copy
   does not hold the session track of the current sitting.
-- **Rolling the history marker** (`timeline.roll_to`, `timeline.rollback`): a port unit of milestone 3; it
-  changes the document, a replay does not.
+- **Rolling the history marker** (`timeline.rollback`): built 2027-01-02
+  ([agent command interfaces](2027-01-01-agent-command-interfaces.md), "Rolling the history back in the app"). It changes where new
+  features go; a replay does not.
 - **Branch from a replay point** into a variant (`docs/design.md` "Variants"): the log is a tree already, the
   `branch` entry and its UI are not built.
 

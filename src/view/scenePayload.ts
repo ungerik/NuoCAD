@@ -35,6 +35,7 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     where,
     snap.design,
     snap.state.revision,
+    snap.state.rolledBack?.before.feature ?? null,
     snap.bodies.map((b) => [b.name, b.step, b.maker, b.meshId, b.looks]),
     snap.state.bodies.map((b) => b.measures),
     [...s.hiddenBodies].sort(),

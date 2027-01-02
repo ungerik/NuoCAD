@@ -170,7 +170,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
 }
 
 /** The longest text an entry's fields hold: the bounds a live call is held to. */
-const MAX_TEXT: Readonly<Record<string, number>> = { intent: MAX_INTENT_CHARS, operationId: MAX_ID_CHARS, stepId: MAX_ID_CHARS, command: MAX_ID_CHARS, component: MAX_ID_CHARS, at: 64, conflictKey: 1000, unit: MAX_ID_CHARS, owner: MAX_ID_CHARS, local: MAX_ID_CHARS };
+const MAX_TEXT: Readonly<Record<string, number>> = { intent: MAX_INTENT_CHARS, operationId: MAX_ID_CHARS, stepId: MAX_ID_CHARS, command: MAX_ID_CHARS, component: MAX_ID_CHARS, before: MAX_ID_CHARS, at: 64, conflictKey: 1000, unit: MAX_ID_CHARS, owner: MAX_ID_CHARS, local: MAX_ID_CHARS };
 
 /** What is wrong with an entry's shape, or null. Params and decisions stay opaque: replay checks what it reads. */
 export function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): { code: LogCode; what: string } | null {
@@ -187,6 +187,7 @@ export function entryError(e: Record<string, unknown>, commands: ReadonlySet<str
       if (!str("stepId") || !str("command") || !obj("params") || !optObj("decided")) return bad("an op entry has a string stepId and command, a params object and an optional decided object");
       if (e["component"] !== undefined && (typeof e["component"] !== "string" || e["component"] === "" || e["component"] === ROOT_COMPONENT)) return bad("an op entry's component is a component step id (leave it out for the root)");
       if (e["command"] === "component.create" && e["stepId"] === ROOT_COMPONENT) return bad(`a component.create stepId cannot be the reserved root id "${ROOT_COMPONENT}"`);
+      if (!optStr("before")) return bad("an op entry's before is a step id (leave it out for the end)");
       if (!optStr("owner") || !optStr("local") || (e["owner"] === undefined) !== (e["local"] === undefined)) return bad("an op entry's owner and local are strings, both or neither");
       if (!commands.has(e["command"] as string)) return { code: LOG_CODES.command, what: `no command ${JSON.stringify(e["command"])} in this app: the log was written by a NuoCAD that has it` };
       return null;

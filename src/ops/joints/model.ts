@@ -14,6 +14,7 @@ import { ROOT_COMPONENT, type JointSide, type StoredJoint } from "../../log/docu
 import type { Scene, World } from "../entities.js";
 import { componentInstances, componentNameOf, middlesOf, mirrorSpecOf, occurrenceName, resolveMirroredPlacements, samePath, type Instance } from "../occurrences.js";
 import { faceFrame } from "../sketchplane.js";
+import { makerStep } from "../roles.js";
 import { lookAt, type Looked, type Target } from "../agent/looked.js";
 import { gapOf, holds, HOLDS_MM, HOLDS_RAD, limitedValues, between, VALUES, type Gap, type JointKind, type Limit, type Link, type Mechanism } from "./solve.js";
 
@@ -105,13 +106,24 @@ export const limitsOf = (j: Pick<StoredJoint, "limits" | "kind">): (Limit | null
 export type JointStatus =
   | { readonly state: "holds"; readonly gap: Gap; readonly values: readonly number[] }
   | { readonly state: "open"; readonly gap: Gap; readonly values: readonly number[]; readonly why: string }
-  | { readonly state: "broken"; readonly why: string };
+  | { readonly state: "broken"; readonly why: string }
+  /** Something it stands on is behind the history marker (marker.ts): it is there again at the end. */
+  | { readonly state: "rolled_back"; readonly why: string };
+
+/** Whether what a joint or a kept pose names is behind the history marker. */
+function behindMarker(doc: Pick<Scene, "folded">, v: unknown): boolean {
+  const back = doc.folded.rolledBack;
+  if (!back?.size) return false;
+  if (typeof v === "string") return back.has(v) || back.has(makerStep(v));
+  return typeof v === "object" && v !== null && Object.values(v).some((x) => behindMarker(doc, x));
+}
+export const ROLLED_BACK = "the history is rolled back to before it (timeline.roll_to_end goes to the end)";
 
 const places = (mm: number): string => `${Number(mm.toPrecision(4))}`;
 /** Whether a joint holds where the placements are, or, with `moved`, where they would be. */
 export function statusOf(s: JointScene, n: JointNow, moved?: ReadonlyMap<string, Mat34>): JointStatus {
   const l = linkOf(s, n, moved);
-  if ("lost" in l) return { state: "broken", why: l.lost };
+  if ("lost" in l) return [n.joint.component, n.joint.a, n.joint.b].some((x) => behindMarker(s.doc, x)) ? { state: "rolled_back", why: ROLLED_BACK } : { state: "broken", why: l.lost };
   const gap = gapOf(l.link, l.poses), values = limitedValues(l.link, between(l.link, l.poses));
   if (!holds(gap)) return { state: "open", gap, values, why: `its two frames are ${[...(gap.mm > HOLDS_MM ? [`${places(gap.mm)} mm`] : []), ...(gap.rad > HOLDS_RAD ? [`${places(gap.rad / DEG)}°`] : [])].join(" and ")} apart` };
   for (const [i, v] of VALUES[n.kind].entries()) {
@@ -180,7 +192,7 @@ export function heldWhy(doc: Scene, id: string, hold: ReadonlySet<string>): "gro
  *  one body. `only`: the part whose chain is looked at, up to where it is held; the rest is left out. `moved`: places to
  *  start from in place of the design's. */
 export function assemblyOf(s: JointScene, component: string, all: readonly JointNow[], hold: ReadonlySet<string> = new Set(), only?: string, moved?: ReadonlyMap<string, Mat34>): Assembly {
-  const { doc } = s, here = all.filter((n) => n.joint.component === component && statusOf(s, n, moved).state !== "broken");
+  const { doc } = s, here = all.filter((n) => n.joint.component === component && !["broken", "rolled_back"].includes(statusOf(s, n, moved).state));
   const rigid = here.filter((n) => n.kind === "rigid" && statusOf(s, n, moved).state === "holds"), rest = here.filter((n) => !rigid.includes(n));
   const head = new Map<string, string>(), COMPONENT = "";
   const top = (id: string): string => { let k = id; while (head.get(k) !== undefined && head.get(k) !== k) k = head.get(k)!; return k; };

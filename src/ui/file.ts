@@ -90,6 +90,13 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
   const more = unmet.length > 8 ? `\n…and ${unmet.length - 8} more` : "";
   return fileIO().confirm(`${what}: ${unmet.length === 1 ? "a requirement is" : `${unmet.length} requirements are`} not met:\n${lines.join("\n")}${more}\n\nExport anyway?`);
 }
+
+/** Asks whether to export although the history is rolled back, when it is: the file holds only what is shown. */
+export function confirmRolledBack(what: string): boolean {
+  const at = useStore.getState().snapshot?.state.rolledBack;
+  return !at || fileIO().confirm(`${what}: the history is rolled back, so the file leaves out ${at.feature_count - at.position} of ${at.feature_count} features.\n\nExport what is shown?`);
+}
+
 /** Which design is open (AppState.designs): a Save that returns after another took its place must not name that one (two
  *  Saves of the same design leave it as it is). */
 export const openNow = (): number => useStore.getState().designs;

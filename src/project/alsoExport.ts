@@ -52,6 +52,8 @@ export type ExportReader = (id: string, params: Record<string, unknown>) => Prom
 export interface SavedState {
   readonly revision: number;
   readonly bodies: readonly unknown[];
+  /** The history is rolled back: its bodies are not the design that is saved. */
+  readonly rolledBack?: unknown;
   readonly metadata?: Metadata;
   readonly requirement_rows?: readonly RequirementRow[];
 }
@@ -67,10 +69,15 @@ export function alsoExportFormatsFor(given: readonly AlsoExportFormat[] | null |
   return given ? [...given] : alsoExportOf(metadata ?? {});
 }
 
+/** Why a save writes no file beside the design while the history is rolled back. */
+export const ROLLED_BACK = "the history is rolled back, and the file would hold a part of the design that was saved; roll to the end and save again";
+
 /** The files a save of `state` to the design file `design` (a file name) also writes, in the order of `formats`: each
  *  made by its export read at the saved revision. None for a design with no body (upstream: nothing to export yet). */
 export async function makeAlsoExports(formats: readonly AlsoExportFormat[], design: string, state: SavedState, read: ExportReader): Promise<AlsoExportFile[]> {
-  if (!formats.length || !state.bodies.length) return [];
+  if (!formats.length) return [];
+  if (state.rolledBack) return formats.map((format) => ({ format, name: siblingName(design, format), error: ROLLED_BACK }));
+  if (!state.bodies.length) return [];
   const name = stemOf(design);
   const out: AlsoExportFile[] = [];
   for (const format of formats) {

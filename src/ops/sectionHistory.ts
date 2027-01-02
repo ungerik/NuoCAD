@@ -6,6 +6,9 @@
 // A change that also lands an entry (a saved section kept with the plane that made it, or deleted with its planes) is tied
 // to it and goes back with it. Open and New forget them all: a design opens without a
 // section, as upstream's.
+//
+// The history marker (marker.ts) is the same kind of state: seen by every client, never logged, each move an undo step
+// (upstream keeps it in the same undo step as the section). So both are kept here, and a step remembers both.
 
 import { NO_SECTION, sameSection, type SectionState } from "./section.js";
 
@@ -16,6 +19,12 @@ export interface LogView {
   readonly unitAt: (index: number) => string | undefined;
 }
 
+interface Shown {
+  readonly section: SectionState;
+  /** The feature the history is rolled back to just before; null: the end. */
+  readonly marker: string | null;
+}
+
 interface Step {
   /** The log's head once the change was made. */
   readonly at: number;
@@ -23,8 +32,8 @@ interface Step {
   readonly tied: boolean;
   /** The batch it was part of. */
   readonly unit?: string;
-  readonly before: SectionState;
-  readonly after: SectionState;
+  readonly before: Shown;
+  readonly after: Shown;
   readonly command: string;
   readonly intent: string;
 }
@@ -41,11 +50,20 @@ export interface SectionStepView {
   readonly intent: string;
 }
 
+interface StepMade {
+  readonly command: string;
+  readonly intent: string;
+  readonly tied: boolean;
+  readonly unit?: string | null;
+}
+
+const sameShown = (a: Shown, b: Shown): boolean => a.marker === b.marker && sameSection(a.section, b.section);
+
 /** Most section changes an undo can take back: far more than anyone makes, so only a script meets it. */
 const MAX_STEPS = 5000;
 
 export class SectionHistory {
-  private _state: SectionState = NO_SECTION;
+  private _state: Shown = { section: NO_SECTION, marker: null };
   private _changes = 0;
   private done: readonly Step[] = [];
   private undone: readonly Undone[] = [];
@@ -53,24 +71,43 @@ export class SectionHistory {
   private floor = 0;
 
   get state(): SectionState {
-    return this._state;
+    return this._state.section;
   }
 
-  /** Counts the changes, so that a view can tell the section moved while the log's revision did not. */
+  /** The feature the history is rolled back to just before; null: it is not rolled back. */
+  get marker(): string | null {
+    return this._state.marker;
+  }
+
+  /** Counts the changes, so that a view can tell the section or the marker moved while the log's revision did not. */
   get changes(): number {
     return this._changes;
   }
 
-  private show(state: SectionState): void {
-    if (sameSection(state, this._state)) return;
+  private show(state: Shown): void {
+    if (sameShown(state, this._state)) return;
     this._state = state;
     this._changes++;
   }
 
   /** A change the user or an agent made. `tied`: it came with the entry the log's head is on. Nothing changed and nothing
    *  landed is no undo step (upstream). */
-  change(after: SectionState, log: LogView, step: { readonly command: string; readonly intent: string; readonly tied: boolean; readonly unit?: string | null }): void {
-    if (sameSection(after, this._state)) return;
+  change(after: SectionState, log: LogView, step: StepMade): void {
+    this.made({ ...this._state, section: after }, log, step);
+  }
+
+  /** The marker goes to just before the feature `marker`, or to the end (null). `tied`: the entry the log's head is on made it. */
+  moveMarker(marker: string | null, log: LogView, step: StepMade): void {
+    this.made({ ...this._state, marker }, log, step);
+  }
+
+  /** The marker a copy of a rolled back design starts with: nothing it can undo. */
+  startAt(marker: string): void {
+    this._state = { ...this._state, marker };
+  }
+
+  private made(after: Shown, log: LogView, step: StepMade): void {
+    if (sameShown(after, this._state)) return;
     const made: Step = { at: log.head, tied: step.tied, ...(step.unit ? { unit: step.unit } : {}), before: this._state, after, command: step.command, intent: step.intent };
     this.done = [...this.done, made];
     if (this.done.length > MAX_STEPS) {

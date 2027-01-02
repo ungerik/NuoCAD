@@ -22,6 +22,8 @@ export interface FeatureItem {
   readonly error?: string;
   /** Left out of what is built until it is unsuppressed (timeline.suppress); its status is then `retracted`. */
   readonly suppressed?: true;
+  /** Behind the history marker: left out until the history is rolled forward; its status is then `retracted`. */
+  readonly rolledBack?: true;
   /** The geometry kernel has a report of why it is not built. */
   readonly kernel?: true;
   readonly intent: string;
@@ -53,7 +55,7 @@ export function sketchName(snap: Pick<Snapshot, "steps" | "sketches">, stepId: s
 /** The live owner steps whose row stands for the steps they generated (an import's file.insert_step): those steps are
  *  folded into it. Another extension's generated steps, its owner having no row, keep rows of their own. */
 function folding(snap: Pick<Snapshot, "steps">): Set<string> {
-  return new Set(snap.steps.flatMap((s) => ((!s.retracted || s.suppressed) && s.command in ICON ? [s.stepId] : [])));
+  return new Set(snap.steps.flatMap((s) => ((!s.retracted || s.suppressed || s.rolledBack) && s.command in ICON ? [s.stepId] : [])));
 }
 
 export function featureList(snap: Snapshot): FeatureItem[] {
@@ -63,7 +65,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
   const out: FeatureItem[] = [];
   const rowOwners = folding(snap);
   for (const s of snap.steps) {
-    if ((s.retracted && !s.suppressed) || !(s.command in ICON) || (s.owner !== undefined && rowOwners.has(s.owner))) continue;
+    if ((s.retracted && !s.suppressed && !s.rolledBack) || !(s.command in ICON) || (s.owner !== undefined && rowOwners.has(s.owner))) continue;
     const st = status.get(s.stepId);
     const kind = KIND[s.command]!;
     const n = (counts.get(kind) ?? 0) + 1;
@@ -82,9 +84,9 @@ export function featureList(snap: Snapshot): FeatureItem[] {
       }
     }
     // Construction geometry shows the name its step holds (cadops.ts gives every one a name).
-    const own = (isConstructCommand(s.command) || (s.suppressed && s.command === "sketch.create")) && typeof s.params["name"] === "string" ? s.params["name"] : undefined;
+    const own = (isConstructCommand(s.command) || ((s.suppressed || s.rolledBack) && s.command === "sketch.create")) && typeof s.params["name"] === "string" ? s.params["name"] : undefined;
     const name = own ?? (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
-    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(s.suppressed ? { suppressed: true as const } : {}), ...(error ? { error } : {}), ...(st?.kernel ? { kernel: true as const } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
+    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(s.suppressed ? { suppressed: true as const } : {}), ...(s.rolledBack ? { rolledBack: true as const } : {}), ...(error ? { error } : {}), ...(st?.kernel ? { kernel: true as const } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
   }
   return out;
 }

@@ -89,6 +89,61 @@ Open decision for the owner:
   part that way and can undo it on its own, but a person who only edits has to ask for the solve. Recommended: as built, with a
   Solve Joints button in the app once joints have a place there.
 
+## Rolling the history back in the app (2027-01-02)
+
+The owner asked for the history marker itself: roll back to an earlier feature, see the design as it was there, put features
+in at that place, roll forward again. *(Decided 2027-01-02, owner)*: **the marker is not saved; a file always opens
+complete.** `timeline.roll_to` above stays the read that looks without moving anything. Upstream's behaviour at `ca999a7d`
+is kept but for what a log asks for (the last paragraph).
+
+**What is rolled back.** The marker stands before one feature, or at the end. It is held like the Section Analysis on show:
+state of the open design, shared by the app and every agent, never an entry of the log. That feature and everything after it
+is left out of what is built, as if suppressed: it keeps its name, its place in the timeline and its expressions. What only
+says something of the design stays in force although it was said later, as long as what it speaks of is there: parameters,
+names, properties, colours, materials, saved sections. What places parts (`occurrence.*`) and makes components rolls back in
+its order, since a sketch made there reads where a part stood.
+
+**Where a new feature lands.** At the marker, which stays after it, so several go in one after the other. Its entry carries
+`before`: the step it stands in front of. Folding the log puts it there, so the log and the file always hold the whole
+history, and a replay needs to know nothing of a marker. A colour, a name or a property goes behind the last one said of the
+same thing, so that it shows. On rolling forward the later features build on what is there then. One that no longer builds
+stays in the timeline with its error, as after any edit, and the answer of the roll names those that failed by it.
+
+**Undo and redo.** Each move of the marker is one undo step, in order with the design's changes; one that moves nothing
+makes none. Undo of a feature put in while rolled back goes back to the marker as it was. A change that has to move the
+marker (the feature it stands before is moved) takes it back with itself.
+
+**Editing and deleting.** A feature in front of the marker is edited as ever. One behind it is refused with the way to it
+(`timeline.rollback {feature}`); the app goes there by itself on a double-click. Deleting, suppressing, reordering, grouping,
+renaming and changing parameters are about the whole history: they run on the complete design, so that what breaks behind the
+marker is found and told, and the marker stays where it was among the features that are left. A moved feature takes the side
+of the feature it is put next to. Commands that take a component with all its history (copying it as new, mirroring,
+extracting, deleting, linking) are refused until the history is rolled forward: half a history would be copied.
+
+**Saving and exporting.** Saving, autosave and the log's export write the whole history; results kept with a save are those of the complete
+design. STL and STEP give what is shown, as upstream: the app asks before, and the answer has a warning. A STEP file with a stamp is refused,
+since the stamp names the complete design, and Export on save writes nothing beside the design. The marker may not move while
+a sketch is open.
+
+**Joints and saved positions, saved views, groups, the unit.** They hold for the whole design and are not rolled back. A joint
+whose part or face is behind the marker reads `rolled_back`, not `broken`: it holds nothing and is not solved. A saved position
+is applied when all its placements are there. A joint or position made while rolled back is there at the end too.
+
+**Agents.** An agent on the same design sees it rolled back: `get_state` has `rolledBack`, `document.inspect` marks the features,
+and the answer of every change made meanwhile has `rolled_back`, which says where it landed and how to go to the end. It moves the
+marker with the app's own commands: `timeline.rollback` (`position`, `"end"` or `feature`), `timeline.step_back`,
+`timeline.step_forward`, `timeline.roll_to_start`, `timeline.roll_to_end`. An agent that wants to leave the marker alone uses
+the read, or `batch` with `timeline.reorder_many`, which works on the complete design either way.
+
+**In the app.** The timeline's four buttons, the marker drawn between two features and dragged along them, the features behind it
+faded, a line over the view that says how many features are rolled back with a button to the end, and in a feature's menu
+"Roll History Marker Here" and, behind the marker, "Delete … after Marker". The history rolls when the dragged marker is let go, so that a
+drag is one undo step (upstream rolls at every feature it crosses). Moving the marker leaves the revision as it is, so what the app reads
+of the design (weights, interference, a mesh to save) is read again when either changes (`rolledTo` in `src/ui/store.ts`).
+
+**Where this differs from upstream.** `timeline.roll_to` is a read here. Changes are checked on the whole history for
+more commands. Playing the timeline (`timeline.play`) is not part of this; the replay bar shows how a design was made.
+
 ## Work across design files
 
 A linked design is a copy that this design holds (`assets/<sha256>.nuocad`) and the file it was read from. A revision of it is named by
@@ -118,7 +173,7 @@ Status: `todo`, `built` (with tests), `partly` (what is missing is named), `bloc
 | Id | Status | Agent interface, tests, what differs from upstream |
 |---|---|---|
 | `timeline.delete` | built | Names features by step id or name. `dependents`: `refuse` (default; the refusal holds the whole impact), `delete` (they go too, each with why) or `keep_failing`. `unbuilt` lists suppressed or already failing features that use something deleted: with `refuse` they count, with `delete` they go too. Answers what went, what survived though it used something deleted, and the impact. One undo. `tests/agent-history.test.ts`, `tests/mcp-agent-history.test.ts`, session `reworking-the-history`. Upstream deletes the selection |
-| `timeline.roll_to` | built | A read: the design built up to `after` / `before` a feature, a `position`, or the `first_failure`, on a copy, with its bodies and failures there and any other read answered there. No marker stays; the head does not move. Same tests |
+| `timeline.roll_to` | built | A read: the design built up to `after` / `before` a feature, a `position`, or the `first_failure`, on a copy, with its bodies and failures there and any other read answered there. It leaves the marker where it is (the section "Rolling the history back in the app"); the head does not move. Same tests |
 | `timeline.move_to_group` | built | A named group by id or name; where other features stand between, it refuses with what a reorder moves and does, until `order` says `reorder` or `keep`. `evaluation_order` says whether the design is built in another order now. `document.inspect` lists the groups. Left: the app's timeline does not draw groups (`TODOS.md`). Same tests, demo `changing-the-timeline` |
 | `timeline.use_rebuilt` | built | `file.save` with `results: measures\|shapes` keeps what the bodies came out as (`results.json`); the read `timeline.compare_saved` (own) says per body `same`, `differs`, `missing_in_rebuilt` or `missing_in_saved`; `use: saved` brings a saved shape in as an import with its provenance, `use: rebuilt` goes back. Refused for results of another state of the design. Same tests |
 | `file.revert_saved` | built | The saved file (or a `revision` of the log) as a `head` entry carrying `from`: one undo step (also in a batch, where undo brings the state before it back; a revision inside one batch is refused). Answers what is set aside, what is brought back, whether the histories share their beginning, the impact, and the `recover` call that goes forward again (after a revert within a batch, `recover` goes back to before the whole batch). A file whose history left the design's is landed after the last entry they share. Nothing is deleted. Same tests |
