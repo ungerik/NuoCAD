@@ -17,6 +17,7 @@ after it are carried over. What was taken in since, each time by putting this br
 - `bd4ebb26d6d187d08d3e9a9197615b5af940530a`, with the other branch's 27 sketch commands.
 - `a0ea40e301d4c6753d783e1bc1958c5652ebce19`, with the fixes of the other branch's first review.
 - `4844759614d0600b9db57641f9f351e02004fb6e`, with the fixes of its ten reviews and its documentation (pull request #171), on `main` at `ac14440344f29a412ca2926b079a86f78b5c3340` (v0.24.3).
+- `46e10da235bc662bb402d33acc0a047b9ee0f6b4`, the other branch's squashed merge into `main` (v0.25.0). Nothing but the version differs from the line above.
 
 ## Rules for all of them
 
