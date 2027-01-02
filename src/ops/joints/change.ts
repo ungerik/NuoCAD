@@ -581,25 +581,24 @@ export interface PositionNow {
 /** What a kept pose is worth in the design as it is now: whether its parts are there, its joints hold in it and have the values
  *  they had. */
 export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
-  const why: string[] = [], mirrors: string[] = [], moved = new Map<string, Mat34>(), at = new Map<string, Mat34>(), parts = placedIn(s, v.component);
+  const why: string[] = [], mirrors: string[] = [], moved = new Map<string, Mat34>(), here = new Map<string, Mat34>(), parts = placedIn(s, v.component);
   for (const [o, m] of Object.entries(v.placements)) {
     const now = s.doc.state.occurrences.get(o);
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
     const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS, there = !m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn));
-    // Looked at as it would come out: a part that stands there but for rounding is not moved.
-    at.set(o, there ? now.transform : m);
+    here.set(o, now.transform);
     if (there) continue;
     if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
     if (held === "mirrored") mirrors.push(o);
     else moved.set(o, m);
   }
-  // A mirror goes where the one it mirrors does.
-  const stand = mirrors.length ? withMirrors(s, moved) : moved;
+  // Looked at as it would come out: what stands there but for rounding is not moved, and a mirror goes where the one it mirrors does.
+  const stand = withMirrors(s, moved), at = new Map([...here].map(([o, m]) => [o, stand.get(o) ?? m] as const));
   for (const o of mirrors) if (v.placements[o]!.some((x, i) => Math.abs(x - (stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) why.push(`${occurrenceLabel(s.doc, o)} is a mirror, and what it mirrors stands elsewhere`);
   for (const n of jointsNow(s, [...(s.doc.folded.joints?.values() ?? [])].filter((j) => j.component === v.component))) {
     const st = statusOf(s, n, at), had = v.joints[n.joint.id];
     if (st.state !== "holds") why.push(`${n.joint.name}: ${st.why}`);
-    else if (had && shown(n.kind, st.values).some((x, i) => Math.abs(x - (had[i] ?? x)) > 1e-4)) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
+    else if (had && shown(n.kind, st.values).some((x, i) => { const off = Math.abs(x - (had[i] ?? x)); return (VALUES[n.kind][i]!.kind === "angle" ? Math.min(off % 360, 360 - (off % 360)) : off) > 1e-4; })) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
   }
   return { status: why.length ? "stale" : "valid", stands: !moved.size, why, unknown: parts.filter((o) => !(o in v.placements)), moved };
 }

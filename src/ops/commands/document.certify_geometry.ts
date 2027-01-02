@@ -178,8 +178,8 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
   const rp = s.doc.replayer;
   const flat = t.faces[from]!.form.kind === "plane";
   let bent: number | undefined;
-  /** How sharply the other face bends, at most (1/mm). */
-  const bend = (): number => (bent ??= flat ? 0 : Math.max(0, ...rp.ask({ op: "sampleFaces", body: t.b.body, faces: [from], across: 12 })[0]!.flatMap((x) => x.bends.map(Math.abs))));
+  /** How sharply the other face bends, at most (1/mm): at places over it, and where a round edge ends it, as near a cone's tip. */
+  const bend = (): number => (bent ??= flat ? 0 : Math.max(0, ...t.edges.flatMap((e) => (e.shape.faces.includes(from) && e.shape.radius ? [1 / e.shape.radius] : [])), ...rp.ask({ op: "sampleFaces", body: t.b.body, faces: [from], across: 12 })[0]!.flatMap((x) => x.bends.map(Math.abs))));
   /** Places of the face, each against the nearest one of the other face. Straight out of that one the way there is along its
    *  normal; to a place past its edges it is not. The kernel may give a place beside the nearest one that is hardly farther, so
    *  that the way there leans: how far it leads aside says something only beyond that. */

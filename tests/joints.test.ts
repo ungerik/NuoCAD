@@ -465,6 +465,16 @@ describe("parts that a command would move without being asked", () => {
     expect(list(ops).joints.every((j: any) => j.state === "holds" && Math.round(j.values[0].value) === -170)).toBe(true);
   });
 
+  it("stops at limits that leave out next to nothing of a turn", () => {
+    const ops = new DesignOps(kernel, solver), end = 179.9999985;
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    const turn = turning(ops, "Frame", 0, "Arm", 0, { limits: [[-end, end]] }).joint;
+    run(ops, "joint.solve", { values: [{ joint: turn, values: [170] }] });
+    expect(run(ops, "occurrence.drag", { occurrence: "Arm:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 20 } })).toMatchObject({ reached: false });
+    expect(list(ops).joints[0].values[0].value).toBeCloseTo(180, 4);
+  });
+
   it("steps over no angle that a limit leaves out", () => {
     const ops = new DesignOps(kernel, solver);
     part(ops, "Frame", 40, [0]);
@@ -509,6 +519,34 @@ describe("parts that a command would move without being asked", () => {
     turning(ops, "Frame", 0, "Arm", 0, { name: "Full", limits: [[-1.1, 358.9]] });
     run(ops, "joint.solve", { values: [{ joint: "Near", values: [-5] }] });
     expect(list(ops).joints[0].values[0].value).toBeCloseTo(-5, 6);
+  });
+
+  it("knows a half turn again from either side, and judges a mirror by where it comes to stand", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    part(ops, "Block", 10, [], [0, 500, 0]);
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Turn" });
+    const to = (v: number) => run(ops, "joint.solve", { values: [{ joint: "Turn", values: [v] }] });
+    to(180);
+    run(ops, "component.capture_position", { name: "Home" });
+    to(30), to(180);
+    run(ops, "occurrence.move", { occurrence: "Block:1", translate: [50, 0, 0] });
+    run(ops, "component.apply_position", { name: "Home" });
+    expect(at(ops, "Block:1")).toEqual([0, 500, 0]);
+
+    const two = new DesignOps(kernel, solver);
+    part(two, "Base", 10, []);
+    part(two, "Long", 2010, [], [20, 0, 0]);
+    run(two, "component.mirror", { components: ["Long:1"], plane: "YZ" });
+    part(two, "Pin", 10, [], [980, 0, 0]);
+    part(two, "Cube", 10, [], [0, 500, 0]);
+    run(two, "component.capture_position", { name: "Home" });
+    run(two, "occurrence.move", { occurrence: "Long:1", axis: [0, 0, 1], angle: 4e-6 });
+    run(two, "occurrence.move", { occurrence: "Cube:1", translate: [50, 0, 0] });
+    run(two, "component.apply_position", { name: "Home" });
+    expect(at(two, "Cube:1")).toEqual([0, 500, 0]);
+    expect(read(two, "component.positions").positions[0]).toMatchObject({ status: "valid", stands: true });
   });
 
   it("calls a pose valid only where it can be applied", () => {

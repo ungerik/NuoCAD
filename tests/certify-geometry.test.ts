@@ -265,6 +265,13 @@ describe("document.certify_geometry", () => {
     for (const distance of [15, -15]) expect(ask("Inside", wide, distance, 0.01).outcome).toBe("disproven");
     run(ops, "solid.cylinder", { diameter: 22, height: 10, base: [0, 0, -13], name: "Next" });
     for (const distance of [21, -21]) expect(ask("Next", wide, distance, 0.001).outcome).toBe("disproven");
+    // Near the tip of a cone the face bends most sharply, which no place over it shows.
+    run(ops, "solid.cone", { diameter: 20, top_diameter: 0.1, height: 15, base: [300, 0, 0], name: "Needle" });
+    const mantle = faces(ops, "Needle").find((f) => f.surface_type === "cone").face;
+    run(ops, "surface.offset", { faces: [mantle], distance: 100, name: "Sheet" });
+    run(ops, "solid.move", { bodies: ["Sheet"], axis: [0, 0, 1], angle: 0.1, origin: [300, 0, 0] });
+    const sheet = certify(ops, { claims: [{ kind: "offset", face: faces(ops, "Sheet")[0]!.face, from: mantle, distance: 100 }] }).claims[0];
+    expect(sheet.outcome).not.toBe("disproven");
     expect([100, -100].map((d) => ask("Outside", thin, d, 0.001).outcome)).toContain("sampled");
   });
 
