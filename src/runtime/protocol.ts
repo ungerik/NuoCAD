@@ -9,6 +9,7 @@ import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
 import type { AxisView, BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, PointView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { FailedFeature } from "../ops/paramops.js";
 import type { ErrorBase } from "../ops/errors.js";
+import type { DragReport } from "../ops/joints/change.js";
 import type { SolidFilletParams } from "../ops/fullRound.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
@@ -218,6 +219,9 @@ export type Request =
    *  (an agent's tools), so no body is meshed or sent for it. */
   | { readonly kind: "apply"; readonly mutation: Mutation }
   | ({ readonly kind: "preview"; readonly call: OpCall } & Limited)
+  /** Where occurrence.drag with these parameters would put the parts: nothing is changed, built or drawn, as a drag in the
+   *  view asks at every step. */
+  | { readonly kind: "drag"; readonly params: Readonly<Record<string, unknown>> }
   | { readonly kind: "measure"; readonly body?: string }
   /** sketch.inspect of a sketch (default: the open one), for the Sketch Report window. */
   | { readonly kind: "sketch.inspect"; readonly sketch?: string }
@@ -338,6 +342,8 @@ export type Response =
   | { readonly kind: "applied"; readonly ok: false; readonly error: ErrorBase; readonly revision: number }
   | { readonly kind: "preview"; readonly ok: true; readonly preview: PreviewSnapshot }
   | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "dragged"; readonly ok: true; readonly drag: DragReport }
+  | { readonly kind: "dragged"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
   | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "sketch.inspected"; readonly ok: true; readonly report: SketchInspected }

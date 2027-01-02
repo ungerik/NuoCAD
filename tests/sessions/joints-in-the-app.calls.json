@@ -1,0 +1,28 @@
+{
+  "description": "Joints as the app makes and moves them (\"Joints in the app\" of docs/plans/2027-01-01-agent-command-interfaces.md): a flap brought to a hole of its frame with an angle and limits in one batch, as the Joint dialog lands them; occurrence.drag of a point to a line of sight (along), going on from where the drag stood before (from), as far as the limit; an edit that opens the joint, which moves nothing until joint.solve; a joint renamed; a kept position, and back to it.",
+  "calls": [
+    {"intent": "the frame", "call": {"op": "execute", "id": "component.create", "params": {"name": "Frame"}}},
+    {"intent": "its plate", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [-5, -5, 0], "length": 60, "width": 10, "height": 5, "name": "Frame"}}},
+    {"intent": "its hole", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 6, "height": 5, "base": [0, 0, 0], "operation": "cut", "targets": ["Frame"]}}},
+    {"intent": "the flap", "call": {"op": "execute", "id": "component.create", "params": {"name": "Flap", "parent": "root"}}},
+    {"intent": "its plate", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [-5, -5, 0], "length": 30, "width": 10, "height": 5, "name": "Flap"}}},
+    {"intent": "its hole", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 6, "height": 5, "base": [0, 0, 0], "operation": "cut", "targets": ["Flap"]}}},
+    {"intent": "the flap aside", "call": {"op": "execute", "id": "occurrence.move", "params": {"occurrence": "Flap:1", "translate": [40, 30, 0]}}},
+    {"intent": "back to the design", "call": {"op": "execute", "id": "component.activate", "params": {"component": "root"}}},
+    {"intent": "the hinge, half open", "call": {"op": "batch", "steps": [
+      {"command": "joint.create", "params": {"kind": "revolute", "name": "Revolute 1", "a": {"occurrence": "Flap:1", "on": {"step": "$5", "role": "$4:-z|$4:$5:side"}}, "b": {"occurrence": "Frame:1", "on": {"step": "$2", "role": "$1:+z|$1:$2:side"}}, "bring": "a"}},
+      {"command": "joint.solve", "params": {"values": [{"joint": "Revolute 1", "values": [-90]}]}},
+      {"command": "joint.create", "params": {"joint": "Revolute 1", "limits": [[-120, 0]]}}
+    ]}},
+    {"read": "joint.list", "params": {}, "intent": "it holds", "expect": {"total": 1}},
+    {"intent": "by its name", "call": {"op": "execute", "id": "joint.create", "params": {"joint": "Revolute 1", "name": "Hinge"}}},
+    {"intent": "this place kept", "call": {"op": "execute", "id": "component.capture_position", "params": {"name": "Open"}}},
+    {"read": "edit.try", "params": {"id": "occurrence.drag", "params": {"occurrence": "Flap:1", "at": [0, 20, 5], "to": [-6, 30, 9], "along": [1, 1, -1]}}, "intent": "a step of a drag, tried"},
+    {"intent": "led on from a quarter turn back, past the limit", "call": {"op": "execute", "id": "occurrence.drag", "params": {"occurrence": "Flap:1", "at": [0, 20, 5], "to": [-40, 5, 25], "along": [1, 1, -1], "from": [{"occurrence": "Flap:1", "transform": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 5]}]}}},
+    {"intent": "a direction that is none", "call": {"op": "execute", "id": "occurrence.drag", "params": {"occurrence": "Flap:1", "at": [0, 20, 5], "to": [0, 20, 5], "along": [0, 0, 0]}}, "refused": "BadParams"},
+    {"intent": "the frame's hole elsewhere", "call": {"op": "amend", "stepId": "$2", "params": {"base": [7, 0, 0]}}},
+    {"read": "joint.list", "params": {"state": "open"}, "intent": "the hinge is open", "expect": {"total": 1}},
+    {"intent": "closed again", "call": {"op": "execute", "id": "joint.solve", "params": {}}},
+    {"intent": "back to the kept place", "call": {"op": "execute", "id": "component.apply_position", "params": {"name": "Open"}}, "refused": "Disabled"}
+  ]
+}

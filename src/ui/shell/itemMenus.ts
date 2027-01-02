@@ -7,6 +7,7 @@ import type { OccurrenceView } from "../../ops/occurrences";
 import { placeLabel } from "../../view/places";
 import { openMoveOccurrence, openRedefine, showOccurrenceProperties, start } from "../actions";
 import { exportSketchDxf } from "../dxfExport";
+import { hasRigid, unlock } from "../joints";
 import { datumById, deleteDatum } from "../planeActions";
 import { resetToolPending } from "../sketch/tools";
 import { useStore } from "../store";
@@ -88,6 +89,7 @@ export function occurrenceMenuItems(o: OccurrenceView, at?: readonly string[]): 
     ...activate,
     { label: "Properties", icon: "measure", run: () => void showOccurrenceProperties(o.id, several ? path : undefined) },
     { label: "Move…", icon: "move", run: () => openMoveOccurrence(o, several ? path : undefined) },
+    ...(hasRigid(o.parent, o.id) ? [{ label: "Release from Rigid Joints", icon: "rigid_group", tip: "it goes free of the parts that rigid joints hold it to", run: () => void unlock(o.parent, { occurrences: [o.id] }) } as MenuItem] : []),
     { label: o.grounded ? "Unground" : "Ground", icon: "component", run: () => m("occurrence.ground", { occurrence: o.id, grounded: !o.grounded }, `${o.grounded ? "unground" : "ground"} ${o.name}`) },
     { label: "Copy Instance", icon: "component", tip: "place the same component again, on top of this placement: move it after", run: () => m("occurrence.copy", { occurrence: o.id }, `place ${o.name} again`) },
     { label: "Paste New", icon: "component", tip: "an independent copy of the component and its history", run: () => m("component.paste_new", { component: o.component, occurrence: o.id }, `paste a new copy of ${o.name}`) },

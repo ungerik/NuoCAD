@@ -32,6 +32,8 @@ export type Sel =
   | { readonly kind: "component"; readonly id: string }
   /** One place a component stands in: the occurrence ids from the design down (upstream Sel::Occurrence). */
   | { readonly kind: "occurrence"; readonly path: readonly string[] }
+  /** A joint between placed parts, by its id. */
+  | { readonly kind: "joint"; readonly id: string }
   /** A closed region of a finished sketch, by its place in the sketch's list (upstream Sel::Profile). */
   | { readonly kind: "region"; readonly sketch: string; readonly index: number }
   /** A curve (or 3D wire) and a point of a finished sketch (upstream Sel::ExternalSketchCurve and ExternalSketchPoint). */

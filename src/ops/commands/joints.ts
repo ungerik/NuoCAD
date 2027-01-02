@@ -115,6 +115,7 @@ const jointRow = object({
   why: optional(string("with open and broken")),
   gap: optional(gap),
   values: array(object({ name: string("turn, slide, slide_x or slide_y"), value: number("0 where the parts stood when the joint was made"), unit: oneOf(["deg", "mm"]), limits: nullable(array(nullable(number()), { min: 2, max: 2 })), at_limit: nullable(oneOf(["from", "to"])) })),
+  limits: optional(array(nullable(array(nullable(number()), { min: 2, max: 2 })), {}, "of a broken joint, which has no values: the limits it keeps")),
   axis: optional(object({ origin: point3(), z: point3(), x: point3() }, "the joint's frame on side a, in its component's coordinates")),
 });
 export const jointList = defineCommand({
@@ -152,6 +153,7 @@ export const jointList = defineCommand({
         ...("why" in st ? { why: st.why } : {}),
         ...(st.state === "open" ? { gap: { mm: st.gap.mm, deg: st.gap.rad / DEG } } : {}),
         values: at.map((value, i) => { const l = limits[i], v = st as { values: readonly number[] }; return { name: VALUES[kind][i]!.name, value, unit: VALUES[kind][i]!.kind === "angle" ? "deg" as const : "mm" as const, limits: j.limits?.[i] ? [...j.limits[i]!] : null, at_limit: l && l[0] !== null && v.values[i]! <= l[0] + 1e-6 ? "from" as const : l && l[1] !== null && v.values[i]! >= l[1] - 1e-6 ? "to" as const : null }; }),
+        ...(st.state === "broken" && j.limits ? { limits: j.limits.map((l) => (l ? [...l] : null)) } : {}),
         ...(w ? { axis: { origin: [w[3]!, w[7]!, w[11]!] as const, z: [w[2]!, w[6]!, w[10]!] as const, x: [w[0]!, w[4]!, w[8]!] as const } } : {}),
       };
     }).filter((r) => p.state === undefined || r.state === p.state);
@@ -202,10 +204,12 @@ export const occurrenceDrag = defineCommand({
     occurrence: placement("the part; its path where what it is in stands in several places"),
     at: optional(point("a point on the part, for `to`")),
     to: optional(point("where that point is to go; the part may turn on the way there")),
+    along: optional(point3("with `to`: a direction in the world; the point may end anywhere on the line through `to` that runs this way, as what a view from there shows at one spot")),
     translate: optional(point3("instead: how far the whole part is to go, without turning, mm in the world")),
     rotate: optional(object({ origin: point("a point of the line"), axis: point3("its direction"), angle: real("degrees, right-handed; more than a full turn is one") }, "instead: a turn about a line of the world")),
     hold,
     exact: optional(flag("true: refuse, and move nothing, where the part can't get there; default false: go as near as it can")),
+    from: optional(array(object({ occurrence: placement("a placement of its chain"), transform: matrix("where it stands in its component") }), { max: MAX_LISTED }, "with `at` and `to`: where the drag goes on from, as an earlier answer's `moved` gives it, for a part led along a way point by point; its joints hold there. `at` stays the point as the design has it, and `moved` counts from the design")),
   }),
   result: openObject({
     ...mutation,
@@ -217,15 +221,18 @@ export const occurrenceDrag = defineCommand({
     left: object({ mm: number("how far the point, or the part's origin, is from where it was to go"), deg: number("and how much of a turn is missing; 0 with `to`") }),
     held_by: array(object({ joint: string(), name: string(), kind: string(), limit: nullable(object({ value: string(), at: number(), limits: array(nullable(number())) }), "the value whose end it stands at, where that is why") }), {}, "where it was not reached: the joints that keep it from going on, the strongest first"),
     fixed: array(object({ occurrence: string(), name: string(), why: string("grounded, mirrored or held") }), {}, "the parts of its chain that stay"),
+    from: optional(integer("how many placements it went on from elsewhere")),
     as_one: flag("true: its chain is joined to nothing that stays, and went as one, as it was"),
     also_moves: array(array(string()), {}, "further placements of the component it is in, where it moved as well"),
   }),
-  supported: ["a part without joints, which goes all the way", "a mechanism with loops: each step on the way is a place where every joint holds", "`hold` for a part of a free chain that is to stay, so that the rest turns about it", "one undo for all that moved"],
+  supported: ["a part without joints, which goes all the way", "a mechanism with loops: each step on the way is a place where every joint holds", "`hold` for a part of a free chain that is to stay, so that the rest turns about it", "one undo for all that moved", "a way of many points as one change: each tried with `from` the one before, and the last one made (edit.try tries without changing anything)"],
   rejected: ["a grounded part, and one that rigid joints hold to one", "a chain with an open or broken joint: joint.solve first", "collisions, which it does not look at: inspect.interference does", `more than ${MAX_MOVING} parts that move at once`],
   check: (p) => {
     const ways = [p.at !== undefined || p.to !== undefined, p.translate !== undefined, p.rotate !== undefined].filter(Boolean).length;
     if (ways !== 1) return badParams("occurrence.drag", "/", "one way to say where it goes: `at` and `to`, `translate`, or `rotate`", Object.keys(p));
     if ((p.at === undefined) !== (p.to === undefined)) return badParams("occurrence.drag", p.at ? "/to" : "/at", "given with the other: the point of the part, and where it goes", undefined);
+    if (p.along && !p.at) return badParams("occurrence.drag", "/along", "absent: only a point (`at` and `to`) is led to a line", p.along);
+    if (p.from && !p.at) return badParams("occurrence.drag", "/from", "absent: only a drag of a point (`at` and `to`) goes on from an earlier one", p.from);
     return p.rotate && Math.abs(p.rotate.angle) > 3600 ? badParams("occurrence.drag", "/rotate/angle", "at most ten turns", p.rotate.angle) : null;
   },
 });

@@ -267,6 +267,10 @@ function selectionItem(x: unknown, at: string, ctx: SelectContext): Sel[] {
       const key = text("id");
       return known(snap.state.canvases?.some((c) => c.id === key) ?? false, { kind: "canvas", id: key }, `no canvas \`${key}\``);
     }
+    case "joint": {
+      const key = text("id");
+      return known((snap.state.joints ?? []).some((j) => j.id === key), { kind: "joint", id: key }, `no joint \`${key}\`: joint.list gives the ids`);
+    }
     case "component": {
       const key = text("id");
       return known(key === "root" || (snap.state.components ?? []).some((c) => c.id === key), { kind: "component", id: key }, `no component \`${key}\``);

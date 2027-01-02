@@ -929,10 +929,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:391",
       "target": "src/ops/commands/joints.ts#component.capture_position",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: a named pose from transforms and joint values, checked before it is kept; upstream's keeps what a drag left; component.revert_position is undo here"
+      "notes": "ca999a7d371d: 2027-01-01: a named pose from transforms and joint values, checked before it is kept; upstream's keeps what a drag left; component.revert_position is undo here; ca999a7d371d: 2027-01-02: the Capture Position dialog and the browser's Positions folder"
     },
     {
       "id": "component.copies",
@@ -1279,10 +1279,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:252",
       "target": "src/ops/commands/joints.ts#component.unlock",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: joints by id, or the rigid joints at placements; parts stay; answers the freedom after"
+      "notes": "ca999a7d371d: 2027-01-01: joints by id, or the rigid joints at placements; parts stay; answers the freedom after; ca999a7d371d: 2027-01-02: Unlock Contents and Release in the browser's menus"
     },
     {
       "id": "component.update_links",
@@ -2459,50 +2459,50 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:76",
       "target": "src/ops/commands/joints.ts#joint.create",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: an interface of NuoCAD's own: two sides by reference, frame or placement, values in degrees and mm, limits, bring; changes a joint by id; seven kinds; no relations (parallel, tangent, in_slot), offsets, expressions, selection; a logged entry, evaluated when read, never re-placed by an edit"
+      "notes": "ca999a7d371d: 2027-01-01: an interface of NuoCAD's own: two sides by reference, frame or placement, values in degrees and mm, limits, bring; changes a joint by id; seven kinds; no relations (parallel, tangent, in_slot), offsets, expressions, selection; a logged entry, evaluated when read, never re-placed by an edit; ca999a7d371d: 2027-01-02: the Joint dialog, its preview and editing in the app (src/ui/dialogs/joint.ts)"
     },
     {
       "id": "joint.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:204",
       "target": "src/ops/commands/joints.ts#joint.delete",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: joints by id or name, and every broken one; one undo"
+      "notes": "ca999a7d371d: 2027-01-01: joints by id or name, and every broken one; one undo; ca999a7d371d: 2027-01-02: Delete on a joint's row or symbol"
     },
     {
       "id": "joint.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:209",
       "target": "src/ops/commands/joints.ts#joint.list",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: with state (holds, open, broken), gap, values, limits and each part's freedom, worked out at the read"
+      "notes": "ca999a7d371d: 2027-01-01: with state (holds, open, broken), gap, values, limits and each part's freedom, worked out at the read; ca999a7d371d: 2027-01-02: the browser's Joints folder and the symbols in the view"
     },
     {
       "id": "joint.rigid_group",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:104",
       "target": "src/ops/commands/joints.ts#joint.rigid_group",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: rigid joints from the first placement to each other one, those held already left out"
+      "notes": "ca999a7d371d: 2027-01-01: rigid joints from the first placement to each other one, those held already left out; ca999a7d371d: 2027-01-02: the Rigid Group dialog"
     },
     {
       "id": "joint.solve",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:238",
       "target": "src/ops/commands/joints.ts#joint.solve",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: re-places the parts of a component by the shortest way, with joint values asked for; only when called, where upstream does it at every solve"
+      "notes": "ca999a7d371d: 2027-01-01: re-places the parts of a component by the shortest way, with joint values asked for; only when called, where upstream does it at every solve; ca999a7d371d: 2027-01-02: Solve Joints in ASSEMBLE and in the notice of joints an edit opened; Drive Joint"
     },
     {
       "id": "material.assign",
@@ -2769,10 +2769,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:350",
       "target": "src/ops/commands/joints.ts#occurrence.drag",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "ca999a7d371d: 2027-01-01: a target point or pose in the world; answers what moved, what is left and the joints, limits and parts that hold it; lands as one change, where upstream's moves a picture until Capture Position"
+      "notes": "ca999a7d371d: 2027-01-01: a target point or pose in the world; answers what moved, what is left and the joints, limits and parts that hold it; lands as one change, where upstream's moves a picture until Capture Position; ca999a7d371d: 2027-01-02: a part pulled in the view (src/ui/viewport/partDrag.tsx); from and along are NuoCAD's own"
     },
     {
       "id": "occurrence.enable",

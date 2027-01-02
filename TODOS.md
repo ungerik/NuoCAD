@@ -162,8 +162,9 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   and a blend at a tolerance near what OCCT builds blends to (some µm) stays `indeterminate`. Proving those needs exact patches of turned
   surfaces from the kernel (`kernel/occt/shim/nets.cpp`). Joints of a fillet's faces at a corner patch are covered by their seams, not by
   a radius.
-- **Joints have no place in the app.** Joining, dragging by joints, Solve Joints and the saved positions are for agents; the app shows the
-  parts where they stand, and its Move refuses what would open a joint. Whether an edit should solve joints by itself is open (the plan).
+- **Joints in the app, what is left:** whether an edit should solve joints by itself is open (the plan). A drag does not look at collisions
+  and plays no animation. Pictures for agents don't draw the joints' symbols; `joint.list` gives each joint's axis, which `paint` can
+  draw. In the dialogs, limits and values are plain numbers, and a joint on a mesh body needs construction geometry to stand on.
 - **What joints don't do yet:** links between joints (gear, screw, rack, cam), upstream's relations (parallel, tangent, point on line),
   offsets and expressions as values. `component.paste_new` and solidcraft files leave joints out; those of an inserted design stay in its file and can't be moved here.
   `inspect.sweep_clearance` slides along a line alone, `inspect.parameter_variants` does not say which joints a value opens (`edit.try` does),

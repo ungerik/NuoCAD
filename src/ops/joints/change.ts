@@ -2,8 +2,8 @@
 // component.capture_position, .apply_position, .delete_position and component.unlock do. Each works everything out first,
 // then lands it as one change; what moves a part says which parts, and where to.
 
-import { applyPoint, axisAngleOf, IDENTITY_MAT, invertRigid, isPlacement, mulMat, tidyMat, translationMat, type Mat34 } from "../../geom/placement.js";
-import { dot, sub } from "../../geom/vec3.js";
+import { applyDir, applyPoint, axisAngleOf, IDENTITY_MAT, invertRigid, isPlacement, mulMat, tidyMat, translationMat, type Mat34 } from "../../geom/placement.js";
+import { cross, dot, sub } from "../../geom/vec3.js";
 import type { Vec3 } from "../../geom/types.js";
 import { JOINT_CREATE_COMMAND, JOINT_DELETE_COMMAND, POSITION_CAPTURE_COMMAND, POSITION_DELETE_COMMAND, positionKey, ROOT_COMPONENT, type JointSide, type StoredJoint, type StoredPosition } from "../../log/document.js";
 import { withContext, type AgentHost } from "../agent/host.js";
@@ -160,10 +160,13 @@ export function createJoint(h: AgentHost, p: CreateParams, meta: Meta): Result<O
     joint = { id: old?.id ?? h.mintStep(), name, kind, component: made.value.component, a: made.value.a, b: made.value.b, ...limits };
   }
   joint = JSON.parse(JSON.stringify(joint)) as StoredJoint;
+  // Another name alone changes nothing that could hold or not: an open or broken joint takes one as well.
+  const named = old !== null && Object.keys(p).every((k) => k === "joint" || k === "name" || p[k as keyof CreateParams] === undefined);
   const now = jointsNow(s, [joint])[0]!, st = statusOf(s, now, moved);
-  if (st.state === "broken") return fail(disabled(id, `the joint would be broken: ${st.why}`, "sides that are there"));
-  if (!holds(st.gap)) return wrong(id, "/kind", `a kind whose frames meet where the parts are: as a ${kind} joint ${"why" in st ? st.why : ""}`, kind, { gap: said(st.gap) });
-  if (st.state === "open") return wrong(id, "/limits", `limits with the place the parts have now within them (a joint made now stands at 0): ${"why" in st ? st.why : ""}`, p.limits, { values: shown(kind, st.values) });
+  if (named) { /* as it is */ }
+  else if (st.state === "broken") return fail(disabled(id, `the joint would be broken: ${st.why}`, "sides that are there"));
+  else if (!holds(st.gap)) return wrong(id, "/kind", `a kind whose frames meet where the parts are: as a ${kind} joint ${"why" in st ? st.why : ""}`, kind, { gap: said(st.gap) });
+  else if (st.state === "open") return wrong(id, "/limits", `limits with the place the parts have now within them (a joint made now stands at 0): ${"why" in st ? st.why : ""}`, p.limits, { values: shown(kind, st.values) });
   const others = jointsNow(s).filter((n) => n.joint.id !== joint.id), lost = opened(s, others, moved);
   if (lost.length) return fail(withContext(disabled(id, `bringing ${p.bring} there would open ${list(lost.map((l) => l.joint.name))}`, "occurrence.drag first, which moves it with its joints, or `bring` with the other side"), { joints: lost.map((l) => l.joint.id) }));
 
@@ -177,7 +180,7 @@ export function createJoint(h: AgentHost, p: CreateParams, meta: Meta): Result<O
     name,
     kind,
     component: joint.component,
-    values: shown(kind, st.values),
+    values: "values" in st ? shown(kind, st.values) : [],
     moved: movedRows(s, moved),
     freedom: ends.map((o) => ({ occurrence: o, name: occurrenceLabel(s.doc, o), before: before.get(o)!, after: after.get(o)! })),
     repeated: freedoms(assemblyOf(then, joint.component, all).m).repeated,
@@ -431,17 +434,41 @@ export interface DragParams {
   readonly occurrence: PlaceGiven;
   readonly at?: Vec3;
   readonly to?: Vec3;
+  /** The point may end anywhere on the line through `to` this way. */
+  readonly along?: Vec3;
   readonly translate?: Vec3;
   readonly rotate?: { readonly origin: Vec3; readonly axis: Vec3; readonly angle: number };
   readonly hold?: readonly PlaceGiven[];
   readonly exact?: boolean;
+  /** Where placements stand that the drag goes on from, as an earlier answer's `moved` has them; the others as in the design. */
+  readonly from?: readonly { readonly occurrence: PlaceGiven; readonly transform: readonly number[] }[];
 }
 
 /** The most a part turns toward one goal: a longer turn goes through places between, so that it goes the way asked. */
 const TURN = 45 * DEG;
 
+/** What a drag comes to: the placements that go elsewhere than in the design, and what its answer says of it. */
+interface Dragged { readonly moved: ReadonlyMap<string, Mat34>; readonly report: DragReport }
+export interface DragReport {
+  readonly occurrence: string;
+  readonly name: string;
+  readonly reached: boolean;
+  readonly moved: ReturnType<typeof movedRows>;
+  readonly left: ReturnType<typeof said>;
+  readonly held_by: readonly { readonly joint: string; readonly name: string; readonly kind: JointKind; readonly limit: { readonly value: string; readonly at: number; readonly limits: readonly [number | null, number | null] } | null }[];
+  readonly [more: string]: unknown;
+}
+
 export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<OpResult> {
-  const id = "occurrence.drag", s = sceneNow(h), { state } = s.doc, place = placeOf(s, id, p.occurrence, "/occurrence");
+  const s = sceneNow(h), r = dragIn(s, jointsNow(s), p);
+  if (!r.ok) return r;
+  const landed = land(h, "occurrence.drag", meta, r.value.moved);
+  return landed.ok ? ok({ ...landed.value, ...r.value.report } as unknown as OpResult) : landed;
+}
+
+/** Where a drag would leave the parts, nothing changed. `all`: the joints as they are in `s`, found once for a drag's many steps. */
+export function dragIn(s: JointScene, all: readonly JointNow[], p: DragParams): Result<Dragged> {
+  const id = "occurrence.drag", { state } = s.doc, place = placeOf(s, id, p.occurrence, "/occurrence");
   if ("error" in place) return fail(place.error);
   const o = place.path.at(-1);
   if (o === undefined) return wrong(id, "/occurrence", "a placement: the design itself never moves", p.occurrence);
@@ -452,9 +479,13 @@ export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<
   const why = heldWhy(s.doc, o, hold.value), name = occurrenceLabel(s.doc, o);
   if (why) return fail(disabled(id, `${name} is ${why === "grounded" ? "grounded" : why === "held" ? "held by the call itself" : "a mirror and follows its source"}`, why === "grounded" ? "occurrence.ground with grounded: false first" : why === "held" ? "`hold` without it" : "a move of the occurrence it mirrors"));
 
-  const all = jointsNow(s), a = assemblyOf(s, component, all, hold.value, o), g = a.group.get(o)!;
+  const begun = startOf(s, id, p, component, hold.value);
+  if (!begun.ok) return begun;
+  const from = begun.value, a = assemblyOf(s, component, all, hold.value, o, from), g = a.group.get(o)!;
+  const stray = [...from.keys()].find((x) => !a.group.has(x));
+  if (stray !== undefined) return wrong(id, "/from", `placements that go along with ${name}: ${occurrenceLabel(s.doc, stray)} is not in its chain of joints`, p.from);
   // A chain with a joint that is open has no place to start from.
-  const wrongOnes = states(s, all.filter((n) => n.joint.component === component && [n.joint.a, n.joint.b].some((x) => { const i = x.path[0] === undefined ? undefined : a.group.get(x.path[0])?.body; return x.path[0] === o || (i !== undefined && i >= 0 && !a.m.held[i]); })));
+  const wrongOnes = states(s, all.filter((n) => n.joint.component === component && [n.joint.a, n.joint.b].some((x) => { const i = x.path[0] === undefined ? undefined : a.group.get(x.path[0])?.body; return x.path[0] === o || (i !== undefined && i >= 0 && !a.m.held[i]); })), from);
   if (wrongOnes.length) return fail(withContext(disabled(id, `joints of its chain do not hold: ${list(wrongOnes.map((w) => `${w.name} is ${w.state} (${w.why})`))}`, "joint.solve, which closes an open one; joint.create with `joint`, or joint.delete, for a broken one"), { joints: wrongOnes }));
   if (g.body < 0 || a.m.held[g.body]) {
     const by = g.body < 0 ? null : a.heldBy[g.body]!;
@@ -467,12 +498,17 @@ export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<
   /** The whole move asked for, in the world, at the share `t` of it. */
   const motion = (t: number): Mat34 => p.rotate ? turned(p.rotate, t) : translationMat((p.translate ?? sub(p.to!, p.at!)).map((v) => v * t) as unknown as Vec3);
   if (p.rotate && !(Math.hypot(...p.rotate.axis) > 1e-9)) return wrong(id, "/rotate/axis", "a direction that is not zero", p.rotate.axis);
+  if (p.along && !(Math.hypot(...p.along) > 1e-9)) return wrong(id, "/along", "a direction that is not zero", p.along);
+  const across = p.along && squareTo(applyDir(back, p.along));
+  /** What of a way counts where the point may be anywhere along a line: all but its part along it. */
+  const counts = (v: Vec3): Vec3 => (across ? [0, 1, 2].map((i) => across[0][i]! * dot(across[0], v) + across[1][i]! * dot(across[1], v)) as unknown as Vec3 : v);
   const point = p.at && applyPoint(back, p.at), chain = floating(a).find((c) => c.includes(g.body));
   let poses = a.m.poses, left: Gap = { mm: 0, rad: 0 }, held: readonly { readonly link: number; readonly limit: number | null }[] = [];
-  const start = poses[g.body]!;
-  if (chain) { const m = toOwn(motion(1)); poses = poses.map((x, k) => (chain.includes(k) ? mulMat(m, x) : x)); }
+  // The part as it stands in the design, which `at` and a whole move go by; the poses may be some way along already.
+  const start = mulMat(was, invertRigid(g.in));
+  if (chain) { const m = point ? translationMat(counts(sub(applyPoint(back, p.to!), applyPoint(mulMat(poses[g.body]!, invertRigid(start)), point)))) : toOwn(motion(1)); poses = poses.map((x, k) => (chain.includes(k) ? mulMat(m, x) : x)); }
   else {
-    const goal = (t: number): Goal => point ? { body: g.body, point: applyPoint(invertRigid(start), point), to: applyPoint(mulMat(back, motion(t)), p.at!) } : { body: g.body, pose: mulMat(toOwn(motion(t)), start) };
+    const goal = (t: number): Goal => point ? { body: g.body, point: applyPoint(invertRigid(start), point), to: applyPoint(mulMat(back, motion(t)), p.at!), ...(across ? { across } : {}) } : { body: g.body, pose: mulMat(toOwn(motion(t)), start) };
     const steps = p.rotate ? Math.max(1, Math.ceil(Math.abs(p.rotate.angle * DEG) / TURN)) : 1;
     for (let k = 1; k <= steps; k++) {
       const r = dragged({ ...a.m, poses }, goal(k / steps));
@@ -500,18 +536,44 @@ export function dragOccurrence(h: AgentHost, p: DragParams, meta: Meta): Result<
     left: gap,
     held_by: links,
     fixed,
+    ...(p.from ? { from: from.size } : {}),
     as_one: chain !== undefined && chain.length > 0 && a.joints.length > 0,
     also_moves: (s.places.get(component) ?? []).map((i) => i.path).filter((x) => component !== ROOT_COMPONENT && !samePath(x, head)).map((x) => [...x, o]),
   };
   if (p.exact && !reached) return fail(withContext(disabled(id, `${name} can't get there: ${[...(gap.mm ? [`${gap.mm} mm`] : []), ...(gap.deg ? [`${gap.deg}°`] : [])].join(" and ")} would be left${links.length ? `, held by ${list(links.map((l) => `${l.name}${l.limit ? ` (its ${l.limit.value} at its limit)` : ""}`))}` : ""}`, "another target; exact: false, which goes as far as the joints let it; or other joints or limits"), report));
   const opens = keepsHeld(s, id, hold.value, moved) ?? keepsJoints(s, id, all, moved, "it", "joint.delete first, or a drag of the whole part that holds it");
   if (opens) return fail(opens);
-  const r = land(h, id, meta, moved);
-  return r.ok ? ok({ ...r.value, ...report } as unknown as OpResult) : r;
+  return ok({ moved, report });
+}
+
+/** The places a drag goes on from, by placement. */
+function startOf(s: JointScene, id: string, p: DragParams, component: string, hold: ReadonlySet<string>): Result<Map<string, Mat34>> {
+  const out = new Map<string, Mat34>();
+  for (const [k, f] of (p.from ?? []).entries()) {
+    // By its id alone, as `moved` names it, also where the component stands in several places.
+    const own = typeof f.occurrence === "string" && s.doc.state.occurrences.get(f.occurrence)?.parent === component ? { path: [f.occurrence] } : null;
+    const at = own ?? placeOf(s, id, f.occurrence, `/from/${k}/occurrence`), o = "path" in at ? at.path.at(-1) : undefined;
+    if ("error" in at) return fail(at.error);
+    if (o === undefined || s.doc.state.occurrences.get(o)!.parent !== component) return wrong(id, `/from/${k}/occurrence`, `a placement in ${componentNameOf(s.doc.state, component)}, where the dragged one is`, f.occurrence);
+    if (out.has(o)) return wrong(id, `/from/${k}/occurrence`, "each placement once", f.occurrence);
+    if (!isPlacement(f.transform, 1e-6)) return wrong(id, `/from/${k}/transform`, "a rigid placement: 12 numbers, a rotation and a translation, row by row", f.transform);
+    const why = heldWhy(s.doc, o, hold), to = clean(f.transform), was = s.doc.state.occurrences.get(o)!.transform;
+    if (why === "mirrored") continue;
+    if (why && to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) return wrong(id, `/from/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : "in `hold`"}`, f.transform, { transform: [...was] });
+    if (!why) out.set(o, to);
+  }
+  return ok(out);
+}
+
+/** Two directions of length 1 square to `d` and to each other. */
+function squareTo(d: Vec3): readonly [Vec3, Vec3] {
+  const n = Math.hypot(...d), z = d.map((v) => v / n) as unknown as Vec3, k = z.map(Math.abs).indexOf(Math.min(...z.map(Math.abs))), e = [0, 1, 2].map((i) => (i === k ? 1 : 0)) as unknown as Vec3;
+  const c = cross(z, e), m = Math.hypot(...c), x = c.map((v) => v / m) as unknown as Vec3;
+  return [x, cross(z, x)];
 }
 
 function leftOf(goal: Goal, pose: Mat34): Gap {
-  if ("point" in goal) return { mm: Math.hypot(...sub(applyPoint(pose, goal.point), goal.to)), rad: 0 };
+  if ("point" in goal) { const off = sub(applyPoint(pose, goal.point), goal.to); return { mm: Math.hypot(...(goal.across ? goal.across.map((d) => dot(d, off)) : off)), rad: 0 }; }
   return { mm: Math.hypot(...sub(atOf(pose), atOf(goal.pose))), rad: axisAngleOf(mulMat(pose, invertRigid(goal.pose))).angleRad };
 }
 

@@ -65,7 +65,7 @@ const VERTEX_PX = 8, EDGE_PX = 6;
 const SKETCH_POINT_PX = 10, SKETCH_CURVE_PX = 8;
 
 /** Kinds in the list's order within one body, and of what no body has (select_other.rs rank). */
-const KIND = { skpoint: 0, skmid: 0, skcurve: 1, skcons: 2, vertex: 3, edge: 4, face: 5, feature: 5, body: 6, component: 6, occurrence: 6, region: 7, excurve: 1, expoint: 0, cpoint: 3, plane: 8, cplane: 8, caxis: 9, canvas: 10 } as const;
+const KIND = { skpoint: 0, skmid: 0, skcurve: 1, skcons: 2, vertex: 3, edge: 4, face: 5, feature: 5, body: 6, component: 6, occurrence: 6, region: 7, excurve: 1, expoint: 0, cpoint: 3, plane: 8, cplane: 8, caxis: 9, canvas: 10, joint: 6 } as const;
 
 interface Found {
   readonly item: Item;
@@ -353,6 +353,7 @@ function nameIn(item: Item, x: Sel): { label: string; short?: string; icon: stri
     case "caxis": return { label: datumById(x.step)?.name ?? x.step, icon: "axis" };
     case "cpoint": return { label: datumById(x.step)?.name ?? x.step, icon: "point" };
     case "canvas": return { label: canvasById(x.id)?.name ?? "Canvas", icon: "canvas" };
+    case "joint": return { label: snap.state.joints?.find((j) => j.id === x.id)?.name ?? "Joint", icon: "joint" };
     default: return { label: x.kind, icon: "select" };
   }
 }

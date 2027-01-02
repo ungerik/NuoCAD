@@ -766,7 +766,7 @@ interface ViewCommand {
 
 /** What each select command does, for the tool's description (upstream's words, crates/engine/src/cmd/edit.rs). */
 const SELECT_DOES: Readonly<Record<SelectRule | SelectSetting, string>> = {
-  "select.set": "selects items, in place of the selection or with add: true beside it: {items: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, an item as selection.get lists it, {sketch, curve | point} of a finished sketch, {type: profile, sketch, index}, {type: occurrence, path}, or {type: body | face | edge | vertex | feature | sketch | sketch_curve | sketch_point | plane | axis | point} with body and index or point [x, y, z], or id, step or name], add?}",
+  "select.set": "selects items, in place of the selection or with add: true beside it: {items: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, an item as selection.get lists it, {sketch, curve | point} of a finished sketch, {type: profile, sketch, index}, {type: occurrence, path}, {type: joint, id}, or {type: body | face | edge | vertex | feature | sketch | sketch_curve | sketch_point | plane | axis | point} with body and index or point [x, y, z], or id, step or name], add?}",
   "select.clear": "selects nothing",
   "select.all": "every shown body, or in an open sketch its own curves and lone points",
   "select.invert": "the other faces or edges of the bodies whose faces or edges are selected, or the other shown bodies",

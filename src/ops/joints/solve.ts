@@ -7,6 +7,7 @@
 // - `freedoms` counts what is left free at the place the bodies are in.
 // Lengths are mm. An angle counts as the way it makes at the distance `size`, so that both can be weighed together.
 
+import type { Vec3 } from "../../geom/types.js";
 import { IDENTITY_MAT, invertRigid, mulMat, type Mat34 } from "../../geom/placement.js";
 import { angleOf, hyp, squared, turnBy } from "./exact.js";
 import { basisOf, dotRow, freeOf, holding, least, symmetric, type Basis, type Row } from "./linalg.js";
@@ -129,7 +130,9 @@ export const holds = (g: Gap): boolean => g.mm <= HOLDS_MM && g.rad <= HOLDS_RAD
 /** A value that a joint has to have. */
 export interface Fixed { readonly link: number; readonly value: number; readonly to: number }
 /** What is asked of one body: a place of it at a place, or all of it. Its own coordinates, and where it should be. */
-export type Goal = { readonly body: number; readonly point: readonly [number, number, number]; readonly to: readonly [number, number, number] } | { readonly body: number; readonly pose: Mat34 };
+export type Goal = { readonly body: number; readonly point: readonly [number, number, number]; readonly to: readonly [number, number, number];
+  /** Two directions, square to each other and of length 1, in which alone the place counts: it may be anywhere along the third. */
+  readonly across?: readonly [Vec3, Vec3] } | { readonly body: number; readonly pose: Mat34 };
 
 /** The equations at one place: each row's value, what it changes with, and the joint it belongs to (-1: none). */
 interface Rows { readonly value: number[]; readonly row: Row[]; readonly of: { readonly link: number; readonly limit: number | null }[] }
@@ -193,7 +196,10 @@ class System {
     const s = this.m.size;
     return this.sloped(poses, this.centres(poses), [g.body], (p) => {
       const m = p[g.body]!;
-      if ("point" in g) return [0, 1, 2].map((i) => m[4 * i]! * g.point[0] + m[4 * i + 1]! * g.point[1] + m[4 * i + 2]! * g.point[2] + m[4 * i + 3]! - g.to[i]!);
+      if ("point" in g) {
+        const off = [0, 1, 2].map((i) => m[4 * i]! * g.point[0] + m[4 * i + 1]! * g.point[1] + m[4 * i + 2]! * g.point[2] + m[4 * i + 3]! - g.to[i]!);
+        return g.across ? g.across.map((d) => d[0] * off[0]! + d[1] * off[1]! + d[2] * off[2]!) : off;
+      }
       const d = mulMat(m, invertRigid(g.pose)), turn = turnOf(d);
       return [m[3]! - g.pose[3]!, m[7]! - g.pose[7]!, m[11]! - g.pose[11]!, ...turn.map((x) => x * s)];
     });

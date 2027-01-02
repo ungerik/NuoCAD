@@ -22,7 +22,9 @@ import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
+import { deleteJoints, editJoint, selectedJoints, toggleJoints, useJoints } from "./joints";
 import { canvasDragCancel } from "./viewport/canvasPick";
+import { partDragCancel } from "./viewport/partDrag";
 import { boxCancel } from "./viewport/boxSelect";
 import { cancelFeatureDrag, hideFeatureDims } from "./viewport/featureDims";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
@@ -168,6 +170,7 @@ export function installKeys(): () => void {
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
         if (canvasDragCancel()) return; // a canvas being dragged stays where it was
+        if (partDragCancel()) return; // so does a part dragged within its joints
         if (cancelFeatureDrag()) return; // a value being dragged on the model stays as it was
         if (boxCancel()) return; // a box being dragged selects nothing
         if (s.sbox) return s.openSBox(null);
@@ -216,6 +219,8 @@ export function installKeys(): () => void {
         // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
         const canvases = selectedCanvases();
         if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
+        const joints = selectedJoints();
+        if (joints.length) return resetToolPending(), void deleteJoints(joints);
         // What belongs to a finished sketch goes with it, a placement alone (upstream delete.rs).
         const places = pickedPlaces(s.selection, s.snapshot);
         if (places.length) return resetToolPending(), void removePlacements(places.map((p) => p.occurrence));
@@ -228,6 +233,8 @@ export function installKeys(): () => void {
       case "F2": {
         // Rename the canvas, the construction geometry or the saved section picked (upstream's F2), in its browser row.
         if (renameSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
+        const joint = selectedJoints().at(-1);
+        if (joint && !e.repeat && !s.dialog) return e.preventDefault(), useJoints.setState({ renaming: joint });
         const c = selectedCanvases().at(-1);
         const datum = c ? undefined : selectedDatums().at(-1);
         if ((!c && !datum) || e.repeat || s.dialog) return;
@@ -242,11 +249,12 @@ export function installKeys(): () => void {
         if (!e.shiftKey && toggleSectionRow(!e.repeat && !s.dialog)) return e.preventDefault();
         const picked = selectedCanvases();
         const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
-        const planes = selectedDatums().map((p) => p.id);
-        if ((!picked.length && !made.length && !planes.length) || e.shiftKey) break;
+        const planes = selectedDatums().map((p) => p.id), joints = selectedJoints();
+        if ((!picked.length && !made.length && !planes.length && !joints.length) || e.shiftKey) break;
         e.preventDefault();
         if (e.repeat || s.dialog) return;
         for (const c of picked) void setCanvasVisible(c.id, !c.visible);
+        if (joints.length) toggleJoints(joints);
         const hide = made.some((b) => !s.hiddenBodies.has(b));
         for (const b of made) if (s.hiddenBodies.has(b) !== hide) s.toggleBody(b);
         const hidePlanes = planes.some((id) => !s.hiddenPlanes.has(id));
@@ -256,6 +264,8 @@ export function installKeys(): () => void {
       case "Enter": {
         // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
         // and Edit Feature would finish the sketch. Held, it opens the dialog once.
+        const joint = selectedJoints()[0];
+        if (joint && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) return void editJoint(joint);
         const f = s.selection.find(isStepSel);
         if (f && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;

@@ -1,6 +1,8 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
+import { newCapturePosition, newJointDialog, pickedSides } from "./dialogs/joint";
+import { deleteJoints, selectedJoints, solveJoints, unlock, useJoints } from "./joints";
 import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
 import { asModel } from "../sketch/geom";
@@ -9,7 +11,7 @@ import { showsDiameter } from "../sketch/diameter";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OccurrenceView } from "../ops/occurrences";
-import { pickedBodies, pickedComponent, pickedCurves, pickedPlace, pickedRegions, sketchOfSel, withBodies } from "./picked";
+import { pickedBodies, pickedComponent, pickedCurves, pickedPlace, pickedPlaces, pickedRegions, sketchOfSel, withBodies } from "./picked";
 import { BY_ID, IMPLEMENTED, label } from "./commands";
 import { consumedSketches } from "../ops/views";
 import { OUTLINE_BEFORE } from "../sketch/link";
@@ -63,7 +65,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.section", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["joint.create", "joint.rigid_group", "solid.extrude", "solid.fillet", "solid.chamfer", "solid.split_body", "solid.combine", "solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.rib", "solid.web", ...PRIMITIVES, "solid.thread", "solid.shell", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", ...AUTO_COMMANDS, ...DATUM_COMMANDS, "inspect.measure", "inspect.interference", "inspect.compare", "inspect.compare_designs", "inspect.section", "inspect.center_of_mass", "material.assign", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** A select command started from a menu, the S box or a key: a rule runs on the selection; the mode and the filters open
  *  their menu at the pointer; Show Dimensions on Click switches over. */
@@ -364,7 +366,20 @@ export function disabledReason(id: string): string | null {
     case "occurrence.reparent":
     case "component.paste_new":
     case "component.mirror":
+    case "occurrence.drag":
       return sketching ? "finish the open sketch first" : state.occurrences?.length ? null : "there are no component placements yet";
+    case "joint.create":
+      return sketching ? "finish the open sketch first" : state.occurrences?.length ? null : "a joint is between placed components: make one first (Create Components from Bodies, or New Component)";
+    case "joint.rigid_group":
+      return sketching ? "finish the open sketch first" : (state.occurrences?.length ?? 0) >= 2 ? null : "a rigid group needs two placed components";
+    case "component.capture_position":
+      return sketching ? "finish the open sketch first" : state.occurrences?.length ? null : "there are no component placements yet";
+    case "joint.delete":
+    case "joint.list":
+    case "joint.solve":
+      return sketching ? "finish the open sketch first" : state.joints?.length ? null : "the design has no joints yet";
+    case "component.unlock":
+      return sketching ? "finish the open sketch first" : state.joints?.some((j) => j.kind === "rigid") ? null : "no rigid joint holds anything";
     default:
       return null;
   }
@@ -983,6 +998,34 @@ export async function start(id: string): Promise<void> {
       }
       return;
     }
+    case "joint.create":
+      s.openDialog(newJointDialog(...pickedSides(s.selection, s.snapshot!)), true);
+      return;
+    case "joint.rigid_group":
+      s.openDialog({ kind: "rigidGroup", parts: pickedPlaces(s.selection, s.snapshot).map((p) => p.path) }, true);
+      return;
+    case "joint.solve":
+      return solveJoints();
+    case "joint.delete": {
+      const picked = selectedJoints();
+      if (!picked.length) return s.say("Delete Joint: select a joint in the view or the browser first", true);
+      return deleteJoints(picked);
+    }
+    case "joint.list": {
+      const { joints } = useJoints.getState(), off = joints.filter((j) => j.state !== "holds");
+      s.say(`${joints.length} joint${joints.length === 1 ? "" : "s"}${off.length ? `, of which ${off.length} ${off.length === 1 ? "does" : "do"} not hold: ${off.map((j) => j.name).join(", ")}` : ", all holding"}`);
+      return;
+    }
+    case "component.unlock": {
+      const place = pickedPlace(s.selection, s.snapshot!), component = place?.occurrence.parent ?? pickedComponent(s.selection, s.snapshot!) ?? state.activeComponent ?? ROOT_COMPONENT;
+      return unlock(component, place ? { occurrences: [place.occurrence.id] } : {});
+    }
+    case "component.capture_position":
+      s.openDialog(newCapturePosition(state.activeComponent ?? ROOT_COMPONENT, s.snapshot!));
+      return;
+    case "occurrence.drag":
+      s.say("Drag Occurrence: press on a part that a joint leaves free and move it in the view");
+      return;
     case "occurrence.reparent":
     case "component.mirror":
       s.say(`${label(id)}: right-click a placement under Placements in the browser`);

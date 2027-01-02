@@ -3,6 +3,7 @@
 // mutation goes through the runtime worker with an intent and the revision the UI last saw, one at a time: a mutation
 // asked for while another is in flight waits for its snapshot, so it never carries a revision that is already stale.
 
+import type { DragReport } from "../ops/joints/change";
 import { create } from "zustand";
 import type { Converted, ConvertRequest, FormatInfo } from "../formats/convert";
 import type { SolidcraftReport } from "../solidcraftImport/convert";
@@ -35,6 +36,7 @@ import type { MirrorBodiesState, MoveBodiesState } from "./dialogs/bodyMotion";
 import type { SolidPatternState } from "./dialogs/solidPattern";
 import type { SplitBodyState } from "./dialogs/splitCalls";
 import type { StepPick } from "./dialogs/stepPicks";
+import type { CapturePositionState, DriveJointState, JointDialogState, RigidGroupState } from "./dialogs/joint";
 import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
@@ -480,6 +482,11 @@ export type Dialog =
   | SplitBodyState
   /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */
   | InsertMeshState
+  /** Joints between placed parts: src/ui/dialogs/joint.ts. */
+  | JointDialogState
+  | RigidGroupState
+  | DriveJointState
+  | CapturePositionState
   /** File › Update Links… (step A3a, decision 56): the linked files and which are ticked (src/ui/links.ts). */
   | UpdateLinksState;
 
@@ -719,6 +726,8 @@ export interface AppState {
   /** Whether the runtime is there and has left no request unanswered for longer than `ms`. */
   answers(ms: number): boolean;
   requestPreview(call: OpCall | null): void;
+  /** Where occurrence.drag with these parameters would put the parts, nothing changed: each step of a drag in the view. */
+  dragStep(params: Readonly<Record<string, unknown>>): Promise<Result<DragReport>>;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
   setTheme(t: ThemeName, themeId?: string): void;
@@ -1160,6 +1169,14 @@ export const useStore = create<AppState>()((set, get) => {
     async dryRun(call) {
       if (!client || get().replay) return null;
       return client.request({ kind: "preview", call: asShown(call), limitMs: PREVIEW_LIMIT_MS });
+    },
+
+    async dragStep(params) {
+      const c = client;
+      if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
+      const r = await c.request({ kind: "drag", params });
+      if (r.kind === "dragged") return r.ok ? { ok: true as const, value: r.drag } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
     },
 
     requestPreview(call) {

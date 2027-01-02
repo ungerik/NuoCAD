@@ -56,6 +56,9 @@ import { analysisRows } from "../section/analysisRows";
 import { useSectionRename } from "../section/actions";
 import { pickSectionBase } from "../section/picks";
 import { isRow, pickSectionRow, usePickedSectionRow } from "../section/rowPick";
+import { newCapturePosition } from "../dialogs/joint";
+import { applyPosition, editJoint, hasRigid, jointMenuItems, jointTitle, positionMenuItems, renameJoint, solveJoints, toggleJoints, unlock, useJoints, watchJoints } from "../joints";
+import { takeJointPick } from "../viewport/jointPicks";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
@@ -186,6 +189,9 @@ export function Browser() {
   // Linked STEP imports (step A3a): each one's badge, kept current while the tree is shown (links.ts watchLinks).
   const links = useLinks((l) => l.links);
   useEffect(() => watchLinks(), []);
+  // The joints and the kept positions, with their state read after each change (joints.ts).
+  useEffect(() => watchJoints(), []);
+  const jointRows = useJoints((j) => j.joints), positionRows = useJoints((j) => j.positions), hiddenJoints = useJoints((j) => j.hidden), renamingJoint = useJoints((j) => j.renaming);
   useEffect(() => onDesignLeft(() => {
     setMenu(null);
     setRenamingComp(null);
@@ -224,6 +230,7 @@ export function Browser() {
     else childrenByParent.set(c.parent, [c]);
   }
 
+  const allOccurrences = snap?.state.occurrences ?? [];
   const activateComp = (id: string) => void s.mutate({ op: "execute", id: "component.activate", params: { component: id } }, `activate ${id === ROOT_COMPONENT ? rootLabel : id}`);
   const renameComp = (id: string, name: string) => {
     const trimmed = name.trim();
@@ -247,6 +254,9 @@ export function Browser() {
       items.push({ label: "Break Link", tip: "keep the bodies, faces and every reference, no longer read again", run: () => void breakLink(link) });
       items.push("sep");
     }
+    if (hasRigid(compId)) items.push({ label: "Unlock Contents", icon: "rigid_group", tip: "release every rigid joint among its parts", run: () => void unlock(compId) });
+    if (jointRows.some((j) => j.component === compId && j.state === "open")) items.push({ label: "Solve Joints", icon: "compute", run: () => void solveJoints(compId) });
+    if (allOccurrences.some((o) => o.parent === compId)) items.push({ label: "Capture Position…", icon: "capture", tip: "keep where its parts stand, to come back to", run: () => s.openDialog(newCapturePosition(compId, snap!)) });
     if (compId !== ROOT_COMPONENT) {
       items.push({ label: "Delete", icon: "delete", run: () => void deleteComponent(compId, compLabel) });
     }
@@ -273,7 +283,6 @@ export function Browser() {
     return items;
   };
 
-  const allOccurrences = snap?.state.occurrences ?? [];
   const featureMenu = (stepId: string, ownerComp: string): MenuItem[] => {
     const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
     const picked = selection.flatMap((x) => (x.kind === "sketch" || isStepSel(x) ? [x.step] : []));
@@ -418,7 +427,7 @@ export function Browser() {
                 title={`${o.name}: placed in ${o.parent === ROOT_COMPONENT ? rootLabel : (allComponents.find((c) => c.id === o.parent)?.name ?? o.parent)}${o.grounded ? ", grounded" : ""}`}
                 selected={selection.some((x) => x.kind === "occurrence" && x.path.at(-1) === o.id)}
                 lit={activePath.at(-1) === o.id}
-                {...(sel ? { onClick: click(sel), onHover: (on: boolean) => s.setHover(on ? sel : null) } : {})}
+                {...(sel ? { onClick: (e: React.MouseEvent) => (takeJointPick(sel) ? undefined : click(sel)(e)), onHover: (on: boolean) => s.setHover(on ? sel : null) } : {})}
                 badges={o.grounded ? <span className="badge" title="Grounded" aria-label="grounded"><Pin /></span> : undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -428,6 +437,62 @@ export function Browser() {
               />,
             );
           }
+        }
+      }
+    }
+
+    const joints = jointRows.filter((j) => j.component === compId && snap?.state.joints?.some((x) => x.id === j.joint)), jointsKey = `${keyPrefix}joints`;
+    if (joints.length) {
+      const off = joints.filter((j) => j.state !== "holds").length, ids = joints.map((j) => j.joint);
+      rows.push(<Row key={jointsKey} depth={depth + 1} icon="folder" label={off ? `Joints (${off} not holding)` : "Joints"} open={isOpen(jointsKey, true)} onFold={() => fold(jointsKey, true)} eye={{ on: ids.some((id) => !hiddenJoints.has(id)), toggle: () => toggleJoints(ids) }} />);
+      if (isOpen(jointsKey, true)) {
+        for (const j of joints) {
+          const sel: Sel = { kind: "joint", id: j.joint }, why = `${j.state}: ${j.why ?? ""}`;
+          rows.push(
+            <Row key={`joint-${j.joint}`}
+              depth={depth + 2}
+              icon="joint"
+              label={snap?.state.joints?.find((x) => x.id === j.joint)?.name ?? j.name}
+              title={jointTitle(j)}
+              eye={{ on: !hiddenJoints.has(j.joint), toggle: () => toggleJoints([j.joint]) }}
+              dim={hiddenJoints.has(j.joint)}
+              selected={isSel(sel)}
+              onClick={click(sel)}
+              onDoubleClick={() => (useStore.getState().dialog ? undefined : void editJoint(j.joint))}
+              onHover={(on) => s.setHover(on ? sel : null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!isSel(sel)) s.select(sel);
+                setMenu({ x: e.clientX, y: e.clientY, items: jointMenuItems(j) });
+              }}
+              badges={j.state === "holds" ? undefined : <span className="badge warn" title={why} aria-label={why}>!</span>}
+              {...(renamingJoint === j.joint ? { editor: <RenameField name={j.name} ariaLabel="Joint name" done={(name) => { useJoints.setState({ renaming: null }); if (name !== null) void renameJoint(j.joint, name); }} /> } : {})}
+            />,
+          );
+        }
+      }
+    }
+    const positions = positionRows.filter((p) => p.component === compId && snap?.state.positions?.some((x) => x.component === compId && x.name === p.name)), positionsKey = `${keyPrefix}positions`;
+    if (positions.length) {
+      rows.push(<Row key={positionsKey} depth={depth + 1} icon="folder" label="Positions" open={isOpen(positionsKey, true)} onFold={() => fold(positionsKey, true)} />);
+      if (isOpen(positionsKey, true)) {
+        for (const p of positions) {
+          const why = `no longer fits: ${p.why.join("; ")}`;
+          rows.push(
+            <Row key={`pos-${p.name}`}
+              depth={depth + 2}
+              icon="capture"
+              label={p.name}
+              lit={p.stands}
+              title={p.status === "stale" ? why : p.stands ? "the parts stand in it" : "double-click to put the parts there"}
+              onDoubleClick={() => (useStore.getState().dialog ? undefined : void applyPosition(p))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, items: positionMenuItems(p) });
+              }}
+              badges={p.status === "stale" ? <span className="badge warn" title={why} aria-label={why}>!</span> : undefined}
+            />,
+          );
         }
       }
     }

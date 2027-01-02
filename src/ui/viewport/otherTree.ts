@@ -14,7 +14,7 @@ export function categoryOf(kind: string): Category {
     case "face": case "feature": return "faces";
     case "edge": return "edges";
     case "vertex": return "vertices";
-    case "body": case "component": case "occurrence": return "bodies";
+    case "body": case "component": case "occurrence": case "joint": return "bodies";
     case "plane": case "cplane": case "caxis": case "cpoint": case "canvas": return "construction";
     default: return "sketch";
   }
