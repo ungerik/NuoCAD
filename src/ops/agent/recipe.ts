@@ -364,7 +364,12 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           // On the points of a sketch it goes where that does, through the bodies it names or finds there.
           if (own.has(String(s.params["sketch"]))) params = carriedValues(s.command, params, by, !shift)!;
           else fallback.push(s.step);
-        } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) holes.push({ step: c.stepId, values: { ...carriedValues(s.command, params, by, false), position: moved(params["position"]) } });
+        } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) {
+          const values = { ...carriedValues(s.command, params, by, false), position: moved(params["position"]) };
+          // A suppressed one stands on nothing now: it finds its face when it is brought back.
+          if (s.suppressed) params = values, decided = undefined;
+          else holes.push({ step: c.stepId, values });
+        }
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, copied, used, usedBodies)) fallback.push(s.step);
         else {
           const carried = carriedValues(s.command, params, by, !shift);
@@ -387,13 +392,14 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     // have another one of its id, or none.
     const inSpace = elsewhere.find((s) => { const sk = h.now().state.sketches.get(ids.get(s)!); return sk !== undefined && wiresOf(sk.model).length > 0; });
     if (inSpace !== undefined) return stands(inSpace);
-    for (const x of holes) {
-      const r = h.amend(x.step, x.values["to"] === undefined ? { position: x.values["position"] } : { position: x.values["position"], to: x.values["to"] }, next("Moved with the copies"));
-      if (!r.ok) return r;
-    }
     if (asleep.length) {
       const done = h.landEntries([op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original")]);
       if (!done.ok) return done;
+    }
+    // Their places are looked at anew, on the bodies as they stand now.
+    for (const x of holes) {
+      const r = h.amend(x.step, x.values["to"] === undefined ? { position: x.values["position"] } : { position: x.values["position"], to: x.values["to"] }, next("Moved with the copies"));
+      if (!r.ok) return r;
     }
     const copies = new Set(recipe.steps.map((s) => ids.get(s.step)!));
     const now = featuresOf(h.now().state, h.now().folded).filter((f) => copies.has(f.id));

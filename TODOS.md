@@ -1730,6 +1730,13 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   `keep_coordinates`, and one component or all into files of their own.
 - **Centre lines and infinite lines are drawn like construction lines (S).** Upstream draws a centre line long and short dashed, and a
   dimension from a point to one reads as a diameter. Here it takes `d / 2`, or `sketch.toggle_diameter` afterwards.
+- **A name an automatic one meets (S).** A feature without a name of its own is called by its kind and its place, and only the names
+  given with `timeline.rename` are kept free (`featureNamesOf`, `src/ops/replay.ts`). A sketch named `Box1`, or the count starting anew
+  in a part file (`component.extract`), can give two the same; a call by that name is refused and lists both step ids.
+- **Groups of the timeline stay in a linked design when its link is broken (S).** `landLinkedHistory` (`src/ops/cadops.ts`) brings in the
+  features' names, not their groups.
+- **A recipe's step called like a value (S).** A step written by hand as `XY`, `new` or `top` is taken for it wherever that word stands
+  (`mappedIds`, `src/ops/historyCopy.ts`), and the paste is refused.
 - **Long texts are slow to extrude (M).** 12 letters take 0.8 s, 40 take 4 s and 85 take 30 s: the kernel joins one body after the other.
   Building separate profiles as one compound first should make it grow with the letters. Reproduce with `sketch.text` of 85 letters and
   `solid.extrude` of all its profiles.

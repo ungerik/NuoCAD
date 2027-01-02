@@ -1014,20 +1014,15 @@ function realOf(file: string | null): string | null {
   return file;
 }
 
-/** Moves `from` to `target` where nothing is; false where something is there, which stays. */
+/** Moves `from` to `target` where nothing is, as the very file it is (a program may have it open); false where something is
+ *  there, which stays. On a file system without links that is looked at just before, as nothing there does both at once. */
 function moveNew(from: string, target: string): boolean {
   try {
     fs.linkSync(from, target);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
-    // A file system without links: a copy, refused in the same way, and where there is no room for one the file itself.
-    try {
-      fs.copyFileSync(from, target, fs.constants.COPYFILE_EXCL);
-    } catch (no) {
-      if ((no as NodeJS.ErrnoException).code === "EEXIST") return false;
-      fs.renameSync(from, target);
-      return true;
-    }
+  } catch {
+    if (fs.existsSync(target)) return false;
+    fs.renameSync(from, target);
+    return true;
   }
   fs.rmSync(from, { force: true });
   return true;

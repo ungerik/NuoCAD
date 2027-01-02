@@ -532,6 +532,21 @@ it("counts no feature to a name that another one was given, and sketches by thei
   expect(names).toEqual(["Box2", ...(await Promise.all(ids.map(own))), "Box3"]);
 });
 
+it.each(["a boss over it", "a wider hole in its place", "a hole past a body cut short"])("shifts a hole beside something suppressed: %s", async (what) => {
+  const a = agentClient(), box = (await a.run("solid.box", { corner: [0, 0, 0], length: 20, width: 20, height: 10, name: "A" }))["feature"] as string;
+  const beside: string[] = [];
+  if (what === "a boss over it") {
+    const s = await outlined(a, { origin: [2, 2, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "Boss");
+    beside.push(s, (await a.run("solid.extrude", { sketch: s, distance: 5, operation: "join", targets: ["A"] }))["feature"]);
+  } else beside.push((await a.run("solid.hole", { position: what.startsWith("a wider") ? [5, 5, 10] : [18, 18, 10], diameter: 5, depth: 4 }))["feature"]);
+  await a.run("timeline.suppress", { features: [beside.at(-1)] });
+  if (what.startsWith("a hole past")) await a.run("timeline.edit", { edits: [{ feature: box, set: { length: 12 } }] });
+  const hole = (await a.run("solid.hole", { position: [5, 5, 10], diameter: 3, depth: 4 }))["feature"] as string;
+  const r = await a.run("timeline.paste", { features: [box, ...beside, hole], translate: [50, 0, 0] });
+  expectClose(await volume(a, r["bodies"]["A"]), await volume(a, "A"), 1e-9);
+  expect((await a.read("timeline.inspect", { features: r["features"].map((f: Said) => f["feature"]) }))["features"].map((f: Said) => f["status"])).toEqual(["ok", ...(beside.length > 1 ? ["ok"] : []), "suppressed", "ok"]);
+});
+
 it("shifts a hole and a flat sketch that are suppressed", async () => {
   const a = agentClient(), box = (await a.run("solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "Cube" }))["feature"];
   const hole = (await a.run("solid.hole", { position: [5, 5, 10], diameter: 3, depth: 4 }))["feature"], flat = await outlined(a, { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "Flat");
@@ -714,6 +729,8 @@ it("gives two sketches each other's names", async () => {
 
 it("translates the steps something is kept by, whatever they are called, and no name of a value", () => {
   const map = { ids: new Map([["short", "S2"], ["x_dir", "S3"]]), root: "root", names: new Map(), placements: new Set<string>(), path: (p: readonly string[]) => [...p], expressions: null };
-  const step = { stepId: "move", command: "component.move_features", params: { features: ["short"], component: "root" }, intent: "", decided: { sketch_frames: { short: "own", x_dir: "live" }, frame: { x_dir: [1, 0, 0] } } };
-  expect(copiedStep(step as never, "root", map as never)).toMatchObject({ params: { features: ["S2"] }, decided: { sketch_frames: { S2: "own", S3: "live" }, frame: { x_dir: [1, 0, 0] } } });
+  const step = { stepId: "move", command: "component.move_features", params: { features: ["short"], component: "root" }, intent: "", decided: { sketch_frames: { short: "own", x_dir: "live" }, frame: { x_dir: [1, 0, 0] }, sources: [{ step: "short", imports: { short: "file" } }] } };
+  expect(copiedStep(step as never, "root", map as never)).toMatchObject({ params: { features: ["S2"] }, decided: { sketch_frames: { S2: "own", S3: "live" }, frame: { x_dir: [1, 0, 0] }, sources: [{ step: "S2", imports: { S2: "file" } }] } });
+  const geometry = { stepId: "g", command: "sketch.insert_geometry", params: { curves: [], constraints: [{ type: "equal", a: "c1", b: "c2" }], body: "c1" }, intent: "" };
+  expect(copiedStep(geometry as never, "root", { ...map, names: new Map([["c1", "c1 (2)"]]) } as never).params).toEqual({ curves: [], constraints: [{ type: "equal", a: "c1", b: "c2" }], body: "c1 (2)" });
 });
