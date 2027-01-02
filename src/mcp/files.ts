@@ -1044,17 +1044,20 @@ function takeBack(target: string, bytes: Uint8Array, was: Uint8Array | null): vo
     }
     there = false;
   }
-  let ours = false;
+  let ours = false, kept = "";
   try {
     ours = !there || fs.readFileSync(aside).equals(bytes);
   } finally {
     // Where somebody saved again meanwhile, that is the newer one.
     if (!ours) {
-      if (!moveNew(aside, target)) fs.rmSync(aside, { force: true });
+      if (!moveNew(aside, target)) {
+        if (fs.existsSync(target)) fs.rmSync(aside, { force: true });
+        else kept = `; what it wrote is in ${aside}, as a link that leads nowhere has its place`;
+      }
       if (before) fs.rmSync(before, { force: true });
     }
   }
-  if (!ours) throw new Error(`${target} was changed by another program since it was written, and was left as it is`);
+  if (!ours) throw new Error(`${target} was changed by another program since it was written, and was left as it is${kept}`);
   if (before && !moveNew(before, target)) {
     fs.rmSync(before, { force: true });
     if (there) fs.rmSync(aside, { force: true });

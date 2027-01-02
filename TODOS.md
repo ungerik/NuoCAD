@@ -1733,6 +1733,9 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **A name an automatic one meets (S).** A feature without a name of its own is called by its kind and its place, and only the names
   given with `timeline.rename` are kept free (`featureNamesOf`, `src/ops/replay.ts`). A sketch named `Box1`, or the count starting anew
   in a part file (`component.extract`), can give two the same; a call by that name is refused and lists both step ids.
+- **Faces of another imported file are taken by their number (M).** `timeline.paste` with `uses` puts a feature on another imported body
+  by the names its faces had (`f1`, `f2`, …), which count them in one file, and warns. An amend of an import to another file finds the
+  same face by its shape (`linkRebinds`, `src/ops/cadops.ts`); the copy could do the same.
 - **Groups of the timeline stay in a linked design when its link is broken (S).** `landLinkedHistory` (`src/ops/cadops.ts`) brings in the
   features' names, not their groups.
 - **A recipe's step called like a value (S).** A step written by hand as `XY`, `new` or `top` is taken for it wherever that word stands

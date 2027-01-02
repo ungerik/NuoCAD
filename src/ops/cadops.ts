@@ -143,7 +143,7 @@ import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext, type UndoRow } from "./registry.js";
 import { aheadOfWhatTheyUse, andList, featureByKey, featuresOf, isFeature, moveOf, movesNothing, newlyBroken, suppressedSteps, usedBy, warningChanges, type Feature } from "./timeline.js";
-import { entityRefsIn, heldRefs, importNow, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importNow, importsBehind, importSource, parseImportSource, parseSources, PICKED, recordedPicked, recordedSources, refKey, SOURCES, type PickedFace, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
@@ -6564,7 +6564,7 @@ export class DesignOps implements CadOps {
       stored: () => this.rawFolded ?? this.folded,
       head: () => (this.draft?.log ?? this.log).head,
       answered: () => this.standingAnswers(),
-      importNow: (id) => importNow(this.sourceLookup(), id),
+      importsBehind: (ref) => importsBehind(ref, this.sourceLookup()),
       revision: () => this.log.revision,
       entries: () => (this.draft?.log ?? this.log).all(),
       path: () => (this.draft?.log ?? this.log).path(),

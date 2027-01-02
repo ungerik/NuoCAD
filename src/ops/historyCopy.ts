@@ -104,7 +104,7 @@ function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names:
     return v.map((x) => mapped(x, m, key, false, names, sketching));
   }
   if (v === null || typeof v !== "object") return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [BY_STEP.has(key) ? k.replace(/^[^/]+/, (head) => m.ids.get(head) ?? head) : k, mapped(x, m, k, false, names, sketching)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [BY_STEP.has(key) ? (m.ids.get(k) ?? k.replace(/^[^/]+/, (head) => m.ids.get(head) ?? head)) : k, mapped(x, m, k, false, names, sketching)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */

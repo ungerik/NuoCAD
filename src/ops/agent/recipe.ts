@@ -10,7 +10,7 @@
 import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
 import { dist3 } from "../../geom/vec3.js";
 import type { Frame, Vec3 } from "../../kernel/types.js";
-import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
+import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type EntityRef, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
 import { canonical } from "../../util/json.js";
 import { uniqueBodyName } from "../bodyMotion.js";
 import { patternGrid, patternIndex, SOLID_PATTERNS, type SolidPatternCommand } from "../bodyPattern.js";
@@ -22,7 +22,7 @@ import { renamer, renameInStep, stepReads } from "../exprFields.js";
 import { resolveComponent } from "../components.js";
 import { componentWorld } from "../occurrences.js";
 import { EDGE_PLACES, movedPlaces } from "../edgePlaces.js";
-import { recordedSources, SOURCES } from "../sources.js";
+import { recordedSources, SOURCES, type RefSource } from "../sources.js";
 import { BODY_PARAMS, copiedStep, firstNamed, type CopyMap } from "../historyCopy.js";
 import { drivenOf, findParam, nameTaken, readsOf } from "../parameters.js";
 import { extensionSchema } from "../paramops.js";
@@ -306,7 +306,9 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   };
   // A step may have been changed since the recipe was taken: what it names of this design counts as well.
   const beside = [...here.keys()].filter((s) => !own.has(s)), outside = new Set([...recipe.uses.map((u) => ids.get(u.step) ?? u.step), ...beside]);
-  const chosen = new Set(recipe.uses.flatMap((u) => (ids.has(u.step) ? [ids.get(u.step)!] : [])));
+  const chosen = new Set(recipe.uses.filter((u) => ids.has(u.step)).map((u) => u.step));
+  // Which step made the bodies its steps name.
+  const madeBy = new Map([...recipe.uses.flatMap((u) => (u.body !== undefined ? [[u.body, u.step] as const] : [])), ...recipe.steps.flatMap((s) => givenNames(s).map((n) => [n, s.step] as const))]);
   const copied = new Set(own.keys()), used = new Set([...recipe.uses.map((u) => u.step), ...beside]);
   const usedBodies = new Set([...recipe.uses.flatMap((u) => u.body ?? []), ...[...state.bodies].filter(([n, b]) => !names.has(n) && !own.has(makerStep(b.maker))).map(([n]) => n)]);
   const standing = own.size ? source().answered : undefined;
@@ -321,15 +323,30 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const at = (intent: string): { intent: string; operationId: string; at: string } => ({ intent, operationId: next(intent).operationId, at: h.stamp() });
     const op = (command: string, params: Record<string, unknown>, intent: string): Entry => ({ kind: "op", stepId: h.mintStep(), command, params: json(params), ...at(intent) }) as Entry;
     const entries: Entry[] = added.map((q) => op("parameters.add", { name: renamed.get(q.name) ?? q.name, expression: rename(q.expression), ...(q.unit ? { unit: q.unit } : {}), ...(q.comment ? { comment: q.comment } : {}) }, `Parameter ${renamed.get(q.name) ?? q.name}`));
-    const fallback: string[] = [], elsewhere: string[] = [], loose: string[] = [], holes: { step: string; values: Record<string, unknown> }[] = [];
+    const otherFile: string[] = [], fallback: string[] = [], elsewhere: string[] = [], loose: string[] = [], holes: { step: string; values: Record<string, unknown> }[] = [];
     for (const s of recipe.steps) {
       const c = copiedStep({ stepId: s.step, command: s.command, params: s.params, intent: s.intent ?? meta.intent, ...(s.decided ? { decided: s.decided as Decided } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(s.local !== undefined ? { local: s.local } : {}) }, ROOT_COMPONENT, map);
       let params: Record<string, unknown> = { ...c.params };
       if ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof params["name"] === "string") params["name"] = ownName(params["name"]);
       let decided = c.decided;
-      // On a body the caller chose in place of another one, the file it reads now is the one the reference stands on.
-      const picked = recordedSources({ ...(decided ? { decided } : {}) });
-      if (chosen.size && picked.length) decided = { ...decided, [SOURCES]: picked.map((x) => ({ ...x, imports: Object.fromEntries(Object.entries(x.imports).flatMap(([k, was]) => { const now = chosen.has(k.split("/")[0]!) ? h.importNow(k) : was; return now === null ? [] : [[k, now]]; })) })) } as Decided;
+      // On a body the caller chose in place of another one, a reference stands on the files that one reads now.
+      const picked = recordedSources({ ...(decided ? { decided } : {}) }), were = recordedSources({ ...(s.decided ? { decided: s.decided } : {}) });
+      if (chosen.size && picked.length && picked.length === were.length) {
+        const now = picked.map((x, k) => (firstNamed([were[k]!.step, were[k]!.role ?? ""], chosen) === undefined ? x : { ...x, imports: h.importsBehind(x as EntityRef) }));
+        const files = (xs: readonly RefSource[]) => JSON.stringify(xs.map((x) => Object.values(x.imports).sort()));
+        if (files(now) !== files(were)) otherFile.push(s.step);
+        decided = { ...decided, [SOURCES]: now.filter((x) => Object.keys(x.imports).length) } as Decided;
+      }
+      // Bodies named anew in the recipe count, not the ones the step had settled on.
+      const named = s.params["targets"], settled = (decided as { targets?: unknown } | undefined)?.targets;
+      if (decided && Array.isArray(settled) && settled.every((m) => typeof m === "string") && Array.isArray(named)) {
+        const makers = named.map((n) => { const b = typeof n === "string" ? (madeBy.get(n) ?? state.bodies.get(n)?.maker) : undefined; return b === undefined ? undefined : makerStep(b); });
+        if (makers.every((m) => m !== undefined) && [...new Set(makers.map((m) => ids.get(m!) ?? m!))].sort().join() !== [...new Set(settled.map(makerStep))].sort().join()) {
+          const { targets: _targets, ...rest } = decided as Record<string, unknown>;
+          void _targets;
+          decided = rest as Decided;
+        }
+      }
       const from = homeOf(s.step), by = shiftFrom(from);
       if (!isIdentityMat(by, 1e-9) && !s.owner) {
         const shift = by.every((v, k) => k % 4 === 3 || Math.abs(v - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][k]!) < 1e-12), d: Vec3 = [by[3]!, by[7]!, by[11]!];
@@ -418,7 +435,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     const impact = impactOf(before, after, h.replayer());
     if (harmOf(impact)) return fail(withContext(disabled(id, "the copies break something of the design", "another place for them"), { impact }));
     const reply = h.reply(meta, state, minted[0] ?? "");
-    const warnings = [...(reply.warnings ?? []), ...loose.map((name) => `the copy of ${name} stands at a place of its own and does not follow the face or plane it was drawn on. After a change of that, move it with sketch.create's \`plane\` (timeline.edit)`)];
+    const warnings = [...(reply.warnings ?? []), ...loose.map((name) => `the copy of ${name} stands at a place of its own and does not follow the face or plane it was drawn on. After a change of that, move it with sketch.create's \`plane\` (timeline.edit)`), ...otherFile.map((s) => `${now.find((f) => f.id === ids.get(s))?.name ?? own.get(s)!.command} stands on faces or edges of another imported file than the original: their names (f1, f2, …) only count them in a file, so look whether these are the ones meant`)];
     return ok({
       ...reply,
       ...(warnings.length ? { warnings } : {}),
