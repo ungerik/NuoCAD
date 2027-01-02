@@ -18,7 +18,7 @@ const HERE = import.meta.dirname;
 const JS = path.join(MODULE_FOLDER, "nuocad-kernel.js");
 /** With the address sanitizer one run of every operation takes up to 5 minutes on GitHub's machines, and some of those are half as
  *  fast. */
-const LIMIT_S = 600, TEST_MS = 900_000;
+const LIMIT_S = 600;
 const CHROME = process.env.CHROME ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find((f) => fs.existsSync(f));
 
 /** The answer a page's worker posts back. */
@@ -61,14 +61,14 @@ async function inBrowserWorker(): Promise<string> {
   }
 }
 
-describe("the module gives the same answers", { timeout: TEST_MS }, () => {
+describe("the module gives the same answers", () => {
   let node: string;
   beforeAll(async () => {
     const { default: start } = (await import(/* @vite-ignore */ pathToFileURL(JS).href)) as { default: StartModule };
     node = await exercise(start, stepFile());
     expect(node.length).toBeGreaterThan(10_000);
     expect(node).toMatch(/"said":"fillet: .+"/);
-  }, TEST_MS);
+  });
 
   it("under Bun", () => {
     expect(execFileSync("bun", [path.join(HERE, "bun.ts"), JS, STEP_FILE], { encoding: "utf8", maxBuffer: 1e8 })).toBe(node);

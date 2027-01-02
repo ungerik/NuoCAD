@@ -6,12 +6,13 @@ import { SuiteSequencer } from "../../tests/shard-sequencer.js";
  *  (tests/shards.ts). */
 export default defineConfig({
   root: path.resolve(import.meta.dirname, "../.."),
-  // Generous: with the address sanitizer the longest take 1 to 2 minutes on GitHub's machines, some of which are half as fast.
+  // Generous: with the address sanitizer the longest, which run every operation of the kernel, take 5 to 6 minutes on GitHub's
+  // machines, some of which are half as fast.
   test: {
     globalSetup: ["tests/kernel-gate/module-current.ts", "tests/shard-sequencer.ts"],
     include: ["tests/kernel-module/**/*.check.ts"],
-    testTimeout: 300_000,
-    hookTimeout: 300_000,
+    testTimeout: 900_000,
+    hookTimeout: 900_000,
     runner: "./tests/shard-runner.ts",
     sequence: { sequencer: SuiteSequencer },
   },
