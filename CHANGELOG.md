@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: five OpenCascade bugs written down, four of them reported (2027-01-02)
+
+Nothing in the app changes.
+
+### Added
+
+- **A list of OpenCascade's own bugs that NuoCAD has met** ([docs/opencascade-bugs.md](docs/opencascade-bugs.md)), what
+  others have reported, and suspicions that turned out wrong. Four are now reported to the OpenCascade project
+  ([#1990](https://github.com/Open-Cascade-SAS/OCCT/issues/1990), [#1991](https://github.com/Open-Cascade-SAS/OCCT/issues/1991),
+  [#1992](https://github.com/Open-Cascade-SAS/OCCT/issues/1992), [#1993](https://github.com/Open-Cascade-SAS/OCCT/issues/1993)); the
+  fifth is fixed there already.
+- **C++ cases for the five** that need nothing of NuoCAD: `scripts/opencascade-bugs/run.sh` builds and runs them against an installed
+  OpenCascade.
+- **Two faults in NuoCAD found on the way** are in `TODOS.md`: the volume of a cone cut by another cone can measure up to 9 % too small,
+  and one cut of a cone by the same cone turned by 1° comes out wrong without an error.
+
 ## v0.27.0 (2027-01-02): agents can do what the windows do
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
