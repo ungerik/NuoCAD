@@ -338,9 +338,9 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. Pass `linkedDesigns: nodeLinkedDesignReader({root, projectDir, own})`
   (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path,
   `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one,
-  `designWriter: nodeDesignWriter({root, projectDir, own})` to let `component.edit_in_place` write to a linked design's file or a new file,
-  `whereUsed: nodeWhereUsed({root, projectDir})` to let `inspect.where_used` scan design files under a folder, and
-  `ownDesign` (a getter returning the open design's file path, for `file.revert_saved`, `timeline.compare_saved`, `timeline.use_rebuilt` and `inspect.where_used`).
+  `designWriter: nodeDesignWriter({root})` to let `component.edit_in_place` write to a linked design's file (with `designTarget` for a new file),
+  `whereUsed: nodeWhereUsed({root, own})` (`own`: a getter returning the open design's file path) to let `inspect.where_used` scan design files under a folder, and
+  `ownDesign` (a getter returning the open design's file path, for `file.revert_saved`, `timeline.compare_saved` and `timeline.use_rebuilt`; `inspect.where_used` takes it from `nodeWhereUsed`'s `own`).
   Writing a design file (`file.save` and `nodeDesignWriter`) takes a lock file `.<name>.lock` beside it for the moment of the write;
   a lock older than 30 s is taken over unless the program that holds it still runs on the same computer (then after 10 minutes).
   A handler in `files` for a

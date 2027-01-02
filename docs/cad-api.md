@@ -454,14 +454,12 @@ tools rather than one tool per catalogue entry:
 - *(Legacy note: the overlay still keeps a unique `toolName` such as `sketch_rectangle_two_point` per entry from the
   earlier d1a design, used by `scripts/count-tool-tokens.ts` below to measure the counterfactual per-command token floor.)*
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). The catalogue currently holds 612 tools
-(606 catalogue + 6 non-catalogue), with 372 params schemas (187 authored, 16 code, 169 registry) and
-234 of 606 falling back to a draft (`--dry-run` byte count pending re-measurement after the 2027-01-01
-ports). Previously measured 2026-12-30 with `--dry-run` at the `ca999a7d` pin (no API key was available in
-the implementation session): 607 tools (601 catalogue + 6 non-catalogue), 255 params schemas (authored,
-code or registry), 346 of 601 fell
-back to a draft from the params doc (609 params were opaque and carry only a description; every draft
-validates as JSON Schema), 970,366 bytes of serialised tool definitions (940,183 on 2026-12-27 with 245
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2027-01-02 with `--dry-run`
+at the `ca999a7d` pin (no API key was available in the implementation session): 612 tools (606 catalogue
++ 6 non-catalogue), 372 params schemas (authored, code or registry), 234 of 606 fell
+back to a draft from the params doc (412 params were opaque and carry only a description; every draft
+validates as JSON Schema), 1,190,977 bytes of serialised tool definitions (970,366 on 2026-12-30 with 255
+params schemas, before the agents' commands; 940,183 on 2026-12-27 with 245
 params schemas, before the pin moved; 853,671 on 2026-12-25 with 211 params
 schemas, before `material.*` and the rest of `construct.*`; 849,999 earlier that day with 209 params
 schemas, before `solid.rib` and `solid.web`; 843,127 before `solid.pattern.rectangular` and `solid.pattern.circular`; 837,027 before that, before `target_features`,
