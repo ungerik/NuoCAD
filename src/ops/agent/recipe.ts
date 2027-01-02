@@ -22,6 +22,7 @@ import { renamer, renameInStep, stepReads } from "../exprFields.js";
 import { resolveComponent } from "../components.js";
 import { componentWorld } from "../occurrences.js";
 import { EDGE_PLACES, movedPlaces } from "../edgePlaces.js";
+import { recordedSources, SOURCES } from "../sources.js";
 import { BODY_PARAMS, copiedStep, firstNamed, type CopyMap } from "../historyCopy.js";
 import { drivenOf, findParam, nameTaken, readsOf } from "../parameters.js";
 import { extensionSchema } from "../paramops.js";
@@ -305,6 +306,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   };
   // A step may have been changed since the recipe was taken: what it names of this design counts as well.
   const beside = [...here.keys()].filter((s) => !own.has(s)), outside = new Set([...recipe.uses.map((u) => ids.get(u.step) ?? u.step), ...beside]);
+  const chosen = new Set(recipe.uses.flatMap((u) => (ids.has(u.step) ? [ids.get(u.step)!] : [])));
   const copied = new Set(own.keys()), used = new Set([...recipe.uses.map((u) => u.step), ...beside]);
   const usedBodies = new Set([...recipe.uses.flatMap((u) => u.body ?? []), ...[...state.bodies].filter(([n, b]) => !names.has(n) && !own.has(makerStep(b.maker))).map(([n]) => n)]);
   const standing = own.size ? source().answered : undefined;
@@ -325,6 +327,9 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
       let params: Record<string, unknown> = { ...c.params };
       if ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof params["name"] === "string") params["name"] = ownName(params["name"]);
       let decided = c.decided;
+      // On a body the caller chose in place of another one, the file it reads now is the one the reference stands on.
+      const picked = recordedSources({ ...(decided ? { decided } : {}) });
+      if (chosen.size && picked.length) decided = { ...decided, [SOURCES]: picked.map((x) => ({ ...x, imports: Object.fromEntries(Object.entries(x.imports).flatMap(([k, was]) => { const now = chosen.has(k.split("/")[0]!) ? h.importNow(k) : was; return now === null ? [] : [[k, now]]; })) })) } as Decided;
       const from = homeOf(s.step), by = shiftFrom(from);
       if (!isIdentityMat(by, 1e-9) && !s.owner) {
         const shift = by.every((v, k) => k % 4 === 3 || Math.abs(v - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][k]!) < 1e-12), d: Vec3 = [by[3]!, by[7]!, by[11]!];
@@ -367,7 +372,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         } else if (shift && s.command === "solid.hole" && Array.isArray(params["position"])) {
           const values = { ...carriedValues(s.command, params, by, false), position: moved(params["position"]) };
           // A suppressed one stands on nothing now: it finds its face when it is brought back.
-          if (s.suppressed) params = values, decided = undefined;
+          if (s.suppressed) params = values;
           else holes.push({ step: c.stepId, values });
         }
         else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, copied, used, usedBodies)) fallback.push(s.step);

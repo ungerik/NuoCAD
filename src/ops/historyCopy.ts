@@ -87,7 +87,7 @@ export function firstNamed(v: unknown, ids: ReadonlySet<string>, beside?: Readon
 }
 
 /** What is kept by step ids: what component.move_features settled for each sketch, and the files a reference stood on
- *  (sources.ts). Any other key is a value's name, which a recipe or a log written by hand may call a step too. */
+ *  (sources.ts: an import by its step, one in a linked design by `<the body's step>/<the import's there>`). Any other key is a value's name, which a recipe or a log written by hand may call a step too. */
 const BY_STEP: ReadonlySet<string | null> = new Set(["sketch_frames", "imports"]);
 /** What a sketch's own step calls its curves and points by, which are no bodies of that name. */
 const OPERANDS: ReadonlySet<string | null> = new Set(["a", "b"]);
@@ -104,7 +104,7 @@ function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names:
     return v.map((x) => mapped(x, m, key, false, names, sketching));
   }
   if (v === null || typeof v !== "object") return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [BY_STEP.has(key) ? (m.ids.get(k) ?? k) : k, mapped(x, m, k, false, names, sketching)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [BY_STEP.has(key) ? k.replace(/^[^/]+/, (head) => m.ids.get(head) ?? head) : k, mapped(x, m, k, false, names, sketching)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */

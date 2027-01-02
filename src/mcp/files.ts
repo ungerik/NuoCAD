@@ -1019,8 +1019,8 @@ function realOf(file: string | null): string | null {
 function moveNew(from: string, target: string): boolean {
   try {
     fs.linkSync(from, target);
-  } catch {
-    if (fs.existsSync(target)) return false;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST" || fs.lstatSync(target, { throwIfNoEntry: false })) return false;
     fs.renameSync(from, target);
     return true;
   }

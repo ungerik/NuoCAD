@@ -19,6 +19,8 @@ export interface AgentHost {
   readonly stored: () => Folded;
   /** They by id, with the references a rebind answered as the answers. */
   readonly answered: () => ReadonlyMap<string, FoldedStep>;
+  /** The file an import reads now, by the key its references are recorded with (sources.ts). */
+  readonly importNow: (id: string) => string | null;
   readonly head: () => number;
   readonly revision: () => number;
   /** The whole log, undone entries too, and the entries that lead to the design as it stands. */
