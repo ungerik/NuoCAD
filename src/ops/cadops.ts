@@ -6564,7 +6564,10 @@ export class DesignOps implements CadOps {
       stored: () => this.rawFolded ?? this.folded,
       head: () => (this.draft?.log ?? this.log).head,
       answered: () => this.standingAnswers(),
-      importsBehind: (ref) => importsBehind(ref, this.sourceLookup()),
+      importsOf: (key) => {
+        const look = this.sourceLookup(), now = importNow(look, key);
+        return now === null ? importsBehind({ step: key.split("/")[0]!, role: "f1" }, look) : { [key]: now };
+      },
       revision: () => this.log.revision,
       entries: () => (this.draft?.log ?? this.log).all(),
       path: () => (this.draft?.log ?? this.log).path(),

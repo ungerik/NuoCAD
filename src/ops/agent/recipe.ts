@@ -10,7 +10,7 @@
 import { applyDir, applyPoint, invertRigid, isIdentityMat, mulMat, placeFrame, translationMat, type Mat34 } from "../../geom/placement.js";
 import { dist3 } from "../../geom/vec3.js";
 import type { Frame, Vec3 } from "../../kernel/types.js";
-import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type EntityRef, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
+import { isFoldOp, RENAME_COMMAND, ROOT_COMPONENT, SUPPRESS_COMMAND, type Decided, type Entry, type Folded, type FoldedStep } from "../../log/document.js";
 import { canonical } from "../../util/json.js";
 import { uniqueBodyName } from "../bodyMotion.js";
 import { patternGrid, patternIndex, SOLID_PATTERNS, type SolidPatternCommand } from "../bodyPattern.js";
@@ -22,7 +22,7 @@ import { renamer, renameInStep, stepReads } from "../exprFields.js";
 import { resolveComponent } from "../components.js";
 import { componentWorld } from "../occurrences.js";
 import { EDGE_PLACES, movedPlaces } from "../edgePlaces.js";
-import { recordedSources, SOURCES, type RefSource } from "../sources.js";
+import { recordedSources, SOURCES } from "../sources.js";
 import { BODY_PARAMS, copiedStep, firstNamed, type CopyMap } from "../historyCopy.js";
 import { drivenOf, findParam, nameTaken, readsOf } from "../parameters.js";
 import { extensionSchema } from "../paramops.js";
@@ -230,6 +230,13 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   if (misplaced >= 0) return fail(badParams(id, `/recipe/steps/${misplaced}/command`, "a step of a feature: components and placements are copied with component.paste_new", recipe.steps[misplaced]!.command));
   const history = recipe.steps.findIndex((s) => isFoldOp(s.command));
   if (history >= 0) return fail(badParams(id, `/recipe/steps/${history}/command`, "a step of a feature: this one changes the timeline itself, so call it after the paste", recipe.steps[history]!.command));
+  // A step keeps to the bodies it had settled on, whatever they are called since: other names for them would say nothing.
+  const answered = p.recipe ? source().answered : undefined;
+  const same = (x: unknown, y: unknown) => canonical(json(x ?? null)) === canonical(json(y ?? null));
+  for (const [i, s] of recipe.steps.entries()) {
+    const was = answered?.get(s.step), other = was && ["targets", "target", "tools", "bodies"].find((k) => s.decided?.[k] !== undefined && same(was.decided?.[k], s.decided[k]) && !same(was.params[k], s.params[k]));
+    if (other) return fail(badParams(id, `/recipe/steps/${i}/params/${other}`, "the bodies it was exported with: paste it as it is, then change the copy's with timeline.edit", s.params[other]));
+  }
   const home = p.component === undefined ? { id: h.activeComponent() } : resolveComponent(state, p.component);
   if ("error" in home) return fail(badParams(id, "/component", home.error, p.component));
   const target = home.id;
@@ -307,8 +314,6 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   // A step may have been changed since the recipe was taken: what it names of this design counts as well.
   const beside = [...here.keys()].filter((s) => !own.has(s)), outside = new Set([...recipe.uses.map((u) => ids.get(u.step) ?? u.step), ...beside]);
   const chosen = new Set(recipe.uses.filter((u) => ids.has(u.step)).map((u) => u.step));
-  // Which step made the bodies its steps name.
-  const madeBy = new Map([...recipe.uses.flatMap((u) => (u.body !== undefined ? [[u.body, u.step] as const] : [])), ...recipe.steps.flatMap((s) => givenNames(s).map((n) => [n, s.step] as const))]);
   const copied = new Set(own.keys()), used = new Set([...recipe.uses.map((u) => u.step), ...beside]);
   const usedBodies = new Set([...recipe.uses.flatMap((u) => u.body ?? []), ...[...state.bodies].filter(([n, b]) => !names.has(n) && !own.has(makerStep(b.maker))).map(([n]) => n)]);
   const standing = own.size ? source().answered : undefined;
@@ -329,23 +334,16 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
       let params: Record<string, unknown> = { ...c.params };
       if ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof params["name"] === "string") params["name"] = ownName(params["name"]);
       let decided = c.decided;
-      // On a body the caller chose in place of another one, a reference stands on the files that one reads now.
-      const picked = recordedSources({ ...(decided ? { decided } : {}) }), were = recordedSources({ ...(s.decided ? { decided: s.decided } : {}) });
-      if (chosen.size && picked.length && picked.length === were.length) {
-        const now = picked.map((x, k) => (firstNamed([were[k]!.step, were[k]!.role ?? ""], chosen) === undefined ? x : { ...x, imports: h.importsBehind(x as EntityRef) }));
-        const files = (xs: readonly RefSource[]) => JSON.stringify(xs.map((x) => Object.values(x.imports).sort()));
-        if (files(now) !== files(were)) otherFile.push(s.step);
-        decided = { ...decided, [SOURCES]: now.filter((x) => Object.keys(x.imports).length) } as Decided;
-      }
-      // Bodies named anew in the recipe count, not the ones the step had settled on.
-      const named = s.params["targets"], settled = (decided as { targets?: unknown } | undefined)?.targets;
-      if (decided && Array.isArray(settled) && settled.every((m) => typeof m === "string") && Array.isArray(named)) {
-        const makers = named.map((n) => { const b = typeof n === "string" ? (madeBy.get(n) ?? state.bodies.get(n)?.maker) : undefined; return b === undefined ? undefined : makerStep(b); });
-        if (makers.every((m) => m !== undefined) && [...new Set(makers.map((m) => ids.get(m!) ?? m!))].sort().join() !== [...new Set(settled.map(makerStep))].sort().join()) {
-          const { targets: _targets, ...rest } = decided as Record<string, unknown>;
-          void _targets;
-          decided = rest as Decided;
-        }
+      // On a body the caller chose in place of another one, a reference stands on the file that one reads now.
+      const were = recordedSources({ ...(s.decided ? { decided: s.decided } : {}) }), picked = recordedSources({ ...(decided ? { decided } : {}) });
+      if (picked.length && picked.length === were.length && were.some((w) => Object.keys(w.imports).some((k) => chosen.has(k.split("/")[0]!)))) {
+        decided = { ...decided, [SOURCES]: picked.map((x, k) => ({ ...x, imports: Object.fromEntries(Object.entries(were[k]!.imports).flatMap(([key, was], n) => {
+          const own = Object.keys(x.imports)[n] ?? key;
+          if (!chosen.has(key.split("/")[0]!)) return [[own, was]];
+          const now = Object.entries(h.importsOf(own));
+          if (now.some(([, file]) => file !== was) && !otherFile.includes(s.step)) otherFile.push(s.step);
+          return now;
+        })) })) } as Decided;
       }
       const from = homeOf(s.step), by = shiftFrom(from);
       if (!isIdentityMat(by, 1e-9) && !s.owner) {

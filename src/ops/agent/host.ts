@@ -3,7 +3,7 @@
 // the change itself run the very same code.
 
 import type { Mat34 } from "../../geom/placement.js";
-import type { Entry, Folded, FoldedStep, LogEntry, EntityRef } from "../../log/document.js";
+import type { Entry, Folded, FoldedStep, LogEntry } from "../../log/document.js";
 import type { ErrorBase, Result } from "../errors.js";
 import type { Meta, OpResult } from "../cadops.js";
 import type { Replayer, ReplayState } from "../replay.js";
@@ -19,8 +19,9 @@ export interface AgentHost {
   readonly stored: () => Folded;
   /** They by id, with the references a rebind answered as the answers. */
   readonly answered: () => ReadonlyMap<string, FoldedStep>;
-  /** The files a reference to a face, edge or corner stands on now, as a step records them (sources.ts). */
-  readonly importsBehind: (ref: EntityRef) => Readonly<Record<string, string>>;
+  /** The files a reference stands on now that was kept under `key` (sources.ts RefSource.imports): of an import the one it
+   *  reads, of another step of an imported body those of its imports. */
+  readonly importsOf: (key: string) => Readonly<Record<string, string>>;
   readonly head: () => number;
   readonly revision: () => number;
   /** The whole log, undone entries too, and the entries that lead to the design as it stands. */

@@ -1736,6 +1736,9 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **Faces of another imported file are taken by their number (M).** `timeline.paste` with `uses` puts a feature on another imported body
   by the names its faces had (`f1`, `f2`, …), which count them in one file, and warns. An amend of an import to another file finds the
   same face by its shape (`linkRebinds`, `src/ops/cadops.ts`); the copy could do the same.
+- **Targets changed by hand in a recipe for another design (S).** A step keeps to the bodies it had settled on (`decided.targets`). In the
+  design a recipe came from, other `targets` are refused; elsewhere nothing tells that they were changed, and the step cuts the body
+  it was made for. To reproduce: export a cut of `A`, write `targets: ["B"]` into it and paste it with both bodies in another design.
 - **Groups of the timeline stay in a linked design when its link is broken (S).** `landLinkedHistory` (`src/ops/cadops.ts`) brings in the
   features' names, not their groups.
 - **A recipe's step called like a value (S).** A step written by hand as `XY`, `new` or `top` is taken for it wherever that word stands

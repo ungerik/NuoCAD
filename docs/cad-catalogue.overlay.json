@@ -103445,7 +103445,7 @@
                     "params": {
                       "type": "object",
                       "x-kind": "object",
-                      "description": "its values, expressions as texts, as timeline.edit and amend take them"
+                      "description": "its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"
                     },
                     "intent": {
                       "type": "string",
@@ -104982,7 +104982,7 @@
                     "params": {
                       "type": "object",
                       "x-kind": "object",
-                      "description": "its values, expressions as texts, as timeline.edit and amend take them"
+                      "description": "its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"
                     },
                     "intent": {
                       "type": "string",

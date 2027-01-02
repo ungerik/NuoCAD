@@ -1051,8 +1051,8 @@ function takeBack(target: string, bytes: Uint8Array, was: Uint8Array | null): vo
     // Where somebody saved again meanwhile, that is the newer one.
     if (!ours) {
       if (!moveNew(aside, target)) {
-        if (fs.existsSync(target)) fs.rmSync(aside, { force: true });
-        else kept = `; what it wrote is in ${aside}, as a link that leads nowhere has its place`;
+        if (fs.statSync(target, { throwIfNoEntry: false })?.isFile()) fs.rmSync(aside, { force: true });
+        else kept = `; what it wrote is in ${aside}, as something that is no file has its place`;
       }
       if (before) fs.rmSync(before, { force: true });
     }

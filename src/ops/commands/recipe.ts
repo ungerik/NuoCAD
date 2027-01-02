@@ -28,7 +28,7 @@ const mutation = { revision: integer("the design's revision after the change"), 
 const recipeStep = object({
   step: text(MAX_ID_CHARS, "its id in the design it came from: other steps of the recipe name it by that"),
   command: text(MAX_ID_CHARS),
-  params: anyObject("its values, expressions as texts, as timeline.edit and amend take them"),
+  params: anyObject("its values, expressions as texts, as timeline.edit and amend take them; `targets` stay as they were exported, the copy's are changed with timeline.edit"),
   intent: optional(text(MAX_INTENT_CHARS)),
   decided: optional(anyObject("what it settled when it landed: the ids of its curves, the bodies and faces it took. Leave it as it is")),
   owner: optional(text(MAX_ID_CHARS, "the step that made it")),

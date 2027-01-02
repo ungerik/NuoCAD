@@ -588,18 +588,47 @@ it("rounds the same edge of another imported solid, and holds on to the file tha
   expect(Object.keys(await sources(again["features"][0].feature))).toEqual([edges[1]!["step"]]);
 });
 
-it.each([true, false])("cuts the body a recipe names by now, not the one the step had settled on (suppressed: %s)", async (asleep) => {
-  const a = agentClient(), at = { length: 10, width: 10, height: 10 };
-  await a.run("solid.box", { corner: [0, 0, 0], ...at, name: "A" });
-  await a.run("solid.box", { corner: [0, 0, 0], ...at, name: "B" });
+it("keeps to the body a step had settled on, whatever bodies are called since, and refuses other targets in a recipe", async () => {
+  const a = agentClient(), at = { corner: [0, 0, 0], length: 10, width: 10, height: 10 };
+  await a.run("solid.box", { ...at, name: "A" });
   const s = await outlined(a, { origin: [1, 1, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "Cut");
   const cut = (await a.run("solid.extrude", { sketch: s, distance: 2, direction: "negative", operation: "cut", targets: ["A"] }))["feature"] as string;
-  if (asleep) await a.run("timeline.suppress", { features: [cut] });
-  const script = (await a.read("timeline.export_script", { features: [s, cut] }))["recipe"], one = await volume(a, "A");
-  script.steps.find((x: Said) => x["step"] === cut).params.targets = ["B"];
-  const r = await a.run("timeline.paste", { recipe: script, translate: [0, 0, 0] });
-  if (asleep) await a.run("timeline.suppress", { features: [r["features"][1].feature], suppressed: false });
-  expectClose([await volume(a, "A"), await volume(a, "B")], [one, 1000 - 48], 1e-9);
+  const hole = (await a.run("solid.hole", { position: [2, 2, 10], diameter: 1, depth: 4, targets: ["A"] }).catch(() => a.run("solid.hole", { position: [9, 9, 10], diameter: 1, depth: 4, targets: ["A"] })))["feature"] as string;
+  const notch = (await a.run("solid.box", { corner: [8, 0, 0], length: 2, width: 1, height: 1, operation: "cut", targets: ["A"] }))["feature"] as string;
+  await a.run("body.rename", { body: "A", name: "C" });
+  await a.run("solid.box", { ...at, name: "A" });
+  await a.run("timeline.paste", { features: [s, cut], translate: [2, 4, 0] });
+  await a.run("timeline.paste", { features: [notch], translate: [0, 5, 0] });
+  await a.run("timeline.paste", { features: [hole], translate: [-0.5, 0, 0] });
+  expectClose(await volume(a, "A"), 1000, 1e-9);
+  expect(await volume(a, "C")).toBeLessThan(1000 - 48 - 2 - 2);
+  const script = (await a.read("timeline.export_script", { features: [s, cut] }))["recipe"], log = await a.log();
+  for (const targets of [["C"], ["Nothing"]]) {
+    script.steps.find((x: Said) => x["step"] === cut).params.targets = targets;
+    expect((await a.refused("timeline.paste", { recipe: script }))["context"].pointer).toMatch(/^\/recipe\/steps\/\d+\/params\/targets$/);
+  }
+  expect(await a.log()).toBe(log);
+});
+
+it("carries a feature built on another copied one to another imported file", async () => {
+  const a = agentClient(), bodies: { name: string; step: string }[] = [];
+  for (const [k, length] of [20, 30].entries()) {
+    const b = agentClient();
+    await b.run("solid.box", { corner: [0, 0, 0], length, width: 10, height: 5, name: "Part" });
+    const added = await a.ctx.request({ kind: "asset.add", bytes: new TextEncoder().encode((await b.read("file.export_step"))["data"] as string) });
+    if (added.kind !== "asset.added" || !added.ok) throw new Error("no asset");
+    await a.run("file.insert_step", { path: added.asset.asset, name: `Part${k}`, flatten: true });
+    const name = ((await a.read("document.inspect"))["bodies"] as Said[]).at(-1)!["name"] as string;
+    bodies.push({ name, step: ((await a.read("model.edges", { body: name }))["edges"] as Said[])[0]!["edge"].step });
+  }
+  const notch = (await a.run("solid.box", { corner: [5, 5, 4], length: 2, width: 2, height: 9, operation: "cut", targets: [bodies[0]!.name] }))["feature"] as string;
+  const edge = ((await a.read("model.edges", { body: bodies[0]!.name }))["edges"] as Said[]).find((e) => e["mid"][2] === 2.5)!["edge"] as Said;
+  const fillet = (await a.run("solid.fillet", { edges: [edge], radius: 1 }))["feature"] as string;
+  const script = (await a.read("timeline.export_script", { features: [notch, fillet] }))["recipe"];
+  const r = await a.run("timeline.paste", { recipe: script, uses: { [bodies[0]!.step]: bodies[1]!.step } });
+  const copy = (await a.read("timeline.export_script", { features: [r["features"][1].feature] }))["recipe"].steps[0];
+  expect(Object.keys(copy.decided.sources[0].imports)).toEqual([bodies[1]!.step]);
+  expect(r["warnings"]).toEqual([expect.stringMatching(/another imported file/)]);
 });
 
 it("shifts a hole and a flat sketch that are suppressed", async () => {
