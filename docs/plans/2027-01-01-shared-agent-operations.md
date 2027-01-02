@@ -13,10 +13,10 @@ Ported at the ledger's pin, solidcraft `ca999a7d371d45aae4e5380d6d927442a1d949fd
 ## Boundary with the other work
 
 This branch (`feat/shared-cad-operations`) began at `3df576162c67c8854ce8e0e789e3c9dea4f853af`, the tip of
-`feat/agent-command-interfaces` then, and was moved along with it. It now stands on that branch's
-`ba0a457b1b920a4107740dc621dbe723f774078e` ("Correct the documentation of the agents' commands"), which holds `origin/main` at v0.24.3, the 78 commands with their
-review fixes and all of the 32. Every commit after that one is this branch's own, and only those are carried over when one of the
-others is squashed or moved. `sketch.spline.handles`, `sketch.group.open`, `timeline.roll_to` and `solid.loft.handles`, which the table
+`feat/agent-command-interfaces` then, and was moved along with it. It now stands on
+`main` at `90cb21a910343c0c4f2812b823510ed166fd3c70` (v0.26.0), which holds the 78 commands (pull request #171, v0.25.0) and the 32
+(pull request #172), each as one squashed commit. Every commit after that one is this branch's own.
+`sketch.spline.handles`, `sketch.group.open`, `timeline.roll_to` and `solid.loft.handles`, which the table
 names, are the 32's work.
 
 ## Rules for all of them
