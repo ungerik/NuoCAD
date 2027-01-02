@@ -631,8 +631,8 @@ What follows from it:
 ## Earlier research on OCCT itself (2026-12-23)
 
 Four days before this document, a research session looked at OCCT as a project: its health, its forks, the Rust
-kernels beside it and the bugs NuoCAD has met. Its notes are not on `main`: `docs/opencascade-bugs.md` and
-`scripts/opencascade-bugs/` on the local branch `research/opencascade-project-health`. The first version of this
+kernels beside it and the bugs NuoCAD has met. Its list of bugs is [`opencascade-bugs.md`](opencascade-bugs.md), with C++
+cases in `scripts/opencascade-bugs/`; its report on the project was not kept as a document. The first version of this
 document was written without it. The figures below are that session's, read from its report and its notes on
 2026-12-27 and not checked again, except where a line says so.
 
@@ -934,8 +934,7 @@ Upstream solidcraft, a local checkout at the ledger pin `0b976da3bc24`: `solidco
 Upstream's OCCT experiment and its solver, at the same pin: `docs/kernel-support.md`, `vendor/occt-capi/README.md`,
 `crates/kernel-solidcore/src/backend/occt.rs`, `crates/kernel-api/src/kernel_case.rs`, `crates/sketch/src/`.
 
-The research session of 2026-12-23: its report, and `docs/opencascade-bugs.md` on the local branch
-`research/opencascade-project-health` (not on `main`). Read again on 2026-12-27:
+The research session of 2026-12-23: its report (not in the repository), and `docs/opencascade-bugs.md`. Read again on 2026-12-27:
 <https://github.com/Thrivima-Labs/OCCT-Rust>, <https://github.com/springcraft-ai/springrep>,
 <https://brepbench.org>.
 

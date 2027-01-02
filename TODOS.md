@@ -1167,10 +1167,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
   - CascadeGeometryLight, the C interface over a new kernel that OCCT's vendor published in December 2026 without
     its implementation: watch its repository for the implementation's licence, for whether fixes keep reaching the
     open-source OCCT, and for commercial terms. Nobody is asked.
-- **Related, not on `main`:** a research session of 2026-12-23 collected five OCCT bugs with C++ cases and built
-  OCCT 8.0.2 for today's package (`docs/opencascade-bugs.md` on the local branch
-  `research/opencascade-project-health`). Its open questions are where that build is hosted, which decision 2
-  answers (an asset of a GitHub release; the build is not published yet), and what is reported upstream.
+- **Related:** five bugs of OCCT with C++ cases (`docs/opencascade-bugs.md`). Four were reported 2027-01-02 (OCCT #1990 to
+  #1993), the fifth is fixed upstream. With an OCCT release that has that fix, `surface.patch` can offer g2 against a face.
 - **Effort:** CC L for KM0; CC M for KS0; CC L for KR0; CC XL for all steps. **Priority:** P3 since the owner's
   "not now" (decision 7). **Depends on:** the owner's go or no-go for the kernel gate (KM0); the sketch
   solver's steps have theirs.
@@ -1279,7 +1277,10 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
       with an 11.6 mm hole and a 12 mm round (354.57 to 355.97 mm³ instead of 355.07). OCCT's adaptive integration gets that
       one right, in 30 ms. The same applies to any body of flat and round faces only whose edges are curved, which is
       still integrated by fixed order (checked 2026-12-30): a cylinder of radius 10 mm and height 60 mm with a cross
-      hole of radius 9.9 mm measures 13597.156 mm³ against 13597.053 mm³ by Gauss–Kronrod.
+      hole of radius 9.9 mm measures 13597.156 mm³ against 13597.053 mm³ by Gauss–Kronrod. **Far worse where a cone cuts a
+      cone** (found 2027-01-02): a cone of radius 8 to 4 mm and height 20 mm, less the same cone turned by 45° about a line
+      through the middle of its base, measures 1,179.8 mm³ where its triangles hold 1,301.3 (-9 %), and turned by 20° 700.2
+      against 720.6 (-3 %). The solids are right. Flat cuts through a cone and round holes across it are right to 0.04 %.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
@@ -1576,7 +1577,8 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
     `kernel/ops/src/boolean.rs`), where a right solid would be better: the same tool in two halves mostly gives it. Pairs of
     random boxes, cylinders, balls and rings give a wrong or no solid 2 to 3 times in 100. Not checked are bodies with a
     free-form face, whose volume takes OCCT seconds, an overlap under a ten-thousandth of the bodies, about as far as
-    OCCT's volumes can be off, and a solid of which only a part is wrong: its volume is one such bodies can leave. Seen
+    OCCT's volumes can be off, and a solid of which only a part is wrong: its volume is one such bodies can leave. So passes
+    the cut of a revolved cone by the same cone turned by 1° (`docs/opencascade-bugs.md`, bug 2; 2027-01-02). Seen
     once, and one right cut refused, in 1,900 steps of tubes with walls of 0.002 to 0.1 mm, both at 0.002 mm.
     A ball cut open and joined whole again is refused about 1 in 20 of the cuts a new ball takes ("not a valid solid");
     a ring is made anew then (`with_seams`), which could be done for a ball too.
