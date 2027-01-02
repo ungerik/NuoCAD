@@ -266,7 +266,7 @@ export const componentCapturePosition = defineCommand({
     apply: optional(flag("true: put the parts there as well; default false: the parts stay where they are")),
     replace: optional(flag("true: in place of the pose of that name; default false, which refuses it")),
   }),
-  logged: object({ name: text(200), component: text(MAX_ID_CHARS), placements: record(array(number(), { min: 12, max: 12 }), 100_000), joints: record(array(number(), { max: 3 }), 100_000) }),
+  logged: object({ name: text(200), component: text(MAX_ID_CHARS), placements: record(array(number(), { min: 12, max: 12 }), 100_000), joints: record(array(number(), { max: 3 }), 100_000), kinds: optional(record(oneOf(JOINT_KINDS), 100_000)) }),
   result: openObject({
     ...mutation,
     position: string("its name"),

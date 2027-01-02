@@ -821,9 +821,11 @@ Shared agent operations (2027-01-01, `docs/plans/2027-01-01-shared-agent-operati
   name; `lay_on` warns when another part of the laid object then reaches below the print bed.
 - `inspect.overhang` reports the lowest overhanging place in `at` of `lowest` (with its height above the plate in `height_mm`).
 - `timeline.rename` can swap the names of two sketches or construction features in one call.
-- `timeline.export_script` with `build_on: "include"` also takes any sketch whose named driven dimension a value reads.
-  `timeline.paste` refuses steps that change the timeline itself, modified `targets` in a recipe from the same design (paste
-  as exported, then change the copy's with `timeline.edit`), and ambiguous component names. Using `uses` with another imported
+- `timeline.export_script` with `build_on: "include"` also takes any sketch whose named driven dimension a value reads, and the
+  features that made the bodies a hole, a cut or a boss changes without naming them. `uses` lists every step an edge or a face goes by:
+  for a rounding on a body that was cut, the body's step and the cut's, and each needs its counterpart in another design.
+  `timeline.paste` refuses steps that change the timeline itself, modified bodies (`targets`, `target`, `tools`, `bodies`, `body`) in
+  a recipe from the same design (paste as exported, then change the copy's with `timeline.edit`), and ambiguous component names. Using `uses` with another imported
   file warns that face names (`f1`, `f2`, …) only count faces in one file. With `translate` (or when pasting into a component
   that stands elsewhere), sketches, basic solids, holes and what follows them go along with points and directions among their
   values, while bodies joined or cut may stay; refused are steps that take their shape from something not copied, sketches

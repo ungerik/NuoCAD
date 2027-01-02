@@ -70,6 +70,21 @@ export function mappedIds(text: string, ids: ReadonlyMap<string, string>): strin
     .join("");
 }
 
+/** The steps of `ids` that the roles of the references in `v` name: the faces of a body that was joined or cut go by the
+ *  steps that made them (`<box>:+z|<cut>:-x`). A face of a linked design's body (one of `beside`) goes by that body's step
+ *  alone, as what follows is a step of the other design. */
+export function namedInRoles(v: unknown, ids: ReadonlySet<string>, beside: ReadonlySet<string>, out: Set<string> = new Set()): Set<string> {
+  if (v === null || typeof v !== "object") return out;
+  const { step, role } = v as { step?: unknown; role?: unknown };
+  if (typeof step === "string" && typeof role === "string")
+    for (const part of role.split("|")) {
+      const tokens = part.split(/[:/#~@()]/), own = tokens.findIndex((t) => beside.has(t));
+      for (const t of own < 0 ? tokens : tokens.slice(0, own + 1)) if (ids.has(t)) out.add(t);
+    }
+  for (const x of Array.isArray(v) ? v : Object.values(v)) namedInRoles(x, ids, beside, out);
+  return out;
+}
+
 /** The first of `ids` that `v` names anywhere, whole or inside a role. A role of one of `beside`'s bodies says behind its
  *  first step what the linked design calls the face, whose steps may have the very ids of this design: those don't count. */
 export function firstNamed(v: unknown, ids: ReadonlySet<string>, beside?: ReadonlySet<string>): string | undefined {

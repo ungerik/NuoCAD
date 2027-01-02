@@ -586,6 +586,25 @@ describe("parts that a command would move without being asked", () => {
     expect(read(two, "component.positions").positions[0]).toMatchObject({ status: "stale" });
   });
 
+  it.each([[-90, [0, 360]], [100, [-300, 0]]] as const)("keeps a pose at %s° when the joint's limits become %j, which say the same turn otherwise", (turn, limits) => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    const hinge = turning(ops, "Frame", 0, "Arm", 0, { name: "Hinge" }).joint, to = (v: number) => run(ops, "joint.solve", { values: [{ joint: hinge, values: [v] }] });
+    to(turn);
+    const there = poses(ops)["Arm:1"]!;
+    run(ops, "component.capture_position", { name: "Home" });
+    run(ops, "joint.create", { joint: hinge, limits: [limits] });
+    expect(Math.abs(list(ops).joints[0].values[0].value - turn)).toBeCloseTo(360, 6);
+    expect(read(ops, "component.positions").positions[0]).toMatchObject({ status: "valid", why: [], stands: true });
+    to(limits[0] + 30);
+    run(ops, "component.apply_position", { name: "Home" });
+    expectClose(poses(ops)["Arm:1"]!, there, 1e-9);
+    // A frame that moved on its part is another turn, with these limits too.
+    run(ops, "joint.create", { joint: hinge, a: { occurrence: "Frame:1", frame: { z: [0, 0, 1], x: [Math.cos(5 * DEG), Math.sin(5 * DEG), 0] } }, b: { occurrence: "Arm:1" } });
+    expect(read(ops, "component.positions").positions[0].status).toBe("stale");
+  });
+
   it("calls a pose valid only where it can be applied", () => {
     const ops = new DesignOps(kernel, solver);
     for (const name of ["One", "Two"]) part(ops, name, 1010, []);

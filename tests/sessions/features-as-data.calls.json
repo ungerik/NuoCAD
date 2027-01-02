@@ -1,5 +1,5 @@
 {
- "description": "The timeline as data (docs/plans/2027-01-01-shared-agent-operations.md): timeline.inspect of a sketched plate with parameters, timeline.edit of three features as one change and one refused whole, a definition put in a feature's place, timeline.rename, body.rename, timeline.paste of features moved aside and at a place in the timeline; and what a picture's colours stand on: inspect.surface_types, .overhang, .colored_components, .control_net and .curvature_comb.",
+ "description": "The timeline as data (docs/plans/2027-01-01-shared-agent-operations.md): timeline.inspect of a sketched plate with parameters, timeline.edit of three features as one change and one refused whole, a definition put in a feature's place, timeline.rename, body.rename, timeline.paste of features moved aside and at a place in the timeline; and what a picture's colours stand on: inspect.surface_types, .overhang, .colored_components, .control_net and .curvature_comb. At the end a row of a body that was renamed since, which cannot be pasted aside without the body, and a hole that names no body, whose recipe brings the body along.",
  "calls": [
   {
    "intent": "a width to change",
@@ -249,6 +249,85 @@
     ]
    },
    "intent": "seen from the front"
+  },
+  {
+   "intent": "a row of the cover",
+   "call": {
+    "op": "execute",
+    "id": "solid.pattern.rectangular",
+    "params": {
+     "bodies": [
+      "Cover"
+     ],
+     "dir1": [
+      1,
+      0,
+      0
+     ],
+     "count1": 2,
+     "spacing1": 60
+    }
+   }
+  },
+  {
+   "intent": "another name for it",
+   "call": {
+    "op": "execute",
+    "id": "body.rename",
+    "params": {
+     "body": "Cover",
+     "name": "Lid"
+    }
+   }
+  },
+  {
+   "intent": "the row aside without its body: refused, as the copies would stand where the row stands",
+   "call": {
+    "op": "execute",
+    "id": "timeline.paste",
+    "params": {
+     "features": [
+      "$20"
+     ],
+     "translate": [
+      0,
+      0,
+      50
+     ]
+    }
+   },
+   "refused": "BadParams"
+  },
+  {
+   "intent": "a hole, no body named",
+   "call": {
+    "op": "execute",
+    "id": "solid.hole",
+    "params": {
+     "position": [
+      10,
+      10,
+      10
+     ],
+     "diameter": 3,
+     "depth": 4
+    }
+   }
+  },
+  {
+   "read": "timeline.export_script",
+   "params": {
+    "features": [
+     "$23"
+    ],
+    "build_on": "include"
+   },
+   "intent": "the hole with all it builds on, its body too",
+   "expect": {
+    "recipe": {
+     "uses": []
+    }
+   }
   }
  ]
 }

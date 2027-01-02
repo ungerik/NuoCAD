@@ -227,6 +227,8 @@ export interface StoredPosition {
   readonly placements: Readonly<Record<string, readonly number[]>>;
   /** The values its joints have there, by joint id: mm and degrees. */
   readonly joints: Readonly<Record<string, readonly number[]>>;
+  /** The kinds those joints had, by id: 360 is a place along a slider and a whole turn of a hinge. */
+  readonly kinds?: Readonly<Record<string, string>>;
   /** The design's revision after the capture. */
   readonly revision: number;
   readonly intent: string;

@@ -1736,9 +1736,16 @@ Plan: `docs/plans/2027-01-01-agent-command-interfaces.md`.
 - **Faces of another imported file are taken by their number (M).** `timeline.paste` with `uses` puts a feature on another imported body
   by the names its faces had (`f1`, `f2`, …), which count them in one file, and warns. An amend of an import to another file finds the
   same face by its shape (`linkRebinds`, `src/ops/cadops.ts`); the copy could do the same.
-- **Targets changed by hand in a recipe for another design (S).** A step keeps to the bodies it had settled on (`decided.targets`). In the
-  design a recipe came from, other `targets` are refused; elsewhere nothing tells that they were changed, and the step cuts the body
-  it was made for. To reproduce: export a cut of `A`, write `targets: ["B"]` into it and paste it with both bodies in another design.
+- **Bodies changed by hand in a recipe for another design (S).** A step keeps to the bodies it had settled on (`decided`). In the
+  design a recipe came from, other `targets`, `target`, `tools`, `bodies` or `body` are refused; elsewhere nothing tells that they were
+  changed, and the step changes the body it was made for. To reproduce: export a cut of `A`, write `targets: ["B"]` into it and paste it
+  with both bodies in another design.
+- **An old recipe after its step's bodies were edited (S).** The other way round, `timeline.paste` refuses a recipe nobody changed when the
+  step it came from has been given the same body by its new name since. To reproduce: export a cut with `targets: ["A"]`, rename `A` to `C`,
+  set the cut's `targets` to `["C"]` with `timeline.edit` and paste the recipe here. Exporting again helps.
+- **A cut put on a body through a step that only changed it (S).** In `uses`, a body goes by the step that made it. With a fillet of that body
+  instead, a cut or a hole with `targets` is refused with "the body step … made is not in the design", which does not say what to name. To
+  reproduce: export a cut of `A`, and in another design paste it with `uses` from `A`'s step to a fillet of the body there.
 - **Groups of the timeline stay in a linked design when its link is broken (S).** `landLinkedHistory` (`src/ops/cadops.ts`) brings in the
   features' names, not their groups.
 - **A recipe's step called like a value (S).** A step written by hand as `XY`, `new` or `top` is taken for it wherever that word stands

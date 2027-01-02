@@ -23,7 +23,8 @@ import { resolveComponent } from "../components.js";
 import { componentWorld } from "../occurrences.js";
 import { EDGE_PLACES, movedPlaces } from "../edgePlaces.js";
 import { recordedSources, SOURCES } from "../sources.js";
-import { BODY_PARAMS, copiedStep, firstNamed, type CopyMap } from "../historyCopy.js";
+import { BODY_PARAMS, copiedStep, firstNamed, namedInRoles, type CopyMap } from "../historyCopy.js";
+import { DESIGN_BODY } from "../linkedDesign.js";
 import { drivenOf, findParam, nameTaken, readsOf } from "../parameters.js";
 import { extensionSchema } from "../paramops.js";
 import { isPrimitive, placeKey } from "../primitives.js";
@@ -103,11 +104,18 @@ export function recipeOf(src: RecipeSource, id: string, features: readonly Featu
     for (const s of steps) want(stepReads(s.command, s.params, extensionSchema));
     return wanted;
   };
+  const linked = new Set(folded.steps.filter((s) => s.command === DESIGN_BODY).map((s) => s.stepId)), there = new Set(folded.steps.filter(live).map((s) => s.stepId));
+  // A feature on a body that was joined or cut names its faces by the steps that made them, so it needs those as well.
+  const builtOn = (s: FoldedStep): string[] => [...usedBy(s, ids), ...namedInRoles(s.params, there, linked)];
   if (whole) {
+    // A cut, a join, an emboss or a hole that names no bodies builds on those it changed all the same.
+    const results = new Map(state.steps.map((s) => [s.stepId, s])), eaten = new Map<string, string[]>();
+    for (const [maker, by] of state.consumedBy) eaten.set(by, [...(eaten.get(by) ?? []), maker]);
+    const changed = (s: string): string[] => [...(results.get(s)?.bodies?.map((b) => b.maker) ?? []), ...(state.makerOf.has(s) ? [state.makerOf.get(s)!] : []), ...(eaten.get(s) ?? [])].map(makerStep);
     for (const queue = [...taken]; queue.length; ) {
       const group = [...groupOf(folded, queue.pop()!)], reads = readBy(group.flatMap((s) => written.get(s) ?? []));
       // A dimension with a parameter's name is made by its sketch.
-      for (const u of [...group.flatMap((s) => [...usedBy(bySteps.get(s)!, ids)]), ...table.driven.filter((d) => reads.has(d.name)).map((d) => d.sketch)]) {
+      for (const u of [...group.flatMap((s) => [...builtOn(bySteps.get(s)!), ...changed(s)]), ...table.driven.filter((d) => reads.has(d.name)).map((d) => d.sketch)]) {
         const f = owner.get(u);
         if (f && !taken.has(f.id)) taken.add(f.id), queue.push(f.id);
       }
@@ -119,7 +127,7 @@ export function recipeOf(src: RecipeSource, id: string, features: readonly Featu
   if (placed) return fail(disabled(id, `${owner.get(placed.stepId)?.name ?? placed.stepId} makes components, which a recipe of features does not hold`, "component.extract (a component as a design of its own) or component.paste_new (a copy of it here)"));
   if (state.openSketch && own.has(state.openSketch)) return fail(disabled(id, `sketch ${state.openSketch} is being edited`, "sketch.finish"));
   const made = new Map([...state.bodies].map(([name, b]) => [makerStep(b.maker), name]));
-  const uses = new Set(steps.flatMap((s) => [...usedBy(s, ids)]).filter((u) => !own.has(u)));
+  const uses = new Set(steps.flatMap(builtOn).filter((u) => !own.has(u)));
   const wanted = readBy(steps);
   // A copy within the design (`stays`) goes on reading it there.
   const outside = stays ? undefined : table.driven.find((d) => wanted.has(d.name) && !own.has(d.sketch));
@@ -185,8 +193,9 @@ const STAYS: ReadonlySet<string> = new Set(["targets", "target", "target_feature
 const ON_FACE = /^solid\.(emboss|engrave)$/;
 /** Whether a following step takes its shape from something that is not copied with it: one of the steps `ids` or the bodies
  *  `bodies`, or the design's own origin. Moved, it would be half here and half there. A face or an edge that one of the steps
- *  `own` made on a body that stays goes along with that step. */
-function heldOutside(command: string, params: Readonly<Record<string, unknown>>, own: ReadonlySet<string>, ids: ReadonlySet<string>, bodies: ReadonlySet<string>): boolean {
+ *  `own` made on a body that stays goes along with that step. A body is known by the step that made it (`decided`), as the
+ *  name among the values may be another body's by now. */
+function heldOutside(command: string, params: Readonly<Record<string, unknown>>, decided: Readonly<Record<string, unknown>>, own: ReadonlySet<string>, ids: ReadonlySet<string>, bodies: ReadonlySet<string>): boolean {
   const held = (v: unknown, body: boolean): boolean => {
     // What a sketch's own steps call `a` and `b` is no body.
     if (typeof v === "string") return (body && !command.startsWith("sketch.") && bodies.has(v)) || (firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined);
@@ -195,7 +204,7 @@ function heldOutside(command: string, params: Readonly<Record<string, unknown>>,
     if ("step" in v && ("role" in v || "index" in v)) return firstNamed(v, ids) !== undefined && firstNamed(v, own) === undefined;
     return Object.entries(v).some(([k, x]) => held(x, BODY_PARAMS.has(k)));
   };
-  if (Object.entries(params).some(([k, v]) => !STAYS.has(k) && !(k === "face" && ON_FACE.test(command)) && held(v, BODY_PARAMS.has(k)))) return true;
+  if (Object.entries(params).some(([k, v]) => !STAYS.has(k) && !(k === "face" && ON_FACE.test(command)) && (BODY_PARAMS.has(k) && decided[k] !== undefined ? held(decided[k], false) : held(v, BODY_PARAMS.has(k))))) return true;
   const origin = (v: unknown): boolean => (typeof v === "string" ? /^(origin|X|Y|Z|XY|XZ|YZ)$/i.test(v) : v !== null && typeof v === "object" && ["origin", "axis", "plane"].some((k) => k in v && ((v as Record<string, unknown>)[k] === true || origin((v as Record<string, unknown>)[k]))));
   return /^sketch\.(project|intersect|include_3d)$/.test(command) && Array.isArray(params["refs"]) && params["refs"].some(origin);
 }
@@ -234,7 +243,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
   const answered = p.recipe ? source().answered : undefined;
   const same = (x: unknown, y: unknown) => canonical(json(x ?? null)) === canonical(json(y ?? null));
   for (const [i, s] of recipe.steps.entries()) {
-    const was = answered?.get(s.step), other = was && ["targets", "target", "tools", "bodies"].find((k) => s.decided?.[k] !== undefined && same(was.decided?.[k], s.decided[k]) && !same(was.params[k], s.params[k]));
+    const was = answered?.get(s.step), other = was && ["targets", "target", "tools", "bodies", "body"].find((k) => s.decided?.[k] !== undefined && same(was.decided?.[k], s.decided[k]) && !same(was.params[k], s.params[k]));
     if (other) return fail(badParams(id, `/recipe/steps/${i}/params/${other}`, "the bodies it was exported with: paste it as it is, then change the copy's with timeline.edit", s.params[other]));
   }
   const home = p.component === undefined ? { id: h.activeComponent() } : resolveComponent(state, p.component);
@@ -390,7 +399,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
           if (s.suppressed) params = values;
           else holes.push({ step: c.stepId, values });
         }
-        else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, copied, used, usedBodies)) fallback.push(s.step);
+        else if (!FOLLOWS.test(s.command) || links || s.command === "sketch.create" || s.command === "sketch.create3d" || heldOutside(s.command, s.params, s.decided ?? {}, copied, used, usedBodies)) fallback.push(s.step);
         else {
           const carried = carriedValues(s.command, params, by, !shift);
           if (carried) params = carried;

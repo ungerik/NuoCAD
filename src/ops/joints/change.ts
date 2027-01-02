@@ -15,7 +15,7 @@ import { componentNameOf, mirrorSpecOf, placementLabel, resolveOccurrence, sameP
 import { assemblyOf, atOf, DEG, floating, frameMat, heldWhy, jointScene, jointsNow, limitsOf, MAX_MOVING, movedBy, occurrenceLabel, opened, shown, statusOf, withMirrors, xOf, zOf, type Assembly, type JointNow, type JointScene } from "./model.js";
 import { inWorld, placeOf, sideOf, turnedOver, type PlaceGiven, type SideFound, type SideGiven } from "./sides.js";
 import { squared, turnBy, unitOf } from "./exact.js";
-import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind, type ValueKind } from "./solve.js";
+import { dragged, freedoms, gapOf, holds, HOLDS_MM, HOLDS_RAD, settled, VALUES, type Fixed, type Gap, type Goal, type JointKind } from "./solve.js";
 
 export const sceneNow = (h: AgentHost): JointScene => { const doc = { ...h.now(), replayer: h.replayer() }; return jointScene(doc, worldOf(doc)); };
 const wrong = (id: string, pointer: string, expected: string, got: unknown, context: Record<string, unknown> = {}) => fail(withContext(badParams(id, pointer, expected, got), context));
@@ -565,12 +565,13 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
   const stays = new Set([...hold.value, ...[...start.keys()].filter((o) => heldWhy(s.doc, o, hold.value) === "mirrored")]);
   const opens = keepsHeld(s, id, stays, moved) ?? keepsJoints(s, id, all, moved, "the pose", "another pose, or joint.delete first");
   if (opens) return fail(opens);
-  const r = land(h, id, meta, p.apply ? moved : new Map(), (m) => h.appendOp(id, { name, component, placements, joints }, m, h.mintStep(), ROOT_COMPONENT));
+  const r = land(h, id, meta, p.apply ? moved : new Map(), (m) => h.appendOp(id, { name, component, placements, joints, kinds: Object.fromEntries(here.map((n) => [n.joint.id, n.kind])) }, m, h.mintStep(), ROOT_COMPONENT));
   return r.ok ? ok({ ...r.value, position: name, component, moved: movedRows(s, moved), applied: p.apply === true || moved.size === 0, values: here.map((n) => ({ joint: n.joint.id, name: n.joint.name, values: joints[n.joint.id]! })), placements: parts.length, replaced: there !== undefined } as unknown as OpResult) : r;
 }
 
-/** Whether a joint has the value it had: half a turn one way is half a turn the other way. */
-const sameValue = (kind: ValueKind, now: number, had: number): boolean => Math.abs(now - had) <= 1e-4 || (kind === "angle" && Math.abs(Math.abs(now) - 180) <= 1e-4 && Math.abs(now + had) <= 1e-4);
+/** Whether a joint has the value it had. An angle that was one then too is the same whole turns away: which turn it is said
+ *  in goes by the joint's limits, and those may have changed. */
+const sameValue = (now: number, had: number, angle: boolean): boolean => { const off = Math.abs(now - had), turn = off % 360; return off <= 1e-4 || (angle && Math.min(turn, 360 - turn) <= 1e-4); };
 
 export interface PositionNow {
   readonly status: "valid" | "stale";
@@ -599,9 +600,9 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
   const stand = withMirrors(s, moved);
   for (const o of mirrors) if (v.placements[o]!.some((x, i) => Math.abs(x - (stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) why.push(`${occurrenceLabel(s.doc, o)} is a mirror, and what it mirrors stands elsewhere`);
   for (const n of jointsNow(s, [...(s.doc.folded.joints?.values() ?? [])].filter((j) => j.component === v.component))) {
-    const st = statusOf(s, n, stand), had = v.joints[n.joint.id];
+    const st = statusOf(s, n, stand), had = v.joints[n.joint.id], then = VALUES[(v.kinds?.[n.joint.id] ?? n.kind) as JointKind];
     if (st.state !== "holds") why.push(`${n.joint.name}: ${st.why}`);
-    else if (had && shown(n.kind, st.values).some((x, i) => !sameValue(VALUES[n.kind][i]!.kind, x, had[i] ?? x))) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
+    else if (had && shown(n.kind, st.values).some((x, i) => !sameValue(x, had[i] ?? x, VALUES[n.kind][i]!.kind === "angle" && then[i]?.kind === "angle"))) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
   }
   return { status: why.length ? "stale" : "valid", stands: !moved.size, why, unknown: parts.filter((o) => !(o in v.placements)), moved };
 }

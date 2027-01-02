@@ -1,5 +1,5 @@
 {
-  "description": "Parts that move by their joints (docs/plans/2027-01-01-agent-command-interfaces.md): a slider crank of four joints with one way to go; joint.solve to a crank angle, occurrence.drag past a dead centre, a pose refused because the joints can't have it, component.capture_position of the parts as they stand and of a joint value, component.apply_position, joint.rigid_group that locks the crank, component.unlock, limits changed, component.delete_position and joint.delete.",
+  "description": "Parts that move by their joints (docs/plans/2027-01-01-agent-command-interfaces.md): a slider crank of four joints with one way to go; joint.solve to a crank angle, occurrence.drag past a dead centre, a pose refused because the joints can't have it, component.capture_position of the parts as they stand and of a joint value, component.apply_position, joint.rigid_group that locks the crank, component.unlock, limits changed (also so that a pose's angle is said as another turn, which leaves the pose valid), component.delete_position and joint.delete.",
   "calls": [
     {"intent": "the frame", "call": {"op": "execute", "id": "component.create", "params": {"name": "Frame"}}},
     {"intent": "its beam", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [0, 0, 0], "length": 100, "width": 10, "height": 10, "name": "Beam"}}},
@@ -27,6 +27,9 @@
     {"intent": "the rod and the slide as one", "call": {"op": "execute", "id": "joint.rigid_group", "params": {"occurrences": ["Rod:1", "Slide:1"]}}},
     {"intent": "the crank can't turn now", "call": {"op": "execute", "id": "occurrence.drag", "params": {"occurrence": "Crank:1", "rotate": {"origin": [15, 5, 10], "axis": [0, 0, 1], "angle": 30}, "exact": true}}, "refused": "Disabled"},
     {"intent": "released again", "call": {"op": "execute", "id": "component.unlock", "params": {"component": "root", "occurrences": ["Rod:1", "Slide:1"]}}},
+    {"intent": "the crank's angles said from 170 on: the start reads 360 now instead of 0", "call": {"op": "execute", "id": "joint.create", "params": {"joint": "Main", "limits": [[170, 400]]}}},
+    {"read": "component.positions", "params": {}, "intent": "both poses are still what they were", "expect": {"positions": [{"name": "Outer dead centre", "status": "valid"}, {"name": "Half", "status": "valid"}]}},
+    {"intent": "back to the start, which is the same turn", "call": {"op": "execute", "id": "component.apply_position", "params": {"name": "Outer dead centre"}}},
     {"intent": "a longer way for the slide", "call": {"op": "execute", "id": "joint.create", "params": {"joint": "Guide", "limits": [[-80, 20]]}}},
     {"intent": "that pose is not needed", "call": {"op": "execute", "id": "component.delete_position", "params": {"name": "Half"}}},
     {"intent": "no guide", "call": {"op": "execute", "id": "joint.delete", "params": {"joints": ["Guide"]}}},
