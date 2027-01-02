@@ -217,6 +217,17 @@ describe("occurrence.drag", () => {
     expect(list(ops).joints[0].values[0]).toMatchObject({ value: expect.closeTo(60, 5), at_limit: "to" });
   });
 
+  it("stops at a limit beside the half turn, and does not come out at the other end", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    const turn = turning(ops, "Frame", 0, "Arm", 0, { limits: [[-175, 175]] }).joint;
+    run(ops, "joint.solve", { values: [{ joint: turn, values: [170] }] });
+    const r = run(ops, "occurrence.drag", { occurrence: "Arm:1", rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 20 } });
+    expect(r).toMatchObject({ reached: false, held_by: [{ joint: turn }] });
+    expect(list(ops).joints[0].values[0].value).toBeCloseTo(175, 4);
+  });
+
   it("keeps a grounded part, moves a free one all the way, and a free chain as one unless a part of it is held", () => {
     const ops = new DesignOps(kernel, solver);
     part(ops, "Frame", 40, []);
@@ -480,6 +491,24 @@ describe("parts that a command would move without being asked", () => {
     run(ops, "joint.create", { kind: "revolute", a: { occurrence: "Arm:1", frame: { origin: [1000, 0, 0], z: [0, 0, 1] } }, b: { occurrence: "Pin:1" }, name: "Hinge" });
     run(ops, "component.capture_position", { name: "Turned", apply: true, placements: [{ occurrence: "Arm:1", transform: [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0] }, { occurrence: "Pin:1", transform: [1, 0, 0, 1000 * c, 0, 1, 0, 1000 * s, 0, 0, 1, 0] }] });
     expectClose(at(ops, "Pin:1"), [1000 * c, 1000 * s, 0], 1e-9);
+    // Kept and not applied, it can be applied later.
+    must(ops.edit.undo(meta(ops, "back")));
+    run(ops, "component.capture_position", { name: "Turned", placements: [{ occurrence: "Arm:1", transform: [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0] }, { occurrence: "Pin:1", transform: [1, 0, 0, 1000 * c, 0, 1, 0, 1000 * s, 0, 0, 1, 0] }] });
+    run(ops, "component.apply_position", { name: "Turned" });
+    expectClose(at(ops, "Pin:1"), [1000 * c, 1000 * s, 0], 1e-9);
+  });
+
+  it("leaves a grounded part where it is to the last digit, and turns freely within a full turn of limits", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    const was = poses(ops)["Frame:1"];
+    run(ops, "component.capture_position", { name: "P", apply: true, placements: [{ occurrence: "Frame:1", transform: [1, 0, 0, 5e-6, 0, 1, 0, 0, 0, 0, 1, 0] }] });
+    expect(poses(ops)["Frame:1"]).toEqual(was);
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Near", limits: [[-10, 10]] });
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Full", limits: [[-1.1, 358.9]] });
+    run(ops, "joint.solve", { values: [{ joint: "Near", values: [-5] }] });
+    expect(list(ops).joints[0].values[0].value).toBeCloseTo(-5, 6);
   });
 
   it("moves no mirror that the call holds", () => {

@@ -517,6 +517,9 @@ function leftOf(goal: Goal, pose: Mat34): Gap {
 
 /* ------------------------------------------------------------ poses ----------------------------------------------------------- */
 
+/** How near to where a part stands a place counts as the same one, written down with fewer digits: mm, and what its directions change by. */
+const STANDS = [1e-6, 1e-8] as const;
+
 export interface CaptureParams {
   readonly name: string;
   readonly component?: string;
@@ -546,8 +549,8 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
     const why = heldWhy(s.doc, o, hold.value), to = clean(g.transform), was = s.doc.state.occurrences.get(o)!.transform;
     const off = (mm: number, turn: number) => to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? mm : turn));
     if (why && off(HOLDS_MM, HOLDS_RAD)) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
-    // Given where it stands, as rounded to eight digits, a part stays there to the last one.
-    start.set(o, off(1e-6, 1e-8) ? to : was);
+    // Given where it stands, as rounded to eight digits, a part stays there to the last one; so does one that may not move.
+    start.set(o, !why && off(...STANDS) ? to : was);
   }
   const asked = valuesAsked(h, id, p.values, "/values");
   if (!asked.ok) return asked;
@@ -583,8 +586,8 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
     const now = s.doc.state.occurrences.get(o);
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
     at.set(o, m);
-    if (!m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) continue;
-    const held = heldWhy(s.doc, o, new Set());
+    const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS;
+    if (!m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn))) continue;
     if (held === "grounded") why.push(`${occurrenceLabel(s.doc, o)} is grounded elsewhere`);
     if (held === "mirrored") mirrors.push(o);
     else moved.set(o, m);

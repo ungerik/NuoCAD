@@ -218,6 +218,13 @@ describe("document.certify_geometry", () => {
     run(ops, "solid.move", { bodies: ["Long"], axis: [0, 0, 1], angle: 45 });
     run(ops, "solid.cylinder", { diameter: 2, height: 10, base: [6.36396103069, -6.36396103069, 500], name: "Beside" });
     expect(told("Beside", "Long", 0, 1e-12).outcome).not.toBe("proven");
+    // Round faces that reach past one another's ends.
+    for (const [name, x, d, high] of [["Core", 420, 20, 10], ["Snug", 420, 19.998, 10.08], ["Coat", 420, 40.16, 10.08]] as const) run(ops, "solid.cylinder", { diameter: d, height: high, base: [x, 0, 0], name });
+    const wall = (body: string) => faces(ops, body).find((f) => f.surface_type === "cylinder").face, round = (face: string, distance: number) => certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: wall(face), from: wall("Core"), distance }] }).claims[0];
+    expect(round("Snug", 0.05).outcome).toBe("sampled");
+    expect(round("Coat", 10)).toMatchObject({ outcome: "disproven", off_at_least: expect.closeTo(Math.hypot(0.08, 0.08), 5) });
+    run(ops, "solid.cylinder", { diameter: 2020, height: 10, base: [420, 0, 0.025], name: "Far coat" });
+    expect(certify(ops, { tolerance_mm: 0.01, claims: [{ kind: "offset", face: wall("Far coat"), from: wall("Core"), distance: 1000 }] }).claims[0]).toMatchObject({ outcome: "disproven", off_at_least: expect.closeTo(0.025, 5) });
     const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
     expect(dot.all_proven).not.toBe(true);
     expect(dot.claims[0].outcome).not.toBe("proven");

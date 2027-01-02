@@ -311,7 +311,7 @@ function turnedTo(m: Mechanism, asked: readonly Fixed[], long: (k: number) => bo
  *  the way between is not. */
 const jumped = (m: Mechanism, from: readonly Mat34[], to: readonly Mat34[]): boolean => m.links.some((l) => l.limits.some(Boolean) && limitedValues(l, between(l, from)).some((v, i) => {
   const [lo, hi] = l.limits[i] ?? [null, null];
-  return VALUES[l.kind][i]!.kind === "angle" && lo !== null && hi !== null && hi - lo < 2 * Math.PI && Math.abs(limitedValues(l, between(l, to))[i]! - v) > Math.PI;
+  return VALUES[l.kind][i]!.kind === "angle" && lo !== null && hi !== null && hi - lo < 2 * Math.PI - HOLDS_RAD && Math.abs(limitedValues(l, between(l, to))[i]! - v) > Math.PI;
 }));
 
 export interface Dragged {
@@ -359,7 +359,7 @@ export function dragged(m: Mechanism, goal: Goal): Dragged {
         if (step.reduce((n, x) => Math.max(n, Math.abs(x)), 0) <= done) break;
         const next = closed(s, s.stepped(poses, capped(step, m.size)), [], 25), was = merit(poses);
         // The new place has to be on the same way, and nearer.
-        if (next && merit(next) < was * (1 - 1e-12)) { poses = next; damp = Math.max(1e-12, damp / 10); if (was - merit(next) < 1e-9 * was) break; }
+        if (next && !jumped(m, poses, next) && merit(next) < was * (1 - 1e-12)) { poses = next; damp = Math.max(1e-12, damp / 10); if (was - merit(next) < 1e-9 * was) break; }
         else damp = Math.max(damp * 10, 1e-6);
       }
     }
@@ -378,7 +378,7 @@ export function dragged(m: Mechanism, goal: Goal): Dragged {
       const unit = way.map((x) => x / n);
       tried.push(unit);
       const aside = closed(s, s.stepped(poses, unit.map((x) => x * 0.02 * m.size)), [], 25);
-      if (!aside) continue;
+      if (!aside || jumped(m, poses, aside)) continue;
       const other = go(aside, [false]);
       if (merit(other) < merit(poses) * (1 - 1e-6) - done) { poses = other; if (!missed(poses)) break; }
     }

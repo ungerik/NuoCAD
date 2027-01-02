@@ -184,14 +184,13 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
     // And along its edges: what reaches past the other face does so there first.
     ...s.edges.filter((e) => e.shape.faces.includes(face)).flatMap((e) => (rp.ask({ op: "edgePieces", body: s.b.body, at: e.shape.mid }) ?? []).flatMap((p) => Array.from({ length: 9 }, (_, k) => ({ at: piecePoint(p, k / 8) })))),
   ].flatMap((p) => {
-    const nearest = (at: Vec3) => rp.ask({ op: "faceNearest", body: t.b.body, face: from, at }), flat = t.faces[from]!.form.kind === "plane";
-    let q = nearest(p.at), at: Vec3 = p.at;
-    // Of a flat face the whole of it lies `distance` out: the way from the face to the place moved back by that is what it is off by.
-    if (q && flat && distance !== 0) (at = add(p.at, q.normal, -distance)), (q = nearest(at));
+    const nearest = (at: Vec3) => rp.ask({ op: "faceNearest", body: t.b.body, face: from, at });
+    // The place moved back by `distance`, straight to the other face, is off that one by what the place itself is off by.
+    const first = nearest(p.at), at = first ? add(p.at, first.normal, -distance) : p.at, q = first && nearest(at);
     if (!q) return [];
-    const way = sub(at, q.at), long = len3(way), aside = len3(cross(way, q.normal)), out = dot(way, q.normal), rest = at === p.at ? distance : 0;
+    const way = sub(at, q.at), long = len3(way), aside = len3(cross(way, q.normal));
     // Where the face may go past the edges, how far aside it lies is no error.
-    return [{ off: !over ? Math.abs(out - rest) : flat ? long : Math.abs((out < 0 ? -1 : 1) * long - distance), at: p.at as Vec3, past: aside > limit + NEAREST + Math.sqrt(2 * long * NEAREST) }];
+    return [{ off: over ? long : Math.abs(dot(way, q.normal)), at: p.at as Vec3, past: aside > limit + NEAREST + Math.sqrt(2 * long * NEAREST) }];
   });
   return (limit, work) => {
     let all: ReturnType<typeof places> | null = null;
