@@ -162,7 +162,7 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
 /** A split hands a curve's own points (`l1.end`) to other pieces, and resolvePoint takes a literal point id before a
  *  curve role, so `l1.end` would name another curve's end. Each point of `curve`'s own name that is no longer the
  *  point that role names is renamed `pN`, so the name follows the curve (as cutCorner renames a corner `cornerN`). */
-function renameStrayOwnPoints(m: SketchModel, curve: string): void {
+export function renameStrayOwnPoints(m: SketchModel, curve: string): void {
   const c = m.curves.find((x) => x.id === curve);
   if (!c) return;
   for (const role of ["start", "end", "center"]) {
@@ -191,6 +191,8 @@ function releaseExtent(m: SketchModel, id: string): void {
     if (kind.kind === "length" && kind.curve === id) return c.type === "line" ? [{ ...k, kind: { kind: "distance" as const, a: c.start, b: c.end, value: kind.value } }] : [];
     if (kind.kind === "equal" && c.type === "line" && (kind.a === id || kind.b === id)) return [];
     if (kind.kind === "midpoint" && kind.curve === id) return [];
+    // Points at a share of its length stay where they are, free to slide on what is left (upstream loosen_along).
+    if (kind.kind === "point_along" && kind.curve === id) return [{ ...k, kind: { kind: "point_on_curve" as const, point: kind.point, curve: id } }];
     // An arc's length measures the whole arc: on the shorter piece it would stretch the cut back (upstream drops ArcLength).
     if (kind.kind === "arc_length" && kind.curve === id) return [];
     return [k];
@@ -582,6 +584,7 @@ function holds(k: SketchModel["constraints"][number]["kind"], p: string): boolea
     case "symmetric": return k.a === p || k.b === p;
     case "fix": return k.point === p;
     case "point_on_curve":
+    case "point_along":
     case "midpoint": return k.point === p;
     case "pattern_point": return k.q === p;
     default: return false;
@@ -1153,11 +1156,11 @@ export function weldPoint(m: SketchModel, gone: string, keep: string): void {
   m.points = m.points.filter((x) => x.id !== gone);
 }
 
-/** Equal lengths and midpoints describe the whole side, not its shortened piece: they move to a construction line over
+/** Equal lengths, midpoints and points at a share of its length describe the whole side, not its shortened piece: they move to a construction line over
  *  the original side (upstream keep_side_relations). */
 function keepSideRelations(m: SketchModel, line: string): void {
   const l = curveById(m, line) as Extract<SketchCurve, { type: "line" }>;
-  const affected = (k: SketchModel["constraints"][number]) => (k.kind.kind === "equal" && (k.kind.a === line || k.kind.b === line)) || (k.kind.kind === "midpoint" && k.kind.curve === line);
+  const affected = (k: SketchModel["constraints"][number]) => (k.kind.kind === "equal" && (k.kind.a === line || k.kind.b === line)) || ((k.kind.kind === "midpoint" || k.kind.kind === "point_along") && k.kind.curve === line);
   if (!m.constraints.some(affected)) return;
   const support = addLine(m, l.start, l.end, true).id;
   const to = (x: string) => (x === line ? support : x);

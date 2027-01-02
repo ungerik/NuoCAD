@@ -1,4 +1,4 @@
-// The host's half of linked STEP files (step A3a, "Linked files (A3)" of
+// The host's half of linked files, STEP files and NuoCAD designs (steps A3a and A3b, "Linked files (A3)" of
 // docs/plans/2026-11-18-extensions-mesh-assemblies.md, decisions 56 and 57): the core reads no files, so a host that does
 // (the MCP server, or the app in a browser) looks for each link's file, says what it found in component.links, and runs
 // component.update_links and component.relink (file-io commands): it reads the files, puts each changed one in the
@@ -12,7 +12,7 @@ import { sha256Bytes } from "../util/sha256.js";
 import type { CommandHandler, HandlerResult } from "./tools.js";
 import type { ToolContext } from "./context.js";
 
-/** A linked import as component.links answers it in the core. */
+/** A linked import or design as component.links answers it in the core. */
 export interface LinkEntry {
   readonly component: string;
   readonly name: string;
@@ -21,7 +21,9 @@ export interface LinkEntry {
   readonly file: string;
   readonly relative?: string;
   readonly handle?: string;
-  readonly importer: { readonly format: "step" };
+  readonly importer: { readonly format: "step" | "nuocad" };
+  /** A linked design: what its history hashes to (src/project/content.ts designContent). */
+  readonly content?: string;
   /** When the copy was last read in (ISO 8601), from the import's insert or latest amend. */
   readonly read_at?: string;
   /** Saved by a version that read this file's inch as 1 mm: an update gives its parts their real size. */
@@ -40,6 +42,10 @@ export interface LinkFiles {
   look(file: string): Looked;
   /** The file at `relative` against the project file's folder, or null when the design has no project file. */
   lookRelative(relative: string): Looked | null;
+  /** What a design file says, apart from when it was saved (src/project/content.ts designContent); null: it is none. */
+  content?(bytes: Uint8Array): string | null;
+  /** Why the design `bytes` of `file` cannot be linked into the open one, or null: it is that one's file, or links it. */
+  cycle?(bytes: Uint8Array, file: string): string | null;
 }
 
 /** What a link's file is now: found (its bytes and where), or a state with a reason (and, when ambiguous, both paths). */
@@ -57,7 +63,7 @@ export interface LinkFailed {
  *  `add` puts a file's bytes in the design's assets (its name, or why not); `drop` lets one go again (an asset the log
  *  names is kept); `apply` makes the one component.apply_link_update (`keepUnits`: its keep_units). */
 export interface LinkHost {
-  add(bytes: Uint8Array): Promise<string | { readonly error: string }>;
+  add(bytes: Uint8Array, format: LinkEntry["importer"]["format"]): Promise<string | { readonly error: string }>;
   drop(asset: string): Promise<void>;
   apply(updates: readonly { readonly step: string; readonly path: string; readonly link?: unknown }[], intent: string, keepUnits: boolean): Promise<{ readonly ok: true; readonly report: readonly LinkReport[]; readonly failed: readonly LinkFailed[]; readonly warnings: readonly string[]; readonly revision?: number } | { readonly ok: false; readonly error: ErrorBase }>;
 }
@@ -79,6 +85,14 @@ export type LinkRead = { readonly bytes: Uint8Array; readonly hash: string } | {
 /** Why a changed file does not go in as a copy (e.g. a non-STEP file). */
 export const NOT_STEP = "the file is no STEP file (ISO 10303-21 text) any more";
 
+export const NOT_DESIGN = "the file is no NuoCAD design any more";
+export const notFormat = (format: LinkEntry["importer"]["format"]): string => (format === "nuocad" ? NOT_DESIGN : NOT_STEP);
+
+/** What tells a link's file from its copy: a STEP file's SHA-256, a design's content, which saving it again leaves. */
+export const fileHash = (l: Pick<LinkEntry, "importer">, bytes: Uint8Array, files: Pick<LinkFiles, "content">): string => (l.importer.format === "nuocad" ? files.content?.(bytes) : null) ?? sha256Bytes(bytes);
+/** The same of the copy the design builds from, or null where it is not known. */
+export const copyHash = (l: Pick<LinkEntry, "importer" | "path" | "content">): string | null => (l.importer.format === "nuocad" ? (l.content ?? null) : stepAssetHash(l.path));
+
 /** The SHA-256 a STEP copy's asset name holds (`assets/<sha256>.step`), or null. */
 export const stepAssetHash = (asset: string): string | null => /^assets\/([0-9a-f]{64})\.step$/u.exec(asset)?.[1] ?? null;
 
@@ -88,19 +102,19 @@ export const stepAssetHash = (asset: string): string | null => /^assets\/([0-9a-
  * unrelated file beside a project saved elsewhere): ambiguous. Where both hold files whose bytes differ: ambiguous.
  * Where neither does: `file`'s state.
  */
-export function findLinkFile(link: Pick<LinkEntry, "file" | "relative" | "path">, files: LinkFiles): Found {
-  const copy = stepAssetHash(link.path);
+export function findLinkFile(link: Pick<LinkEntry, "file" | "relative" | "path" | "importer" | "content">, files: LinkFiles): Found {
+  const copy = copyHash(link);
   const abs = files.look(link.file);
   const rel = link.relative !== undefined ? files.lookRelative(link.relative) : null;
   const absOk = "bytes" in abs ? abs : null;
   const relOk = rel && "bytes" in rel ? rel : null;
   if (absOk && relOk) {
-    if (absOk.file === relOk.file || sha256Bytes(absOk.bytes) === sha256Bytes(relOk.bytes)) return absOk;
+    if (absOk.file === relOk.file || fileHash(link, absOk.bytes, files) === fileHash(link, relOk.bytes, files)) return absOk;
     return { state: "ambiguous", reason: `two files differ: ${absOk.file} and ${relOk.file}; Relink picks the one meant`, paths: [absOk.file, relOk.file] };
   }
   if (absOk) return absOk;
   if (relOk) {
-    if ("state" in abs && sha256Bytes(relOk.bytes) !== copy) {
+    if ("state" in abs && fileHash(link, relOk.bytes, files) !== copy) {
       const why = abs.state === "missing" ? `${link.file} is gone` : `${link.file} could not be read (${abs.reason})`;
       return { state: "ambiguous", reason: `${why}, and ${relOk.file} beside the project is another file than the copy: Relink picks the one meant`, paths: [link.file, relOk.file] };
     }
@@ -113,7 +127,7 @@ export function findLinkFile(link: Pick<LinkEntry, "file" | "relative" | "path">
 export function withLinkStates(links: readonly LinkEntry[], files: LinkFiles): Record<string, unknown>[] {
   return links.map((l) => {
     const f = findLinkFile(l, files);
-    if ("bytes" in f) return { ...l, found: true, changed: sha256Bytes(f.bytes) !== stepAssetHash(l.path) };
+    if ("bytes" in f) return { ...l, found: true, changed: fileHash(l, f.bytes, files) !== copyHash(l) };
     return { ...l, found: f.state === "ambiguous" ? true : false, changed: f.state === "ambiguous" ? true : null, state: f.state, reason: f.reason, ...(f.paths ? { paths: [...f.paths] } : {}) };
   });
 }
@@ -146,15 +160,15 @@ export async function readCoreLinks(ctx: ToolContext): Promise<LinkEntry[] | Err
   return (r.value.value as { links?: LinkEntry[] }).links ?? [];
 }
 
-/** A copy's bytes in the design's assets: its name, or a typed error (`BadParams` at `pointer` for non-STEP, `Internal`
+/** A copy's bytes in the design's assets: its name, or a typed error (`BadParams` at `pointer` for a file of another format, `Internal`
  *  with `sideEffects: "unknown"` for an unexpected runtime reply). */
-async function addStepAsset(ctx: ToolContext, bytes: Uint8Array, id: string, pointer: string, got: unknown): Promise<string | ErrorBase> {
+async function addCopy(ctx: ToolContext, bytes: Uint8Array, format: LinkEntry["importer"]["format"], id: string, pointer: string, got: unknown): Promise<string | ErrorBase> {
   const r = await ctx.request({ kind: "asset.add", bytes });
   if (r.kind !== "asset.added") return r.kind === "failed" ? r.error : internal(`asset.add answered ${r.kind}`);
   if (!r.ok) return { ...r.error, context: { ...r.error.context, id, pointer } };
-  if (r.asset.format !== "step") {
+  if (r.asset.format !== format) {
     await ctx.request({ kind: "asset.drop", name: r.asset.asset });
-    return badParams(id, pointer, "a STEP file (ISO 10303-21 text)", got);
+    return badParams(id, pointer, format === "nuocad" ? "a NuoCAD design file (.nuocad, or a .jsonl log): the component is linked to a design" : "a STEP file (ISO 10303-21 text)", got);
   }
   return r.asset.asset;
 }
@@ -162,13 +176,13 @@ async function addStepAsset(ctx: ToolContext, bytes: Uint8Array, id: string, poi
 /** An MCP/agent session (`ToolContext`) as a `LinkHost`: adds/drops assets and executes one `component.apply_link_update`. */
 export function sessionLinkHost(ctx: ToolContext): LinkHost {
   return {
-    async add(bytes) {
+    async add(bytes, format) {
       const r = await ctx.request({ kind: "asset.add", bytes });
       if (r.kind !== "asset.added") return { error: r.kind === "failed" ? r.error.what : internal(`asset.add answered ${r.kind}`).what };
       if (!r.ok) return { error: r.error.what };
-      if (r.asset.format !== "step") {
+      if (r.asset.format !== format) {
         await ctx.request({ kind: "asset.drop", name: r.asset.asset });
-        return { error: NOT_STEP };
+        return { error: notFormat(format) };
       }
       return r.asset.asset;
     },
@@ -199,8 +213,8 @@ export async function bringInLinks(items: readonly { readonly link: LinkEntry; r
       failed.push({ component: l.component, name: l.name, step: l.step, error: `keeps its bodies: ${r.error}` });
       continue;
     }
-    // The asset's name is the bytes' hash: the same bytes are unchanged without a read by the kernel.
-    if (r.hash === stepAssetHash(l.path) || !("bytes" in r)) {
+    // What says the same as the copy is unchanged without a read by the kernel.
+    if (r.hash === copyHash(l) || !("bytes" in r)) {
       if (l.older_units && !keepUnits) {
         updates.push({ step: l.step, path: l.path });
         of.set(l.step, l);
@@ -209,7 +223,7 @@ export async function bringInLinks(items: readonly { readonly link: LinkEntry; r
       unchanged.push({ component: l.component, name: l.name });
       continue;
     }
-    const asset = await host.add(r.bytes);
+    const asset = await host.add(r.bytes, l.importer.format);
     if (typeof asset !== "string") {
       failed.push({ component: l.component, name: l.name, step: l.step, error: `keeps its bodies: ${asset.error}` });
       continue;
@@ -238,9 +252,12 @@ export function broughtInResult(b: BroughtIn): HandlerResult {
   return { structured: { updated: b.updated, unchanged: b.unchanged, failed: b.failed, warnings: b.warnings, report: b.report }, ...(b.revision !== undefined ? { revision: b.revision } : {}) };
 }
 
+/** Reads the file component.relink names: nodeStepReader, and nodeDesignReader for a linked design. */
+export type LinkReader = (path: string, id?: string) => Promise<{ readonly bytes: Uint8Array; readonly file?: string; readonly relative?: string } | { readonly error: ErrorBase }>;
+
 /** component.update_links and component.relink, run by a host that reads files (the MCP server): each changed file is
  *  added as an asset and the core's component.apply_link_update brings them all in as one undo step. */
-export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promise<{ readonly bytes: Uint8Array; readonly file?: string; readonly relative?: string } | { readonly error: ErrorBase }>): Record<string, CommandHandler> {
+export function linkHandlers(files: LinkFiles, readStep: LinkReader, readDesign: LinkReader = readStep): Record<string, CommandHandler> {
   const update: CommandHandler = async (params, ctx) => {
     const id = "component.update_links";
     const links = await readCoreLinks(ctx);
@@ -249,7 +266,8 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     if (!Array.isArray(chosen)) return refusal(chosen);
     const items = chosen.map((l) => {
       const f = findLinkFile(l, files);
-      const read: LinkRead = "bytes" in f ? { bytes: f.bytes, hash: sha256Bytes(f.bytes) } : { error: f.state === "ambiguous" ? f.reason : `${l.file}: ${f.reason}` };
+      const cycle = "bytes" in f && l.importer.format === "nuocad" ? (files.cycle?.(f.bytes, f.file) ?? null) : null;
+      const read: LinkRead = cycle !== null ? { error: cycle } : "bytes" in f ? { bytes: f.bytes, hash: fileHash(l, f.bytes, files) } : { error: f.state === "ambiguous" ? f.reason : `${l.file}: ${f.reason}` };
       return { link: l, read };
     });
     return broughtInResult(await bringInLinks(items, sessionLinkHost(ctx), params["keep_units"] === true));
@@ -261,14 +279,17 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     const chosen = chooseLinks(links, { component: params["component"] }, id);
     if (!Array.isArray(chosen)) return refusal(chosen);
     const l = chosen[0]!;
-    const read = await readStep(String(params["path"]));
+    const { format } = l.importer;
+    const read = await (format === "nuocad" ? readDesign : readStep)(String(params["path"]), "component.relink");
     if ("error" in read) return refusal(read.error);
+    const cycle = format === "nuocad" ? (files.cycle?.(read.bytes, read.file ?? String(params["path"])) ?? null) : null;
+    if (cycle !== null) return refusal(badParams(id, "/path", `another file: ${cycle}`, params["path"]));
     const link = { file: read.file ?? String(params["path"]), ...(read.relative ? { relative: read.relative } : {}) };
-    const same = sha256Bytes(read.bytes) === stepAssetHash(l.path);
-    const asset = same ? l.path : await addStepAsset(ctx, read.bytes, id, "/path", params["path"]);
+    const same = fileHash(l, read.bytes, files) === copyHash(l);
+    const asset = same ? l.path : await addCopy(ctx, read.bytes, format, id, "/path", params["path"]);
     if (typeof asset !== "string") return refusal(asset);
     // Only Update Links gives an older import its real size: a file's new place is no reason to resize its parts.
-    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }], ...(l.older_units ? { keep_units: true } : {}) }, ctx.meta(`Relink ${l.name} to ${link.file}`));
+    const r = await ctx.execute("component.apply_link_update", { updates: [{ step: l.step, path: asset, link }], ...(l.older_units ? { keep_units: true } : {}) }, ctx.meta(`Relink ${l.name} to ${link.file.split(/[\\/]/u).at(-1)}`));
     if (!r.ok) {
       if (!same) await ctx.request({ kind: "asset.drop", name: asset });
       return refusal(r.error);

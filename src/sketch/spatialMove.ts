@@ -14,8 +14,8 @@ import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
-import { splinePieces } from "./spline.js";
-import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
+import { splineCourse } from "./spline.js";
+import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, keepsPlace, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire, type WireMoves } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
 /** sketch.move's `spatial` object, read. */
@@ -49,6 +49,8 @@ export interface SpatialHooks {
   readonly planar: (params: Record<string, unknown>) => void;
   readonly remove: (ids: readonly string[]) => void;
   readonly fresh: (prefix: string) => string;
+  /** Takes drawn 3D points to new places, with what is joined to them (wire.ts moveDrawnPoints, or the solver). */
+  readonly moveDrawn: (moves: WireMoves) => void;
 }
 
 const LEGACY = ["translate", "angle", "center", "z"] as const;
@@ -122,6 +124,7 @@ function releasedKind(k: ConstraintKind): string {
     case "horizontal_points": return "Horizontal";
     case "vertical":
     case "vertical_points": return "Vertical";
+    case "point_along": return "PointAlong";
     case "midpoint": return "MidPoint";
     case "parallel": return "Parallel";
     case "perpendicular": return "Perpendicular";
@@ -172,13 +175,13 @@ function exactOf(m: SketchModel, c: SketchCurve, on: (p: Vec2) => Vec3, plane: F
       return [{ type: "circle", origin: on(ctr), x: [...plane.xDir], y: [...plane.yDir], radius: r, interval: [a0, a0 + sweep] }];
     }
     case "spline": {
-      let pieces: Vec2[][];
+      let course: ReturnType<typeof splineCourse>;
       try {
-        pieces = splinePieces(m, c);
+        course = splineCourse(m, c);
       } catch {
         throw new RangeError(NO_EXACT);
       }
-      return pieces.map((pts) => ({ type: "bezier", points: pts.map(on) }));
+      return course.pieces.map((pts, i) => ({ type: "bezier", points: pts.map(on), ...(course.weights ? { weights: [...course.weights[i]!] } : {}) }));
     }
     case "ellipse": {
       const { pieces, weights } = ellipseQuarters(m, c);
@@ -214,6 +217,7 @@ function readPicks(m: SketchModel, ids: readonly string[], copy: boolean, plane:
       continue;
     }
     if (wireById(m, id)) {
+      if (!copy && wireById(m, id)!.link !== undefined) throw new RangeError(`\`${id}\` follows what it was read from: break its link first (sketch.break_link), or copy it`);
       picks.whole.push(id);
       continue;
     }
@@ -224,6 +228,7 @@ function readPicks(m: SketchModel, ids: readonly string[], copy: boolean, plane:
       const raw = id.slice(at + 1);
       const index = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
       if (!(index < w.fit.length)) throw new RangeError(`\`${id}\`: no such drawn point`);
+      keepsPlace(w, index);
       picks.subpoints.push({ wire: w.id, index });
       continue;
     }
@@ -312,7 +317,7 @@ function applyPicks(m: SketchModel, picks: Picks, copy: boolean, hooks: SpatialH
       w.fit.forEach((q, index) => moves.push({ wire: id, index, to: f.point(q) }));
     }
     for (const sp of picks.subpoints) if (!whole.has(sp.wire)) moves.push({ ...sp, to: f.point(wireById(m, sp.wire)!.fit[sp.index]!) });
-    if (moves.length) moveDrawnPoints(m, moves);
+    if (moves.length) hooks.moveDrawn(moves);
     m.wires = wiresOf(m).map((w) => (whole.has(w.id) && (w.fit.length === 0 || w.exact?.length) ? mapWire(w, f) : w));
     const before = m.constraints.map((c) => [c.id, c.kind] as const);
     if (picks.curves.length || picks.points.length) hooks.remove([...picks.curves, ...picks.points]);
@@ -346,6 +351,8 @@ export interface LiftHooks {
   readonly planar: (entities: readonly string[]) => { curves: string[]; points: string[] };
   readonly remove: (ids: readonly string[]) => void;
   readonly fresh: (prefix: string) => string;
+  /** Takes drawn 3D points to new places, with what is joined to them (wire.ts moveDrawnPoints, or the solver). */
+  readonly moveDrawn: (moves: WireMoves) => void;
   /** The planar motion in sketch coordinates (turn and shift). */
   readonly f: (q: Vec2) => Vec2;
   /** Whether the planar motion (translate and angle) moves nothing. */
@@ -380,6 +387,7 @@ function drawnPick(m: SketchModel, id: string): { wire: string; index?: number }
   const index = role === "start" ? 0 : role === "end" ? w.fit.length - 1 : role === "through" ? 1 : /^[0-9]+$/.test(role) ? Number(role) : NaN;
   if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not an editable drawn 3D curve`);
   if (!(index >= 0 && index < w.fit.length)) throw new RangeError(`\`${w.id}\` has no drawn point ${role}`);
+  if (role !== "end") keepsPlace(w, index);
   return { wire: w.id, index };
 }
 
@@ -420,7 +428,7 @@ export function liftMove(m: SketchModel, p: Record<string, unknown>, z: number, 
       for (const i of at) moves.push({ wire: w.id, index: i, to: map(w.fit[i]!) });
       if (!out.includes(w.id)) out.push(w.id);
     }
-    if (moves.length) moveDrawnPoints(m, moves);
+    if (moves.length) hooks.moveDrawn(moves);
   }
   const moved = planar.length ? hooks.planar(planar) : { curves: [], points: [] };
   if (copy) {

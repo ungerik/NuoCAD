@@ -115,6 +115,16 @@ export function uniqueBodyName(base: string, taken: (name: string) => boolean): 
   }
 }
 
+/** The name of a pasted copy of body `name` (upstream copy_name, crates/doc/src/names.rs): the name and the next free
+ *  number, `Cube (2)`, `Cube (3)`; after a name that ends in brackets without a space, `Cube (2)(2)`. */
+export function copyName(name: string, taken: (name: string) => boolean): string {
+  const base = name.trim(), gap = base.endsWith(")") ? "" : " ";
+  for (let k = 2; ; k++) {
+    const next = suffixedName(base, `${gap}(${k})`);
+    if (!taken(next)) return next;
+  }
+}
+
 /** `base` with `suffix` after it, `base` cut short where the two are longer than MAX_ID_CHARS. */
 export function suffixedName(base: string, suffix: string): string {
   let kept = base.slice(0, MAX_ID_CHARS - suffix.length);
@@ -139,8 +149,8 @@ export function parseMoveAbout(v: unknown): MoveAbout | null {
   return f ? { kind: "face", ref: f } : null;
 }
 
-/** The faces and edges of the model a move, a mirror or a circular pattern names, with the pointer to each. */
-export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane" | "axis"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
+/** The faces and edges of the model a move, a mirror, a circular pattern or one along edges names, with the pointer to each. */
+export function motionRefs(command: string, p: Readonly<Record<string, unknown>>): { key: "about" | "plane" | "axis" | "path_edges"; path: string; kind: "face" | "edge"; ref: EntityRef }[] {
   if (command === "solid.move") {
     const a = parseMoveAbout(p["about"]);
     return a ? [{ key: "about", path: `/about/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
@@ -149,6 +159,7 @@ export function motionRefs(command: string, p: Readonly<Record<string, unknown>>
     const a = parseRevolveAxis(p["axis"]);
     return a?.kind === "edge" || a?.kind === "face" ? [{ key: "axis", path: `/axis/${a.kind}`, kind: a.kind, ref: a.ref }] : [];
   }
+  if (command === "solid.pattern.path") return (Array.isArray(p["path_edges"]) ? p["path_edges"] : []).flatMap((ref: unknown, i) => (isEdgeRef(ref) ? [{ key: "path_edges" as const, path: `/path_edges/${i}`, kind: "edge" as const, ref }] : []));
   const plane = command === "solid.mirror" ? parseMirrorPlane(p["plane"]) : null;
   return plane && "face" in plane ? [{ key: "plane", path: "/plane/face", kind: "face", ref: plane.face }] : [];
 }

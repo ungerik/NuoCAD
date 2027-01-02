@@ -14,7 +14,7 @@ import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types
 import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSelfCrossings, freeSub, type FreeCurve } from "./profiles-freeform.js";
-import { splinePieces } from "./spline.js";
+import { splineCourse } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
 
 export type { Profile, ProfileLoop, ProfileSegment };
@@ -197,13 +197,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       if (u === v) continue; // a line whose ends are tied: no boundary
       carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else if (c.type === "spline") {
-      const pieces = splinePieces(m, c);
+      const course = splineCourse(m, c), { pieces } = course;
       if (!pieces.length) continue;
       // Its ends take part in a joined corner as the lines and arcs ending there do.
       const ends = c.periodic ? null : ([corner(c.points[0]!).v, corner(c.points.at(-1)!).v] as const);
       // A spline whose ends are tied is a closed loop, as a whole circle is.
       const closed = !ends || ends[0] === ends[1];
-      const free: FreeCurve = { pieces, closed };
+      const free: FreeCurve = { ...course, closed };
       const selfs = freeSelfCrossings(free, work, MAX_SELF_CROSSINGS);
       if (!selfs) return { profiles: [], error: `the sketch is too large to find its profiles (spline ${c.id} crosses itself more than ${MAX_SELF_CROSSINGS} times, or its search passes the work cap)` };
       if (!selfs.length) {
@@ -229,7 +229,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
         if (s1.at - s0.at < 1e-9) continue;
         const sub = freeSub(free, s0.at, s1.at, true);
         const loop = s0.v === s1.v;
-        const part: FreeCurve = { pieces: sub.pieces, closed: loop };
+        const part: FreeCurve = { ...sub, closed: loop };
         // A loop keeps its crossing as a cut, so a curve that also crosses it joins the graph at that vertex.
         carriers.push({ id: `${c.id}#${i}`, curveId: c.id, free: part, ends: loop ? null : [s0.v, s1.v], box: grown(freeBox(part)), cuts: loop ? [{ at: 0, v: s0.v, by: c.id }] : [], cutAt: new Set(loop ? [s0.v] : []), pending: 0, sure: false });
       }

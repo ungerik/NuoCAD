@@ -1,0 +1,16 @@
+{
+  "title": "Changing the timeline",
+  "group": "Parameters",
+  "order": 9.5,
+  "description": "A bracket whose features are left out, brought back and put in another order: Extrude, Shell, a boss, Hole and Fillet; Suppress of the fillets to see the plain part, Unsuppress, a move of the boss to before the shell, so that it is hollowed along with the box, and the unit the lengths are shown in.",
+  "calls": [
+    { "intent": "the housing's block", "say": "Box makes the block of a small housing: 60 by 40 mm and 25 mm high.", "call": { "op": "execute", "id": "solid.box", "params": { "corner": [-30, -20, 0], "length": 60, "width": 40, "height": 25, "operation": "new", "name": "Housing" } } },
+    { "intent": "round the upright edges", "say": "Fillet rounds its four upright edges.", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "-x|-y" }, { "step": "$0", "role": "+x|-y" }, { "step": "$0", "role": "+y|-x" }, { "step": "$0", "role": "+x|+y" }], "radius": 6 } } },
+    { "intent": "hollow it, open below", "say": "Shell hollows the block from below and leaves walls of 2 mm.", "call": { "op": "execute", "id": "solid.shell", "params": { "faces": [{ "step": "$0", "role": "-z" }], "thickness": 2 } } },
+    { "intent": "a boss on top", "say": "Cylinder stands a boss on the top and joins it.", "call": { "op": "execute", "id": "solid.cylinder", "params": { "diameter": 20, "height": 12, "base": [0, 0, 25], "operation": "join", "targets": ["Housing"] } } },
+    { "intent": "leave the rounded edges out", "say": "Suppress leaves a feature out without deleting it: here is the housing with its plain corners. The feature stays in the timeline, dimmed.", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$1"] } } },
+    { "intent": "bring them back", "say": "Unsuppress brings the rounded edges back as they were.", "call": { "op": "execute", "id": "timeline.suppress", "params": { "features": ["$1"], "suppressed": false } } },
+    { "intent": "the boss before the shell", "say": "Made after the shell, the boss is solid. Moved to before it in the timeline, it is hollowed along with the block.", "call": { "op": "execute", "id": "timeline.reorder_many", "params": { "features": ["$3"], "before": "$2" } } },
+    { "intent": "show lengths in inches", "say": "The unit the lengths are shown in is the design's own. No size changes with it.", "call": { "op": "execute", "id": "document.units", "params": { "units": "in" } } }
+  ]
+}

@@ -139,7 +139,7 @@ export function fingerprint(ops: DesignOps): Fingerprint {
       curves: k.curves.map((c) => c.id),
       dof: k.report.dof,
       ...(k.component ? { component: k.component } : {}),
-      ...(k.wires?.length ? { wires: k.wires.map((w) => ({ id: w.id, fit: w.fit.map((q) => [...q]) })) } : {}),
+      ...(k.wires?.length ? { wires: k.wires.map((w) => ({ id: w.id, fit: w.fit.map((q) => [...q]), ...(w.link !== undefined ? { link: w.link, ends: [w.pts[0], w.pts.at(-1)] } : {}) })) } : {}),
       ...(k.wireConstraints?.length ? { wire_constraints: k.wireConstraints.map((c) => c.id) } : {}),
     })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),

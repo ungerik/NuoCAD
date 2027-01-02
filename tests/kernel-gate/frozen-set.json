@@ -1245,7 +1245,7 @@
    "component.paste_new and component.mirror (plan A1) > mirrors a symmetric part as an instance and an asymmetric one as the opposite hand, both following the source": "extrude boolean transform measure",
    "component.paste_new and component.mirror (plan A1) > places an opposite-hand mirror of a moved part across the plane": "extrude transform measure",
    "component.paste_new and component.mirror (plan A1) > refuses an instance mirror of a part that is not symmetric": "extrude boolean transform measure",
-   "moving geometry between placed components (plan A1) > refuses moving bodies or features between components that stand in different places": "extrude measure",
+   "moving geometry between placed components (plan A1) > moves bodies between components that stand in different places, and refuses to move features": "extrude transform measure",
    "drawing and exporting placements (plan A1) > draws each placement's mesh where it stands, and the component's sketch at its place": "extrude measure tessellate faceSurfaces",
    "drawing and exporting placements (plan A1) > keeps the meshes of a part placed twenty times when something else changes": "extrude measure tessellate faceSurfaces",
    "drawing and exporting placements (plan A1) > writes every placement of a body into a mesh file": "extrude measure tessellate",

@@ -16,7 +16,9 @@ import { MODULE_FOLDER, STEP_FILE, stepFile } from "./module.js";
 
 const HERE = import.meta.dirname;
 const JS = path.join(MODULE_FOLDER, "nuocad-kernel.js");
-const LIMIT_S = 240;
+/** With the address sanitizer one run of every operation takes up to 5 minutes on GitHub's machines, and some of those are half as
+ *  fast. */
+const LIMIT_S = 600;
 const CHROME = process.env.CHROME ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find((f) => fs.existsSync(f));
 
 /** The answer a page's worker posts back. */
@@ -48,8 +50,7 @@ async function inBrowserWorker(): Promise<string> {
   const gone = new Promise<string>((ok) => chrome.once("exit", () => ok("failed: Chrome ended")).once("error", (e) => ok(`failed: ${e.message}`)));
   let limit: NodeJS.Timeout | undefined;
   try {
-    // Shorter than the test's own limit, so that Chrome is ended in any case. With the address sanitizer the whole check took
-    // 75 s on GitHub's machines, and some of those are half as fast.
+    // Shorter than the test's own limit, so that Chrome is ended in any case.
     return await Promise.race([answer, gone, new Promise<string>((ok) => (limit = setTimeout(() => ok(`failed: no answer within ${LIMIT_S} s`), LIMIT_S * 1000)))]);
   } finally {
     clearTimeout(limit);

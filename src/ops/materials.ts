@@ -157,6 +157,32 @@ export function addsMass(t: Readonly<MaterialTable>, maker: string): boolean {
   return !t.leftOut.has(maker);
 }
 
+/** What the body step `maker` brings of a linked design is made of and weighs there (linkedDesign.ts). A material that
+ *  design defines is one of this design's too, under its name, or the next free one where another has it. */
+export function giveLinked(t: MaterialTable, maker: string, body: string, w: { readonly material: (Material & { readonly own: string | null; readonly card: MaterialCard | null }) | null; readonly leftOut: boolean; readonly mass: number | null }): void {
+  const m = w.material;
+  if (m && m.own === null) t.bodies.set(maker, { material: { builtIn: m.name }, body });
+  else if (m) {
+    const { own: _own, ...given } = m;
+    const alike = (x: DesignMaterial) => x.density === m.density && JSON.stringify([x.look, x.card]) === JSON.stringify([m.look, m.card]);
+    let name = m.name;
+    for (let n = 2; ; n++) {
+      const ref = materialNamed(t, name);
+      const there = ref && "step" in ref ? t.own.get(ref.step)! : null;
+      if (ref && !(there && alike(there))) {
+        name = `${m.name} (${n})`;
+        continue;
+      }
+      const id = there?.id ?? `${maker}:material`;
+      if (!there) t.own.set(id, { ...given, name, id });
+      t.bodies.set(maker, { material: { step: id }, body });
+      break;
+    }
+  }
+  if (w.leftOut) t.leftOut.set(maker, body);
+  if (w.mass !== null) t.given.set(maker, w.mass);
+}
+
 /** Whether `kg` is a mass a body can be given. */
 export function isBodyMass(kg: unknown): kg is number {
   return typeof kg === "number" && Number.isFinite(kg) && kg > 0 && kg <= MAX_BODY_MASS;

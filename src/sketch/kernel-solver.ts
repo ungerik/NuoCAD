@@ -7,15 +7,17 @@
 
 import { writeReproduction, type SketchKernel, type SketchAnswerTo, type SketchResult } from "../kernel/client/sketch.js";
 import type { Failure } from "../kernel/generated/api.js";
-import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch } from "../kernel/generated/sketch.js";
+import type { Sketch, SketchConstraint, SketchConstraintKind, SketchCurve, SketchRequest, SolvedState, SolveSketch, WireConstraintKind } from "../kernel/generated/sketch.js";
 import type { Vec2 } from "../kernel/types.js";
 import { missedBy, type Miss } from "./constraint-error.js";
+import { heldByGroups, pruneGroups, requestGroups } from "./groups.js";
 import { refreshDriven, type ConstraintKind, type SketchCurve as ModelCurve, type SketchModel } from "./model.js";
 import { offsetDetermination, offsetSolveTerms, restoreSolveState, saveSolveState, solveFollowingSources } from "./offset.js";
 import { prunePatterns } from "./pattern.js";
 import { copiesInSolve, writeSolved } from "./pattern-copies.js";
 import { isApart } from "./spline.js";
-import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
+import { SolverCrashed, SolverRestarting, type Determination, type SolverCrash, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport, type WireSolveReport } from "./solver.js";
+import { placeFits, wireConstraintsOf, wiresOf, type WireConstraint, type WireMoves } from "./wire.js";
 
 /** The name its reports carry: upstream's, whose solver it is. */
 export const SOLVER_NAME = "solidcraft";
@@ -28,9 +30,9 @@ const NOTHING: ReadonlySet<string> = new Set();
 /** `m` as a request has it, without the ids of `out`. A constraint the offsets answer for (offset.ts), a dimension that only
  *  measures and a join whose curves came apart (spline.ts isApart) hold nothing, and stay out as well. */
 export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING): Sketch {
-  const { ignored } = offsetSolveTerms(m);
-  const constraints: SketchConstraint[] = [];
-  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
+  const { ignored } = offsetSolveTerms(m), held = heldByGroups(m);
+  const constraints: SketchConstraint[] = [], groups = requestGroups(m);
+  for (const { id, kind, driven } of m.constraints) if (!driven && !ignored.has(id) && !held.has(id) && !out.has(id) && isRequested(kind) && !isApart(m, kind)) constraints.push({ id, kind });
   const offsets = m.offsets?.map((o) => ({
     sources: o.sources.map(({ curve, forward }) => ({ curve, forward })),
     copies: o.roles ? o.roles.map((r) => (r.retired ? null : r.output)) : [...o.outputs],
@@ -43,7 +45,13 @@ export function requestSketch(m: SketchModel, out: ReadonlySet<string> = NOTHING
     curves: m.curves.flatMap((c) => (out.has(c.id) ? [] : [requestCurve(c)])),
     constraints,
     ...(offsets?.length ? { offsets } : {}),
+    ...(groups.length ? { groups } : {}),
   };
+}
+
+/** A 3D constraint as a request has it: a plane by where it is, whatever it is the plane of. */
+function requestWireKind(k: WireConstraint["kind"]): WireConstraintKind {
+  return k.type === "on_plane" ? { type: "on_plane", point: k.point, origin: k.plane.origin, normal: k.plane.normal } : k;
 }
 
 /** An offset's distance is the offset's own, and no request has it as a constraint. */
@@ -56,7 +64,7 @@ function requestCurve(c: ModelCurve): SketchCurve {
     case "circle": return { ...own, type: "circle", center: c.center, r: c.r };
     case "arc": return { ...own, type: "arc", center: c.center, start: c.start, end: c.end };
     case "ellipse": return { ...own, type: "ellipse", center: c.center, major: c.major, r: c.r };
-    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic };
+    case "spline": return { ...own, type: "spline", points: c.points, control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: c.weights } : {}) };
   }
 }
 
@@ -75,6 +83,7 @@ export class KernelSolver implements SketchSolver {
   constructor(readonly kernel: Pick<SketchKernel, "run" | "reproduction">) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    pruneGroups(model);
     prunePatterns(model);
     const before = saveSolveState(model), { constraints } = model;
     const report = model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.once(m, o)) : this.once(model, options);
@@ -103,13 +112,32 @@ export class KernelSolver implements SketchSolver {
     return report(first.failure);
   }
 
+  solveWires(model: SketchModel, moves: WireMoves = []): WireSolveReport {
+    // A curve with exact pieces has no points a constraint could hold.
+    const drawn = wiresOf(model).filter((w) => w.fit.length);
+    const constraints = wireConstraintsOf(model).map(({ id, kind }) => ({ id, kind: requestWireKind(kind) }));
+    const result = this.ask({
+      op: "solveWires",
+      wires: drawn.map((w) => ({ id: w.id, fit: w.fit, ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}) })),
+      constraints,
+      ...(moves.length ? { moves: moves.map(({ wire, index, to }) => ({ point: { wire, index }, to })) } : {}),
+    });
+    if (!result.ok) return { ok: false, dof: -1, failing: [], reason: result.failure.detail };
+    const { fits, dof, failing, reason } = result.value;
+    const ok = !failing.length && reason === undefined;
+    if (ok) placeFits(model, new Map(drawn.map((w, i) => [w.id, fits[i]!])));
+    return { ok, dof, failing, ...(reason !== undefined ? { reason } : {}) };
+  }
+
   determined(model: SketchModel): Determination {
+    pruneGroups(model);
     prunePatterns(model);
     const { points, curves } = this.answer({ op: "sketchDetermined", sketch: requestSketch(model) });
     return offsetDetermination(model, { points: new Set(points), curves: new Set(curves) });
   }
 
   freedoms(model: SketchModel, determined?: Determination): Freedoms {
+    pruneGroups(model);
     prunePatterns(model);
     const known = determined && { points: [...determined.points], curves: [...determined.curves] };
     const { points, radii } = this.answer({ op: "sketchFreedoms", sketch: requestSketch(model), ...(known ? { determined: known } : {}) });

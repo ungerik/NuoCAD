@@ -1,0 +1,26 @@
+{
+  "title": "Grooves and rows along a path",
+  "group": "Solid modeling",
+  "order": 5.77,
+  "description": "A serving board: a groove milled by carrying a ball along a path, studs in a row all round its edge, a glass and the drink in it. Shows Cone, Solid Sweep, Pattern on Path and Boundary Fill.",
+  "calls": [
+    {"intent": "the board", "say": "A serving board, 140 by 90 mm and 12 mm thick.", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [-70, -45, 0], "length": 140, "width": 90, "height": 12, "name": "Board"}}},
+    {"intent": "a sketch for the groove", "say": "A sketch on top of it, for the way of the groove.", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$0", "role": "+z"}}, "name": "Groove"}}},
+    {"intent": "the way of the groove", "say": "A line, a half circle and a line back.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[-50, -30], [30, -30]]}}},
+    {"intent": "round the end", "say": "The half circle round the end of the board.", "call": {"op": "sketch.edit", "command": "sketch.arc.center_point", "params": {"center": [30, 0], "start": [30, -30], "end": [30, 30]}}},
+    {"intent": "and back", "say": "And the line back.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[30, 30], [-50, 30]]}}},
+    {"intent": "finish the sketch", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the cutter", "say": "A ball 8 mm wide at the start of the line, half sunk into the board.", "call": {"op": "execute", "id": "solid.sphere", "params": {"diameter": 8, "center": [-50, -30, 12], "name": "Cutter"}}},
+    {"intent": "mill the groove", "say": "Solid Sweep carries the ball along the path and cuts all it passes through out of the board: a round groove with round ends.", "call": {"op": "execute", "id": "solid.solid_sweep", "params": {"tool": "Cutter", "path_sketch": "Groove", "path": ["$2.created.curves.0", "$3.created.curves.0", "$4.created.curves.0"], "operation": "cut", "targets": ["Board"]}}},
+    {"intent": "put the cutter away", "say": "The cutter stays as it was. Remove takes it out of the design.", "call": {"op": "execute", "id": "solid.remove", "params": {"bodies": ["Cutter"]}}},
+    {"intent": "a stud", "say": "Cone makes a stud in a corner of the board: 8 mm wide at its foot, 5 mm at its top. It is joined to the board.", "call": {"op": "execute", "id": "solid.cone", "params": {"diameter": 8, "top_diameter": 5, "height": 8, "base": [-62, -38, 12], "operation": "join", "targets": ["Board"]}}},
+    {"intent": "a sketch for the studs", "say": "A sketch on the ground plane, for the way the studs stand along.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Rim"}}},
+    {"intent": "the way round", "say": "A rectangle round the board, 7 or 8 mm in from its edge.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-62, -38], "p1": [62, 38]}}},
+    {"intent": "finish it", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "studs all round", "say": "Pattern on Path repeats the stud, as a feature, along the closed rectangle: 20 studs spread evenly, the first where it was made.", "call": {"op": "execute", "id": "solid.pattern.path", "params": {"features": ["$9"], "path_sketch": "Rim", "path": ["$11.created.curves.0", "$11.created.curves.1", "$11.created.curves.2", "$11.created.curves.3"], "count": 20, "even_spacing": true}}},
+    {"intent": "a glass", "say": "A glass on the board, drawn as a cone that widens upwards.", "call": {"op": "execute", "id": "solid.cone", "params": {"diameter": 30, "top_diameter": 40, "height": 45, "base": [10, 0, 12], "name": "Glass"}}},
+    {"intent": "hollow it", "say": "Shell hollows it from above and leaves walls of 2 mm.", "call": {"op": "execute", "id": "solid.shell", "params": {"faces": [{"step": "$14", "role": "top"}], "thickness": 2}}},
+    {"intent": "how high it is filled", "say": "A plane 40 mm above the ground, as high as the drink stands.", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": "XY", "offset": "40"}}},
+    {"intent": "the drink", "say": "Boundary Fill makes a solid of the space the glass and the plane close in, picked by a point inside it. Its volume is what the glass holds.", "call": {"op": "execute", "id": "solid.boundary_fill", "params": {"tools": ["Glass"], "planes": ["$16"], "cells": [[10, 0, 30]], "name": "Drink"}}}
+  ]
+}

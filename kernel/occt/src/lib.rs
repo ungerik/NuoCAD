@@ -1,8 +1,10 @@
 //! Safe Rust over the shim (kernel/occt/shim/nk.h): every handle is freed once, every result code becomes a `Result`, and
 //! no other crate says `unsafe` to OpenCascade.
 
+mod analysis;
 mod build;
 mod document;
+mod edits;
 mod facets;
 #[allow(clippy::all)]
 #[rustfmt::skip]
@@ -18,11 +20,13 @@ mod sheets;
 mod sweep;
 mod walls;
 
+pub use analysis::{Conic, CurveBend, Sizes, Struck, SurfaceBend};
 pub use build::{
     Boolean, BooleanKind, Fillet, Image, Solid, arc, circle, circle_arc, closed_solid, draft, face_on, flat_face, line, primitive, prism, smooth_spline,
     spline, wire,
 };
 pub use document::{Document, Product};
+pub use edits::Rooms;
 pub use facets::{facet, tessellated};
 pub use files::{Step, read_shapes, write_shapes};
 pub use fill::{Derivatives, Filling, Foot, crossing, grid_face, lofted, near_edge, planar_loop_face, spline_loop_face};

@@ -12,7 +12,7 @@ import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { PrimitiveDialog } from "../src/ui/dialogs/PrimitiveDialogs.js";
-import { faceMiddle, facePlane, flatNormal, newPrimitiveDialog, placedOn, placeTexts, primitiveCall, sizedBy, type PrimitiveDialogState } from "../src/ui/dialogs/primitiveCalls.js";
+import { faceMiddle, facePlane, flatNormal, newPrimitiveDialog, placedOn, primitiveDialogFromParams, placeTexts, primitiveCall, sizedBy, type PrimitiveDialogState } from "../src/ui/dialogs/primitiveCalls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { okState } from "../src/ui/dialogs/Dialogs.js";
 import { featureList } from "../src/ui/shell/features.js";
@@ -55,6 +55,7 @@ describe("the basic solids' dialogs", () => {
   it.each<[PrimitiveCommand, string, object, number]>([
     ["solid.box", "Box", { length: 20, width: 20, height: 20 }, 8000],
     ["solid.cylinder", "Cylinder", { diameter: 20, height: 20 }, Math.PI * 100 * 20],
+    ["solid.cone", "Cone", { diameter: 20, top_diameter: 0, height: 20 }, (Math.PI * 100 * 20) / 3],
     ["solid.sphere", "Sphere", { diameter: 20 }, (4 / 3) * Math.PI * 1000],
     ["solid.torus", "Torus", { major: 20, minor: 5 }, 2 * Math.PI ** 2 * 20 * 25],
   ])("%s opens from CREATE on upstream's sizes, and Edit Feature opens the step it makes", async (id, title, sizes, volume) => {
@@ -576,7 +577,18 @@ describe("the basic solids' dialogs", () => {
     // As long as an expression may be: a session with one plays back.
     const long = "1 + ".repeat(1023) + "1";
     expect(ok({ sizes: { diameter: long }, at: [long, "0", "0"] })).toBe(true);
-    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }, { axis: ["1".repeat(4097), "0", "0"] }, { on: { ...whole.on, body: "B".repeat(301) } }, { on: { ...whole.on, label: "B".repeat(301) } }]) expect(ok(wrong)).toBe(false);
+    for (const wrong of [{ command: "solid.wedge" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }, { axis: ["1".repeat(4097), "0", "0"] }, { on: { ...whole.on, body: "B".repeat(301) } }, { on: { ...whole.on, label: "B".repeat(301) } }]) expect(ok(wrong)).toBe(false);
+  });
+
+  it("sends a cone that ends in a point, one upside down, and none without a circle", () => {
+    const call = (sizes: Record<string, string>) => primitiveCall(newPrimitiveDialog("solid.cone", { sizes: { diameter: "20 mm", top_diameter: "0 mm", height: "20 mm", ...sizes } }));
+    expect(call({})).toEqual({ op: "execute", id: "solid.cone", params: { diameter: 20, top_diameter: 0, height: 20 } });
+    expect(call({ diameter: "0", top_diameter: "6", height: "-4" })).toMatchObject({ params: { diameter: 0, top_diameter: 6, height: -4 } });
+    expect(call({ diameter: "0" })).toBe("Diameter and Top Diameter must not both be 0");
+    expect(call({ height: "0" })).toBe("Height must not be 0");
+    expect(call({ top_diameter: "-1" })).toMatch(/^Top Diameter must be 0 or/);
+    // A step sized by its radii keeps them.
+    expect(primitiveDialogFromParams("solid.cone", "s1", { radius: 3, top_radius: 1, height: 5 }).sizes).toEqual({ radius: "3 mm", top_radius: "1 mm", height: "5 mm" });
   });
 
   it("shows a demo's step with its values", () => {

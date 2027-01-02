@@ -43,6 +43,7 @@ function inPlainWords(k: ConstraintKind): string | null {
     case "perpendicular": return `${quoted(k.a)} and ${quoted(k.b)} are perpendicular`;
     case "coincident": return `${quoted(k.a)} and ${quoted(k.b)} are joined`;
     case "point_on_curve": return `${quoted(k.point)} is held on ${quoted(k.curve)}`;
+    case "point_along": return `${quoted(k.point)} divides ${quoted(k.curve)}`;
     case "angle": return `the angle between ${quoted(k.a)} and ${quoted(k.b)} is dimensioned`;
     case "line_angle": return `the angle of ${quoted(k.curve)} is dimensioned`;
     case "point_line_distance": return `the distance from ${quoted(k.point)} to ${quoted(k.curve)} is dimensioned`;

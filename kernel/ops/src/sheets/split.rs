@@ -25,6 +25,7 @@ use std::collections::HashMap;
 const SPLIT_SIZE: f64 = 1e-6;
 
 /// What one cut is made with.
+#[derive(Clone, Copy)]
 pub enum With<'a> {
     Plane {
         origin: Vec3,
@@ -129,6 +130,12 @@ enum Facing<'a> {
     Own(f64),
     /// To the right of the curves.
     Curves(SegmentChain, &'a Frame, Vec3),
+}
+
+/// The shape a tool cuts a body with.
+pub fn tool_shape(tool: With, body: &Shape, op: Op) -> Result<Shape> {
+    let role = CutRole::One(String::new());
+    Ok(Cutter::of(&CutWith { tool, role: &role, refusal: None }, body, op)?.shape)
 }
 
 struct Cutter<'a> {

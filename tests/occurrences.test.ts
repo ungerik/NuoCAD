@@ -348,18 +348,22 @@ describe("component.paste_new and component.mirror (plan A1)", () => {
 });
 
 describe("moving geometry between placed components (plan A1)", () => {
-  // Value: protects=a body or feature moves between components only where both stand in the same single place, so the
-  // geometry, built in its component's own frame, does not jump or multiply; fails_when=move_bodies lands across
-  // differently placed components; why_new=A1 makes components stand apart; seam=cadops placementsDiffer;
-  // no_claim=moving geometry with its placement (not ported).
-  it("refuses moving bodies or features between components that stand in different places", () => {
+  // Value: protects=a body keeps its place in the world when it moves to a part that stands elsewhere, and a feature moves
+  // only where both stand in the same single place, so the geometry does not jump or multiply; fails_when=move_bodies lands
+  // the body in its old coordinates; why_new=A1 makes components stand apart; seam=cadops moveBodiesComponent and
+  // placementsDiffer; no_claim=moving features with their placement (not ported). tests/placing.test.ts has the rest.
+  it("moves bodies between components that stand in different places, and refuses to move features", () => {
     const { ops } = bracket();
     must(ops.component.create({ name: "Other", parent: "root" }, meta(ops, "another part")));
     // Both at the design's origin, each once: the move keeps the geometry where it is.
     must(ops.component.moveBodies({ bodies: ["Block"], component: "Other" }, meta(ops, "into the other part")));
     must(ops.edit.undo(meta(ops, "back")));
     must(ops.occurrence.move({ occurrence: "Other:1", translate: [0, 0, 30] }, meta(ops, "lift the other part")));
-    expect(refused(ops.component.moveBodies({ bodies: ["Block"], component: "Other" }, meta(ops, "a jump")), "BadParams").what).toMatch(/placed differently/);
+    const world = props(ops, { component: "root" }).total.bbox;
+    must(ops.component.moveBodies({ bodies: ["Block"], component: "Other" }, meta(ops, "where it is")));
+    expect(props(ops, { component: "root" }).total.bbox).toEqual(world);
+    must(ops.edit.undo(meta(ops, "back")));
+    expect(refused(ops.component.moveFeatures({ features: ["Extrude1"], component: "Other" }, meta(ops, "a jump")), "BadParams").what).toMatch(/placed differently/);
     must(ops.occurrence.move({ occurrence: "Other:1", translate: [0, 0, -30] }, meta(ops, "back down")));
     must(ops.occurrence.copy({ component: "Bracket", translate: [40, 0, 0] }, meta(ops, "a second bracket")));
     expect(refused(ops.component.moveFeatures({ features: ["Extrude1"], component: "Other" }, meta(ops, "out of a part placed twice")), "BadParams").what).toMatch(/placed more than once/);

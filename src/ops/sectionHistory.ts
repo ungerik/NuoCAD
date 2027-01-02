@@ -89,6 +89,12 @@ export class SectionHistory {
     this.floor = 0;
   }
 
+  /** The log went to a checkpoint, which may leave fewer undos to take back than there were at the last section change: one
+   *  made from here on is redone as any other. */
+  wentTo(log: LogView): void {
+    this.floor = Math.min(this.floor, log.undoneCount);
+  }
+
   /** The section steps an undo takes back alone, latest first; empty when the log's change is the latest. */
   private alone(log: LogView): Step[] {
     const top = this.done.at(-1);

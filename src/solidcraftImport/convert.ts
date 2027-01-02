@@ -3,6 +3,7 @@
 // yet is left out and reported, and so is whatever comes out different.
 
 import { framePoint } from "../geom/frame.js";
+import { IDENTITY_MAT, invertRigid, mulMat } from "../geom/placement.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { dot, sub } from "../geom/vec3.js";
 import { crashOf, restartsOf } from "../kernel/restarts.js";
@@ -178,7 +179,7 @@ export async function convertSolidcraft(file: SolidcraftFile, ops: DesignOps, ke
     if (x["id"] !== null && typeof x["id"] === "object") leave(nameOf(x), type, "the file is damaged there");
     else if (i >= marker) leave(nameOf(x), type, "it is rolled back in solidcraft: the design stands before it");
     else if (x["suppressed"] === true) leave(nameOf(x), type, "it is suppressed in solidcraft");
-    else if (!Object.hasOwn(CONVERTERS, type) && type !== "sketch") leave(nameOf(x), type, `NuoCAD has no ${type.replaceAll("_", " ")} yet`);
+    else if (!Object.hasOwn(CONVERTERS, type) && type !== "sketch") leave(nameOf(x), type, BUILT_NOT_READ.has(type) ? "NuoCAD can build it, but does not read it from a solidcraft design yet" : `NuoCAD has no ${type.replaceAll("_", " ")} yet`);
     else if (await feature(x, type, convert!)) {
       converted++;
       if (typeof x["component"] === "number" && !c.components.has(x["component"])) c.note("its component is not in the design: it stands in the design itself, unplaced");
@@ -265,10 +266,21 @@ function addComponents(c: Context, part: Part): void {
   }
 }
 
-/** Puts the bodies in other components than their feature's, as the file has them. */
+/** Puts the bodies in other components than their feature's, as the file has them. component.move_bodies keeps a body
+ *  where it stands in the design: one the file has elsewhere then is left out. */
 function moveBodies(c: Context, part: Part): void {
   const groups = new Map<string, string[]>();
-  for (const [body, to] of c.movedBodies()) if (builtDesign(c.ops).bodies.get(body)!.component !== to) groups.set(to, [...(groups.get(to) ?? []), body]);
+  const { first } = c.ops.displayPlacements(), at = (id: string) => first.get(id) ?? IDENTITY_MAT;
+  for (const [body, to] of c.movedBodies()) {
+    const from = builtDesign(c.ops).bodies.get(body)!.component;
+    if (from === to) continue;
+    const offset = c.offsetOf(body), kept = mulMat(invertRigid(at(to)), at(from));
+    if (offset === null || (offset !== "no placement" && offset.every((v, k) => Math.abs(v - kept[k]!) <= 1e-6))) groups.set(to, [...(groups.get(to) ?? []), body]);
+    else
+      part(body, "component", () => {
+        throw new LeftOut("its component is placed differently from the one it was made in, and the file has it stand elsewhere than it would here");
+      });
+  }
   for (const [component, bodies] of groups) part(bodies.join(", "), "component", () => void c.run("component.move_bodies", { bodies, component }));
 }
 
@@ -335,6 +347,9 @@ function addLooks(c: Context, part: Part): void {
 const PROPERTIES: readonly string[] = ["project", "part_number", "revision", "author", "organization", "description", "material", "finish", "license"];
 /** What the report calls the design as a whole. */
 const THE_DESIGN: Json = { name: "The design" };
+
+/** Features NuoCAD has commands for (src/ops/bodySteps.ts) that no converter reads yet. */
+const BUILT_NOT_READ: ReadonlySet<string> = new Set(["align", "scale", "split_face", "offset_face", "replace_face", "transform_face", "delete_face", "boundary_fill", "bounding_solid", "repair", "solid_sweep"]);
 
 /** What a design holds beside its features that NuoCAD has no place for, and what the report says of it. */
 const NO_PLACE: Readonly<Record<string, readonly [name: string, type: string, why: string]>> = {

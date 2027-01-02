@@ -69,7 +69,7 @@ describe("every operation", () => {
   });
 
   // A pipe with a branch: its mesh has edges that only one of the two faces beside them has points for.
-  it("has a line for every edge of a mesh", { timeout: 600_000 }, async () => {
+  it("has a line for every edge of a mesh", async () => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
     const k = pair(ships, second, watch), ops = replayLog(k, solver, load(path.join(SESSIONS, "pipes.nuocad")).entries);
     for (const b of ops.displayBodies()) for (const tolerance of [0.1, 0.01]) k.take({ op: "tessellate", body: b.body, purpose: "display", tolerance });
@@ -79,7 +79,7 @@ describe("every operation", () => {
 });
 
 describe("what is read off the bodies of the recordings", () => {
-  it.each(recordings)("%s", { timeout: 600_000 }, async (name) => {
+  it.each(recordings)("%s", async (name) => {
     const watch = new Watch(), second = await openSecond("tests/kernel-gate/module.ts");
     const k = pair(ships, second, watch), bodies = replayLog(k, solver, load(path.join(SESSIONS, name)).entries).displayBodies().map((b) => b.body).filter((b) => !isMeshBody(b));
     for (const b of some(bodies, 8)) readAll(k, b);
@@ -89,7 +89,7 @@ describe("what is read off the bodies of the recordings", () => {
 });
 
 describe("a slab of a face", () => {
-  it("is the same whichever way the face looks", { timeout: 600_000 }, async () => {
+  it("is the same whichever way the face looks", async () => {
     const watch = new Watch(), k = pair(ships, await openSecond("tests/kernel-gate/module.ts"), watch);
     for (let i = 1; i <= 40; i++) {
       const [a, b] = [2.4 * i, Math.acos(1 - (2 * i) / 41)], normal: Vec3 = [Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a), Math.cos(b)], xDir: Vec3 = [-Math.sin(a), Math.cos(a), 0];

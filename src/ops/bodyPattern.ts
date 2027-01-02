@@ -1,4 +1,4 @@
-// solid.pattern.rectangular and solid.pattern.circular: what their params mean as the places of the copies, and how a copy
+// solid.pattern.rectangular, solid.pattern.circular and solid.pattern.path: what their params mean as the places of the copies, and how a copy
 // is known by its place.
 //
 // Ported from solidcraft at 0b976da3bc2406ccde5b057f049805e1a13a8ab6 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
@@ -8,9 +8,11 @@
 //
 // - One step makes every copy, as its counts may follow parameters. A copy is known by the step and its place
 //   (patternMaker), never by its number in a list, so a changed count, spacing or skip leaves the other copies as they were.
+// - Along a path the places are worked out in pathPattern.ts, from the path and where what is copied sits on it.
 // - Directions and axes are vectors of the world, as solid.move's; a step in a placed component keeps the placement it was
 //   made in (`decided.frame`), so its copies move with the component.
 
+import { BODY_STEPS } from "./bodySteps.js";
 import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Vec3 } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, translationMat, type Mat34 } from "../geom/placement.js";
@@ -20,16 +22,22 @@ import { copiesBody, turnedBy } from "./bodyMotion.js";
 import { isFullRound } from "./fullRound.js";
 import { parseRevolveAxis } from "./revolve.js";
 import { MAX_SURFACE_REFS, parseFaceRefs } from "./surfacetools.js";
+import { isEdgeRef } from "./edgeRefs.js";
 import { PLACE_MARK } from "./roles.js";
+import { pathPatternError, wayCopies, type PatternWay } from "./pathPattern.js";
 
-export type SolidPatternCommand = "solid.pattern.rectangular" | "solid.pattern.circular";
+export type SolidPatternCommand = "solid.pattern.rectangular" | "solid.pattern.circular" | "solid.pattern.path";
 
 /** The commands of this file. */
-export const SOLID_PATTERNS: ReadonlySet<string> = new Set<SolidPatternCommand>(["solid.pattern.rectangular", "solid.pattern.circular"]);
+export const SOLID_PATTERNS: ReadonlySet<string> = new Set<SolidPatternCommand>(["solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"]);
 
 export function isSolidPattern(command: string): command is SolidPatternCommand {
   return SOLID_PATTERNS.has(command);
 }
+
+/** The patterns with a dialog: one along a path is made by agents, and has none yet. */
+export type DialogPatternCommand = Exclude<SolidPatternCommand, "solid.pattern.path">;
+export const hasPatternDialog = (command: string): command is DialogPatternCommand => isSolidPattern(command) && command !== "solid.pattern.path";
 
 /** The most instances of a pattern, the original included: each copy is a body or a tool of its own (upstream takes 10,000). */
 export const MAX_SOLID_INSTANCES = 1000;
@@ -89,11 +97,31 @@ export interface PatternCircularParams extends PatternObjects {
   reversed?: boolean;
 }
 
+/** solid.pattern.path's params (upstream path_pattern_input). */
+export interface PatternPathParams extends Omit<PatternObjects, "faces"> {
+  /** The sketch whose curves `path` names, in order; or the edges of a body, in order, in their place. */
+  path_sketch?: string;
+  path?: string[];
+  path_edges?: EntityRef[];
+  count: Expr;
+  /** One of the three: between neighbours, from the first to the last, or spread over what is left of the path. */
+  spacing?: Expr;
+  distance?: Expr;
+  even_spacing?: boolean;
+  /** Where the original sits along the path; default the place nearest its middle. */
+  start?: Expr;
+  start_fraction?: Expr;
+  orientation?: "identical" | "path";
+  spacing_measured?: "along_path" | "straight";
+  flip?: boolean;
+}
+
 const OBJECT_KEYS = ["bodies", "faces", "features", "join", "body_names", "skip"] as const;
 const DIRECTION_KEYS = ["dir", "count", "spacing", "distance", "extent", "copy_at_end", "spacing_list"] as const;
 export const SOLID_PATTERN_KEYS: Readonly<Record<SolidPatternCommand, readonly string[]>> = {
   "solid.pattern.rectangular": [...OBJECT_KEYS, ...DIRECTION_KEYS.map((k) => `${k}1`), ...DIRECTION_KEYS.map((k) => `${k}2`), "alignment", "alignment2", "reversed", "reversed2"],
   "solid.pattern.circular": [...OBJECT_KEYS, "axis", "count", "angle", "alignment", "reversed"],
+  "solid.pattern.path": [...OBJECT_KEYS.filter((k) => k !== "faces"), "path_sketch", "path", "path_edges", "count", "spacing", "distance", "even_spacing", "start", "start_fraction", "orientation", "spacing_measured", "flip"],
 };
 
 const COMMON_LEFT_OUT: Readonly<Record<string, string>> = {
@@ -110,6 +138,7 @@ const TO_OBJECT = "absent: a pattern that ends at an object is not ported; give 
 export const PATTERN_LEFT_OUT: Readonly<Record<SolidPatternCommand, Readonly<Record<string, string>>>> = {
   "solid.pattern.rectangular": { ...COMMON_LEFT_OUT, reference1: TO_OBJECT, offset1: TO_OBJECT, reference2: TO_OBJECT, offset2: TO_OBJECT },
   "solid.pattern.circular": COMMON_LEFT_OUT,
+  "solid.pattern.path": { ...COMMON_LEFT_OUT, faces: "absent: a pattern along a path copies features or bodies", path_body: "absent: `path_edges` names the edges by their steps, which say what body they are of" },
 };
 
 // A copy's place.
@@ -131,6 +160,8 @@ export interface PatternSlot {
   readonly number: number;
   readonly place: PatternPlace;
   readonly m: Mat34;
+  /** The copy comes to lie on the original, all the way round a closed path. */
+  readonly again?: true;
 }
 
 // Upstream's PatternRow.
@@ -262,6 +293,8 @@ export interface PatternSpace {
   readonly frame: Mat34 | null;
   /** The line a ring turns about where the axis names something of the model or a sketch, in the component's coordinates. */
   readonly line?: { readonly origin: Vec3; readonly dir: Vec3 };
+  /** The path solid.pattern.path follows. */
+  readonly way?: PatternWay;
   /** How wide what is copied is along a direction of the component. */
   readonly width: (dir: Vec3) => number;
 }
@@ -275,6 +308,8 @@ function rows(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>
     const step = full ? (angle as number) / n : n > 1 ? (angle as number) / (n - 1) : 0;
     return { along1: rowOffsets({ count: n, step }, alignmentOf(p, "alignment"), reversedOf(p, "reversed")), along2: [0] };
   }
+  // Along a path the places hang on the path, and are worked out in patternSlots.
+  if (command === "solid.pattern.path") return { along1: Array.from({ length: countOf(p, "count") }, (_, i) => i), along2: [0] };
   for (const k of ["dir1", "dir2"]) {
     if (k === "dir2" && p[k] === undefined) continue;
     const d = p[k];
@@ -297,8 +332,13 @@ export function patternSlots(command: SolidPatternCommand, p: Readonly<Record<st
       return [v[0] / len, v[1] / len, v[2] / len];
     };
     const { along1, along2 } = rows(command, p, (dir) => space.width(inward(dir)));
-    let to: (a: number, b: number) => Mat34;
-    if (command === "solid.pattern.circular") {
+    let to: (a: number, b: number) => Mat34, over: (i: number) => boolean = () => false;
+    if (command === "solid.pattern.path") {
+      const copies = space.way ? wayCopies(p, along1.length, space.way) : ([pathKey(p), "a path", null] as PatternProblem);
+      if (isProblem(copies)) return copies;
+      to = (a) => (a === 0 ? IDENTITY_MAT : copies[a - 1]!.m);
+      over = (i) => i > 0 && copies[i - 1]!.again;
+    } else if (command === "solid.pattern.circular") {
       const own = parseRevolveAxis(p["axis"]);
       const line = space.line ?? (own?.kind === "world" ? { origin: applyPoint(back, [0, 0, 0]), dir: applyDir(back, own.axis === "X" ? [1, 0, 0] : own.axis === "Y" ? [0, 1, 0] : [0, 0, 1]) } : own?.kind === "line3" ? { origin: applyPoint(back, own.origin), dir: applyDir(back, own.dir) } : null);
       if (!line) return ["/axis", AXIS_WORDS, p["axis"]];
@@ -312,7 +352,7 @@ export function patternSlots(command: SolidPatternCommand, p: Readonly<Record<st
     const out: PatternSlot[] = [];
     along1.forEach((a, i) => along2.forEach((b, j) => {
       const place: PatternPlace = [i, j];
-      if (i + j > 0 && !skipped.has(placeName(place))) out.push({ number: i * along2.length + j + 1, place, m: to(a, b) });
+      if (i + j > 0 && !skipped.has(placeName(place))) out.push({ number: i * along2.length + j + 1, place, m: to(a, b), ...(over(i) ? { again: true as const } : {}) });
     }));
     return out;
   } catch (e) {
@@ -320,6 +360,10 @@ export function patternSlots(command: SolidPatternCommand, p: Readonly<Record<st
     throw e;
   }
 }
+
+const isProblem = (x: readonly unknown[] | PatternProblem): x is PatternProblem => typeof x[0] === "string";
+/** The param a pattern's path is given by. */
+const pathKey = (p: Readonly<Record<string, unknown>>): string => (p["path_edges"] === undefined ? "/path" : "/path_edges");
 
 // Skipped copies.
 
@@ -365,6 +409,11 @@ export function withNamedAxis(command: string, p: Record<string, unknown>): Reco
   return typeof text === "string" && !["X", "Y", "Z"].includes(text) ? { ...p, axis: { axis: text } } : p;
 }
 
+/** The sketch a pattern stands on: the one its path is in, or the one a ring's axis is a line of. */
+export function patternSketchId(command: string, p: Readonly<Record<string, unknown>>): string | undefined {
+  return command === "solid.pattern.path" ? (typeof p["path_sketch"] === "string" ? p["path_sketch"] : undefined) : patternSketch(command, p)?.sketch;
+}
+
 /** The sketch a ring's axis is a line of. */
 export function patternSketch(command: string, p: Readonly<Record<string, unknown>>): { sketch: string; curve: string } | null {
   const a = command === "solid.pattern.circular" ? parseRevolveAxis(p["axis"]) : null;
@@ -392,7 +441,7 @@ export function featureRefusal(name: string, command: string, p: Readonly<Record
   }
   if (p["operation"] === "intersect") return `\`${name}\` is an intersect, which cannot be patterned yet`;
   if (isFullRound(command, p)) return `\`${name}\` is a full round, which needs its three faces at each end: pattern the finished body, or its \`faces\`, instead`;
-  return NO_FEATURE.test(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.remove" || ((command === "solid.move" || command === "solid.mirror") && !copiesBody(command, p)) ? `\`${name}\` cannot be patterned yet` : null;
+  return NO_FEATURE.test(command) || BODY_STEPS.has(command) || command === "solid.thread" || command === "solid.shell" || command === "solid.remove" || ((command === "solid.move" || command === "solid.mirror") && !copiesBody(command, p)) ? `\`${name}\` cannot be patterned yet` : null;
 }
 
 /** What is wrong with the features of a pattern and what goes with them. */
@@ -414,6 +463,24 @@ function facesError(p: Readonly<Record<string, unknown>>): PatternProblem | null
   return p["skip"] === undefined || (Array.isArray(p["skip"]) && !p["skip"].length) ? null : ["/skip", "absent: skipping instances is available for features and bodies", p["skip"]];
 }
 
+/** The most curves or edges one path has (upstream: 1…1000). */
+const MAX_PATH = 1000;
+
+/** What is wrong with the curves or the edges a pattern's path is made of. */
+function pathListError(p: Readonly<Record<string, unknown>>): PatternProblem | null {
+  const edges = p["path_edges"], name = (x: unknown) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS;
+  if (edges !== undefined) return patternEdges(p) ? null : ["/path_edges", `a list of 1 to ${MAX_PATH} edges {step, role} or {step, index} of one body, in order, each once`, edges];
+  if (!name(p["path_sketch"])) return ["/path_sketch", "the sketch the path is in, by its step id or its name", p["path_sketch"]];
+  const path = p["path"];
+  return Array.isArray(path) && path.length >= 1 && path.length <= MAX_PATH && path.every(name) ? null : ["/path", `a list of 1 to ${MAX_PATH} curve ids of path_sketch, in order`, path];
+}
+
+/** The edges a pattern's path runs along, or null where it is a sketch's or the list is wrong. */
+export function patternEdges(p: Readonly<Record<string, unknown>>): EntityRef[] | null {
+  const list = p["path_edges"];
+  return Array.isArray(list) && list.length >= 1 && list.length <= MAX_PATH && list.every(isEdgeRef) && new Set(list.map((r) => `${r.step} ${r.role ?? r.index}`)).size === list.length ? (list as EntityRef[]) : null;
+}
+
 /** What is wrong with a pattern's params (what it copies apart) by the checks that need no document. Expressions have been
  *  read by then (exprFields.ts). */
 export function solidPatternError(command: SolidPatternCommand, p: Readonly<Record<string, unknown>>): PatternProblem | null {
@@ -424,6 +491,10 @@ export function solidPatternError(command: SolidPatternCommand, p: Readonly<Reco
     const a = parseRevolveAxis(p["axis"]);
     if (!a || a.kind === "line" || a.kind === "sketch") return ["/axis", AXIS_WORDS, p["axis"]];
     if (a.kind === "line3" && ![...a.origin, ...a.dir].every((x) => Math.abs(x) < 1e9)) return ["/axis", "an axis whose origin is within 1e9 mm", p["axis"]];
+  }
+  if (command === "solid.pattern.path") {
+    const wrong = pathPatternError(p) ?? pathListError(p);
+    if (wrong) return wrong;
   }
   const skip = skipError(p["skip"]);
   if (skip) return skip;

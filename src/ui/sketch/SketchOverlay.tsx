@@ -106,6 +106,8 @@ export function dimensionAmend(id: string, value: number, of?: string | null): {
   const s = useStore.getState();
   const snap = s.snapshot;
   if (!snap) return null;
+  // A later step scaled it (sketch.transform, sketch.group.ungroup), and will again: its own step holds the value before.
+  value /= scaledBy(id, of);
   // Ids are numbered per sketch: only its own sketch's steps made this dimension (another sketch has its own k6).
   const owner = of ?? snap.state.activeSketch;
   const open = new Set(snap.steps.filter((x) => x.params["sketch"] === owner).map((x) => x.stepId));
@@ -201,7 +203,7 @@ export function dimensionEditCall(id: string, value: number | string, of?: strin
   // An expression (a string) goes only where the core evaluates one (exprFields.ts HAND_FIELDS): sketch.dimension's and
   // sketch.toggle_driven's value. An offset's or a typed shape's sizes take numbers (dimensionStep says which step it is).
   const step = typeof value === "string" ? dimensionStep(id, of) : null;
-  const amend = typeof value === "number" ? dimensionAmend(id, value, of) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value } } : null;
+  const amend = typeof value === "number" ? dimensionAmend(id, value, of) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value: scaledBy(id, of) === 1 ? value : `(${value}) / ${scaledBy(id, of)}` } } : null;
   if (amend) {
     const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
     return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" || command === "sketch.toggle_driven" };
@@ -225,10 +227,14 @@ export function dimensionStep(id: string, of?: string | null): { stepId: string;
   return step ? { stepId: step.stepId, command: step.command, value: step.params["value"] } : null;
 }
 
-/** The expression a dimension's value was given as (`width / 2`), shown as typed in its editor; null for a number. */
+/** How many times as long as its step set it later steps made dimension `id` (SketchConstraint.scaled). */
+const scaledBy = (id: string, of?: string | null): number => sketchOf(of)?.constraints.find((c) => c.id === id)?.scaled ?? 1;
+
+/** The expression a dimension's value was given as (`width / 2`), shown as typed in its editor; null for a number, and
+ *  for a dimension a later step scaled, whose value is not what its expression comes to. */
 export function dimensionExpression(id: string, of?: string | null): string | null {
   const step = dimensionStep(id, of);
-  return step && EXPR_STEPS.has(step.command) && typeof step.value === "string" ? step.value : null;
+  return step && EXPR_STEPS.has(step.command) && typeof step.value === "string" && scaledBy(id, of) === 1 ? step.value : null;
 }
 
 /** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */

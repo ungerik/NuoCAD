@@ -33,7 +33,7 @@ export const MAX_PAIR_LIST = 100_000;
 const NOTHING_CHECKED = "no pair of solid bodies was left to check, so nothing was checked for overlap or clearance: fewer than two solid bodies are in play, or `bodies`, `against`, `pairs` or `skip_within` leave none; empty `overlaps` and `near` do not mean the bodies are clear";
 
 /** A number from `min` to `max` (the schema builder has no ranged number). */
-function between(min: number, max: number, description: string): Schema<number> {
+export function between(min: number, max: number, description: string): Schema<number> {
   const base = number(description);
   const expected = `a number from ${min} to ${max}`;
   return { ...base, check: (v, at) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? null : { pointer: at, expected, got: v }), json: () => ({ ...base.json(), minimum: min, maximum: max }) };

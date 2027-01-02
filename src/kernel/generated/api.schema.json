@@ -162,6 +162,53 @@
       ],
       "type": "object"
     },
+    "BodyMotion": {
+      "oneOf": [
+        {
+          "properties": {
+            "along": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "slide",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "along"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Right-handed about the axis, a whole turn at most.",
+          "properties": {
+            "angle": {
+              "$ref": "#/$defs/Degrees"
+            },
+            "axis": {
+              "$ref": "#/$defs/Axis"
+            },
+            "kind": {
+              "const": "turn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "axis",
+            "angle"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Boolean": {
       "properties": {
         "operation": {
@@ -279,6 +326,21 @@
       },
       "required": [
         "buffer"
+      ],
+      "type": "object"
+    },
+    "CarryBody": {
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/BodyMotion"
+        },
+        "source": {
+          "$ref": "#/$defs/NamedBody"
+        }
+      },
+      "required": [
+        "source",
+        "by"
       ],
       "type": "object"
     },
@@ -516,6 +578,21 @@
         "none"
       ],
       "type": "string"
+    },
+    "Crossings": {
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/PickedFaces"
+        },
+        "b": {
+          "$ref": "#/$defs/PickedFaces"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "type": "object"
     },
     "CutRole": {
       "anyOf": [
@@ -1075,6 +1152,67 @@
       ],
       "type": "object"
     },
+    "FaceMove": {
+      "description": "Where a face goes. The faces round it grow or shrink on their own surfaces to meet it there.",
+      "oneOf": [
+        {
+          "description": "Along its normal, out of the material where `distance` is positive.",
+          "properties": {
+            "distance": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "offset",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "distance"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "By a rigid motion, three rows of four.",
+          "properties": {
+            "kind": {
+              "const": "motion",
+              "type": "string"
+            },
+            "matrix": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "matrix"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Onto a plane: flat faces only.",
+          "properties": {
+            "kind": {
+              "const": "onto",
+              "type": "string"
+            },
+            "plane": {
+              "$ref": "#/$defs/Plane"
+            }
+          },
+          "required": [
+            "kind",
+            "plane"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FacePick": {
       "anyOf": [
         {
@@ -1521,6 +1659,33 @@
       ],
       "type": "string"
     },
+    "LaidCurves": {
+      "properties": {
+        "along": {
+          "description": "As in `projectOnto`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "pieces": {
+          "items": {
+            "$ref": "#/$defs/SpacePiece"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pieces"
+      ],
+      "type": "object"
+    },
     "LoftProfiles": {
       "properties": {
         "sections": {
@@ -1680,6 +1845,30 @@
       "required": [
         "mesh",
         "tolerance"
+      ],
+      "type": "object"
+    },
+    "MoveFaces": {
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/FaceMove"
+        },
+        "faces": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/NamedBody"
+        }
+      },
+      "required": [
+        "source",
+        "faces",
+        "by"
       ],
       "type": "object"
     },
@@ -2511,6 +2700,37 @@
         }
       ]
     },
+    "ProjectOnto": {
+      "properties": {
+        "along": {
+          "description": "The way the curves go until they meet the faces; each point by the shortest way, square to the faces, where it is left out.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "onto": {
+          "$ref": "#/$defs/PickedFaces"
+        },
+        "pieces": {
+          "items": {
+            "$ref": "#/$defs/SpacePiece"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pieces",
+        "onto"
+      ],
+      "type": "object"
+    },
     "Purpose": {
       "enum": [
         "display",
@@ -2522,6 +2742,57 @@
       "description": "An angle in radians.",
       "format": "double",
       "type": "number"
+    },
+    "Ray": {
+      "properties": {
+        "from": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "way": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "from",
+        "way"
+      ],
+      "type": "object"
+    },
+    "Rays": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "least": {
+          "description": "Faces nearer than this to a ray's start are passed: the one it starts on.",
+          "format": "double",
+          "type": "number"
+        },
+        "rays": {
+          "items": {
+            "$ref": "#/$defs/Ray"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "rays",
+        "least"
+      ],
+      "type": "object"
     },
     "ReadBodies": {
       "properties": {
@@ -2557,6 +2828,28 @@
         "file",
         "up",
         "frame"
+      ],
+      "type": "object"
+    },
+    "Repair": {
+      "properties": {
+        "gap": {
+          "description": "Open edges that lie this near to one another are sewn.",
+          "format": "double",
+          "type": "number"
+        },
+        "patchHoles": {
+          "description": "Whether loops of open edges that are left are closed with a face.",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/NamedBody"
+        }
+      },
+      "required": [
+        "source",
+        "gap",
+        "patchHoles"
       ],
       "type": "object"
     },
@@ -3641,6 +3934,202 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/OfBody",
+          "description": "Every edge of a body, but the points a surface closes to (a ball's poles): what curve it runs along, how long it is, where.",
+          "properties": {
+            "op": {
+              "const": "edgeShapes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/OfBody",
+          "description": "Every face as the kernel holds it, in the body's order of faces.",
+          "properties": {
+            "op": {
+              "const": "faceForms",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/SampleFaces",
+          "description": "Places spread over faces, and how each face bends there; per face that was picked, in their order.",
+          "properties": {
+            "op": {
+              "const": "sampleFaces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Tightest",
+          "description": "The smallest radius that faces and edges bend with.",
+          "properties": {
+            "op": {
+              "const": "tightest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Seams",
+          "description": "How the faces at edges meet, place by place; null for an edge that has not two faces.",
+          "properties": {
+            "op": {
+              "const": "seams",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Rays",
+          "description": "Where rays first meet a body's faces; null for one that meets none.",
+          "properties": {
+            "op": {
+              "const": "rays",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Crossings",
+          "description": "The curves in which faces of two bodies meet, each as exact pieces.",
+          "properties": {
+            "op": {
+              "const": "crossings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ProjectOnto",
+          "description": "Curves laid onto faces, each as exact pieces.",
+          "properties": {
+            "op": {
+              "const": "projectOnto",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Scale",
+          "description": "A body made larger or smaller. Its faces keep their order.",
+          "properties": {
+            "op": {
+              "const": "scale",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/OfFaces",
+          "description": "Faces of a solid taken away, the faces round them grown until they close the gap.",
+          "properties": {
+            "op": {
+              "const": "removeFaces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/MoveFaces",
+          "description": "Faces of a solid moved, one after another.",
+          "properties": {
+            "op": {
+              "const": "moveFaces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/SplitFaces",
+          "description": "Faces of a body cut in pieces where tools cross them. The body keeps its shape.",
+          "properties": {
+            "op": {
+              "const": "splitFaces",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/CarryBody",
+          "description": "Everything a solid passes through as it slides or turns.",
+          "properties": {
+            "op": {
+              "const": "carryBody",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Repair",
+          "description": "A body that a file or an operation left open or faulty, sewn and made anew where it is.",
+          "properties": {
+            "op": {
+              "const": "repair",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
           "$ref": "#/$defs/WriteBodies",
           "description": "Bodies as bytes that `readBodies` takes in any session of the same kernel. Parts they share stay shared.",
           "properties": {
@@ -3983,6 +4472,61 @@
       ],
       "type": "object"
     },
+    "SampleFaces": {
+      "properties": {
+        "across": {
+          "description": "How many places to ask along each side of a face's parameters, 2 to 64.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "faces": {
+          "$ref": "#/$defs/FacePick"
+        }
+      },
+      "required": [
+        "body",
+        "faces",
+        "across"
+      ],
+      "type": "object"
+    },
+    "Scale": {
+      "properties": {
+        "about": {
+          "description": "The point that stays where it is.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "factors": {
+          "description": "Along x, y and z, each above 0. Three that are the same keep every surface's kind.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "about",
+        "factors"
+      ],
+      "type": "object"
+    },
     "ScrewSweep": {
       "properties": {
         "axis": {
@@ -4011,6 +4555,38 @@
         "axis",
         "pitch",
         "turns"
+      ],
+      "type": "object"
+    },
+    "Seams": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "edges": {
+          "description": "By their middles.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "samples": {
+          "description": "How many places along each, its ends included, 3 to 257.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "body",
+        "edges",
+        "samples"
       ],
       "type": "object"
     },
@@ -4424,6 +5000,44 @@
       "required": [
         "named",
         "within"
+      ],
+      "type": "object"
+    },
+    "SplitFaces": {
+      "properties": {
+        "faces": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "laid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaidCurves"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Curves that are laid onto the faces first and then cut them."
+        },
+        "source": {
+          "$ref": "#/$defs/NamedBody"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/SplitTool"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "faces",
+        "tools"
       ],
       "type": "object"
     },
@@ -4929,6 +5543,40 @@
       ],
       "type": "object"
     },
+    "Tightest": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/BodyId"
+        },
+        "edges": {
+          "description": "By their middles.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "faces": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "faces",
+        "edges"
+      ],
+      "type": "object"
+    },
     "Topology": {
       "description": "The named parts of a body, each list in the order the API defines: faces as the body holds them, edges and corners by\nname.",
       "properties": {
@@ -5378,6 +6026,9 @@
         "boundaryNetwork": {
           "$ref": "#/$defs/answered.NetworkSurface"
         },
+        "carryBody": {
+          "$ref": "#/$defs/answered.Built"
+        },
         "chamfer": {
           "$ref": "#/$defs/answered.Built"
         },
@@ -5389,6 +6040,15 @@
             "string",
             "null"
           ]
+        },
+        "crossings": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/answered.SpacePiece"
+            },
+            "type": "array"
+          },
+          "type": "array"
         },
         "distance": {
           "$ref": "#/$defs/answered.BodyDistance"
@@ -5421,6 +6081,12 @@
             "null"
           ]
         },
+        "edgeShapes": {
+          "items": {
+            "$ref": "#/$defs/answered.EdgeShape"
+          },
+          "type": "array"
+        },
         "edgeTopology": {
           "$ref": "#/$defs/answered.EdgeTopology"
         },
@@ -5442,6 +6108,12 @@
         "faceDescriptors": {
           "items": {
             "$ref": "#/$defs/answered.FaceDescriptor"
+          },
+          "type": "array"
+        },
+        "faceForms": {
+          "items": {
+            "$ref": "#/$defs/answered.FaceForm"
           },
           "type": "array"
         },
@@ -5570,6 +6242,9 @@
         "meshToSolid": {
           "$ref": "#/$defs/answered.Built"
         },
+        "moveFaces": {
+          "$ref": "#/$defs/answered.Built"
+        },
         "offsetFaces": {
           "$ref": "#/$defs/answered.Built"
         },
@@ -5587,6 +6262,28 @@
         "primitive": {
           "$ref": "#/$defs/answered.Built"
         },
+        "projectOnto": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/answered.SpacePiece"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "rays": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/answered.RayHit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
         "readBodies": {
           "items": {
             "$ref": "#/$defs/answered.BodyId"
@@ -5595,6 +6292,12 @@
         },
         "readStep": {
           "$ref": "#/$defs/answered.StepRead"
+        },
+        "removeFaces": {
+          "$ref": "#/$defs/answered.Built"
+        },
+        "repair": {
+          "$ref": "#/$defs/answered.Repaired"
         },
         "reverseFaces": {
           "$ref": "#/$defs/answered.Built"
@@ -5611,8 +6314,33 @@
         "ruled": {
           "$ref": "#/$defs/answered.Built"
         },
+        "sampleFaces": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/answered.FaceSample"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scale": {
+          "$ref": "#/$defs/answered.BodyId"
+        },
         "screwSweep": {
           "$ref": "#/$defs/answered.Built"
+        },
+        "seams": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/answered.Seam"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
         },
         "section": {
           "items": {
@@ -5652,6 +6380,9 @@
         "split": {
           "$ref": "#/$defs/answered.SplitLumps"
         },
+        "splitFaces": {
+          "$ref": "#/$defs/answered.Built"
+        },
         "stitch": {
           "$ref": "#/$defs/answered.Stitched"
         },
@@ -5672,6 +6403,9 @@
         },
         "thicken": {
           "$ref": "#/$defs/answered.Built"
+        },
+        "tightest": {
+          "$ref": "#/$defs/answered.TightestBends"
         },
         "topology": {
           "$ref": "#/$defs/answered.Topology"
@@ -5788,6 +6522,20 @@
         "section",
         "sectionRegions",
         "silhouette",
+        "edgeShapes",
+        "faceForms",
+        "sampleFaces",
+        "tightest",
+        "seams",
+        "rays",
+        "crossings",
+        "projectOnto",
+        "scale",
+        "removeFaces",
+        "moveFaces",
+        "splitFaces",
+        "carryBody",
+        "repair",
         "writeBodies",
         "readBodies",
         "fail"
@@ -5967,6 +6715,35 @@
         "buffer"
       ],
       "type": "object"
+    },
+    "answered.CurveCount": {
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.CurveKind"
+        }
+      },
+      "required": [
+        "kind",
+        "count"
+      ],
+      "type": "object"
+    },
+    "answered.CurveKind": {
+      "enum": [
+        "line",
+        "circle",
+        "ellipse",
+        "hyperbola",
+        "parabola",
+        "spline",
+        "other"
+      ],
+      "type": "string"
     },
     "answered.DebugRecord": {
       "description": "For developers and agents. No sentence depends on it.",
@@ -6508,6 +7285,112 @@
       ],
       "type": "object"
     },
+    "answered.EdgeShape": {
+      "description": "An edge: what curve it runs along and where.",
+      "properties": {
+        "axis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.Axis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A circle's or an ellipse's."
+        },
+        "closed": {
+          "description": "Whether it ends where it starts.",
+          "type": "boolean"
+        },
+        "end": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "faces": {
+          "description": "The faces it bounds.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "index": {
+          "description": "Its place in the body's order of edges, which counts one without length (a cone's tip) that is left out here.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.CurveKind"
+        },
+        "length": {
+          "format": "double",
+          "type": "number"
+        },
+        "mid": {
+          "description": "The point that names it to every other question.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "minor": {
+          "description": "An ellipse's smaller one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "radius": {
+          "description": "A circle's, or an ellipse's larger one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "How far its curve may lie from the faces' surfaces.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "index",
+        "kind",
+        "length",
+        "closed",
+        "start",
+        "end",
+        "mid",
+        "axis",
+        "radius",
+        "minor",
+        "tolerance",
+        "faces"
+      ],
+      "type": "object"
+    },
     "answered.EdgeTopology": {
       "properties": {
         "edges": {
@@ -6685,6 +7568,170 @@
       ],
       "type": "object"
     },
+    "answered.FaceForm": {
+      "description": "A face as the kernel holds it.",
+      "properties": {
+        "area": {
+          "format": "double",
+          "type": "number"
+        },
+        "at": {
+          "description": "A point on the face itself, off its boundary, and which way the face looks there.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.Axis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A cylinder's, a cone's (from its tip, toward where it widens) or a torus's."
+        },
+        "center": {
+          "description": "A ball's.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "curves": {
+          "items": {
+            "$ref": "#/$defs/answered.CurveCount"
+          },
+          "type": "array"
+        },
+        "domain": {
+          "description": "The range of the surface's parameters that it takes up: along u, along v.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "edges": {
+          "description": "How many edges bound it, a seam once.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "halfAngle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.Degrees"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Between a cone's axis and its side."
+        },
+        "kind": {
+          "$ref": "#/$defs/answered.FormKind"
+        },
+        "loops": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minor": {
+          "description": "A torus's tube.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "net": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/answered.SurfaceNet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "normal": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "radius": {
+          "description": "A cylinder's, a ball's, a torus's larger one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reversed": {
+          "description": "Whether the face looks the other way than its surface does.",
+          "type": "boolean"
+        },
+        "seams": {
+          "description": "Edges it uses twice: where its surface closes on itself.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "format": "double",
+          "type": "number"
+        },
+        "vertices": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "reversed",
+        "area",
+        "tolerance",
+        "domain",
+        "at",
+        "normal",
+        "loops",
+        "edges",
+        "seams",
+        "vertices",
+        "curves",
+        "axis",
+        "center",
+        "radius",
+        "minor",
+        "halfAngle",
+        "net"
+      ],
+      "type": "object"
+    },
     "answered.FaceGeometry": {
       "properties": {
         "loops": {
@@ -6857,6 +7904,45 @@
         "start",
         "count",
         "center"
+      ],
+      "type": "object"
+    },
+    "answered.FaceSample": {
+      "description": "A place on a face, and how the face bends there. A bend is 1 over its radius, positive where the face is hollow as seen\nfrom outside and negative where it bulges.",
+      "properties": {
+        "at": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "bends": {
+          "description": "The two principal bends, the larger number first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "normal": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "normal",
+        "bends"
       ],
       "type": "object"
     },
@@ -7335,6 +8421,30 @@
       ],
       "type": "object"
     },
+    "answered.FormKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "plane",
+            "cylinder",
+            "cone",
+            "sphere",
+            "torus",
+            "bezier",
+            "spline",
+            "revolution",
+            "extrusion",
+            "offset"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Triangles without a surface, or one the kernel has no word for.",
+          "type": "string"
+        }
+      ]
+    },
     "answered.FullRounded": {
       "properties": {
         "body": {
@@ -7759,6 +8869,34 @@
       "format": "double",
       "type": "number"
     },
+    "answered.RayHit": {
+      "properties": {
+        "at": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "distance": {
+          "format": "double",
+          "type": "number"
+        },
+        "face": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "distance",
+        "face"
+      ],
+      "type": "object"
+    },
     "answered.Refusal": {
       "oneOf": [
         {
@@ -7788,6 +8926,75 @@
         }
       ]
     },
+    "answered.RepairReport": {
+      "description": "What a repair found and what it left.",
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/answered.Soundness"
+        },
+        "before": {
+          "$ref": "#/$defs/answered.Soundness"
+        },
+        "faulty": {
+          "description": "Faces that the kernel's checker found a fault in, by their number before.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "holes": {
+          "description": "The loops of open edges that are left, each by the middles of its edges.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "patched": {
+          "description": "How many holes were closed with a face.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "faulty",
+        "patched",
+        "holes"
+      ],
+      "type": "object"
+    },
+    "answered.Repaired": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/answered.BodyId"
+        },
+        "report": {
+          "$ref": "#/$defs/answered.RepairReport"
+        },
+        "topology": {
+          "$ref": "#/$defs/answered.Topology"
+        }
+      },
+      "required": [
+        "body",
+        "topology",
+        "report"
+      ],
+      "type": "object"
+    },
     "answered.RoledBody": {
       "description": "A body and the name of each of its faces, in its order of faces.",
       "properties": {
@@ -7804,6 +9011,113 @@
       "required": [
         "body",
         "faceRoles"
+      ],
+      "type": "object"
+    },
+    "answered.Seam": {
+      "description": "How two faces meet along the edge they share.",
+      "properties": {
+        "faces": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "length": {
+          "format": "double",
+          "type": "number"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/answered.SeamStation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "faces",
+        "length",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "answered.SeamStation": {
+      "description": "One place along a seam. The bends are those of each face in the plane square to the edge, as 1 over their radius.",
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/answered.Degrees",
+          "description": "Between their normals."
+        },
+        "at": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "bends": {
+          "description": "Null where a face has no normal or no bend of its own there.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "changes": {
+          "description": "How fast each bend changes on the way across the seam, per mm, and how fast that change does.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "gap": {
+          "description": "How far the two faces' own points there lie apart.",
+          "format": "double",
+          "type": "number"
+        },
+        "rates": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "share": {
+          "description": "From 0 to 1 along the edge.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "share",
+        "gap",
+        "angle",
+        "bends",
+        "changes",
+        "rates"
       ],
       "type": "object"
     },
@@ -7861,6 +9175,49 @@
         "body",
         "topology",
         "pieces"
+      ],
+      "type": "object"
+    },
+    "answered.Soundness": {
+      "properties": {
+        "closed": {
+          "type": "boolean"
+        },
+        "faces": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "open": {
+          "description": "Edges that bound a face on one side only.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "description": "The largest tolerance of an edge.",
+          "format": "double",
+          "type": "number"
+        },
+        "valid": {
+          "description": "Whether the kernel's checker finds nothing wrong.",
+          "type": "boolean"
+        },
+        "volume": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "valid",
+        "closed",
+        "faces",
+        "open",
+        "tolerance",
+        "volume"
       ],
       "type": "object"
     },
@@ -8264,6 +9621,56 @@
       ],
       "type": "string"
     },
+    "answered.SurfaceNet": {
+      "description": "What a B-spline surface is made of, along u and along v.",
+      "properties": {
+        "degree": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "knots": {
+          "description": "Distinct ones.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "periodic": {
+          "type": "boolean"
+        },
+        "poles": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "rational": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "degree",
+        "poles",
+        "knots",
+        "rational",
+        "periodic"
+      ],
+      "type": "object"
+    },
     "answered.SweepFlaws": {
       "description": "What a sweep does to itself. Of a path with corners each run between them is looked at by itself: runs that meet or\ncross are joined.",
       "properties": {
@@ -8400,6 +9807,65 @@
         "radius",
         "reach",
         "allowed"
+      ],
+      "type": "object"
+    },
+    "answered.TightestBend": {
+      "description": "The smallest radius something bends with, and a place where it does.",
+      "properties": {
+        "at": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "radius": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "radius",
+        "at"
+      ],
+      "type": "object"
+    },
+    "answered.TightestBends": {
+      "description": "Per face and per edge that was asked for, in their order; null for one that does not bend.",
+      "properties": {
+        "edges": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/answered.TightestBend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "faces": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/answered.TightestBend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "faces",
+        "edges"
       ],
       "type": "object"
     },

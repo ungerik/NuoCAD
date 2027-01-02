@@ -1,0 +1,33 @@
+{
+  "title": "Pipes on a tank",
+  "group": "3D sketches",
+  "order": 9.2,
+  "description": "3D sketch curves taken from a tank: a helix on its wall for a coil, the curve where the outlet meets it for the weld, a flat label frame laid onto the round wall, and a drain drawn by eye and made true. Then the tank grows, and all of it follows.",
+  "calls": [
+    {"intent": "the tank", "say": "A tank, drawn as a solid: 80 mm wide and 120 mm tall.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 80, "height": 120, "name": "Tank"}}},
+    {"intent": "the outlet", "say": "Its outlet goes out at the side, near the bottom.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 30, "height": 55, "base": [20, 0, 25], "axis": "X", "operation": "new", "name": "Outlet"}}},
+    {"intent": "the coil's path", "say": "First, a heating coil round the tank.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Coil"}}},
+    {"intent": "a helix on the wall", "say": "Helix winds six turns on the tank's wall, from half its height up to the top.", "call": {"op": "sketch.edit", "command": "sketch.helix", "params": {"face": {"step": "$0", "role": "side"}, "turns": 6, "start": {"point": [40, 0, 60]}}}},
+    {"intent": "finish the sketch", "say": "The helix is the coil's path.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the coil", "say": "Pipe runs along it, 5 mm thick.", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "$2", "path": ["$3.curve"], "diameter": 5, "operation": "new", "name": "Coil pipe"}}},
+    {"intent": "the seam", "say": "Next, the weld between the outlet and the tank.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Seam"}}},
+    {"intent": "where they meet", "say": "Intersection Curve draws the curve in which the two cross.", "call": {"op": "sketch.edit", "command": "sketch.intersection_curve", "params": {"a": {"face": {"step": "$0", "role": "side"}}, "b": {"face": {"step": "$1", "role": "side"}}}}},
+    {"intent": "finish the sketch", "say": "It closes round the outlet.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the weld", "say": "A pipe along it is the weld.", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "$6", "path": ["$7.created.wires.0"], "diameter": 4, "operation": "new", "name": "Weld"}}},
+    {"intent": "the label, flat", "say": "A label frame is drawn flat, in front of the tank.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, -70, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Label"}}},
+    {"intent": "its outline", "say": "A rounded rectangle, 44 by 30 mm.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": {"p0": [-22, 12], "p1": [22, 42], "radius": 6}}},
+    {"intent": "finish the sketch", "say": "This is the flat drawing.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the label on the wall", "say": "Then it goes onto the round wall.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Label on the wall"}}},
+    {"intent": "laid on the wall", "say": "Project To Surface lays all its curves onto the wall, seen from the front.", "call": {"op": "sketch.edit", "command": "sketch.project_to_surface", "params": {"curves": [{"sketch": "$10", "curve": "$11.created.curves.0"}, {"sketch": "$10", "curve": "$11.created.curves.1"}, {"sketch": "$10", "curve": "$11.created.curves.2"}, {"sketch": "$10", "curve": "$11.created.curves.3"}, {"sketch": "$10", "curve": "$11.created.curves.4"}, {"sketch": "$10", "curve": "$11.created.curves.5"}, {"sketch": "$10", "curve": "$11.created.curves.6"}, {"sketch": "$10", "curve": "$11.created.curves.7"}], "face": {"step": "$0", "role": "side"}, "direction": "curve", "flip": true}}},
+    {"intent": "finish the sketch", "say": "They keep to the wall.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the raised frame", "say": "A thin pipe along them makes a raised frame.", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "$13", "path": ["$14.created.wires.0", "$14.created.wires.1", "$14.created.wires.2", "$14.created.wires.3", "$14.created.wires.4", "$14.created.wires.5", "$14.created.wires.6", "$14.created.wires.7"], "diameter": 2, "operation": "new", "name": "Frame"}}},
+    {"intent": "a sketch in space", "say": "Last, the drain from the outlet down to the floor, drawn in space.", "call": {"op": "execute", "id": "sketch.create3d", "params": {"name": "Drain"}}},
+    {"intent": "drawn by eye", "say": "Two lines, drawn by eye and not quite straight.", "call": {"op": "sketch.edit", "command": "sketch.line3d", "params": {"points": [[75, 0, 25], [118, 4, 28], [121, 2, 3]]}}},
+    {"intent": "the first line level", "say": "Along Axis holds the first line along x,", "call": {"op": "sketch.edit", "command": "sketch.constraint.along_axis", "params": {"line": "$18.created.wires.0", "axis": "x"}}},
+    {"intent": "the second upright", "say": "and the second along z.", "call": {"op": "sketch.edit", "command": "sketch.constraint.along_axis", "params": {"line": "$18.created.wires.1", "axis": "z"}}},
+    {"intent": "its end on the floor", "say": "On Plane puts the end on the floor, where the tank stands.", "call": {"op": "sketch.edit", "command": "sketch.constraint.on_plane", "params": {"point": "${18.created.wires.1}.end", "plane": "xy"}}},
+    {"intent": "finish the sketch", "say": "The route is true now.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the drain", "say": "A pipe along the route.", "call": {"op": "execute", "id": "solid.pipe", "params": {"path_sketch": "$17", "path": ["$18.created.wires.0", "$18.created.wires.1"], "diameter": 12, "operation": "new", "name": "Drain pipe"}}},
+    {"intent": "a wider and taller tank", "say": "The tank becomes wider and taller. The coil, the weld and the label follow.", "call": {"op": "amend", "stepId": "$0", "params": {"diameter": 90, "height": 150}}}
+  ]
+}

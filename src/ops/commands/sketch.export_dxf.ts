@@ -16,7 +16,7 @@ export const sketchExportDxf = defineCommand({
   summary: "A sketch as DXF text: its curves on one layer, or outlines and holes on their own layers, in a unit you choose.",
   params: object({
     sketch: optional(sketchRef()),
-    units: optional(oneOf(DXF_UNITS, "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored")),
+    units: optional(oneOf(DXF_UNITS, "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is the unit the design is shown in (document.units); ASCII case ignored")),
     layer: optional(text(255, "the one layer's name (default \"0\"), on one line, without control characters or < > / \\ \" ' : ; ? * | = , `")),
     layers: optional(oneOf(["single", "roles"], "default single (every curve on `layer`); roles puts outer outlines on OUTLINE and holes on CUT")),
     join: optional(flag("write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves, the ends that run on past a loop beside it")),

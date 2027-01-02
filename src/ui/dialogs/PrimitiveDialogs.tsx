@@ -1,10 +1,11 @@
-// The Box, Cylinder, Sphere and Torus dialogs, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Primitive) and
+// The Box, Cylinder, Cone, Sphere and Torus dialogs, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Primitive) and
 // primitive_placement.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e. Not ported: a point of a sketch or on an edge, the
 // placement marker dragged in the view, and a cylinder's reference edges.
 
 import { useStore } from "../store";
 import { Chip, Frame, OperationRows, useSolidApply } from "./Dialogs";
 import { SelectRow, TextRow } from "./HelixDialogs";
+import { standsOnBase } from "../../ops/primitives";
 import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, primitiveCall, sizedBy, sizeFields, type PrimitiveDialogState } from "./primitiveCalls";
 
 export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
@@ -22,7 +23,7 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
         text={d.on ? d.on.label : "Select"}
         filled={Boolean(d.on)}
         active={d.pickPoint === true}
-        title={d.command === "solid.box" || d.command === "solid.cylinder" ? `click a flat face to stand the ${what} on it, or a corner of the model, to fill X, Y and Z (optional)` : "click a face or a corner of the model to fill X, Y and Z (optional)"}
+        title={d.command === "solid.box" || standsOnBase(d.command) ? `click a flat face to stand the ${what} on it, or a corner of the model, to fill X, Y and Z (optional)` : "click a face or a corner of the model to fill X, Y and Z (optional)"}
         // The place from before the pick shows again: an edited step's own, the origin for a new solid.
         onClear={() => patch({ on: null })}
         onActivate={() => patch({ pickPoint: true, pickTargets: false })}
@@ -31,7 +32,7 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
       {(["X", "Y", "Z"] as const).map((k, i) => (
         <TextRow key={k} label={`${placeLabel(d)} ${k}`} value={at[i]!} set={(v) => typed({ at: at.map((b, j) => (j === i ? v : b)) as [string, string, string] })} />
       ))}
-      {d.command === "solid.cylinder" && (
+      {standsOnBase(d.command) && (
         <SelectRow label="Axis" value={custom ? "custom" : axis} options={[["X", "X"], ["Y", "Y"], ["Z", "Z"], ...(custom ? ([["custom", axisText(axis)]] as const) : [])]} set={(v) => v !== "custom" && typed({ axis: v as "X" | "Y" | "Z" })} />
       )}
       {(d.command === "solid.cylinder" || d.command === "solid.sphere") && (

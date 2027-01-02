@@ -7,10 +7,12 @@
 // curvatures part over the shorter one's length.
 
 import type { Vec2 } from "../kernel/types.js";
+import { groupMisses, heldByGroups } from "./groups.js";
 import { refreshOffsets } from "./offset.js";
 import { patternImage } from "./pattern.js";
+import { pointAlong, rationalDerivatives } from "./arcWalk.js";
 import { nearestOnEllipse } from "./ellipse.js";
-import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, sharedPoint, smoothEnd, splinePieces } from "./spline.js";
+import { endLeg, fitEndDirection, isApart, ownPoints, sharedEnd, sharedPoint, smoothEnd, splineCourse, splinePieces } from "./spline.js";
 import { centerOf, coincidentGroups, curveById, curveEnds, curvePoints, dist, isDimension, lineEnds, measureDimension, pointById, radiusOf, reflect, type SketchArc, type SketchConstraint, type SketchCurve, type SketchEllipse, type SketchModel } from "./model.js";
 
 /**
@@ -129,8 +131,8 @@ function onPiece(p: readonly Vec2[], t: number): { q: Vec2; d: Vec2 } {
 /** A spline's or an ellipse's course; null for a line, a circle or an arc, which are tangent along their whole line or circle. */
 function courseOf(m: SketchModel, c: SketchCurve): Course | null {
   if (c.type === "spline") {
-    const pieces = splinePieces(m, c), n = pieces.length;
-    return { pieces: n, closed: c.periodic, at: (t) => { const i = Math.min(Math.max(Math.floor(t), 0), n - 1); return onPiece(pieces[i]!, t - i); } };
+    const { pieces, weights } = splineCourse(m, c), n = pieces.length;
+    return { pieces: n, closed: c.periodic, at: (t) => { const i = Math.min(Math.max(Math.floor(t), 0), n - 1); if (!weights) return onPiece(pieces[i]!, t - i); const [q, d] = rationalDerivatives(pieces[i]!, weights[i]!, t - i, 1); return { q: q!, d: d! }; } };
   }
   if (c.type !== "ellipse") return null;
   const o = at(m, c.center), mj = at(m, c.major), u: Vec2 = [mj[0] - o[0], mj[1] - o[1]], a = norm(u), v: Vec2 = [(-u[1] / a) * c.r, (u[0] / a) * c.r];
@@ -323,8 +325,12 @@ export function constraintError(m: SketchModel, c: SketchConstraint): number {
       const o = curveById(m, k.curve), q = at(m, k.point);
       if (o.type === "line") return offLine(m, o.id, q);
       if (o.type === "ellipse") return dist(nearestOnEllipse(m, o, q), q);
-      if (o.type === "spline") return offSpline(splinePieces(m, o), q);
+      if (o.type === "spline") { const { pieces, weights } = splineCourse(m, o); return offSpline(pieces, q, weights); }
       return Math.abs(dist(centerOf(m, o), q) - radiusOf(m, o));
+    }
+    case "point_along": {
+      const q = pointAlong(m, curveById(m, k.curve), k.at);
+      return q ? dist(q, at(m, k.point)) : NaN;
     }
     case "midpoint": {
       const [a, b] = lineEnds(m, curveById(m, k.curve));
@@ -364,15 +370,17 @@ export function constraintError(m: SketchModel, c: SketchConstraint): number {
 
 /** A point's distance from a curve of Bézier pieces: 64 samples a piece, then golden-section search beside each that is nearer
  *  than its neighbours, as where a curve crosses itself the nearest sample can lie on the other branch. */
-export function offSpline(pieces: readonly (readonly Vec2[])[], q: Vec2): number {
+export function offSpline(pieces: readonly (readonly Vec2[])[], q: Vec2, weights?: readonly (readonly number[])[]): number {
   let best = Infinity;
-  const point = (p: readonly Vec2[], t: number): Vec2 => {
+  const point = (k: number, t: number): Vec2 => {
+    const p = pieces[k]!;
+    if (weights) return rationalDerivatives(p, weights[k]!, t, 0)[0]!;
     let row = p.map((x) => [x[0], x[1]] as [number, number]);
     while (row.length > 1) row = row.slice(1).map((x, i) => [row[i]![0] * (1 - t) + x[0] * t, row[i]![1] * (1 - t) + x[1] * t]);
     return row[0]!;
   };
   const N = 64, g = (Math.sqrt(5) - 1) / 2;
-  for (const p of pieces) {
+  for (const p of pieces.keys()) {
     const samples = Array.from({ length: N + 1 }, (_, i) => point(p, i / N)), far = samples.map((x) => dist(x, q));
     for (let near = 0; near <= N; near++) {
       const d = far[near]!, before = Math.max(0, near - 1), after = Math.min(N, near + 1);
@@ -442,12 +450,13 @@ export function missedBy(m: SketchModel, except: ReadonlySet<string>): Miss[] {
   // Such a point has no extent to measure the tolerance by.
   const nowhere = m.points.filter((p) => !p.pos.every(Number.isFinite));
   if (nowhere.length) return nowhere.map((p) => ({ id: p.id, kind: "point", error: NaN }));
-  const tolerance = toleranceOf(m), out: Miss[] = [];
+  const tolerance = toleranceOf(m), out: Miss[] = [], held = heldByGroups(m);
   const hold = (id: string, kind: string, error: number, most: number) => {
     if (!(error <= most)) out.push({ id, kind, error });
   };
-  for (const c of m.constraints) if (!c.driven && !except.has(c.id)) hold(c.id, c.kind.kind, measured(m, c), c.kind.kind === "smooth" ? SMOOTH_FACTOR * tolerance : tolerance);
+  for (const c of m.constraints) if (!c.driven && !except.has(c.id) && !held.has(c.id)) hold(c.id, c.kind.kind, measured(m, c), c.kind.kind === "smooth" ? SMOOTH_FACTOR * tolerance : tolerance);
   for (const c of m.curves) if (c.type === "arc") hold(c.id, "arc", arcError(m, c), tolerance);
+  for (const g of groupMisses(m)) hold(g.id, g.kind, g.error, tolerance);
   return out.sort(farthestFirst);
 }
 
@@ -456,9 +465,10 @@ const farthestFirst = (a: Miss, b: Miss) => (Number.isNaN(a.error) ? -1 : Number
 /** Every constraint of the sketch with how far it is missed, every arc whose two ends are not on one circle about its
  *  centre (`<arc>#arc`), which is the arc's own rule, and every offset's copies. The largest first. */
 export function misses(m: SketchModel): Miss[] {
-  const out: Miss[] = m.constraints.map((c) => ({ id: c.id, kind: c.kind.kind, error: measured(m, c) }));
+  const held = heldByGroups(m);
+  const out: Miss[] = m.constraints.filter((c) => !held.has(c.id)).map((c) => ({ id: c.id, kind: c.kind.kind, error: measured(m, c) }));
   for (const c of m.curves) if (c.type === "arc") out.push({ id: `${c.id}#arc`, kind: "arc", error: arcError(m, c) });
-  out.push(...offsetMisses(m));
+  out.push(...offsetMisses(m), ...groupMisses(m));
   return out.sort(farthestFirst);
 }
 

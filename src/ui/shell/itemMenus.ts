@@ -29,15 +29,22 @@ export function featureMenuItems(f: FeatureItem, one = true): MenuItem[] {
     ...(SHOW_UNPORTED
       ? [
           { label: "Rename", unported: unported().renameFeature },
-          { label: "Suppress Features", unported: unported().suppressFeatures },
           { label: "Roll History Marker Here", unported: unported().rollHistory },
         ]
       : []),
+    { label: f.suppressed ? "Unsuppress Features" : "Suppress Features", icon: "suppress", run: () => void suppressFeatures(f) },
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
     ...(f.kernel ? [{ label: "Kernel Failure Report…", run: () => void openFailureReport(f.step) } as MenuItem] : []),
     { label: "Delete", icon: "delete", key: "Del", run: () => deleteFeature(f.step, f.name) },
   ];
+}
+
+/** Suppress or unsuppress the features selected, `f` among them, or `f` alone. */
+function suppressFeatures(f: FeatureItem): Promise<unknown> {
+  const s = useStore.getState(), picked = s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []));
+  const features = picked.includes(f.step) ? picked : [f.step];
+  return s.mutate({ op: "execute", id: "timeline.suppress", params: { features, suppressed: !f.suppressed } }, `${f.suppressed ? "unsuppress" : "suppress"} ${features.length > 1 ? `${features.length} features` : f.name}`);
 }
 
 export function deleteFeature(step: string, name: string): void {

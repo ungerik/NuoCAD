@@ -603,13 +603,13 @@ describe("the wording for features not ported yet", () => {
     expect(kbRow.classList.contains("unported")).toBe(true);
     act(() => helpBtn.click());
 
-    // Dev Timeline feature context menu includes Rename, Suppress Features, Roll History Marker Here with .unported.
+    // Dev Timeline feature context menu includes Rename and Roll History Marker Here with .unported.
     const tlItem = el.querySelector(".tlitem") as HTMLElement;
     act(() => {
       tlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
     });
     const devTlUnported = [...el.querySelectorAll(".menu .row.unported")].map((r) => r.textContent);
-    expect(devTlUnported).toEqual(expect.arrayContaining(["Rename", "Suppress Features", "Roll History Marker Here"]));
+    expect(devTlUnported).toEqual(expect.arrayContaining(["Rename", "Roll History Marker Here"]));
     const finishedSnap = useStore.getState().snapshot!;
 
     act(() => root.unmount());
@@ -651,15 +651,15 @@ describe("the wording for features not ported yet", () => {
       expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
       act(() => prodHelpBtn.click());
 
-      // Prod Timeline context menu omits Rename, Suppress Features, Roll History Marker Here.
+      // Prod Timeline context menu omits Rename and Roll History Marker Here.
       const prodTlItem = prodEl.querySelector(".tlitem") as HTMLElement;
       act(() => {
         prodTlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
       });
-      const prodTlLabels = [...prodEl.querySelectorAll(".menu .row")].map((r) => r.textContent);
+      const prodTlLabels = [...prodEl.querySelectorAll(".menu .row")].map((r) => r.textContent?.trim());
       expect(prodTlLabels).toContain("Edit Sketch");
       expect(prodTlLabels).not.toContain("Rename");
-      expect(prodTlLabels).not.toContain("Suppress Features");
+      expect(prodTlLabels).toContain("Suppress Features");
       expect(prodTlLabels).not.toContain("Roll History Marker Here");
       expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
 

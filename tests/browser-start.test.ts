@@ -109,7 +109,7 @@ describe.skipIf(!CHROME)("the built app starting", () => {
     expect(page!.errors).toEqual([]);
     const design = JSON.stringify({ format: "solidcraft/102", name: "made", params: [], features: [
       { id: 1, type: "box", name: "Box1", corner: [0, 0, 0], length: "30", width: "20", height: "10", operation: "new_body", body_names: ["Plate"], suppressed: false },
-      { id: 2, type: "cone", name: "Tip", body_names: ["Tip"], operation: "new_body" },
+      { id: 2, type: "dome", name: "Tip", body_names: ["Tip"], operation: "new_body" },
     ] });
     const shown = await page!.evaluate<string>(`(async () => {
       const until = async (f) => { for (let i = 0; i < 300; i++) { const x = f(); if (x) return x; await new Promise((r) => setTimeout(r, 100)); } throw new Error("waited in vain for " + f); };
@@ -128,7 +128,7 @@ describe.skipIf(!CHROME)("the built app starting", () => {
       return (await until(() => document.querySelector('[aria-label="Opened from solidcraft"]'))).textContent;
     })()`, 100_000);
     expect(shown).toContain("1 of the 2 features of made.sc");
-    expect(shown).toContain("Tip cone: NuoCAD has no cone yet");
+    expect(shown).toContain("Tip dome: NuoCAD has no dome yet");
     expect(await page!.evaluate<string>(`document.querySelector(".browser").textContent`)).toContain("Plate");
     expect(page!.errors).toEqual([]);
   }, 150_000);

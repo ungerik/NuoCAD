@@ -72,21 +72,23 @@ const ONLY_TRANSLATION = "a number: only matrix's translation entries (4, 8 and 
 const R = real(undefined, ONLY_TRANSLATION);
 const T = coordinate();
 const row = (translation: boolean) => tuple([R, R, R, translation ? T : R]);
-const matrix = union(
+export const rigidMatrix = (description: string) => union(
   [tuple([R, R, R, T, R, R, R, T, R, R, R, T]), tuple([R, R, R, T, R, R, R, T, R, R, R, T, R, R, R, R]), tuple([row(true), row(true), row(true)]), tuple([row(true), row(true), row(true), row(false)])],
   "12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1]); only the translation entries take a length expression",
-  "where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused",
+  description,
 );
+const matrix = rigidMatrix("where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused");
 
-const translate = union(
+export const moveBy = (description: string) => union(
   [tuple([T, T, T]), object({ x: T, y: T, z: T })],
   "[x, y, z] in mm, or {x, y, z}",
-  "where the import's component is moved to in the active component, after `up`, in mm: a matrix that only translates; its entries may be length expressions, and the import follows them as it follows matrix's; not with matrix",
+  description,
 );
+const translate = moveBy("where the import's component is moved to in the active component, after `up`, in mm: a matrix that only translates; its entries may be length expressions, and the import follows them as it follows matrix's; not with matrix");
 
 /** Where the values place the import's component: `matrix`, or `translate` as one; null where they give neither, or
  *  numbers that are no matrix. */
-function placementOf(v: { readonly matrix?: unknown; readonly translate?: unknown }): Mat34 | null {
+export function placementOf(v: { readonly matrix?: unknown; readonly translate?: unknown }): Mat34 | null {
   if (v.matrix !== undefined) return readMat(v.matrix);
   if (v.translate === undefined) return null;
   const t = v.translate as readonly number[] | { readonly x: number; readonly y: number; readonly z: number };

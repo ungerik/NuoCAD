@@ -51,7 +51,7 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 (`ownChecks`). Stage 1 seeded the registry with four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), which keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The registry (`src/ops/commands/index.ts`)
-now holds 60 definitions (50 `read-only`, 6 `file-io`, and 4 `mutating`, backing 51 `"registry": true` overlay entries);
+now holds 141 definitions (79 `read-only`, 9 `file-io`, and 53 `mutating`, backing 130 `"registry": true` overlay entries);
 the remaining mutating commands move there in stage 2.
 
 **Commands implemented by hand** (every mutating command the registry does not hold yet) have their `summary`,
@@ -113,9 +113,10 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   and any resend of it is `BadParams`. A change to the section on show alone
   leaves no log entry, so its operationId becomes `unknown` once the runtime drops the result.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
-`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.solver_report`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `sketch.chain`, `sketch.loose_ends`, `sketch.references`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `inspect.failure_report`, `sketch.export_dxf`, `file.export_face_dxf`, `file.save_mesh`, `file.export_step`, `file.verify_export`, `file.stl_to_step`, `file.package`, `document.metadata`, `document.inspect`, `document.revision`, `timeline.dependents`, `timeline.compute_all`,
+`model.faces`, `model.edges`, `model.select`, `model.threads`, `model.body_features`, `model.mesh`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `inspect.edges`, `inspect.distance_to_body`, `inspect.compare`, `inspect.compare_designs`, `inspect.parameter_variants`, `inspect.parameter_sweep`, `inspect.holes`, `inspect.hole_stacks`, `inspect.tolerance_stack`, `inspect.classify_points`, `inspect.face_kernel_info`, `inspect.continuity`, `inspect.minimum_radius`, `inspect.thickness`, `inspect.free_occurrences`, `inspect.sweep_clearance`, `requirement.list`, `assembly.intended_contact.list`,
+`component.list`, `component.links`, `component.copies`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `inspect.section.list`, `inspect.section.measure`, `inspect.center_of_mass`, `material.list`, `material.inspect`, `material.properties.validate`, `material.properties.directional` (2026-12-27),
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
@@ -254,7 +255,7 @@ site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `c
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
-the way each looks, a cylinder (`solid.cylinder`) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
+the way each looks, a cylinder (`solid.cylinder`) and a cone (`solid.cone`, 2027-01-01) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
 torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
 `seam:side#2`; a sphere's poles are no edges. Each size is at least 0.00001 mm, so its
 faces and edges can be told apart. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
@@ -293,7 +294,7 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
-A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`) makes all its copies in one step, so each is named by
+A pattern (`solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`) makes all its copies in one step, so each is named by
 the step and its place: `{step: <the pattern>, role: "<patternStep>~3:top"}` is the third copy's top face, `~3.2` the copy
 third along direction 1 and second along direction 2, `~3~2` the third copy of the pattern's second body. Another count or
 spacing never moves a name to another copy.
@@ -303,6 +304,14 @@ where `<makerStep>` made the body.
 With `features` a pattern does the named steps again at every place. On the body they changed a copy's faces carry the
 feature's step too, `{step: <the pattern>, role: "<makerStep>:<patternStep>~3:<featureStep>:<the feature's own name>"}`; a
 copy of a body that a feature made is named as in a pattern of bodies, `<patternStep>~3:top`.
+A step that changes a finished body (2027-01-01: `solid.offset_face`, `solid.transform_face`, `solid.replace_face`,
+`face.delete`, `solid.split_face`, `body.repair`, `solid.scale`, `solid.align`) keeps the names of its body and faces, as a
+move does: `{step: <the step>, role: "+z"}` is the face where it is now, and a step that works on several bodies puts each
+one's maker in front. The pieces of a split face are `+z`, `+z#2` and on, by where they lie; a hole that a repair closes
+is `<repairStep>:patch`. A cell of `solid.boundary_fill` names its faces after the tools that bound it,
+`<step>:cell<n>:<the tool's maker>:<the face's name>`, and `<step>:cell<n>:plane<k>` along a plane. These steps are listed
+in `src/ops/bodySteps.ts` (`BODY_STEPS`), which says for each what it names, so renames, moves between components, Paste New
+and the timeline treat them alike.
 A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
 recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
 `current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
@@ -406,7 +415,7 @@ step's command with `id`; `spec/examples/plate.batch.json` uses the earlier draf
 
 **Built 2026-11-23** (`DesignOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
 recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
-is step 2's `feature`, `"$2.created.curves.0"` a value of its result, and `"$2~3:top"` a name made of its step id. The `$ref` form of the example file below is not
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result, `"$2~3:top"` a name made of its step id, and `"${2.created.curves.0}"` a value inside a longer name. The `$ref` form of the example file below is not
 accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
 its own `intent`.
 

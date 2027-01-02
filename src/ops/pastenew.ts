@@ -11,6 +11,7 @@ import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedSt
 import type { Body, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
 import { bodyDatum } from "./bodyMotion.js";
+import { BODY_STEPS } from "./bodySteps.js";
 import { constructRefList, datumOfRole, isConstructCommand, refValue, withRefAt } from "./construct.js";
 import { planeRefOf } from "./constructplane.js";
 import { featureIds } from "./featureBodies.js";
@@ -95,7 +96,7 @@ const BODY_KEYS: readonly string[] = ["target", "targets", "tools", "bodies"];
 
 /** The keys a step names whole bodies under, in its params and by maker in its record; a closed shell's `body` too, and a split's
  *  with its tool bodies. */
-const bodyKeys = (s: FoldedStep): readonly string[] => (s.command === "solid.shell" ? [...BODY_KEYS, "body"] : s.command === "solid.split_body" ? [...BODY_KEYS, "body", "tool", "tool_bodies"] : BODY_KEYS);
+const bodyKeys = (s: FoldedStep): readonly string[] => (BODY_STEPS.has(s.command) ? [...BODY_KEYS, "body", "tool"] : s.command === "solid.shell" ? [...BODY_KEYS, "body"] : s.command === "solid.split_body" ? [...BODY_KEYS, "body", "tool", "tool_bodies"] : BODY_KEYS);
 
 /**
  * What the copy still uses outside, one per reference, in upstream's words (cc 1670-1830): a face, edge or corner of a
@@ -692,6 +693,7 @@ function bringModeOf(s: FoldedStep): BringMode | null {
     case "solid.sweep":
     case "solid.box":
     case "solid.cylinder":
+    case "solid.cone":
     case "solid.sphere":
     case "solid.torus":
     case "solid.coil": {

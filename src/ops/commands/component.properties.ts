@@ -154,7 +154,7 @@ export function scopeOf(doc: ReadContext, instances: ReadonlyMap<string, readonl
 export function measurePlaced(doc: ReadContext, scope: ReadonlySet<string>, anchor: readonly string[] | null, instances: ReadonlyMap<string, readonly Instance[]>): { bodies: BodyProps[]; leftOut: string[]; total: Infer<typeof totalPropsSchema> } {
   const placed = anchor ? instancesWithin(instances, scope, anchor) : new Map<string, Instance[]>();
   // A placement counting as a reference adds nothing, nor what is inside it; the one asked for counts whatever its type.
-  const reference = new Set([...doc.state.occurrences.values()].filter((o) => bomTypeOf(doc.state.components.get(o.component)?.metadata) === "reference").map((o) => o.id));
+  const reference = new Set([...doc.state.occurrences.values()].filter((o) => (o.bomType ?? bomTypeOf(doc.state.components.get(o.component)?.metadata)) === "reference").map((o) => o.id));
   const { materials } = doc.state;
   const bodies: BodyProps[] = [];
   const leftOut: string[] = [];

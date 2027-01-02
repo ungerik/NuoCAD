@@ -4,7 +4,7 @@
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
 //
-// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step, inspect.failure_report, sketch.solver_report; src/ops/exportPath.ts) run here too, through the file
+// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_face_dxf, file.export_step, file.package, inspect.failure_report, sketch.solver_report; src/ops/exportPath.ts) run here too, through the file
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
@@ -13,7 +13,8 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import type { LinkFiles, Looked } from "./links.js";
+import { designContent, linkCycle } from "../project/content.js";
+import type { LinkEntry, LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
@@ -42,7 +43,8 @@ import { exportedBytes, PATH_EXPORTS, stemName, withoutFile } from "../ops/expor
 import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
-import type { CommandHandler, ImageReader } from "./tools.js";
+import { badParams } from "../ops/errors.js";
+import type { CommandHandler, DesignTarget, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
@@ -541,6 +543,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
     if (isOwnFile(target)) return refuse(`${given} is the design's own file: an export never takes its place`, "/path", given);
+    if (kind.unlinked) {
+      const links = await ctx.read("component.links", {});
+      const linked = ((links.ok ? (links.value.value as { links?: LinkEntry[] }).links : undefined) ?? []).find((l) => path.resolve(root, l.file) === target);
+      if (linked) return refuse(`${given} is a file this design links (${linked.name}): give a new file`, "/path", given);
+    }
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
     if (readOnlyOnDisk(target)) return refuseReadOnly(given);
     writeAtomic(target, bytes);
@@ -751,6 +758,31 @@ function writeAtomic(target: string, bytes: Uint8Array): void {
   putInPlace(stage(target, bytes), target);
 }
 
+/** The staged file put at `target`, which must not be there: another writer's file of that name stays as it is, unless it
+ *  holds the same bytes, as where the same call was sent twice. */
+function putNew(tmp: string, target: string): void {
+  const taken = (e: unknown): void => {
+    if (!fs.readFileSync(tmp).equals(fs.readFileSync(target))) throw new Error("a file with that name was made meanwhile", { cause: e });
+  };
+  try {
+    // A link is refused where there is a file already, as a rename is not.
+    fs.linkSync(tmp, target);
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "EEXIST") return taken(e);
+    // A file system without links (FAT, some network folders): a copy, refused in the same way.
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "ENOSYS") throw e;
+    try {
+      fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
+    } catch (no) {
+      if ((no as NodeJS.ErrnoException).code !== "EEXIST") throw no;
+      taken(no);
+    }
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** The staged file renamed over `target`, or deleted when that fails. */
 function putInPlace(tmp: string, target: string): void {
   try {
@@ -834,6 +866,53 @@ function readBeside(root: string, folder: string, named: string): Uint8Array | n
   return null;
 }
 
+/** Reads a design file (.nuocad, or a .jsonl log) for component.insert_design, component.replace_with_link and component.relink,
+ *  confined to `root` as the file handlers are (nuocadTools' `linkedDesigns`). `projectDir` as nodeStepReader takes it; `own`:
+ *  the design's own file now, which cannot be linked into itself. */
+export function nodeLinkedDesignReader(options: { readonly root: string; readonly projectDir?: string | null | (() => string | null); readonly own?: () => string | null }): ImageReader {
+  const read = nodeFileReader(options.root, MAX_PART_BYTES, "a design file", (size) => `the file has ${size} bytes, more than the ${MAX_PART_BYTES} a design file may be`, "give a smaller design file; nothing was changed", options.projectDir);
+  return async (given, id = "component.insert_design") => {
+    const r = await read(given);
+    if ("error" in r) return r;
+    const cycle = linkCycle(r.bytes, r.file!, realOf(options.own?.() ?? null));
+    return cycle === null ? r : { error: badParams(id, "/path", `another file: ${cycle}`, given) };
+  };
+}
+
+/** A file's path with its links followed, as the readers give it; as it is where there is no such file. */
+function realOf(file: string | null): string | null {
+  try {
+    return file === null ? null : fs.realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
+/** Where component.extract writes the new design's file (nuocadTools' `designTarget`), confined to `root`: a new .nuocad
+ *  file, never one that is there. */
+export function nodeDesignTarget(options: { readonly root: string; readonly projectDir?: () => string | null }): DesignTarget {
+  const root = fs.realpathSync(options.root);
+  return (given) => {
+    const refuse = (expected: string) => ({ error: badParams("component.extract", "/path", expected, given) });
+    if (path.extname(given).toLowerCase() !== ".nuocad") return refuse("a NuoCAD design file (.nuocad)");
+    const at = path.resolve(root, given);
+    let target: string;
+    try {
+      target = path.join(fs.realpathSync(path.dirname(at)), path.basename(at));
+    } catch {
+      return refuse("a file in a folder that is there");
+    }
+    if (!isBelow(path.relative(root, target))) return refuse(`a file in ${root}, the directory this server writes`);
+    const dir = realOf(options.projectDir?.() ?? null), relative = dir === null ? "" : path.relative(dir, target);
+    return {
+      file: target,
+      ...(dir !== null && isBelow(relative) ? { relative: relative.split(path.sep).join("/") } : {}),
+      ...(fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined ? { taken: refuse("a new file: this one is there already").error } : {}),
+      write: (bytes) => putNew(stage(target, bytes), target),
+    };
+  };
+}
+
 /** Reads a design file (.nuocad, or a .jsonl log) for inspect.compare_designs, confined to `root` as the file handlers are
  *  (nuocadTools' `designFiles`): the server puts its bytes in for the read and lets them go after it. */
 export function nodeDesignReader(options: { readonly root: string }): ImageReader {
@@ -874,9 +953,9 @@ function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (siz
   };
 }
 
-/** How the MCP server looks for a linked STEP file (src/mcp/links.ts LinkFiles): confined to `root`, as every file it
- *  reads; `relative` against `projectDir`, the design file's folder (null without a design file). */
-export function nodeLinkFiles(options: { readonly root: string; readonly projectDir: string | null | (() => string | null) }): LinkFiles {
+/** How the MCP server looks for a linked file (src/mcp/links.ts LinkFiles): confined to `root`, as every file it
+ *  reads; `relative` against `projectDir`, the design file's folder (null without a design file); `own`: the design file, which no linked design may link. */
+export function nodeLinkFiles(options: { readonly root: string; readonly projectDir: string | null | (() => string | null); readonly own?: () => string | null }): LinkFiles {
   const root = fs.realpathSync(options.root);
   const look = (file: string): Looked => {
     const r = readConfined(root, file, MAX_STEP_BYTES);
@@ -888,6 +967,8 @@ export function nodeLinkFiles(options: { readonly root: string; readonly project
   };
   return {
     look,
+    content: designContent,
+    cycle: (bytes, file) => linkCycle(bytes, file, realOf(options.own?.() ?? null)),
     lookRelative: (relative) => {
       const dir = typeof options.projectDir === "function" ? options.projectDir() : options.projectDir;
       return dir === null ? null : look(path.resolve(dir, relative));

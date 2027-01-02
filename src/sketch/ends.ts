@@ -94,7 +94,7 @@ export function looseEnds(m: SketchModel): EndReport {
   }
   const profileIds = new Set(profile.map((c) => c.id));
   const held = new Set<string>();
-  for (const k of m.constraints) if ((k.kind.kind === "point_on_curve" || k.kind.kind === "midpoint") && profileIds.has(k.kind.curve)) held.add(group(k.kind.point));
+  for (const k of m.constraints) if ((k.kind.kind === "point_on_curve" || k.kind.kind === "point_along" || k.kind.kind === "midpoint") && profileIds.has(k.kind.curve)) held.add(group(k.kind.point));
   if (ends.length > MAX_ENDS) return { open: [], untied: [] };
   // Ends tied to nothing: the ones to look at by position.
   const free = ends.filter((e) => (endsAt.get(group(e.point)) ?? 0) < 2 && !held.has(group(e.point))).map((e) => ({ ...e, at: pointById(m, e.point).pos }));

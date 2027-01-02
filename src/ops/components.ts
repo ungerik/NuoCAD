@@ -12,8 +12,8 @@ import { IDENTITY_FRAME } from "../geom/frame.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
 import { columnMajorProblem, MAX_PLACEMENT_DEPTH, rigidPlacement } from "../geom/placement.js";
-import { mirrorSpecOf } from "./occurrences.js";
-import { BOM_QUANTITY } from "./metadata.js";
+import { mirrorSpecOf, placedBomType } from "./occurrences.js";
+import { BOM_QUANTITY, BOM_TYPES } from "./metadata.js";
 import { amount, COMPONENT_METADATA_KEYS, componentMetadataParamsError } from "./partprops.js";
 
 export { ROOT_COMPONENT };
@@ -67,7 +67,7 @@ export function componentView(c: Readonly<ComponentState>): ComponentView {
 
 /** The mutating component commands C1 ports, with the keys each accepts. */
 export const COMPONENT_KEYS = {
-  "component.create": ["name", "parent", "parent_path", "activate", "grounded", "bom_quantity", "virtual", "transform", "mirror"],
+  "component.create": ["name", "parent", "parent_path", "activate", "grounded", "bom_quantity", "virtual", "transform", "mirror", "bom_type"],
   "component.activate": ["component", "occurrence", "path"],
   "component.activate.parent": [],
   "component.rename": ["component", "name"],
@@ -236,6 +236,7 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
         const a = amount(p["bom_quantity"]);
         if ("error" in a) return componentRefused(id, "/bom_quantity", `\`${BOM_QUANTITY}\`: ${a.error}`, p["bom_quantity"]);
       }
+      if (p["bom_type"] !== undefined && !placedBomType(p)) return componentRefused(id, "/bom_type", `\`bom_type\` is one of ${BOM_TYPES.join(", ")}`, p["bom_type"]);
       if (p["virtual"] !== undefined && typeof p["virtual"] !== "boolean") return componentRefused(id, "/virtual", "`virtual` must be true or false", p["virtual"]);
       if (p["virtual"] === true && p["activate"] === true) return componentRefused(id, "/activate", "a virtual component can't be the active component", p["activate"]);
       return null;
@@ -267,8 +268,9 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       if (bErr) return bErr;
       const compErr = componentKeyError(id, "component", p["component"], true);
       if (compErr) return compErr;
-      if (p["component_path"] !== undefined) return componentRefused(id, "/component_path", "`component_path` is not ported yet: bodies move only between components that sit at the same place in the world, each placed once", p["component_path"]);
-      if (p["from_path"] !== undefined) return componentRefused(id, "/from_path", "`from_path` is not ported yet: bodies move only between components that sit at the same place in the world, each placed once", p["from_path"]);
+      for (const k of ["component_path", "from_path"]) {
+        if (p[k] !== undefined && !(Array.isArray(p[k]) && p[k].length <= MAX_PLACEMENT_DEPTH && p[k].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS))) return componentRefused(id, `/${k}`, `\`${k}\` must list occurrence ids from the design down`, p[k]);
+      }
       return null;
     }
     case "component.metadata.set":

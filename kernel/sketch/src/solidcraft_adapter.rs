@@ -87,6 +87,17 @@ pub fn shape_radius_mut(shape: &mut Shape) -> Option<&mut f64> {
     if let Shape::Circle { r, .. } | Shape::Ellipse { r, .. } = shape { Some(r) } else { None }
 }
 
+/// Upstream's knots and weights of a control spline of Bézier pieces of `degree`, end to end, over `n` points.
+fn rational(id: &str, n: usize, fits: bool, degree: u8, weights: &[f64]) -> Result<up::Nurbs, Fault> {
+    let d = usize::from(degree);
+    if !fits || d == 0 || n <= d || !(n - 1).is_multiple_of(d) || weights.len() != n || !weights.iter().all(|w| w.is_finite() && *w > 0.0) {
+        return Err(Fault::input(&format!("the weights of {id} fit no Bézier pieces of its degree")));
+    }
+    let pieces = (n - 1) / d;
+    let knots = (0..=pieces).flat_map(|k| std::iter::repeat_n(k as f64, if k == 0 || k == pieces { d + 1 } else { d })).collect();
+    Ok(up::Nurbs { knots, weights: weights.to_vec() })
+}
+
 fn axis(a: Option<SketchAxis>) -> up::LinearAxis {
     match a {
         None => up::LinearAxis::Aligned,
@@ -112,14 +123,16 @@ impl<'a> SolidcraftSketch<'a> {
                 Shape::Circle { center, r } => CurveKind::Circle { c: out.point(center)?, r: *r },
                 Shape::Arc { center, start, end } => CurveKind::Arc { c: out.point(center)?, a: out.point(start)?, b: out.point(end)? },
                 Shape::Ellipse { center, major, r } => CurveKind::Ellipse { c: out.point(center)?, m: out.point(major)?, r: *r },
-                Shape::Spline { points, control, degree, periodic } => {
-                    let pts = points.iter().map(|p| out.point(p)).collect::<Result<_, _>>()?;
-                    CurveKind::Spline { pts, control: *control, degree: *degree, periodic: *periodic, nurbs: None, handles: Vec::new() }
+                Shape::Spline { points, control, degree, periodic, weights } => {
+                    let pts = points.iter().map(|p| out.point(p)).collect::<Result<Vec<_>, _>>()?;
+                    let nurbs = weights.as_deref().map(|w| rational(&c.id, pts.len(), *control && !*periodic, *degree, w)).transpose()?;
+                    CurveKind::Spline { pts, control: *control, degree: *degree, periodic: *periodic, nurbs, handles: Vec::new() }
                 }
             };
             out.sketch.curves.push(curve(&c.id, c.linked == Some(true), kind)?);
         }
         out.offsets()?;
+        out.groups()?;
         for i in 0..sketch.constraints.len() {
             out.constrain(i)?;
         }
@@ -255,6 +268,12 @@ impl<'a> SolidcraftSketch<'a> {
             Kind::VerticalPoints { a, b } => ConstraintKind::VerticalPoints { p: self.point(a)?, q: self.point(b)? },
             Kind::Coincident { a, b } => ConstraintKind::Coincident { p: self.point(a)?, q: self.point(b)? },
             Kind::PointOnCurve { point, curve } => ConstraintKind::PointOnCurve { p: self.point(point)?, c: self.curve(curve)? },
+            Kind::PointAlong { point, curve, at } => {
+                if !(0.0..=1.0).contains(at) {
+                    return Err(Fault::input(&format!("{at} is no share of the length of {curve}")));
+                }
+                ConstraintKind::PointAlong { p: self.point(point)?, c: self.curve(curve)?, at: *at }
+            }
             Kind::Midpoint { point, curve } => ConstraintKind::Midpoint { p: self.point(point)?, l: self.line(curve)? },
             Kind::Parallel { a, b } => {
                 let (a, b) = self.two(a, b, Self::line)?;
@@ -413,6 +432,45 @@ impl<'a> SolidcraftSketch<'a> {
         Ok(())
     }
 
+    /// Upstream's groups, which hold their members' places and radii in the frame of an axis.
+    fn groups(&mut self) -> Result<(), Fault> {
+        for (i, g) in self.of.groups.iter().enumerate() {
+            let axis = self.line(&g.axis)?;
+            let CurveKind::Line { a, b } = self.sketch.curves[axis].kind else { continue };
+            // Upstream leaves out what it cannot hold, which would be a group that does not hold together.
+            let length = g.length.unwrap_or_else(|| distance(self.position(a), self.position(b)));
+            if a == b || !(length.is_finite() && length > 0.0) {
+                return Err(Fault::input(&format!("the axis {} of a group has no length", g.axis)));
+            }
+            for (p, at) in &g.points {
+                if [a, b].contains(&self.point(p)?) || !at.iter().all(|x| x.is_finite()) {
+                    return Err(Fault::input(&format!("{p} has no place in the group about {}", g.axis)));
+                }
+            }
+            for (c, r) in &g.radii {
+                let c = self.curve(c)?;
+                if own_radius(&self.sketch.curves[c].kind).is_none() || !r.is_finite() {
+                    return Err(Fault::input(&format!("{} has no radius to share in the group about {}", self.of.curves[c].id, g.axis)));
+                }
+            }
+            // Upstream drops a group without curves before it solves, and a point or a radius that is on none of them.
+            let held: HashSet<usize> = g.points.iter().filter_map(|(p, _)| self.point(p).ok()).chain([a, b]).collect();
+            let sized: HashSet<&str> = g.radii.iter().map(|(c, _)| c.as_str()).collect();
+            let curves = self.sketch.curves.iter().enumerate();
+            let members: Vec<&str> = curves
+                .filter(|(n, c)| *n != axis && (sized.contains(c.id.as_str()) || c.kind.point_ids().iter().all(|p| held.contains(p))))
+                .map(|(_, c)| c.id.as_str())
+                .collect();
+            let loose: Vec<&str> = g.points.iter().map(|(p, _)| p.as_str()).collect();
+            let group = serde_json::from_value(json!({
+                "id": format!("#group.{i}"), "curves": members, "axis": g.axis, "scale": if g.length.is_some() { "fixed" } else { "free" },
+                "length": length, "points": g.points, "radii": g.radii, "loose": loose,
+            }));
+            self.sketch.groups.push(group.map_err(Fault::unread)?);
+        }
+        Ok(())
+    }
+
     /// Names the end of a curve as held on the curve it is tangent to where it is one of that curve's own points: a fit point
     /// between a spline's ends, or the end of an ellipse's major axis. Upstream holds a tangent at an end that a constraint puts
     /// on the other curve, and looks at no such points.
@@ -558,6 +616,13 @@ impl<'a> SolidcraftSketch<'a> {
                     return None;
                 }
                 Course::Ellipse(c, u, [-u[1] / major * r, u[0] / major * r])
+            }
+            CurveKind::Spline { pts, degree, nurbs: Some(nurbs), .. } => {
+                let (d, places): (usize, Vec<Vec2>) = (usize::from(*degree), pts.iter().map(at).collect());
+                let piece = |i: usize| {
+                    (i + d < places.len()).then(|| places[i..=i + d].iter().zip(&nurbs.weights[i..=i + d]).map(|(p, w)| [p[0] * w, p[1] * w, *w]).collect())
+                };
+                Course::Rational((0..places.len()).step_by(d).filter_map(piece).collect())
             }
             CurveKind::Spline { pts, control, degree, periodic, .. } => {
                 let places: Vec<_> = pts.iter().map(|&p| self.sketch.points[p].pos).collect();

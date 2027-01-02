@@ -95,6 +95,8 @@ fn families() -> String {
             Family::Surfaces => "surfaces",
             Family::Exchange => "exchange",
             Family::Sections => "sections",
+            Family::Inspection => "inspection",
+            Family::Edits => "edits",
             Family::Session => "session",
         };
         match of.last_mut() {

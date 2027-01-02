@@ -7,18 +7,21 @@
 // was, and a role that is gone is a conflict on replay (§7), answered by a resolution entry. The kernel reads edges, faces,
 // sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
 
-import type { Kernel } from "../kernel/kernel.js";
+import type { AnswerOf, Kernel, RequestOf } from "../kernel/kernel.js";
 import type { Body, EdgeCurve, Frame, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
 import { bodyDatum } from "./bodyMotion.js";
 import { constructRefList, isConstructCommand } from "./construct.js";
-import { planeRefOf } from "./constructplane.js";
+import { PLANE_ROLE, planeRefOf } from "./constructplane.js";
+import type { Helix } from "./helix.js";
+import { isSpaceCommand, spaceRefs } from "./spaceRefs.js";
 import { standingEdges } from "./standingEdge.js";
 import { addLink, breakLink, geometryPresent, linksShowing, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
 import { cross, dot, sub } from "../geom/vec3.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
+import { applyDir, applyPoint, type Mat34 } from "../geom/placement.js";
 
 /** Half length of the line an axis or a plane's trace projects to (upstream AXIS_HALF). */
 export const AXIS_HALF = 100;
@@ -42,6 +45,8 @@ export type LinkRef =
   | { readonly kind: "plane"; readonly plane: "XY" | "XZ" | "YZ" }
   | { readonly kind: "edge" | "face" | "vertex"; readonly ref: EntityRef; readonly path?: readonly string[] }
   | { readonly kind: "body"; readonly ref: EntityRef; readonly path?: readonly string[] }
+  /** A construction plane, by its step: what a 3D point is held on (spaceRefs.ts). No projection takes one. */
+  | { readonly kind: "construct"; readonly ref: EntityRef }
   | { readonly kind: "sketch"; readonly sketch: string; readonly curve?: string; readonly point?: string; readonly path?: readonly string[] };
 
 const PATH_FORM = `\`path\`: 1 to ${MAX_REF_PATH} occurrence ids from the design down to the placement to read`;
@@ -104,6 +109,8 @@ export function parseLinkRef(v: unknown): LinkRef | string {
     return { kind: "plane", plane: p as "XY" };
   }
   if ("origin" in o && only("origin")) return { kind: "origin" };
+  const datum = planeRefOf(o["construction_plane"]);
+  if (datum && only("construction_plane")) return { kind: "construct", ref: datum };
   return `cannot project ${JSON.stringify(v).slice(0, 80)}`;
 }
 
@@ -200,6 +207,7 @@ export function modelOperands(command: string, p: Record<string, unknown>): Mode
  *  or dimension's model operands (each as its link records it); null when it reads none. */
 export function stepRefs(command: string, p: Record<string, unknown>): unknown[] | null {
   if (isLinkCommand(command)) return Array.isArray(p["refs"]) ? p["refs"] : [];
+  if (isSpaceCommand(command)) return spaceRefs(command, p);
   const ops = modelOperands(command, p);
   return Array.isArray(ops) && ops.length ? ops.map((o) => o.raw) : null;
 }
@@ -275,6 +283,7 @@ export function refEntity(r: LinkRef): EntityRef | null {
     case "edge":
     case "face":
     case "vertex":
+    case "construct":
     case "body": return r.ref;
     case "sketch": return { step: r.sketch, role: r.curve ?? r.point! };
     default: return null;
@@ -288,6 +297,8 @@ export function rebound(r: LinkRef, to: EntityRef): LinkRef {
     case "face":
     case "vertex": return { kind: r.kind, ref: to, ...pathOf(r) };
     case "body": return { kind: "body", ref: { step: to.step }, ...pathOf(r) };
+    // A flat face may stand in for a construction plane, as for a sketch's.
+    case "construct": return to.role === PLANE_ROLE ? { kind: "construct", ref: to } : { kind: "face", ref: to };
     case "sketch": return r.curve !== undefined ? { kind: "sketch", sketch: to.step, curve: to.role ?? r.curve, ...pathOf(r) } : { kind: "sketch", sketch: to.step, point: to.role ?? r.point!, ...pathOf(r) };
     default: return r;
   }
@@ -303,6 +314,7 @@ export function refJson(r: LinkRef): unknown {
     case "face": return { face: { ...r.ref }, ...pathOf(r) };
     case "vertex": return { vertex: { ...r.ref }, ...pathOf(r) };
     case "body": return { body: { step: r.ref.step }, ...pathOf(r) };
+    case "construct": return { construction_plane: r.ref.step };
     case "sketch": return r.curve !== undefined ? { sketch: r.sketch, curve: r.curve, ...pathOf(r) } : { sketch: r.sketch, point: r.point, ...pathOf(r) };
   }
 }
@@ -323,6 +335,7 @@ export function describeRef(r: LinkRef): string {
     case "face": return `face ${named(r.ref)}`;
     case "vertex": return `vertex ${named(r.ref)}`;
     case "body": return `body of step ${r.ref.step}`;
+    case "construct": return `construction plane ${r.ref.step}`;
     case "sketch": return r.curve !== undefined ? `sketch curve ${r.curve}` : `sketch point ${r.point}`;
   }
 }
@@ -366,6 +379,10 @@ export interface LinkWorld {
   sketchOf(key: string): { readonly stepId: string; readonly name: string; readonly frame: Frame; readonly model: SketchModel } | null;
   /** The position of a step on the path (its order in the log). */
   order(step: string): number;
+  /** A construction plane's frame, in its component's coordinates; undefined when its step did not build. */
+  planeOf(step: string): Frame | undefined;
+  /** How the component a reference is read in lies in the sketch's own, where that is another one. */
+  readonly rel?: Mat34;
 }
 
 /** How near a curve's normal must be to the sketch normal (or square to it) to count as parallel (or seen edge-on). */
@@ -551,7 +568,7 @@ function sketchCurveWorld(model: SketchModel, frame: Frame, id: string): EdgeCur
 }
 
 /** The producer step's body and what it names, or the conflict or skip of a reference to it. */
-function producer(w: LinkWorld, ref: EntityRef, what: "vertex" | "edge" | "face" | "body"): { body: Body; topology: Topology; name: string; maker: string; faceOffset: number } {
+export function producer(w: LinkWorld, ref: EntityRef, what: "vertex" | "edge" | "face" | "body"): { body: Body; topology: Topology; name: string; maker: string; faceOffset: number } {
   if (!w.onPath(ref.step)) throw new LinkConflict(ref, [], `the ${what} of step ${ref.step} is not on the path`);
   if (w.order(ref.step) > w.order(w.sketch)) throw new RangeError(`step ${ref.step} comes after this sketch in the timeline, so its geometry cannot be used here: use a sketch after it`);
   const b = what === "body" ? w.built(ref.step) : w.built(ref.step, what === "vertex" ? "vertices" : what === "edge" ? "edges" : "faces", ref);
@@ -574,6 +591,34 @@ function role<T extends { readonly index: number; readonly role: string }>(items
  *  to one of `still` (the producer's items still on the body) or a retract answers it, as for a sketch on such a face. */
 function gone(ref: EntityRef, what: string, role: string, body: string, still: () => readonly { readonly role: string }[]): LinkConflict {
   return new LinkConflict(ref, still().map((x) => x.role), `${what} ${role} of step ${ref.step} is no longer on ${body}: a later step changed it`);
+}
+
+/** A face a reference names, on its body as that stands: for a projection and an intersection with the sketch's plane, and
+ *  for a 3D curve or a 3D point read off it. A face a later step removed is gone, not a face that misses. */
+export function standingFace(w: LinkWorld, ref: EntityRef): { readonly body: Body; readonly inside: Vec3; readonly geometry: NonNullable<AnswerOf<RequestOf<"faceGeometry">>> } {
+  const b = producer(w, ref, "face");
+  const face = role(b.topology.faces, ref, "face");
+  const now = w.current(b.name) ?? b.body;
+  const inside = w.kernel.take({ op: "faceInside", body: b.body, face: face.index - b.faceOffset }) ?? face.center;
+  const geometry = w.kernel.take({ op: "faceGeometry", body: now, at: inside });
+  if (!geometry) throw gone(ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.take({ op: "faceGeometry", body: now, at: w.kernel.take({ op: "faceInside", body: b.body, face: x.index - b.faceOffset }) ?? x.center })));
+  return { body: now, inside, geometry };
+}
+
+/** The plane a 3D point is held on, in the sketch's component's coordinates: a construction plane's, or a flat face's. */
+export function readHeldPlane(w: LinkWorld, r: LinkRef): LinkGeom[] {
+  const place = ({ origin, normal }: Pick<Frame, "origin" | "normal">): LinkGeom[] => [{ kind: "plane", origin: w.rel ? applyPoint(w.rel, origin) : origin, normal: w.rel ? applyDir(w.rel, normal) : normal }];
+  if (r.kind === "construct") {
+    if (!w.onPath(r.ref.step)) throw new LinkConflict(r.ref, [], `the construction plane's step ${r.ref.step} is not on the path`);
+    if (w.order(r.ref.step) > w.order(w.sketch)) throw new RangeError(`construction plane ${r.ref.step} comes after this sketch in the timeline, so it cannot be used here`);
+    const frame = w.planeOf(r.ref.step);
+    if (!frame) throw new LinkSkipped(`construction plane ${r.ref.step} did not build`);
+    return place(frame);
+  }
+  if (r.kind !== "face") throw new RangeError(`${describeRef(r)} is no plane: give xy, yz, xz, a construction plane or a flat face`);
+  const { plane } = standingFace(w, r.ref).geometry;
+  if (!plane) throw new RangeError(`${describeRef(r)} is curved: a 3D point is held on a flat face or a plane`);
+  return place(plane);
 }
 
 /**
@@ -599,6 +644,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         return [{ kind: "line", a: [o[0] - u[0] * AXIS_HALF, o[1] - u[1] * AXIS_HALF], b: [o[0] + u[0] * AXIS_HALF, o[1] + u[1] * AXIS_HALF] }];
       }
       case "plane": return planeTrace(f, ORIGIN_FRAMES[r.plane]);
+      case "construct": throw new RangeError("a construction plane cannot be projected yet");
       case "vertex": {
         const b = producer(w, r.ref, "vertex");
         const v = role(b.topology.vertices ?? [], r.ref, "vertex");
@@ -621,14 +667,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         return projectCurve(f, curve, what);
       }
       case "face": {
-        const b = producer(w, r.ref, "face");
-        const face = role(b.topology.faces, r.ref, "face");
-        const now = w.current(b.name) ?? b.body;
-        const inside = w.kernel.take({ op: "faceInside", body: b.body, face: face.index - b.faceOffset }) ?? face.center;
-        // Read from the body as it stands, for Intersect too: a face a later step removed is gone, not a face that misses
-        // the plane.
-        const g = w.kernel.take({ op: "faceGeometry", body: now, at: inside });
-        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.take({ op: "faceGeometry", body: now, at: w.kernel.take({ op: "faceInside", body: b.body, face: x.index - b.faceOffset }) ?? x.center })));
+        const { body: now, inside, geometry: g } = standingFace(w, r.ref);
         if (kind === "intersect") return w.kernel.take({ op: "section", body: now, frame: f, faceAt: inside }).flatMap((c) => projectCurve(f, c, what));
         return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
       }
@@ -670,6 +709,15 @@ export interface ReadRefs {
   /** Per reference, its geometry or why it cannot be read (thrown when the edit reaches it); null when it cannot be read
    *  but nothing the step recorded follows it any more (its links unmade or broken later): the record's geometry stands. */
   readonly geom: readonly (readonly LinkGeom[] | Error | null)[];
+  /** Of a command that makes 3D curves (spaceCurves.ts), whose geometry stands per link: what it answers besides them. */
+  readonly notes?: SpaceNotes;
+}
+
+/** What a helix, an intersection curve or a projection onto a surface answers besides its curves. */
+export interface SpaceNotes {
+  readonly helix?: Helix;
+  /** The links, by their place, whose projection stops at the face's edge short of its curve's end. */
+  readonly cut?: readonly number[];
 }
 
 /**
@@ -754,6 +802,7 @@ export function referenceKind(owner: { readonly stepId: string; readonly command
     const named = refEntity(r);
     if (!named || conflictKey(owner.stepId, named) !== conflictKey(owner.stepId, ref)) continue;
     if (r.kind === "sketch") return r.curve !== undefined ? "curve" : "point";
+    if (r.kind === "construct") return "plane";
     return r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body" ? r.kind : "edge";
   }
   return "edge";

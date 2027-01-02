@@ -23,8 +23,8 @@ export interface Failure {
 /** A param's meaning, as `x-kind` in the emitted JSON Schema. Reference kinds are resolved against the document before a
  *  command runs (registry.ts). */
 export type SchemaKind =
-  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle"
-  | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "array" | "tuple" | "union" | "nullable" | "literal";
+  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle" | "formula"
+  | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "record" | "array" | "tuple" | "union" | "nullable" | "literal";
 
 export interface Schema<T> {
   /** The type a value of this schema has; never set (Infer reads it). */
@@ -94,6 +94,12 @@ export function describe<S extends Schema<unknown>>(s: S, description: string): 
 /** A string of 1 to `max` characters (default an id's bound). */
 export function text(max = MAX_ID_CHARS, description?: string): Schema<string> {
   return make("text", (v, at) => (typeof v === "string" && v.length > 0 && v.length <= max ? null : fail(at, `a non-empty string of at most ${max} characters`, v)), () => ({ type: "string", minLength: 1, maxLength: max }), description);
+}
+
+/** A formula: a number or an expression's text, which stays text until the design's parameters are put in (equation.ts). */
+export function formula(max: number, description?: string): Schema<number | string> {
+  const bound = (v: unknown) => v !== null && typeof v === "object" && typeof (v as { formula?: unknown }).formula === "string" && typeof (v as { values?: unknown }).values === "object";
+  return make("formula", (v, at) => (finite(v) || (typeof v === "string" && v.trim().length > 0 && v.length <= max) || bound(v) ? null : fail(at, `a number, or a formula of at most ${max} characters`, v)), () => ({ anyOf: [{ type: "number" }, { type: "string", minLength: 1, maxLength: max }] }), description);
 }
 
 /** Any string (results: a file's text, an error). */
@@ -189,6 +195,25 @@ export function nullable<T>(s: Schema<T>, description?: string): Schema<T | null
 /** A JSON object of any keys, only described (`object` names its keys): a design's metadata as saved, a row of a reply. */
 export function anyObject(description: string): Schema<Record<string, unknown>> {
   return make("object", (v, at) => (isRecord(v) ? null : fail(at, "an object", v)), () => ({ type: "object" }), description);
+}
+
+/** An object of any keys, at most `max`, whose values are each `value` (a link's parameters, by name). */
+export function record<T>(value: Schema<T>, max: number, description?: string): Schema<Record<string, T>> {
+  return withChildren({ item: value }, make(
+    "record",
+    (v, at) => {
+      if (!isRecord(v)) return fail(at, "an object", v);
+      const keys = Object.keys(v);
+      if (keys.length > max) return fail(at, `an object of at most ${max} names`, `${keys.length} names`);
+      for (const k of keys) {
+        const f = value.check(v[k], `${at}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`);
+        if (f) return f;
+      }
+      return null;
+    },
+    () => ({ type: "object", additionalProperties: value.json(), maxProperties: max }),
+    description,
+  ));
 }
 
 /** A list of `item`, `min` to `max` long. */

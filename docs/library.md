@@ -63,7 +63,7 @@ for `handle`.
 | `nuocad/kernel` | OpenCascade through NuoCAD's kernel module, for shapes of the host's own: `loadKernel` and the types of its requests and answers ("The kernel by itself") | no |
 | `nuocad/kernel.wasm`, `nuocad/sketch-solver.wasm` | The two WebAssembly files, for a host that serves them itself | — |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `userTools`, `userResources`, `withUserAnswer`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions`, `modelTools` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly; also opens solidcraft designs, `.sc`), `designContents`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeDesignReader`, `nodeLinkFiles`, `nodeLinkedDesignReader`, `nodeDesignTarget`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint`, `viewerResource`, `FILE_INSTRUCTIONS` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad \| project-dir \| log.jsonl \| design.sc]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/viewer` | `DesignViewer`, an independent read-only React viewport for a snapshot, with camera and display settings and PNG capture | on mount |
@@ -307,7 +307,7 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
 ```
 
 - **The tools:** `read` (read-only commands), `execute` (mutating ones), `batch` (several mutations as one change,
-  all or none; `"$0"` names what step 0 made, `"$0.created.curves.1"` a value of its result, `"$0~3:top"` the top of a pattern's third copy; one undo takes it back),
+  all or none; `"$0"` names what step 0 made, `"$0.created.curves.1"` a value of its result, `"$0~3:top"` the top of a pattern's third copy, `"${0.created.bodies.0}"` a value inside a longer name; one undo takes it back),
   `list_commands`, `describe_command`, `get_state`, `get_history` (the log's entries, each with its unit and whether it
   is on the design's path), `get_operation` (whether a change sent with an `operationId` landed), `amend`, `retract`,
   `resolve`, and `file` and `external` (below). A mutation carries `intent` and `expected_revision`, and optionally an
@@ -330,11 +330,15 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `root` without a file). An explicit `path` must end in `.html` and can never replace the design's own file.
   `doc.open_link` opens an editable copy and calls `onFile(null, revision)`. It fetches files from public HTTPS
   addresses by default. Pass `fetch: null` to disable those requests. Pass
-  `linkFiles: nodeLinkFiles({root, projectDir})` and merge `linkHandlers(linkFiles, stepFiles)` into `files` on
-  `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. A handler in `files` for a
-  read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
-  export to a `path`, with an export record kept with the design; the export's read checks its params, and `read`
-  refuses a `path` for it, naming the `file` tool.
+  `linkFiles: nodeLinkFiles({root, projectDir, own})` (`own`: the design's own file, so that no link leads back to it)
+  and merge `linkHandlers(linkFiles, stepFiles, designReader)` into `files` on
+  `nuocadTools` to serve `component.links`' host fields, `component.update_links`, and `component.relink`. Pass `linkedDesigns: nodeLinkedDesignReader({root, projectDir, own})`
+  (the `designReader` above) to let `component.insert_design` and `component.replace_with_link` name a design file by its path, and
+  `designTarget: nodeDesignTarget({root, projectDir})` to let `component.extract` write one. A handler in `files` for a
+  read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf`, `file.export_face_dxf`,
+  `file.export_step`, `file.package`, `inspect.failure_report` and `sketch.solver_report`) lets the `file` tool write
+  that export to a `path`, with an export record kept with the design for design exports; the export's read checks its
+  params, and `read` refuses a `path` for it, naming the `file` tool.
 - **Pictures:** `viewTools(endpoint)` gives `screenshot` and `view` (including `view.state`, `view.render`,
   `view.pick`, `selection.get` and `select.*`). The tools send their requests to a
   `ViewEndpoint` the host draws with: `render(request)` answers a PNG and the camera it was taken from, `state(session)`
@@ -557,7 +561,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   at the path the model gives relative to its folder (`../` allowed), else by file name beside it or in a `textures/`
   subfolder, always inside the served directory (the `beside` that `nodeMeshReader` answers with a file). A side
   of `inspect.compare_designs` may name another design by its path there (`nodeDesignReader`, given to `nuocadTools` as
-  `designFiles`): it is read for that one comparison and never kept in the design. STEP
+  `designFiles`): it is read for that one comparison and never kept in the design. `component.insert_design`
+  and `component.replace_with_link` take a design file by its path and link it, `component.extract` writes one, and
+  `file.package` is written to a `path` as the exports are. STEP
   files read by path default to linked (`link: false` opts out, and amending an unlinked import keeps it unlinked
   unless `link` is enabled), recording a path relative to the open design file's folder (updated via `onFile` on
   `doc.open`, `doc.open_link` and `file.save`), with `component.links`, `component.update_links`, `component.relink` and

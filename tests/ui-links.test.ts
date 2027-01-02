@@ -449,7 +449,7 @@ describe("the dialog's Read column, warnings and conflicts", () => {
         },
       }),
     });
-    const r = await readLink({ handle: "huge" }, true);
+    const r = await readLink({ handle: "huge", importer: { format: "step" } }, true);
     expect(r).toMatchObject({ badge: "unchecked", unread: "unreadable" });
     expect(allocated).toBe(false);
   });

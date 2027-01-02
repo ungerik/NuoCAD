@@ -48,6 +48,7 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { withColourNames, withoutNameIds, withProductData, withStepHeader, type StepLookNames } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
+import { stampOf, stampStrings } from "../exportStamp.js";
 
 const ID = "file.export_step";
 
@@ -57,6 +58,7 @@ const params = object({
   name: optional(nullable(text(200, "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the component's name when every body is in one component, else the design's project, else the one body's name, else \"design\""))),
   proceed: optional(nullable(flag("true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"))),
   structure: optional(nullable(oneOf(["products"], "products: one product per body under one assembly, placed where each of its placements puts it (default: a design with components, with no bodies listed, is an assembly of its components; otherwise one flat product)"))),
+  stamp: optional(nullable(flag("true: the file's header says which design it was made from and that design's content (a fingerprint), so file.verify_export can tell later whether the design changed since (default false)"))),
   instance_suffix: optional(nullable(flag("default true: an assembly names each placement `<component>:<n>`; false: `<component>` (refused with structure: products)"))),
 });
 
@@ -68,6 +70,7 @@ const result = object({
   bytes: integer("the file's size in bytes"),
   structure: oneOf(["flat", "assembly", "products"], "flat: one product holding every body where it stands; assembly: a product per component with its placements; products: a product per body"),
   bodies: array(object({ name: text(), solid: flag("false: a surface body, written as a surface model"), placement: optional(text(200, "the placement this copy of the body stands at (`Bracket:2`), when a flat file holds the body once per placement")) })),
+  stamp: optional(object({ design: string("the design's name"), design_hash: string("its content, SHA-256 over the steps that lead to it"), design_revision: integer("its revision") }, "with stamp: what the file's header says it was made from")),
   requirements_unmet: optional(array(unmetRow, {}, "with proceed: the requirements the file went out with unmet")),
   warnings: array(string("what the file leaves out or changed")),
 });
@@ -81,10 +84,9 @@ export const fileExportStep = defineCommand({
   summary: "The bodies as a STEP file (AP242, mm), each a named solid of one product, the header from the design properties, returned for the caller to save; refused while a step does not build.",
   params,
   result,
-  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)", "surface bodies as named surface models", "the looks the bodies and faces show, as named colours with their opacity", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
+  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)", "surface bodies as named surface models", "the looks the bodies and faces show, as named colours with their opacity", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix", "stamp (what file.verify_export checks)", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
   rejected: [
     "face_names, persistent_face_names (named faces)",
-    "stamp (the provenance stamp waits for file.verify_export)",
     "writer: cadmpeg",
     "pmi",
     "sketch_curves (upstream #40233 at ca999a7d371d)",
@@ -215,9 +217,10 @@ export const fileExportStep = defineCommand({
         if (partNumber !== null || description !== null || revision !== null) product = withProductData(product, { name: c.name, partNumber: partNumber ?? null, description: description ?? null, revision: revision ?? null });
       }
     }
-    const data = withStepHeader(product, { fileName: `${name}.step`, timeStamp: utcTime(doc.dates.modified) ?? undefined, author: textOf(m, AUTHOR) ?? undefined, organization: textOf(m, ORGANIZATION) ?? undefined, description: textOf(m, DESCRIPTION) ?? undefined });
+    const stamp = p.stamp === true ? stampOf(doc.state.rootName, doc.folded.path ?? [], doc.revision) : null;
+    const data = withStepHeader(product, { ...(stamp ? { stamp: stampStrings(stamp) } : {}), fileName: `${name}.step`, timeStamp: utcTime(doc.dates.modified) ?? undefined, author: textOf(m, AUTHOR) ?? undefined, organization: textOf(m, ORGANIZATION) ?? undefined, description: textOf(m, DESCRIPTION) ?? undefined });
     const structure = assembly ? ("assembly" as const) : products ? ("products" as const) : ("flat" as const);
     // STEP text is ASCII once escaped: one byte per character.
-    return ok({ format: "Step" as const, name, encoding: "text" as const, data, bytes: data.length, structure, bodies: listed, warnings, ...went });
+    return ok({ format: "Step" as const, name, encoding: "text" as const, data, bytes: data.length, structure, bodies: listed, warnings, ...(stamp ? { stamp: { ...stamp } } : {}), ...went });
   },
 });

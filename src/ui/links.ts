@@ -5,10 +5,10 @@
 // (src/ui/agent/links.ts) and the MCP server share it.
 
 import { create } from "zustand";
-import { bringInLinks, NOT_STEP, stepAssetHash, type BroughtIn, type LinkEntry, type LinkFailed, type LinkHost, type LinkRead } from "../mcp/links";
+import { bringInLinks, copyHash, notFormat, NOT_STEP, stepAssetHash, type BroughtIn, type LinkEntry, type LinkFailed, type LinkHost, type LinkRead } from "../mcp/links";
 import type { LinkReport } from "../ops/linkUpdate";
 import { errorText } from "../util/error";
-import { pickFile, STEP_FILES, type PickedFile } from "./file";
+import { DESIGN_FILES, pickFile, STEP_FILES, type PickedFile } from "./file";
 import { forgetHandle, grantLink, hashOf, linkRecordFor, readLink, type Read } from "./linkHandles";
 import { useStore, type AppState } from "./store";
 
@@ -66,7 +66,7 @@ export async function linkStates(): Promise<LinkView[] | { error: string }> {
   const out: LinkView[] = [];
   for (const l of links) {
     const r = await readLink(l, false);
-    out.push("badge" in r ? { ...l, badge: r.badge, reason: r.reason } : { ...l, badge: r.hash === stepAssetHash(l.path) ? "linked" : "changed" });
+    out.push("badge" in r ? { ...l, badge: r.badge, reason: r.reason } : { ...l, badge: r.hash === copyHash(l) ? "linked" : "changed" });
   }
   return out;
 }
@@ -82,11 +82,11 @@ export interface LinksState {
 
 export const useLinks = create<LinksState>(() => ({ links: [], error: null, notice: null, outcome: null }));
 
-/** The links of a snapshot as its steps hold them (a live file.insert_step with a link record): what makes the badges
+/** The links of a snapshot as its steps hold them (a file.insert_step or component.insert_design with a link record, suppressed or not): what makes the badges
  *  stale when it changes. Empty when the design has none. */
 export function linkKey(s: Pick<AppState, "snapshot">): string {
   return (s.snapshot?.steps ?? [])
-    .filter((x) => x.command === "file.insert_step" && !x.retracted && typeof x.params["link"] === "object" && x.params["link"] !== null)
+    .filter((x) => (x.command === "file.insert_step" || x.command === "component.insert_design") && (!x.retracted || x.suppressed) && typeof x.params["link"] === "object" && x.params["link"] !== null)
     .map((x) => JSON.stringify([x.stepId, x.params["path"], x.params["link"]]))
     .join("\n");
 }
@@ -229,13 +229,13 @@ const settle = (o: LinkOutcome, design = useStore.getState().designs): LinkOutco
 /** The app's store as a LinkHost: the person's own edits, in their undo history, to the design (AppState.designs) they were
  *  asked for in; reading the files can take a while. */
 const storeHost = (design: number): LinkHost => ({
-  async add(bytes) {
+  async add(bytes, format) {
     const s = useStore.getState();
     const added = await s.addAsset(bytes, design);
     if (!added.ok) return { error: added.error.what };
-    if (added.value.format !== "step") {
+    if (added.value.format !== format) {
       await s.dropAsset(added.value.asset);
-      return { error: NOT_STEP };
+      return { error: notFormat(format) };
     }
     return added.value.asset;
   },
@@ -288,15 +288,15 @@ export async function relinkLink(l: LinkEntry): Promise<LinkOutcome | null> {
   const none = { report: [], failed: [], unchanged: [], warnings: [] };
   let picked: PickedFile | null;
   try {
-    picked = await pickFile(STEP_FILES);
+    picked = await pickFile(l.importer.format === "nuocad" ? DESIGN_FILES : STEP_FILES);
   } catch (e) {
     return settle({ text: `Relink ${l.name}: ${errorText(e)}`, error: true, ...none });
   }
   if (!picked) return null;
   const design = useStore.getState().designs, host = storeHost(design);
   const link = await linkRecordFor(picked);
-  const same = (await hashOf(picked.bytes)) === stepAssetHash(l.path);
-  const asset = same ? l.path : await host.add(picked.bytes);
+  const same = (await hashOf(picked.bytes, l.importer.format)) === copyHash(l);
+  const asset = same ? l.path : await host.add(picked.bytes, l.importer.format);
   if (typeof asset !== "string") {
     await forgetHandle(link.handle);
     return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, ...none }, design);

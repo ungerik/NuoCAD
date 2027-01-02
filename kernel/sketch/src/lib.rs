@@ -9,6 +9,7 @@ mod solidcraft_adapter;
 mod solve;
 mod touch;
 mod trace;
+mod wires;
 
 use fault::Fault;
 use nuocad_kernel_api::{DebugRecord, Done, Failure, History, Panic, Refusal, Sketch, SketchBuildInfo, SketchRequest, Spent};
@@ -23,6 +24,7 @@ pub fn answer(request: &SketchRequest) -> Result<Done<Value>, Box<Failure>> {
         SketchRequest::SolveSketch(r) => (Some(&r.sketch), solve::solve(r).and_then(value)),
         SketchRequest::SketchDetermined { sketch } => (Some(sketch), freedoms::determined(sketch).and_then(value)),
         SketchRequest::SketchFreedoms { sketch, determined } => (Some(sketch), freedoms::freedoms(sketch, determined.as_ref()).and_then(value)),
+        SketchRequest::SolveWires(r) => (None, wires::solve(r).and_then(value)),
         SketchRequest::CrashSketch => (None, trace::attempt("a panic on request", || panic!("a panic on request"), |_| String::new())),
     };
     match answered {
@@ -30,7 +32,13 @@ pub fn answer(request: &SketchRequest) -> Result<Done<Value>, Box<Failure>> {
             let spent = Spent { ms: started.elapsed().as_secs_f64() * 1000.0, stages: trace::stages(), asked: None };
             Ok(Done { value, history: History::default(), notices: Vec::new(), spent })
         }
-        Err(fault) => Err(Box::new(fault.told(request.op(), sketch.map(in_short).unwrap_or_default()))),
+        Err(fault) => {
+            let input = match request {
+                SketchRequest::SolveWires(r) => format!("{} 3D curves, {} constraints, {} moves", r.wires.len(), r.constraints.len(), r.moves.len()),
+                _ => sketch.map(in_short).unwrap_or_default(),
+            };
+            Err(Box::new(fault.told(request.op(), input)))
+        }
     }
 }
 

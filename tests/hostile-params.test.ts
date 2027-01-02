@@ -75,6 +75,17 @@ function richer(): { ops: DesignOps; dimension: string } {
   must(ops.canvas.insert({ path: PIC, plane: "XY", center: [100, 100], width: 20, name: "Pic" }, meta(ops, "a reference image, Pic")));
   // 3D Sketch on, so the 3D drawing commands' seeds land (it changes nothing the planar commands read).
   must(ops.sketch.options({ sketch_3d: true }, meta(ops, "3D Sketch on")));
+  // For the edits that want more than these: two lines in a row, a spline, and a circle as large as c1.
+  const row = must(ops.sketch.line({ points: [[200, 0], [210, 0], [220, 0]], connect: false }, meta(ops, "two lines in a row"))).created!.curves;
+  const spline = must(ops.sketch.splineFitPoint({ points: [[200, 20], [210, 25], [220, 20]] }, meta(ops, "a spline"))).created!.curves[0]!;
+  const circle = must(ops.sketch.circleCenter({ center: [200, 50], radius: 2 }, meta(ops, "another circle"))).created!.curves[0]!;
+  must(ops.sketch.constraintEqual({ a: "c1", b: circle }, meta(ops, "as large as c1")));
+  expect([...row, spline]).toEqual(["l9", "l10", "s1"]);
+  // A group, grp1, of a line of its own.
+  const lone = must(ops.sketch.line({ points: [[200, 80], [210, 80]], connect: false }, meta(ops, "a line to group"))).created!.curves;
+  must(ops.execute("sketch.group.make", { curves: lone }, meta(ops, "a group, grp1")));
+  // A 3D line, w1, for the 3D constraints.
+  expect(must(ops.sketch.line3d({ points: [[0, 0, 60], [20, 3, 60]] }, meta(ops, "a 3D line"))).created!.wires).toEqual(["w1"]);
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -145,6 +156,25 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.intersect": () => ({ refs: ["Z"] }),
   "sketch.include_3d": () => ({ refs: ["X"] }),
   "sketch.break_link": () => ({ link: "j1" }),
+  "sketch.merge_lines": () => ({ curves: ["l9", "l10"] }),
+  "sketch.move_points": () => ({ moves: [{ point: "l5.end", to: [22, 24] }], tolerance: 0.1 }),
+  "sketch.detach_point": () => ({ curve: "l7", point: "l7.start", distance: 1 }),
+  "sketch.unlink_curve_group": () => ({ curve: "c1", kind: "equal" }),
+  "sketch.spline.reverse": () => ({ curve: "s1" }),
+  "sketch.spline.fit_tolerance": () => ({ points: [[0, 120], [5, 122], [10, 120]], tolerance: 0.01 }),
+  "sketch.blend_curve": () => ({ a: "l5.end", b: "l6.start", continuity: "g1" }),
+  "sketch.construction_line": () => ({ mode: "angle", at: [60, 20], angle: 30, length: 10 }),
+  "sketch.dimension_tolerance": (dimension) => ({ dimension, tolerance: { plus: 0.1, minus: 0.05 }, count: 2 }),
+  "sketch.conic": () => ({ start: [100, 90], end: [110, 90], apex: [105, 96], rho: 0.4 }),
+  "sketch.equation_curve": () => ({ x: "20 * cos(t)", y: "5 * sin(t)", start: 0, end: 90, tolerance: 0.1, coordinates: "cartesian", variable_unit: "number" }),
+  "sketch.point.divide": () => ({ curve: "l5", segments: 3 }),
+  "sketch.group.make": () => ({ curves: ["l5", "a1"], scale: "free", name: "Two" }),
+  "sketch.group.ungroup": () => ({ group: "grp1" }),
+  "sketch.transform": () => ({ entities: ["l5"], factor: 1.5, angle: 10, center: [0, 0], translate: [1, 1] }),
+  "sketch.constraint.along_axis": () => ({ line: "w1", axis: "x" }),
+  "sketch.constraint.on_plane": () => ({ point: "w1.end", plane: "xy" }),
+  "sketch.freeze_link": () => ({ link: "j1" }),
+  "sketch.remove_link": () => ({ link: "j1" }),
   "sketch.redefine": () => ({ sketch: "Hostile", plane: "XZ" }),
   // Package 5 (#23); sketch.inspect and sketch.solve are reads (agent-call.ts).
   "sketch.constraint.polygon": () => ({ lines: ["l1", "l2", "l3", "l4"] }),
@@ -240,6 +270,52 @@ describe("hostile params", () => {
       };
       const problems = sendAll(id, fresh, (send) => {
         for (const v of HOSTILE) for (const k of keys) send({ ...SEEDS[id]!(dimension), [k]: v });
+      });
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
+// The 3D curves a sketch takes from the design name steps of it, so these start from a block, a bar and a drawn line.
+describe("hostile params: curves and links from faces, bodies and sketches", () => {
+  let ids = { block: "", bar: "", drawn: "", open: "", linked: "", link: "" };
+  const standing = (): DesignOps => {
+    const ops = new DesignOps(kernel, solver), run = (id: string, p: Record<string, unknown>) => must(ops.execute(id as never, p as never, meta(ops, id)));
+    const block = box(ops, { name: "Block" }).extrude.feature!, bar = run("solid.cylinder", { diameter: 10, height: 30, base: [80, 0, 0], operation: "new" }).feature!;
+    const drawn = run("sketch.create", { plane: "XY", name: "Drawn" }).feature!;
+    run("sketch.line", { points: [[5, 5], [30, 8]], connect: false });
+    run("sketch.finish", {});
+    const linked = run("sketch.create", { plane: "XY", name: "Linked" }).feature!;
+    run("sketch.project", { refs: [{ face: { step: block, role: "top" } }] });
+    run("sketch.finish", {});
+    const link = (must(ops.read("sketch.references", { sketch: linked })) as unknown as { references: { link: string }[] }).references[0]!.link;
+    const open = run("sketch.create", { plane: "XY", name: "Curves" }).feature!;
+    ids = { block, bar, drawn, open, linked, link };
+    return ops;
+  };
+  const line = () => ({ sketch: ids.drawn, curve: "l1" }), top = () => ({ step: ids.block, role: "top" });
+  const seeds: Record<string, () => Record<string, unknown>[]> = {
+    "sketch.helix": () => [
+      { face: { step: ids.bar, role: "side" }, input: "turns", turns: 3, start: { angle: 20 }, end: { angle: 40 }, direction: "counterclockwise", sketch: ids.open },
+      { face: { step: ids.bar, role: "side" }, input: "turns_and_pitch", turns: 3, pitch: 4, start: { point: [85, 0, 2] } },
+    ],
+    "sketch.intersection_curve": () => [{ a: { body: { step: ids.block } }, b: line(), sketch: ids.open }, { a: { face: top() }, b: line() }],
+    "sketch.project_to_surface": () => [{ curves: [line()], face: top(), direction: "sketch", flip: false, past_edge: true, sketch: ids.open }, { curves: [line()], faces: [top()], direction: "face_normal" }],
+    "sketch.repair_link": () => [{ link: ids.link, ref: { face: { step: ids.block, role: "bottom" } }, sketch: ids.linked }],
+    "sketch.update_references": () => [{ sketch: ids.linked, reproject: true }, {}],
+  };
+  for (const [id, seed] of Object.entries(seeds)) {
+    it(`${id}: a landing call with one key hostile at a time: a typed result`, () => {
+      standing();
+      for (let k = 0; k < seed().length; k++) {
+        const ops = standing(), r = call(ops, id, seed()[k]!);
+        expect(r.ok ? null : r.error.what).toBeNull();
+      }
+      const keys = Object.keys(OVERLAY.entries[id]!.paramsSchema!.properties ?? {});
+      const problems = sendAll(id, standing, (send) => {
+        for (let k = 0; k < seed().length; k++) for (const v of HOSTILE) for (const key of keys) send({ ...seed()[k]!, [key]: v });
+        if (id === "sketch.project_to_surface") for (const v of HOSTILE) send({ ...seed()[0]!, curves: [line(), v] });
+        if (id === "sketch.helix") for (const v of HOSTILE) for (const key of ["angle", "point"]) send({ ...seed()[0]!, start: { [key]: v } });
       });
       expect(problems).toEqual([]);
     });

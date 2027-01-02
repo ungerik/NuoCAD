@@ -56,6 +56,10 @@ pub enum Family {
     Exchange,
     /// Sections and outlines.
     Sections,
+    /// What is measured on exact edges and faces: curves, bends, seams, rays.
+    Inspection,
+    /// Faces of a finished body moved, split or taken away, and bodies resized and repaired.
+    Edits,
     /// The session's own: bodies as bytes, and failures on request.
     Session,
 }
@@ -222,6 +226,36 @@ requests! {
     SectionRegions(SectionRegions) = "sectionRegions" in Sections -> Vec<SectionRegion>;
     /// A body's outline seen along a frame's normal, laid onto the frame's plane.
     Silhouette(Silhouette) = "silhouette" in Sections -> Vec<crate::EdgeCurve>;
+
+    /// Every edge of a body, but the points a surface closes to (a ball's poles): what curve it runs along, how long it is, where.
+    EdgeShapes(OfBody) = "edgeShapes" in Inspection -> Vec<EdgeShape>;
+    /// Every face as the kernel holds it, in the body's order of faces.
+    FaceForms(OfBody) = "faceForms" in Inspection -> Vec<FaceForm>;
+    /// Places spread over faces, and how each face bends there; per face that was picked, in their order.
+    SampleFaces(SampleFaces) = "sampleFaces" in Inspection -> Vec<Vec<FaceSample>>;
+    /// The smallest radius that faces and edges bend with.
+    Tightest(Tightest) = "tightest" in Inspection -> TightestBends;
+    /// How the faces at edges meet, place by place; null for an edge that has not two faces.
+    Seams(Seams) = "seams" in Inspection -> Vec<Option<Seam>>;
+    /// Where rays first meet a body's faces; null for one that meets none.
+    Rays(Rays) = "rays" in Inspection -> Vec<Option<RayHit>>;
+    /// The curves in which faces of two bodies meet, each as exact pieces.
+    Crossings(Crossings) = "crossings" in Inspection -> Vec<Vec<SpacePiece>>;
+    /// Curves laid onto faces, each as exact pieces.
+    ProjectOnto(ProjectOnto) = "projectOnto" in Inspection -> Vec<Vec<SpacePiece>>;
+
+    /// A body made larger or smaller. Its faces keep their order.
+    Scale(Scale) = "scale" in Edits -> BodyId;
+    /// Faces of a solid taken away, the faces round them grown until they close the gap.
+    RemoveFaces(OfFaces) = "removeFaces" in Edits -> Built;
+    /// Faces of a solid moved, one after another.
+    MoveFaces(MoveFaces) = "moveFaces" in Edits -> Built;
+    /// Faces of a body cut in pieces where tools cross them. The body keeps its shape.
+    SplitFaces(SplitFaces) = "splitFaces" in Edits -> Built;
+    /// Everything a solid passes through as it slides or turns.
+    CarryBody(CarryBody) = "carryBody" in Edits -> Built;
+    /// A body that a file or an operation left open or faulty, sewn and made anew where it is.
+    Repair(Repair) = "repair" in Edits -> Repaired;
 
     /// Bodies as bytes that `readBodies` takes in any session of the same kernel. Parts they share stay shared.
     WriteBodies(WriteBodies) = "writeBodies" in Session -> Bytes;

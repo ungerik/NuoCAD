@@ -1,0 +1,560 @@
+{
+  "description": "Placing components (upstream at ca999a7d): a bolt set into a plate's hole with occurrence.align, its head on the plate, then turned about the hole, flush and coaxial, refused with a target on what moves and while it is grounded; component.copy_bodies, whose copy follows its body into a part that stands elsewhere; component.move_bodies between parts that stand apart; browser.reparent of a placement, a body and a feature in one change, undone as one, and of nothing; occurrence.bom_type of one placement, read by assembly.bom, and as its component again. file.export_face_dxf of the plate's top by a point and by reference, refused on an edge and on the hole's wall, and file.verify_export of a file another design made.",
+  "assets": [
+    "SVNPLTEwMzAzLTIxOwpIRUFERVI7CkZJTEVfREVTQ1JJUFRJT04oKCdhIGJyYWNrZXQnLCdudW9jYWQ6ZGVzaWduPUJyYWNrZXQnLCdudW9jYWQ6ZGVzaWduLWhhc2g9YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYicsJ251b2NhZDpkZXNpZ24tcmV2aXNpb249MycpLCcyOzEnKTsKRklMRV9OQU1FKCdicmFja2V0LnN0ZXAnLCcyMDI3LTAxLTAxVDAwOjAwOjAwWicsKCcnKSwoJycpLCdOdW9DQUQnLCdOdW9DQUQnLCcnKTsKRklMRV9TQ0hFTUEoKCdBUDI0Ml9NQU5BR0VEX01PREVMX0JBU0VEXzNEX0VOR0lORUVSSU5HX01JTV9MRiB7IDEgMCAxMDMwMyA0NDIgMSAxIDQgfScpKTsKRU5EU0VDOwpEQVRBOwpFTkRTRUM7CkVORC1JU08tMTAzMDMtMjE7Cg=="
+  ],
+  "calls": [
+    {
+      "intent": "a plate",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Plate",
+          "grounded": false
+        }
+      }
+    },
+    {
+      "intent": "its body",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "length": 60,
+          "width": 40,
+          "height": 10,
+          "name": "Plate"
+        }
+      }
+    },
+    {
+      "intent": "its hole",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 10,
+          "height": 10,
+          "base": [
+            20,
+            20,
+            0
+          ],
+          "operation": "cut",
+          "targets": [
+            "Plate"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a bolt elsewhere",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Bolt",
+          "parent": "root",
+          "grounded": false
+        }
+      }
+    },
+    {
+      "intent": "its shank",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 10,
+          "height": 15,
+          "base": [
+            100,
+            0,
+            0
+          ],
+          "name": "Bolt"
+        }
+      }
+    },
+    {
+      "intent": "its head",
+      "call": {
+        "op": "execute",
+        "id": "solid.cylinder",
+        "params": {
+          "diameter": 16,
+          "height": 6,
+          "base": [
+            100,
+            0,
+            15
+          ],
+          "operation": "join",
+          "targets": [
+            "Bolt"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "back to the design",
+      "call": {
+        "op": "execute",
+        "id": "component.activate",
+        "params": {
+          "component": "root"
+        }
+      }
+    },
+    {
+      "intent": "the head's seat on the hole's rim",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.align",
+        "params": {
+          "occurrence": "Bolt:1",
+          "from": {
+            "edge": {
+              "step": "$5",
+              "role": "$4:$5:bottom|$4:side"
+            }
+          },
+          "to": {
+            "edge": {
+              "step": "$2",
+              "role": "$1:+z|$1:$2:side"
+            }
+          }
+        }
+      }
+    },
+    {
+      "intent": "it hangs in the hole",
+      "read": "component.properties",
+      "params": {
+        "component": "root"
+      },
+      "expect": {
+        "total": {
+          "bbox": {
+            "min": [
+              0,
+              0,
+              -5
+            ],
+            "max": [
+              60,
+              40,
+              16
+            ]
+          }
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "a target on the bolt itself",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.align",
+        "params": {
+          "occurrence": "Bolt:1",
+          "from": [
+            0,
+            0,
+            0
+          ],
+          "to": {
+            "edge": {
+              "step": "$5",
+              "role": "$4:$5:bottom|$4:side"
+            }
+          }
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "fixed",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.ground",
+        "params": {
+          "occurrence": "Bolt:1"
+        }
+      }
+    },
+    {
+      "intent": "it does not move now",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.align",
+        "params": {
+          "occurrence": "Bolt:1",
+          "from": [
+            0,
+            0,
+            0
+          ],
+          "to": [
+            1,
+            0,
+            0
+          ]
+        }
+      },
+      "refused": "Disabled"
+    },
+    {
+      "intent": "unless told to",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.align",
+        "params": {
+          "occurrence": "Bolt:1",
+          "from": [
+            0,
+            0,
+            0
+          ],
+          "to": [
+            0,
+            0,
+            5
+          ],
+          "move_grounded": true
+        }
+      }
+    },
+    {
+      "intent": "5 higher",
+      "read": "component.properties",
+      "params": {
+        "component": "root"
+      },
+      "expect": {
+        "total": {
+          "bbox": {
+            "min": [
+              0,
+              0,
+              0
+            ],
+            "max": [
+              60,
+              40,
+              21
+            ]
+          }
+        }
+      },
+      "tolerance": 1e-06
+    },
+    {
+      "intent": "undone",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "a second plate",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.copy",
+        "params": {
+          "component": "Plate",
+          "translate": [
+            0,
+            0,
+            50
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the second one counts nowhere",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.bom_type",
+        "params": {
+          "occurrence": "Plate:2",
+          "bom_type": "reference"
+        }
+      }
+    },
+    {
+      "intent": "one plate in the parts list",
+      "read": "assembly.bom",
+      "params": {},
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bolt",
+            "count": 1
+          },
+          {
+            "definition": "Plate",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "intent": "as its component again",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.bom_type",
+        "params": {
+          "occurrence": "Plate:2",
+          "bom_type": null
+        }
+      }
+    },
+    {
+      "intent": "two",
+      "read": "assembly.bom",
+      "params": {},
+      "expect": {
+        "rows": [
+          {
+            "definition": "Bolt",
+            "count": 1
+          },
+          {
+            "definition": "Plate",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "intent": "a case",
+      "call": {
+        "op": "execute",
+        "id": "component.create",
+        "params": {
+          "name": "Case",
+          "grounded": false,
+          "activate": false,
+          "transform": [
+            1,
+            0,
+            0,
+            200,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the plate's body once more in the case",
+      "call": {
+        "op": "execute",
+        "id": "component.copy_bodies",
+        "params": {
+          "bodies": [
+            "Plate"
+          ],
+          "component": "Case"
+        }
+      }
+    },
+    {
+      "intent": "a loose block",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            100,
+            0
+          ],
+          "length": 10,
+          "width": 10,
+          "height": 10,
+          "name": "Block"
+        }
+      }
+    },
+    {
+      "intent": "into the case where it stands",
+      "call": {
+        "op": "execute",
+        "id": "component.move_bodies",
+        "params": {
+          "bodies": [
+            "Block"
+          ],
+          "component": "Case"
+        }
+      }
+    },
+    {
+      "intent": "another",
+      "call": {
+        "op": "execute",
+        "id": "solid.box",
+        "params": {
+          "corner": [
+            0,
+            150,
+            0
+          ],
+          "length": 10,
+          "width": 10,
+          "height": 10,
+          "name": "Loose"
+        }
+      }
+    },
+    {
+      "intent": "the bolt and the block into the case",
+      "call": {
+        "op": "execute",
+        "id": "browser.reparent",
+        "params": {
+          "occurrences": [
+            "Bolt:1"
+          ],
+          "bodies": [
+            "Loose"
+          ],
+          "component": "Case"
+        }
+      }
+    },
+    {
+      "intent": "they are there already",
+      "call": {
+        "op": "execute",
+        "id": "browser.reparent",
+        "params": {
+          "occurrences": [
+            "Bolt:1"
+          ],
+          "bodies": [
+            "Loose"
+          ],
+          "component": "Case"
+        }
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "undone as one",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "the bolt alone",
+      "call": {
+        "op": "execute",
+        "id": "browser.reparent",
+        "params": {
+          "occurrences": [
+            "Bolt:1"
+          ],
+          "component": "Case"
+        }
+      }
+    },
+    {
+      "intent": "the plate's top as a drawing",
+      "read": "file.export_face_dxf",
+      "params": {
+        "body": "Plate",
+        "point": [
+          50,
+          35,
+          10
+        ]
+      },
+      "expect": {
+        "entities": 5,
+        "holes": 1,
+        "size": [
+          60,
+          40
+        ]
+      }
+    },
+    {
+      "intent": "its bottom by name",
+      "read": "file.export_face_dxf",
+      "params": {
+        "face": {
+          "step": "$2",
+          "role": "$1:-z"
+        },
+        "body": "Plate"
+      },
+      "expect": {
+        "entities": 5,
+        "plane": {
+          "y": [
+            0,
+            -1,
+            0
+          ]
+        }
+      },
+      "tolerance": 1e-09
+    },
+    {
+      "intent": "a point on its edge",
+      "read": "file.export_face_dxf",
+      "params": {
+        "body": "Plate",
+        "point": [
+          60,
+          20,
+          10
+        ]
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "the hole's wall",
+      "read": "file.export_face_dxf",
+      "params": {
+        "body": "Plate",
+        "point": [
+          25,
+          20,
+          5
+        ]
+      },
+      "refused": "BadParams"
+    },
+    {
+      "intent": "another design made this file",
+      "read": "file.verify_export",
+      "params": {
+        "path": "assets/e1e277eee7e7630a322c1bbe70821072353781f80a7181cbfafea87b8df744f9.step"
+      },
+      "expect": {
+        "status": "changed",
+        "held_at_revision": null,
+        "stamp": {
+          "design": "Bracket",
+          "design_revision": 3
+        }
+      }
+    }
+  ]
+}

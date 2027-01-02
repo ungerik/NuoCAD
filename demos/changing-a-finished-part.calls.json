@@ -1,0 +1,22 @@
+{
+  "title": "Changing a finished part",
+  "group": "Solid modeling",
+  "order": 5.74,
+  "description": "A clamp changed by its faces and not by the steps that made it, as one does with an imported part: its top raised, a side tilted, a side moved onto a plane, a hole taken off, the top split in two faces, a knob scaled, opened, repaired and set on the bore, and a base plate made round everything.",
+  "calls": [
+    {"intent": "the clamp", "say": "Say this block came from another program, with no steps to edit. Its faces can still be changed.", "call": {"op": "execute", "id": "solid.box", "params": {"corner": [-30, -20, 0], "length": 60, "width": 40, "height": 20, "name": "Clamp"}}},
+    {"intent": "a bore", "say": "It has a bore 16 mm wide.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 16, "height": 20, "base": [-10, 0, 0], "operation": "cut", "targets": ["Clamp"]}}},
+    {"intent": "a hole", "say": "And a small hole beside it.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 6, "height": 20, "base": [18, 10, 0], "operation": "cut", "targets": ["Clamp"]}}},
+    {"intent": "raise the top", "say": "Offset Face moves the top up by 6 mm. The walls and the bores follow.", "call": {"op": "execute", "id": "solid.offset_face", "params": {"faces": [{"step": "$0", "role": "+z"}], "distance": 6}}},
+    {"intent": "lean the front", "say": "Move Face turns the front by 12 degrees about its lower edge, so that it leans back.", "call": {"op": "execute", "id": "solid.transform_face", "params": {"face": {"step": "$0", "role": "-y"}, "axis": [1, 0, 0], "origin": [0, -20, 0], "angle": -12}}},
+    {"intent": "a sloped end", "say": "Replace Face puts the right end onto a sloped plane, given by a point and the way it faces.", "call": {"op": "execute", "id": "solid.replace_face", "params": {"faces": [{"step": "$0", "role": "+x"}], "target": {"origin": [30, 0, 0], "normal": [1, 0, 0.3]}}}},
+    {"intent": "take the small hole off", "say": "Delete Face takes the wall of the small hole away and closes the block over it.", "call": {"op": "execute", "id": "face.delete", "params": {"faces": [{"step": "$2", "role": "$0:$2:side"}]}}},
+    {"intent": "split the top", "say": "Split Face cuts the top in two along a plane. The shape stays as it is, but each part is now a face of its own.", "call": {"op": "execute", "id": "solid.split_face", "params": {"faces": [{"step": "$3", "role": "$0:+z"}], "plane": {"origin": [8, 0, 0], "normal": [1, 0, 0]}}}},
+    {"intent": "a knob", "say": "A knob for the bore, made at the side.", "call": {"op": "execute", "id": "solid.cylinder", "params": {"diameter": 10, "height": 8, "base": [60, 0, 0], "name": "Knob"}}},
+    {"intent": "make it larger", "say": "Scale makes the knob larger by 1.6 about its own centre: 16 mm, as wide as the bore.", "call": {"op": "execute", "id": "solid.scale", "params": {"bodies": ["Knob"], "factor": 1.6, "about": "centre"}}},
+    {"intent": "open its top", "say": "Delete Face without healing leaves the knob open, as an imported body with a missing face is.", "call": {"op": "execute", "id": "face.delete", "params": {"faces": [{"step": "$9", "role": "top"}], "heal": false}}},
+    {"intent": "repair it", "say": "Repair Body finds the hole and closes it with a face. The knob is a solid again.", "call": {"op": "execute", "id": "body.repair", "params": {"body": "Knob", "patch_holes": true}}},
+    {"intent": "sit it on the bore", "say": "Align puts the lower rim of the knob on the upper rim of the bore, face to face. It stays there when the clamp changes.", "call": {"op": "execute", "id": "solid.align", "params": {"bodies": ["Knob"], "from": {"edge": {"step": "$11", "role": "bottom|side"}}, "to": {"edge": {"step": "$7", "role": "$0:+z|$0:$1:side"}}}}},
+    {"intent": "a base plate", "say": "Bounding Solid makes a box round both bodies. With 6 mm more at each side and the top set down to the floor, it is a base plate that always fits them.", "call": {"op": "execute", "id": "solid.bounding_solid", "params": {"margins": [6, 6, 6, 6, 5, -38.8], "name": "Base"}}}
+  ]
+}

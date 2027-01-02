@@ -9,7 +9,7 @@
 import { framePoint, frameDir, toWorld } from "../geom/frame.js";
 import { cross } from "../geom/vec3.js";
 import { dist3, pieceEnd, pieceFrom, pieceLength, piecePoint, pieceStart, pieceTo, reversePiece, splitPiece } from "../kernel/spacePath.js";
-import type { Frame, ProfileSegment, SpacePiece, SweepOrientation, Vec3 } from "../kernel/types.js";
+import { MIN_LENGTH_MM, type Frame, type ProfileSegment, type SpacePiece, type SweepOrientation, type Vec3 } from "../kernel/types.js";
 import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import { wireById, type SketchWire } from "../sketch/wire.js";
 import { curvePieces } from "./engrave.js";
@@ -205,8 +205,8 @@ function chainPlanar(curves: readonly PathCurve[], start: Vec3 | null): PathCurv
 const bridge = (from: Vec3, to: Vec3, curveId: string): SpacePiece => ({ kind: "line", from, to, curveId });
 
 /** The curves' pieces end to end, each joint within `tol` made exact (the piece after a joint moved onto the one before
- *  it, or the one before onto it when the piece after is an arc, or a line across the gap between two arcs), and a path
- *  that closes within `tol` closed exactly. */
+ *  it, or the one before onto it when the piece after is an arc, or a line across the gap between two arcs, unless the gap is
+ *  shorter than any piece the kernel takes, which it meets as it is), and a path that closes within `tol` closed exactly. */
 function joined(curves: readonly PathCurve[], tol: number): SpacePiece[] {
   const out: SpacePiece[] = [];
   for (const p of curves.flatMap((c) => c.pieces)) {
@@ -221,14 +221,15 @@ function joined(curves: readonly PathCurve[], tol: number): SpacePiece[] {
     else if (prev.kind !== "arc") {
       out[out.length - 1] = pieceTo(prev, b);
       out.push(p);
-    } else out.push(bridge(a, b, prev.curveId), p);
+    } else if (dist3(a, b) < MIN_LENGTH_MM) out.push(p);
+    else out.push(bridge(a, b, prev.curveId), p);
   }
   const first = out[0]!, last = out[out.length - 1]!;
   const gap = dist3(pieceEnd(last), pieceStart(first));
   if (out.length > 1 && gap > 0 && gap <= tol) {
     if (last.kind !== "arc") out[out.length - 1] = pieceTo(last, pieceStart(first));
     else if (first.kind !== "arc") out[0] = pieceFrom(first, pieceEnd(last));
-    else out.push(bridge(pieceEnd(last), pieceStart(first), last.curveId));
+    else if (gap >= MIN_LENGTH_MM) out.push(bridge(pieceEnd(last), pieceStart(first), last.curveId));
   }
   return out;
 }

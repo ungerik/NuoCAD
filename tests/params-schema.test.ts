@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { DesignOps, type Meta } from "../src/ops/cadops.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
+import { validate } from "../src/ops/schema.js";
 import { readProject } from "../src/project/container.js";
 import { agentCall } from "./agent-call.js";
 import { runScript, toScript } from "./oracle/translate.js";
@@ -84,6 +86,12 @@ describe("the overlay's paramsSchema", () => {
       ops++;
       // canvas.to_sketch's step records the sketch it made beside the keys a call sends (cadops.ts loadedParamsError).
       const { sketch: _made, ...sent } = (e.params ?? {}) as Record<string, unknown>;
+      // What a command records otherwise than it is called (step ids where a call may give names) has a schema of its own.
+      const logged = REGISTRY.get(e.command)?.logged;
+      if (logged) {
+        const at = validate(e.command, logged, e.params ?? {});
+        return at ? [at.what] : [];
+      }
       const bad = misfit(e.command, e.command === "canvas.to_sketch" ? sent : (e.params ?? {}));
       return bad ? [bad] : [];
     });

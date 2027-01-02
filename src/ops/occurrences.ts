@@ -14,6 +14,7 @@ import { columnMajorProblem, IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, MAX
 import type { Vec3 } from "../geom/types.js";
 import { MAX_ID_CHARS, isRefPath, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
+import { BOM_TYPES, type BomType } from "./metadata.js";
 
 /** The most occurrences a design holds (upstream `MAX_OCCURRENCES`). */
 export const MAX_OCCURRENCES = 100_000;
@@ -29,6 +30,8 @@ export interface OccurrenceState {
   transform: Mat34;
   grounded: boolean;
   readonly number: number;
+  /** How this placement counts in a bill of materials, in place of its component's type (occurrence.bom_type). */
+  bomType?: BomType;
 }
 
 /** An occurrence as State, snapshots and component.list show it. */
@@ -40,6 +43,8 @@ export interface OccurrenceView {
   /** Placement in the parent component, row-major 3×4. */
   readonly transform: Mat34;
   readonly grounded: boolean;
+  /** Its own bill of materials type, where it has one (occurrence.bom_type). */
+  readonly bom_type?: BomType;
 }
 
 /** One place in the world where a component shows: the occurrence ids from the root down, and where that puts the
@@ -68,7 +73,7 @@ export function isOccurrenceCommand(id: string): id is OccurrenceCommand {
 /** The entries that place an occurrence: the ones occurrence.move, .ground and .reparent amend. */
 export const PLACING_COMMANDS: ReadonlySet<string> = new Set(["component.create", "occurrence.copy"]);
 /** The keys of a placing entry an occurrence command amends: an extension that generated the entry does not own them. */
-export const PLACEMENT_KEYS: ReadonlySet<string> = new Set(["transform", "grounded", "parent"]);
+export const PLACEMENT_KEYS: ReadonlySet<string> = new Set(["transform", "grounded", "parent", "bom_type"]);
 
 /** Whether two occurrence paths name the same placement. */
 export function samePath(a: readonly string[], b: readonly string[]): boolean {
@@ -115,6 +120,11 @@ export function keptByOutsidePlacements(
     if (kept.size === before) break;
   }
   return kept;
+}
+
+/** The bill of materials type a placing entry's params give its placement, if one. */
+export function placedBomType(params: Readonly<Record<string, unknown>>): BomType | undefined {
+  return BOM_TYPES.find((t) => t === params["bom_type"]);
 }
 
 /** The placement a placing entry's params hold: identity when absent, null when not a placement. */
@@ -284,7 +294,7 @@ export function wouldContainItself(occurrences: ReadonlyMap<string, Readonly<Occ
 
 /** The views State carries, in creation order. */
 export function occurrenceViews(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, nameOf: (component: string) => string): OccurrenceView[] {
-  return [...occurrences.values()].map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: occurrenceName(nameOf(o.component), o.number), transform: [...o.transform], grounded: o.grounded }));
+  return [...occurrences.values()].map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: occurrenceName(nameOf(o.component), o.number), transform: [...o.transform], grounded: o.grounded, ...(o.bomType ? { bom_type: o.bomType } : {}) }));
 }
 
 /** An occurrence by id or by name (`Bracket:2`), or why not. */
@@ -421,9 +431,9 @@ export function resolveMirroredPlacements(
 }
 
 /** What an occurrence command, as called or as its entry records it, may hold beyond the keys a call sends: the
- *  placement its entry stores (`transform`, `grounded`, `mirror`). */
+ *  placement its entry stores (`transform`, `grounded`, `mirror`, `bom_type`). */
 export const OCCURRENCE_LOGGED_KEYS: Readonly<Record<"occurrence.copy", readonly string[]>> = {
-  "occurrence.copy": ["transform", "grounded", "mirror"],
+  "occurrence.copy": ["transform", "grounded", "mirror", "bom_type"],
 };
 
 /** `component.mirror.body` (NuoCAD's own; what component.mirror as opposite_hand records per body). */
@@ -473,12 +483,13 @@ export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.
   };
   const placement = (k: string) => (p[k] === undefined || rigidPlacement(p[k], 1e-6) !== null ? null : columnMajor(k, 1e-6) ?? r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers (row-major 3×4, flat or as three rows) or 16 (4×4 ending [0, 0, 0, 1]), a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
   const mirror = () => (p["mirror"] === undefined || mirrorSpecOf(p) ? null : r("/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2, mid?: true}", p["mirror"]));
+  const bomType = () => (p["bom_type"] === undefined || placedBomType(p) ? null : r("/bom_type", `\`bom_type\` is one of ${BOM_TYPES.join(", ")}`, p["bom_type"]));
   const first = (...checks: (ErrorBase | null)[]) => checks.find((c) => c !== null) ?? null;
   switch (id) {
     case "occurrence.copy": {
       if (p["component"] === undefined && p["occurrence"] === undefined) return r("/component", "`component` or `occurrence` is required: what to place again");
       if (p["transform"] !== undefined && (p["translate"] !== undefined || p["in_place"] !== undefined)) return r("/transform", "`transform` places the copy outright: not with `translate` or `in_place`");
-      return first(ref("component"), ref("occurrence"), path("path"), ref("parent"), vec("translate"), bool("in_place"), path("parent_path"), placement("transform"), bool("grounded"), mirror());
+      return first(ref("component"), ref("occurrence"), path("path"), ref("parent"), vec("translate"), bool("in_place"), path("parent_path"), placement("transform"), bool("grounded"), mirror(), bomType());
     }
     case "occurrence.move": {
       const absolute = ["to", "to_matrix"].filter((k) => p[k] !== undefined);

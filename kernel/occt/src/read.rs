@@ -220,6 +220,14 @@ impl Shape {
         Ok(*self.range.get_or_init(|| Range::of(out)))
     }
 
+    /// The range of the parameters the face takes up, to its borders' own extremes: [`Face::range`] may be a little wide
+    /// where a border is a free curve, as a slanted cut leaves one on a cylinder.
+    pub fn exact_range(&self) -> Result<Range> {
+        let mut out = [0.0; 4];
+        done(unsafe { ffi::nk_face_exact_range(self.raw(), out.as_mut_ptr()) })?;
+        Ok(Range::of(out))
+    }
+
     /// The range of the whole surface's parameters.
     pub fn whole_range(&self) -> Result<Range> {
         let mut out = [0.0; 4];

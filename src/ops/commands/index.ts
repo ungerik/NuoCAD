@@ -2,6 +2,11 @@
 // so a bundler sees every one. Importing this module loads no WASM and touches no DOM (scripts/gen-catalogue.ts
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
+import { documentInspect, documentRevision, documentUnits } from "./document.inspect.js";
+import { editCheckpoint, editRestoreCheckpoint } from "./edit.checkpoint.js";
+import { BODY_STEP_COMMANDS } from "./bodySteps.js";
+import { browserReparent, componentCopyBodies, occurrenceAlign, occurrenceBomType } from "./placing.js";
+import { timelineComputeAll, timelineDependents, timelineReorderMany, timelineSuppress } from "./timeline.js";
 import type { RegisteredImporter } from "../../formats/convert.js";
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
 import { inspectCenterOfMass } from "./inspect.center_of_mass.js";
@@ -21,12 +26,20 @@ import { fileSaveMesh } from "./file.save_mesh.js";
 import { fileExportStep } from "./file.export_step.js";
 import { fileInsertStep } from "./file.insert_step.js";
 import { fileInsertMesh } from "./file.insert_mesh.js";
+import { fileExportFaceDxf } from "./file.export_face_dxf.js";
 import { fileStlToStep } from "./file.stl_to_step.js";
+import { fileVerifyExport } from "./file.verify_export.js";
+import { componentCopies, componentExtract, componentInsertDesign, componentLinkMode, componentReplaceWithLink, componentSetLinkParameters, filePackage } from "./linked.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectDistanceToBody } from "./inspect.distance_to_body.js";
 import { inspectEdges } from "./inspect.edges.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
+import { modelBodyFeatures, modelEdges, modelFaces, modelMesh, modelSelect, modelThreads } from "./model.js";
+import { inspectHoles, inspectHoleStacks } from "./inspect.holes.js";
+import { inspectClassifyPoints, inspectContinuity, inspectFaceKernelInfo, inspectMinimumRadius, inspectThickness } from "./inspect.faces.js";
+import { inspectFreeOccurrences, inspectSweepClearance } from "./inspect.placed.js";
+import { inspectToleranceStack } from "./inspect.tolerance_stack.js";
 import { requirementList } from "./requirement.list.js";
 import { exprEvaluate, parametersComplete, parametersExport, parametersGraph, parametersList, parametersUsers } from "./parameters.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
@@ -37,6 +50,8 @@ import { inspectMeasure } from "./inspect.measure.js";
 import { inspectParameterSweep, inspectParameterVariants } from "./inspect.parameter_sweep.js";
 import { inspectSectionList, inspectSectionMeasure } from "./inspect.section.js";
 import { inspectSilhouette } from "./inspect.silhouette.js";
+import { sketchAlongAxis, sketchBlendCurve, sketchConic, sketchConstructionLine, sketchDetachPoint, sketchDimensionTolerance, sketchEquationCurve, sketchFreezeLink, sketchGroupMake, sketchGroupUngroup, sketchHelix, sketchIntersectionCurve, sketchMergeLines, sketchMovePoints, sketchOnPlane, sketchPointDivide, sketchProjectToSurface, sketchRemoveLink, sketchRepairLink, sketchSplineFitTolerance, sketchSplineReverse, sketchTransform, sketchUnlinkCurveGroup, sketchUpdateReferences } from "./sketchEdits.js";
+import { sketchChain, sketchLooseEnds, sketchReferences } from "./sketchReads.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
@@ -112,6 +127,72 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   inspectParameterSweep,
   inspectParameterVariants,
   sketchPicture,
+  documentInspect,
+  documentRevision,
+  documentUnits,
+  editCheckpoint,
+  editRestoreCheckpoint,
+  timelineSuppress,
+  timelineReorderMany,
+  timelineDependents,
+  timelineComputeAll,
+  modelFaces,
+  modelEdges,
+  modelSelect,
+  modelThreads,
+  modelBodyFeatures,
+  modelMesh,
+  inspectHoles,
+  inspectHoleStacks,
+  inspectToleranceStack,
+  inspectClassifyPoints,
+  inspectFaceKernelInfo,
+  inspectContinuity,
+  inspectMinimumRadius,
+  inspectThickness,
+  inspectFreeOccurrences,
+  inspectSweepClearance,
+  ...BODY_STEP_COMMANDS,
+  browserReparent,
+  componentCopyBodies,
+  occurrenceAlign,
+  occurrenceBomType,
+  fileExportFaceDxf,
+  fileVerifyExport,
+  componentInsertDesign,
+  componentSetLinkParameters,
+  componentLinkMode,
+  componentCopies,
+  componentReplaceWithLink,
+  componentExtract,
+  filePackage,
+  sketchChain,
+  sketchLooseEnds,
+  sketchReferences,
+  sketchMergeLines,
+  sketchMovePoints,
+  sketchDetachPoint,
+  sketchUnlinkCurveGroup,
+  sketchSplineReverse,
+  sketchSplineFitTolerance,
+  sketchBlendCurve,
+  sketchConstructionLine,
+  sketchDimensionTolerance,
+  sketchConic,
+  sketchEquationCurve,
+  sketchPointDivide,
+  sketchGroupMake,
+  sketchGroupUngroup,
+  sketchTransform,
+  sketchAlongAxis,
+  sketchOnPlane,
+  sketchHelix,
+  sketchIntersectionCurve,
+  sketchProjectToSurface,
+  sketchFreezeLink,
+  sketchRemoveLink,
+  sketchRepairLink,
+  sketchUpdateReferences,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

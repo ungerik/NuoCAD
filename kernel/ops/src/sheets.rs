@@ -16,7 +16,7 @@ pub mod matched;
 pub mod patch;
 pub mod ruled;
 pub mod split;
-mod topology;
+pub mod topology;
 pub mod untrim;
 
 use crate::fault::{Fault, Result, not_built, refused, unsupported};
@@ -46,7 +46,10 @@ pub struct Op<'a> {
     input: &'a str,
 }
 
-impl Op<'_> {
+impl<'a> Op<'a> {
+    pub fn new(name: &'static str, input: &'a str) -> Self {
+        Self { name, input }
+    }
     fn refused(self, detail: impl Into<String>) -> Fault {
         refused(self.name, detail, self.input)
     }
@@ -57,7 +60,7 @@ impl Op<'_> {
         not_built(self.name, detail, self.input)
     }
     /// Says it of a call that OCCT answered with nothing; any other failure stays what it is.
-    fn or_not_built<T>(self, made: nuocad_kernel_occt::Result<T>, detail: &str) -> Result<T> {
+    pub fn or_not_built<T>(self, made: nuocad_kernel_occt::Result<T>, detail: &str) -> Result<T> {
         made.map_err(|e| if e.code == nuocad_kernel_occt::Code::NotBuilt { self.not_built(detail) } else { e.into() })
     }
 }

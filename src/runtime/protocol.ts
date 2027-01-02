@@ -110,6 +110,8 @@ export interface StepParams {
   readonly params: Readonly<Record<string, unknown>>;
   readonly intent: string;
   readonly retracted: boolean;
+  /** Suppressed by timeline.suppress: not built, and still a feature of the timeline (retracted is true as well). */
+  readonly suppressed?: true;
   /** Owning component id; absent for root. */
   readonly component?: string;
   /** The extension step that generated this one (a file.insert_step's bodies and component): the timeline lists that

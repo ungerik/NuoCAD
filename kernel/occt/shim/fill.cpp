@@ -193,10 +193,12 @@ int nk_merged(const nk_shape* shape, nk_shape** out) {
   });
 }
 
-int nk_crossing(const nk_shape* a, const nk_shape* b, int* done, nk_shape** out) {
+int nk_crossing(const nk_shape* a, const nk_shape* b, int smooth, int* done, nk_shape** out) {
   NK_RECIPE({
     nk::Copies copies;
-    BRepAlgoAPI_Section section(copies.cloned(a->shape), copies.cloned(b->shape), true);
+    BRepAlgoAPI_Section section(copies.cloned(a->shape), copies.cloned(b->shape), false);
+    section.Approximation(smooth != 0);
+    section.Build();
     *done = section.IsDone();
     if (*done) *out = new nk_shape{section.Shape()};
   });

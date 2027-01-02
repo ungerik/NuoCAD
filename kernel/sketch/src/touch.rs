@@ -24,6 +24,8 @@ pub enum Course {
     Ellipse(Vec2, Vec2, Vec2),
     /// A spline as Bézier pieces.
     Pieces { pieces: Vec<Vec<Vec2>>, closed: bool },
+    /// An open spline as rational Bézier pieces, each of its points times its weight, and the weight.
+    Rational(Vec<Vec<[f64; 3]>>),
 }
 
 pub struct Touch {
@@ -48,18 +50,25 @@ fn len(a: Vec2) -> f64 {
 }
 
 /// The place and the derivative of a Bézier piece at `t`.
-fn on_piece(piece: &[Vec2], t: f64) -> (Vec2, Vec2) {
-    let (mut row, mut d) = (piece.to_vec(), [0.0; 2]);
+fn on_piece<const N: usize>(piece: &[[f64; N]], t: f64) -> ([f64; N], [f64; N]) {
+    let (mut row, mut d) = (piece.to_vec(), [0.0; N]);
     while let [first, rest @ ..] = &row[..]
         && let [second, ..] = rest
     {
         if rest.len() == 1 {
             let n = (piece.len() - 1) as f64;
-            d = [n * (second[0] - first[0]), n * (second[1] - first[1])];
+            d = std::array::from_fn(|i| n * (second[i] - first[i]));
         }
-        row = row.windows(2).map(|w| [w[0][0] * (1.0 - t) + w[1][0] * t, w[0][1] * (1.0 - t) + w[1][1] * t]).collect();
+        row = row.windows(2).map(|w| std::array::from_fn(|i| w[0][i] * (1.0 - t) + w[1][i] * t)).collect();
     }
-    (row.first().copied().unwrap_or_default(), d)
+    (row.first().copied().unwrap_or([0.0; N]), d)
+}
+
+/// The place and the derivative of a rational one.
+fn on_rational(piece: &[[f64; 3]], t: f64) -> (Vec2, Vec2) {
+    let ([x, y, w], [dx, dy, dw]) = on_piece(piece, t);
+    let at = [x / w, y / w];
+    (at, [(dx - at[0] * dw) / w, (dy - at[1] * dw) / w])
 }
 
 impl Course {
@@ -69,6 +78,7 @@ impl Course {
             Self::Line(..) | Self::Round(..) => 0,
             Self::Ellipse(..) => 4,
             Self::Pieces { pieces, .. } => pieces.len(),
+            Self::Rational(pieces) => pieces.len(),
         }
     }
 
@@ -91,6 +101,11 @@ impl Course {
                 let i = (t as usize).min(pieces.len().saturating_sub(1));
                 pieces.get(i).map_or(([0.0; 2], [0.0; 2]), |p| on_piece(p, t - i as f64))
             }
+            Self::Rational(pieces) => {
+                let t = t.clamp(0.0, pieces.len() as f64);
+                let i = (t as usize).min(pieces.len().saturating_sub(1));
+                pieces.get(i).map_or(([0.0; 2], [0.0; 2]), |p| on_rational(p, t - i as f64))
+            }
         }
     }
 
@@ -101,6 +116,10 @@ impl Course {
             Self::Round(_, r) => *r,
             Self::Ellipse(_, u, v) => len(*u).min(len(*v)),
             Self::Pieces { pieces, .. } => pieces.iter().flatten().map(|p| len(sub(*p, pieces[0][0]))).fold(0.0, f64::max),
+            Self::Rational(pieces) => {
+                let place = |p: &[f64; 3]| [p[0] / p[2], p[1] / p[2]];
+                pieces.iter().flatten().map(|p| len(sub(place(p), place(&pieces[0][0])))).fold(0.0, f64::max)
+            }
         }
     }
 
@@ -163,10 +182,10 @@ impl Course {
 
     /// The place of an open spline nearest to `q`, leaving out the share `inset` of it at either end; None for other curves.
     pub fn inside(&self, q: Vec2, inset: f64) -> Option<Vec2> {
-        let Self::Pieces { pieces, closed: false } = self else { return None };
-        let n = pieces.len() as f64;
+        let (Self::Pieces { closed: false, .. } | Self::Rational(_)) = self else { return None };
+        let n = self.pieces() as f64;
         let (lo, hi) = (inset * n, (1.0 - inset) * n);
-        let many = pieces.len() * SAMPLES;
+        let many = self.pieces() * SAMPLES;
         let far = |p: Vec2| len(sub(p, q));
         (0..=many).map(|i| self.at(lo + (hi - lo) * i as f64 / many as f64).0).min_by(|a, b| far(*a).total_cmp(&far(*b)))
     }
@@ -308,6 +327,17 @@ mod tests {
             assert!((t.miss - 0.5).abs() < 1e-9 && (t.at[0] - 10.0).abs() < 1e-6 && (t.at[1] - 7.5).abs() < 1e-9, "{:?} {}", t.at, t.miss);
             assert!(t.along[1].abs() < 1e-6);
         }
+    }
+
+    /// A quarter of a circle about the origin as a conic, beside a line square to its middle.
+    #[test]
+    fn finds_the_middle_of_a_conic() {
+        let w = std::f64::consts::FRAC_1_SQRT_2;
+        let quarter = Course::Rational(vec![vec![[10.0, 0.0, 1.0], [10.0 * w, 10.0 * w, w], [0.0, 10.0, 1.0]]]);
+        let t = quarter.touch(&Course::Line([20.0, 0.0], [0.0, 20.0])).unwrap();
+        assert!((t.miss - (10.0 * 2f64.sqrt() - 10.0)).abs() < 1e-9 && (t.at[0] - 10.0 * w).abs() < 1e-6, "{:?} {}", t.at, t.miss);
+        assert!((t.along[0] + w).abs() < 1e-6 && (t.along[1] - w).abs() < 1e-6, "{:?}", t.along);
+        assert!((quarter.size() - 200f64.sqrt()).abs() < 1e-9);
     }
 
     /// The line goes through the arch's start and crosses it: it touches nowhere.

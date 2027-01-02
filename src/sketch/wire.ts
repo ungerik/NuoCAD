@@ -6,10 +6,11 @@
 // spline. Their coordinates are the sketch's component's (world while the component is not moved, as upstream's
 // `space: component`): they stay where they are when the sketch's plane moves (plan 2026-12-18-3d-sketches Q2). Ends
 // that meet are joined by Coincident 3D constraints (`k<n>`, the counter planar constraints use). The planar solver
-// never reads wires; the 3D solver (wire_solve.rs) is step W4 of the plan, so until then a wire stays where it was drawn.
+// never reads wires: what holds them (along an axis, on a plane) is solved apart, by upstream's own 3D solver
+// (kernel/sketch/src/wires.rs through SketchSolver.solveWires).
 
 import type { Vec3 } from "../geom/types.js";
-import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPointCount, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
+import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPointCount, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_PIECES, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
 import type { SketchModel } from "./model.js";
 
 /** The coordinates a wire's points are in (upstream WireSpace): every drawn wire is the component's. */
@@ -29,6 +30,11 @@ export interface SketchWire {
   /** A planar curve moved off its plane (sketch.move `spatial`): its exact pieces, and no fit points, so no 3D
    *  constraint holds it and nothing joins its ends (upstream Wire.exact). A promoted line has two fit points instead. */
   exact?: WireExact[];
+  /** A curve read from the design (SketchModel.links): by its exact pieces, and where its link reads it. */
+  readonly link?: string;
+  /** A curve from formulas that has another number of fit points now than its step recorded (sketchops.ts followEquation): only
+   *  its first point keeps its place, so nothing may name another, and nothing joins its end. */
+  refit?: true;
 }
 
 /** A fit point of a drawn wire (upstream WirePoint). */
@@ -37,8 +43,23 @@ export interface WirePoint {
   readonly index: number;
 }
 
-/** A 3D constraint (upstream WireConstraint). Only the joint is drawn in step W1; the others come with the 3D solver. */
-export type WireConstraintKind = { readonly type: "coincident"; readonly a: WirePoint; readonly b: WirePoint };
+/** The plane a 3D point is held on (upstream PlaneOf): what it is, as the step names it ("xy", "yz" or "xz" of the
+ *  sketch's 3D space, or `{face}` or `{construction_plane}` as its link source reads), and where it lies now. */
+export interface WirePlane {
+  readonly source: unknown;
+  readonly origin: Vec3;
+  readonly normal: Vec3;
+}
+
+/** A 3D constraint (upstream WireConstraint): the joint of two points, a drawn line along an axis of the sketch's 3D space,
+ *  and a point on a plane. Upstream's others (distances, angles, tangents, equal and symmetric curves) are not ported. */
+export type WireConstraintKind =
+  | { readonly type: "coincident"; readonly a: WirePoint; readonly b: WirePoint }
+  | { readonly type: "along_axis"; readonly line: string; readonly axis: "x" | "y" | "z" }
+  | { readonly type: "on_plane"; readonly point: WirePoint; readonly plane: WirePlane };
+
+/** Drawn points on their way to new places. */
+export type WireMoves = readonly { readonly wire: string; readonly index: number; readonly to: Vec3 }[];
 
 export interface WireConstraint {
   readonly id: string;
@@ -134,7 +155,7 @@ export function addDrawnControl(m: SketchModel, fresh: (prefix: string) => strin
 
 /** A drawn wire's ends: its first and last fit points (one for a point). */
 function endsOf(w: SketchWire): number[] {
-  return w.fit.length === 0 ? [] : w.fit.length === 1 ? [0] : [0, w.fit.length - 1];
+  return w.fit.length === 0 ? [] : w.fit.length === 1 || w.refit ? [0] : [0, w.fit.length - 1];
 }
 
 const key = (p: WirePoint) => `${p.wire}@${p.index}`;
@@ -179,13 +200,97 @@ export function joinDrawnEnds(m: SketchModel, fresh: (prefix: string) => string,
   return made;
 }
 
+/** The drawn points a 3D constraint names (none for one that names a whole curve). */
+export function wireConstraintPoints(k: WireConstraintKind): WirePoint[] {
+  return k.type === "coincident" ? [k.a, k.b] : k.type === "on_plane" ? [k.point] : [];
+}
+
+/** The 3D curves a 3D constraint names. */
+export function wireConstraintWires(k: WireConstraintKind): string[] {
+  return k.type === "along_axis" ? [k.line] : wireConstraintPoints(k).map((p) => p.wire);
+}
+
+/** A 3D constraint with its curves' ids passed through `id`. */
+export function mapWireConstraint(k: WireConstraintKind, id: (x: string) => string): WireConstraintKind {
+  const pt = (p: WirePoint): WirePoint => ({ wire: id(p.wire), index: p.index });
+  switch (k.type) {
+    case "coincident": return { type: "coincident", a: pt(k.a), b: pt(k.b) };
+    case "along_axis": return { ...k, line: id(k.line) };
+    case "on_plane": return { ...k, point: pt(k.point) };
+  }
+}
+
 /** Whether a 3D constraint still names wires and fit points the sketch has (upstream prune_wire_constraints keeps those). */
 function holds(m: SketchModel, c: WireConstraint): boolean {
-  const ok = (p: WirePoint) => {
+  if (c.kind.type === "along_axis") return isLineWire(wireById(m, c.kind.line));
+  return wireConstraintPoints(c.kind).every((p) => {
     const w = wireById(m, p.wire);
     return w !== undefined && Number.isInteger(p.index) && p.index >= 0 && p.index < w.fit.length;
-  };
-  return ok(c.kind.a) && ok(c.kind.b);
+  });
+}
+
+/** Whether a 3D constraint other than a joint holds something: the 3D curves are then solved (SketchSolver.solveWires).
+ *  Joints alone need no solver, as joined points lie on each other and move together (moveDrawnPoints). */
+export function needsWireSolve(m: SketchModel): boolean {
+  return wireConstraintsOf(m).some((c) => c.kind.type !== "coincident");
+}
+
+/**
+ * Upstream wire_point: a drawn 3D point by its ref: a 3D point's own id, or `<curve>.start`, `.end`, `.through` or
+ * `.<n>` (`w1@0` too, as sketch.move names it). Throws for a ref that names none.
+ */
+export function wirePointAt(m: SketchModel, ref: string): WirePoint {
+  const own = wireById(m, ref);
+  if (own) {
+    if (!isPointWire(own)) throw new RangeError(`\`${ref}\` is a curve, not a 3D point: name one of its points, as \`${ref}.start\``);
+    return { wire: ref, index: 0 };
+  }
+  const at = Math.max(ref.lastIndexOf("."), ref.lastIndexOf("@"));
+  const w = at > 0 ? wireById(m, ref.slice(0, at)) : undefined;
+  if (!w) throw new RangeError(`no 3D point \`${ref}\`: give a 3D point's id, or \`<3D curve>.start\`, \`.end\`, \`.through\` or \`.<n>\``);
+  const role = ref.slice(at + 1);
+  const index = role === "start" ? 0 : role === "end" ? w.fit.length - 1 : role === "through" && w.arc ? 1 : /^[0-9]+$/.test(role) ? Number(role) : NaN;
+  if (!w.fit.length) throw new RangeError(`\`${w.id}\` is not a drawn 3D curve, so no constraint holds its points`);
+  if (!(index >= 0 && index < w.fit.length)) throw new RangeError(`\`${w.id}\` has no drawn point \`${role}\``);
+  keepsPlace(w, index);
+  return { wire: w.id, index };
+}
+
+/** Refuses a point of a 3D curve from formulas whose points were placed anew since its step was recorded (SketchWire.refit). */
+export function keepsPlace(w: SketchWire, index: number): void {
+  if (w.refit && index > 0) throw new RangeError(`the parameters of \`${w.id}\` changed since its formulas were recorded, and its points were placed anew: amend its sketch.equation_curve step first, with the same values, and name the point then`);
+}
+
+/** The planes through the origin of a sketch's 3D space, by upstream's names. */
+export const SPACE_PLANES: Readonly<Record<"xy" | "yz" | "xz", Vec3>> = { xy: [0, 0, 1], yz: [1, 0, 0], xz: [0, 1, 0] };
+
+/** Holds something of the sketch's 3D curves, under a fresh id; the id of the constraint that holds it already, when
+ *  there is one (upstream add_wire_constraint). */
+export function addWireConstraint(m: SketchModel, fresh: (prefix: string) => string, kind: WireConstraintKind): string {
+  const said = (k: WireConstraintKind) => JSON.stringify(k.type === "on_plane" ? [k.type, k.point.wire, k.point.index, k.plane.source] : k.type === "along_axis" ? [k.type, k.line, k.axis] : [k.type, ...[key(k.a), key(k.b)].sort()]);
+  const there = wireConstraintsOf(m).find((c) => said(c.kind) === said(kind));
+  if (there) return there.id;
+  const id = fresh("k");
+  (m.wireConstraints ??= []).push({ id, kind });
+  return id;
+}
+
+/** The fit points a solve gave the drawn curves, put into the model; arcs and polylines are made again. */
+export function placeFits(m: SketchModel, fits: ReadonlyMap<string, readonly Vec3[]>): void {
+  m.wires = wiresOf(m).map((w) => {
+    const fit = fits.get(w.id);
+    if (!fit || fit.every((q, i) => q.every((x, k) => x === w.fit[i]![k]))) return w;
+    return refitted(w, fit);
+  });
+}
+
+/** A drawn curve through other points of the same number. */
+function refitted(w: SketchWire, fit: readonly Vec3[]): SketchWire {
+  const arc = w.arc ? arcFrom3Points(fit[0]!, fit[1]!, fit[2]!) : undefined;
+  if (arc === null) throw new RangeError(`\`${w.id}\`'s three points would no longer make an arc`);
+  const at: SketchWire = { ...w, fit: fit.map((q) => [q[0], q[1], q[2]]), ...(arc ? { arc } : {}) };
+  at.pts = wirePolyline(at);
+  return at;
 }
 
 /** Removes the wires `ids` and every 3D constraint that names one; the wires joined to them stay (upstream remove_wires). */
@@ -194,6 +299,24 @@ export function removeWires(m: SketchModel, ids: ReadonlySet<string>, constraint
   if (m.wireConstraints) m.wireConstraints = m.wireConstraints.filter((c) => !constraints.has(c.id) && holds(m, c));
   if (m.wires?.length === 0) delete m.wires;
   if (m.wireConstraints?.length === 0) delete m.wireConstraints;
+}
+
+/** The curves of link `link` as its source now gives them, each by its exact pieces: in the order the link has them, each
+ *  under the id it had; a curve more takes the id `named` gives it, and what the source no longer gives goes. */
+export function placeLinkedWires(m: SketchModel, link: string, curves: readonly (readonly WireExact[])[], named: (index: number) => string): string[] {
+  const own = wiresOf(m).filter((w) => w.link === link);
+  const wires = curves.map((c, i): SketchWire => {
+    if (!c.every(exactValid)) throw new RangeError("the linked 3D curve is of a kind a sketch cannot keep exactly, or leaves the modelling range");
+    if (!c.length || c.length > MAX_PIECES || exactPointCount(c as WireExact[]) > MAX_WIRE_POINTS) throw new RangeError(`a linked 3D curve has 1 to ${MAX_PIECES} pieces and at most ${MAX_WIRE_POINTS} points`);
+    const pts = exactPolyline(c as WireExact[]);
+    if (!pts.every(inRange3)) throw new RangeError("the linked 3D curve leaves the modelling range");
+    return { id: own[i]?.id ?? named(i), pts, space: "component", fit: [], exact: structuredClone(c) as WireExact[], link };
+  });
+  const now = new Map(wires.map((w) => [w.id, w])), had = new Set(own.map((w) => w.id));
+  m.wires = [...wiresOf(m).flatMap((w) => (w.link !== link ? [w] : now.has(w.id) ? [now.get(w.id)!] : [])), ...wires.filter((w) => !had.has(w.id))];
+  if (!m.wires.length) delete m.wires;
+  checkBudget(m, 0);
+  return wires.map((w) => w.id);
 }
 
 /** The polyline of a wire, made from its exact pieces, its drawn arc, its control points or its fit points. */
@@ -257,15 +380,7 @@ export function moveDrawnPoints(m: SketchModel, moves: readonly { wire: string; 
       return [t.to[0], t.to[1], t.to[2]];
     });
   }
-  for (const w of wiresOf(m)) {
-    if (!touched.has(w.id)) continue;
-    if (w.arc) {
-      const a = arcFrom3Points(w.fit[0]!, w.fit[1]!, w.fit[2]!);
-      if (!a) throw new RangeError(`\`${w.id}\`'s three points would no longer make an arc`);
-      w.arc = a;
-    }
-    w.pts = wirePolyline(w);
-  }
+  m.wires = wiresOf(m).map((w) => (touched.has(w.id) ? refitted(w, w.fit) : w));
 }
 
 /** A wire as a step recorded it (sketchops.ts SketchDecision), checked as upstream validate_wires checks a saved one;
@@ -275,16 +390,18 @@ export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => 
   if (w === null || typeof w !== "object" || typeof w.id !== "string" || !/^[a-z]+[1-9][0-9]*$/.test(w.id) || taken(w.id)) throw bad();
   const exact: unknown = w.exact;
   if (exact !== undefined) {
-    if (!Array.isArray(exact) || exact.length === 0 || exact.length > MAX_FIT_POINTS || !exact.every((e) => exactValid(e as WireExact))) throw bad();
+    if (!Array.isArray(exact) || exact.length === 0 || exact.length > MAX_PIECES || !exact.every((e) => exactValid(e as WireExact))) throw bad();
     if (w.space !== "component" || !Array.isArray(w.fit) || w.fit.length !== 0 || w.arc !== undefined || w.control !== undefined) throw bad();
     // Counted before it is sampled: 500 full circles of the largest radius would be some 31 million points.
     if (exactPointCount(exact as WireExact[]) > MAX_WIRE_POINTS) throw bad();
     const pts = exactPolyline(exact as WireExact[]);
     if (pts.length > MAX_WIRE_POINTS || !pts.every(inRange3)) throw bad();
+    if (w.link !== undefined && typeof w.link !== "string") throw bad();
     checkBudget(m, pts.length);
-    (m.wires ??= []).push({ id: w.id, pts, space: "component", fit: [], exact: structuredClone(exact as WireExact[]) });
+    (m.wires ??= []).push({ id: w.id, pts, space: "component", fit: [], exact: structuredClone(exact as WireExact[]), ...(w.link !== undefined ? { link: w.link } : {}) });
     return;
   }
+  if (w.link !== undefined) throw bad();
   if (w.space !== "component" || !Array.isArray(w.fit) || w.fit.length === 0 || w.fit.length > MAX_FIT_POINTS || !w.fit.every(inRange3)) throw bad();
   let pts: Vec3[];
   let arc: WireArc | undefined;
@@ -303,13 +420,24 @@ export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => 
   (m.wires ??= []).push({ id: w.id, pts, space: "component", fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}) });
 }
 
-/** A 3D constraint as a step recorded it; false (not placed) when what it joins is gone. */
+/** A 3D constraint as a step recorded it; false (not placed) when what it holds is gone. */
 export function placeWireConstraint(m: SketchModel, c: WireConstraint, taken: (id: string) => boolean): boolean {
-  const pt = (p: unknown): p is WirePoint => p !== null && typeof p === "object" && typeof (p as WirePoint).wire === "string" && Number.isInteger((p as WirePoint).index);
-  if (c === null || typeof c !== "object" || typeof c.id !== "string" || !/^k[1-9][0-9]*$/.test(c.id) || taken(c.id) || c.kind?.type !== "coincident" || !pt(c.kind.a) || !pt(c.kind.b)) {
-    throw new RangeError("invalid value: a recorded 3D constraint must be a Coincident of two wire points");
+  if (c === null || typeof c !== "object" || typeof c.id !== "string" || !/^k[1-9][0-9]*$/.test(c.id) || taken(c.id) || !isWireKind(c.kind)) {
+    throw new RangeError("invalid value: a recorded 3D constraint must join two 3D points, or hold a 3D line along an axis or a 3D point on a plane");
   }
   if (!holds(m, c)) return false;
-  (m.wireConstraints ??= []).push({ id: c.id, kind: { type: "coincident", a: { wire: c.kind.a.wire, index: c.kind.a.index }, b: { wire: c.kind.b.wire, index: c.kind.b.index } } });
+  (m.wireConstraints ??= []).push({ id: c.id, kind: structuredClone(mapWireConstraint(c.kind, (x) => x)) });
   return true;
+}
+
+/** A recorded kind of 3D constraint, when it has that form (a log written by hand may carry anything). */
+function isWireKind(k: unknown): k is WireConstraintKind {
+  if (k === null || typeof k !== "object") return false;
+  const pt = (p: unknown) => p !== null && typeof p === "object" && typeof (p as WirePoint).wire === "string" && Number.isInteger((p as WirePoint).index);
+  const at = (v: unknown) => Array.isArray(v) && v.length === 3 && inRange3(v as unknown as Vec3);
+  const { type, a, b, line, axis, point, plane } = k as Record<string, unknown>;
+  if (type === "coincident") return pt(a) && pt(b);
+  if (type === "along_axis") return typeof line === "string" && (axis === "x" || axis === "y" || axis === "z");
+  const p = plane as Partial<WirePlane> | null | undefined;
+  return type === "on_plane" && pt(point) && p !== null && typeof p === "object" && at(p.origin) && at(p.normal);
 }

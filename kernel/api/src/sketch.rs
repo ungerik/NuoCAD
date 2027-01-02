@@ -4,7 +4,7 @@
 //! No request carries a time limit or a budget of work. The solver has no limit a caller can set that ends a solve
 //! reliably, so there is no field for one.
 
-use crate::{Failure, Vec2};
+use crate::{Failure, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
@@ -27,6 +27,9 @@ pub enum SketchRequest {
         #[cfg_attr(feature = "ts", ts(optional))]
         determined: Option<Determined>,
     },
+    /// Moves the points of 3D curves so that what holds them holds, or takes some of them as near to a place as that lets
+    /// them go.
+    SolveWires(SolveWires),
     /// Ends the instance with a panic: for the tests of what a crash does.
     CrashSketch,
 }
@@ -38,6 +41,7 @@ impl SketchRequest {
             Self::SolveSketch(_) => "solveSketch",
             Self::SketchDetermined { .. } => "sketchDetermined",
             Self::SketchFreedoms { .. } => "sketchFreedoms",
+            Self::SolveWires(_) => "solveWires",
             Self::CrashSketch => "crashSketch",
         }
     }
@@ -53,6 +57,7 @@ pub struct SketchAnswers {
     solve_sketch: SolvedSketch,
     sketch_determined: Determined,
     sketch_freedoms: SketchFreedoms,
+    solve_wires: SolvedWires,
     crash_sketch: bool,
 }
 
@@ -68,6 +73,10 @@ pub struct Sketch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<SketchOffset>>"))]
     pub offsets: Vec<SketchOffset>,
+    /// Curves that keep their shape among each other and move as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<SketchGroup>>"))]
+    pub groups: Vec<SketchGroup>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -118,12 +127,16 @@ pub enum SketchShape {
         r: f64,
     },
     /// Through its points, or with `control` a clamped uniform B-spline of `degree` over them. A `periodic` one closes
-    /// smoothly, and its last point is its first.
+    /// smoothly, and its last point is its first. With `weights`, one for each point, the points of a `control` one are those
+    /// of rational Bézier pieces of `degree`, end to end, each starting on the last point of the one before.
     Spline {
         points: Vec<String>,
         control: bool,
         degree: u8,
         periodic: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        weights: Option<Vec<f64>>,
     },
 }
 
@@ -160,6 +173,13 @@ pub enum SketchConstraintKind {
     PointOnCurve {
         point: String,
         curve: String,
+    },
+    /// The point lies on the curve where the share `at` of its length, from 0 to 1, is behind it. A circle starts on its
+    /// point toward +X, an ellipse at the end of its major axis.
+    PointAlong {
+        point: String,
+        curve: String,
+        at: f64,
     },
     Midpoint {
         point: String,
@@ -363,6 +383,24 @@ pub struct SketchOffsetSource {
     pub forward: bool,
 }
 
+/// Curves that keep their places in the frame of a line, the axis: its start is the frame's origin, and its direction and its
+/// length are the frame's first direction and unit. What holds the curves among each other has no part in a solve, and the
+/// request leaves it out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SketchGroup {
+    /// The axis, a line of the sketch.
+    pub axis: String,
+    /// The axis keeps this length; without one the group may grow and shrink with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub length: Option<f64>,
+    /// The points of its curves, each with its place in the frame.
+    pub points: Vec<(String, Vec2)>,
+    /// The radii of its circles and ellipses, as shares of the axis's length.
+    pub radii: Vec<(String, f64)>,
+}
+
 /// The sketch to solve, and what holds for this solve only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -461,6 +499,103 @@ pub struct FreePoint {
     pub point: String,
     pub x: bool,
     pub y: bool,
+}
+
+/// The 3D curves of a sketch and what holds them. The curves on the sketch's plane have no part in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SolveWires {
+    pub wires: Vec<SketchWire>,
+    pub constraints: Vec<WireConstraint>,
+    /// Points that are to go somewhere. They keep their places to each other, and a move that what holds them does not let
+    /// them make is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<WireMove>>"))]
+    pub moves: Vec<WireMove>,
+}
+
+/// A 3D curve by the points it was drawn through: one is a point, two are a line, more a curve through them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SketchWire {
+    pub id: String,
+    pub fit: Vec<Vec3>,
+    /// The three points are an arc's start, a point on it and its end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub arc: Option<bool>,
+    /// The points are the control points of a clamped uniform B-spline of this degree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub control: Option<u8>,
+}
+
+/// One of the points a 3D curve was drawn through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct WirePoint {
+    pub wire: String,
+    pub index: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct WireMove {
+    pub point: WirePoint,
+    pub to: Vec3,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct WireConstraint {
+    pub id: String,
+    pub kind: WireConstraintKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub enum WireConstraintKind {
+    Coincident {
+        a: WirePoint,
+        b: WirePoint,
+    },
+    /// The line runs along an axis of the coordinates the points are in.
+    AlongAxis {
+        line: String,
+        axis: SpaceAxis,
+    },
+    /// The point lies on the plane through `origin` square to `normal`.
+    OnPlane {
+        point: WirePoint,
+        origin: Vec3,
+        normal: Vec3,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub enum SpaceAxis {
+    X,
+    Y,
+    Z,
+}
+
+/// 3D curves as what holds them leaves them. Where something does not hold, its points stay where they were.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS, JsonSchema))]
+pub struct SolvedWires {
+    /// The points of each curve, in the order of the request.
+    pub fits: Vec<Vec<Vec3>>,
+    /// The degrees of freedom left: three for a point, less what is held.
+    pub dof: u32,
+    /// The constraints that do not hold.
+    pub failing: Vec<String>,
+    /// Why not, where no constraint is at fault: too many curves hang together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<String>,
 }
 
 /// What the sketch solver's file was built from.

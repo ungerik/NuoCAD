@@ -6,6 +6,7 @@
 
 import type { LinkEntry } from "../mcp/links";
 import { MAX_STEP_BYTES } from "../ops/assets";
+import { designContent } from "../project/content";
 import { errorText } from "../util/error";
 import { sha256Bytes } from "../util/sha256";
 
@@ -234,8 +235,11 @@ export async function linkRecordFor(picked: { readonly name: string; readonly ha
   }
 }
 
-/** Bytes' SHA-256 in hex: the browser's (off the page's thread), or NuoCAD's own where it has none (an insecure page). */
-export async function hashOf(bytes: Uint8Array): Promise<string> {
+/** Bytes' SHA-256 in hex: the browser's (off the page's thread), or NuoCAD's own where it has none (an insecure page).
+ *  A design's is its content's (src/project/content.ts): a design saved again has not changed. */
+export async function hashOf(bytes: Uint8Array, format: LinkEntry["importer"]["format"] = "step"): Promise<string> {
+  const content = format === "nuocad" ? designContent(bytes) : null;
+  if (content !== null) return content;
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return sha256Bytes(bytes);
   const d = new Uint8Array(await subtle.digest("SHA-256", bytes as BufferSource));
@@ -272,7 +276,7 @@ async function handleOf(l: Pick<LinkEntry, "handle">): Promise<LinkHandle | { re
 
 /** Reads a link's file through its handle, never asking for permission: a file not granted stays unread. `update`: the
  *  bytes are wanted (Update Links, which asked for permission first, grantLink), not only the hash. */
-export async function readLink(l: Pick<LinkEntry, "handle">, update: boolean): Promise<Read> {
+export async function readLink(l: Pick<LinkEntry, "handle" | "importer">, update: boolean): Promise<Read> {
   const h = await handleOf(l);
   if (!("getFile" in h)) return { badge: "unchecked", ...h };
   try {
@@ -285,7 +289,7 @@ export async function readLink(l: Pick<LinkEntry, "handle">, update: boolean): P
     const known = l.handle !== undefined ? seen.get(l.handle) : undefined;
     if (!update && known && known.size === f.size && known.modified === f.lastModified) return { hash: known.hash };
     const b = new Uint8Array(await f.arrayBuffer());
-    const hash = await hashOf(b);
+    const hash = await hashOf(b, l.importer.format);
     if (l.handle !== undefined && typeof f.size === "number" && typeof f.lastModified === "number") seen.set(l.handle, { size: f.size, modified: f.lastModified, hash });
     return { bytes: b, hash };
   } catch (e) {

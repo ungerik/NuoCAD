@@ -19,7 +19,7 @@ export type DxfUnits = "design" | "in" | "inch" | "mm" | "cm" | "m" | "ft";
 export const DXF_UNITS: readonly DxfUnits[] = ["design", "mm", "in", "inch", "cm", "m", "ft"];
 
 export interface DxfOptions {
-  /** Default mm. NuoCAD has no document units yet, so "design" is mm. */
+  /** Default mm. "design": the unit the design is shown in (document.units), which the caller puts in its place. */
   readonly units?: DxfUnits;
   /** The profile layer's name (default "0"). */
   readonly layer?: string;
@@ -57,7 +57,13 @@ type Shape =
   | { readonly kind: "circle"; readonly c: Vec2; readonly r: number }
   /** Counter-clockwise from `a0` to `a1`, degrees. */
   | { readonly kind: "arc"; readonly c: Vec2; readonly r: number; readonly a0: number; readonly a1: number }
-  | { readonly kind: "lwpolyline"; readonly verts: readonly (readonly [Vec2, number])[]; readonly closed: boolean };
+  | { readonly kind: "lwpolyline"; readonly verts: readonly (readonly [Vec2, number])[]; readonly closed: boolean }
+  /** Counter-clockwise from the parameter `t0` to `t1`, radians from the end of its larger half axis `major`. */
+  | { readonly kind: "ellipse"; readonly c: Vec2; readonly major: Vec2; readonly ratio: number; readonly t0: number; readonly t1: number }
+  | { readonly kind: "spline"; readonly degree: number; readonly ctrl: readonly Vec2[]; readonly knots: readonly number[]; readonly weights?: readonly number[]; readonly closed: boolean };
+
+/** What drawingDxf draws. */
+export type DxfShape = Shape;
 
 interface Entity {
   readonly layer: string;
@@ -226,6 +232,13 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   return { dxf: writeR2000(layers, entities, insunits), entities: entities.length };
 }
 
+/** A drawing of `shapes` on layer 0 in millimetres, as an AutoCAD 2000 file, which has ellipses and splines; and the box it
+ *  fills. */
+export function drawingDxf(shapes: readonly DxfShape[]): DxfExport & { readonly extent: readonly [Vec2, Vec2] } {
+  const entities = shapes.map((shape) => ({ layer: "0", shape }));
+  return { dxf: writeR2000([{ name: "0", color: 7 }], entities, 4), entities: entities.length, extent: extents(entities) };
+}
+
 /** R12 ASCII DXF, every entity on its layer (upstream write_dxf_entities): coordinates to nine decimals. */
 function writeR12(entities: readonly Entity[], insunits: number): string {
   const out: string[] = [];
@@ -362,7 +375,14 @@ function writeR2000(layerList: readonly { name: string; color: number }[], entit
       }
     } else if (s.kind === "line") code(100, "AcDbLine"), point(10, s.a), point(11, s.b);
     else if (s.kind === "circle") code(100, "AcDbCircle"), point(10, s.c), code(40, len(s.r));
-    else code(100, "AcDbCircle"), point(10, s.c), code(40, len(s.r)), code(100, "AcDbArc"), code(50, num(((s.a0 % 360) + 360) % 360)), code(51, num(((s.a1 % 360) + 360) % 360));
+    else if (s.kind === "ellipse") code(100, "AcDbEllipse"), point(10, s.c), point(11, s.major), code(40, num(s.ratio)), code(41, num(s.t0)), code(42, num(s.t1));
+    else if (s.kind === "spline") {
+      // 1: closed; 4: its poles have weights; 8: flat.
+      code(100, "AcDbSpline"), code(70, 8 + (s.weights ? 4 : 0) + (s.closed ? 1 : 0)), code(71, s.degree), code(72, s.knots.length), code(73, s.ctrl.length), code(74, 0), code(42, num(1e-9)), code(43, num(1e-9));
+      for (const k of s.knots) code(40, num(k));
+      for (const w of s.weights ?? []) code(41, num(w));
+      for (const p of s.ctrl) point(10, p);
+    } else code(100, "AcDbCircle"), point(10, s.c), code(40, len(s.r)), code(100, "AcDbArc"), code(50, num(((s.a0 % 360) + 360) % 360)), code(51, num(((s.a1 % 360) + 360) % 360));
   }
   code(0, "ENDSEC");
 
@@ -403,12 +423,17 @@ function writeR2000(layerList: readonly { name: string; color: number }[], entit
   return head.join("") + body.join("");
 }
 
-/** The drawing's extents: the entities' points, an arc's or circle's box, a bulged side's middle. */
+/** The drawing's extents: the entities' points, an arc's, circle's or ellipse's box, a spline's poles, a bulged side's
+ *  middle. */
 function extents(entities: readonly Entity[]): [Vec2, Vec2] {
   const pts: Vec2[] = [];
   for (const { shape: s } of entities) {
     if (s.kind === "line") pts.push(s.a, s.b);
     else if (s.kind === "circle" || s.kind === "arc") pts.push([s.c[0] - s.r, s.c[1] - s.r], [s.c[0] + s.r, s.c[1] + s.r]);
+    else if (s.kind === "ellipse") {
+      const w = Math.hypot(s.major[0], s.major[1] * s.ratio), h = Math.hypot(s.major[1], s.major[0] * s.ratio);
+      pts.push([s.c[0] - w, s.c[1] - h], [s.c[0] + w, s.c[1] + h]);
+    } else if (s.kind === "spline") pts.push(...s.ctrl);
     else {
       s.verts.forEach(([p, b], i) => {
         pts.push(p);

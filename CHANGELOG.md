@@ -4,6 +4,98 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.25.0 (2027-01-02): commands for agents that design mechanical parts
+
+Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`. The plan `docs/plans/2027-01-01-agent-cad-commands.md` lists
+every command with what differs from solidcraft.
+
+### Added
+
+- **Leave features out and bring them back.** Right-click a feature in the timeline and choose Suppress Features. It stays in the
+  timeline, dimmed, until Unsuppress Features brings it back. Agents use `timeline.suppress`, and `timeline.reorder_many` moves
+  features to another place in the timeline.
+- **Agents can try something and go back.** `edit.checkpoint` remembers the design as it is for the session (the latest 16) and
+  `edit.restore_checkpoint` goes back to it; redo brings the trial back. `timeline.dependents` says beforehand what would fail
+  without a feature, and `timeline.compute_all` builds the design from nothing and compares.
+- **Agents can ask what a design holds** with `document.inspect`, and with `document.revision` whether it changed. `document.units`
+  records the unit lengths are shown in: the app goes on showing mm, a sketch's DXF export can follow it, and no size changes.
+- **Agents can ask for the exact geometry of a finished part.** `model.faces`, `model.edges` and `model.select` give each face and edge
+  with its sizes and the reference a command takes, `inspect.holes` every hole with its thread, fit and recess, and
+  `inspect.hole_stacks` the holes of several parts that one screw goes through.
+- **Agents can check a part before it is made**: wall thickness (`inspect.thickness`), smallest radius (`inspect.minimum_radius`), how
+  smoothly faces meet (`inspect.continuity`), whether material is where it should be (`inspect.classify_points`), and a chain of
+  tolerances (`inspect.tolerance_stack`).
+- **Agents can check how parts go together**: which placed parts nothing holds (`inspect.free_occurrences`), and what a part meets on
+  its way along a line (`inspect.sweep_clearance`). Measures taken at samples say so in their answer.
+- **Cones**, pointed or cut off, with a dialog beside Box and Cylinder (`solid.cone`).
+- **Agents can change a finished body by its faces**, one imported from STEP too: `solid.offset_face`, `solid.transform_face` and
+  `solid.replace_face` move faces, `face.delete` takes a hole, a boss or a rounding away and closes the gap, `solid.split_face`
+  cuts a face in pieces, and `body.repair` mends an open or faulty body.
+- **Agents can scale, align and enclose bodies**: `solid.scale` by a factor or to a size, `solid.align` a face, edge or corner onto
+  another and keep it there as the design changes, `solid.bounding_solid` for a box round bodies with a margin.
+- **Agents can cut what a moving tool cuts.** `solid.solid_sweep` carries a solid along a path, a line, a turn or a screw motion and
+  makes, adds or cuts the space it passes through. `solid.boundary_fill` makes a solid of the space between bodies and planes, such as
+  what a cup holds.
+- **Agents can repeat bodies and features along a path** (`solid.pattern.path`): a sketch's curves, a 3D route or a body's edges, by a
+  spacing or spread evenly, turning with the path or not.
+- **Agents can fit parts together without working out distances.** `occurrence.align` sets a bolt's head on the rim of its hole, or any
+  face, edge, corner or plane of a placed part onto one of another. `occurrence.bom_type` says how one placement counts in the parts
+  list, and `assembly.bom` follows it.
+- **Agents can rearrange an assembly in one change.** `browser.reparent` moves placed parts, features (between components that
+  stand in the same place) and bodies into a component, and `component.copy_bodies` copies bodies into one, each where it stands.
+  `component.move_bodies` now also works between components that stand in different places.
+- **A flat face as a DXF drawing** for a laser, water jet or router, without drawing a sketch first (`file.export_face_dxf`).
+- **A STEP file can say which design it came from.** With `stamp: true`, `file.export_step` writes a fingerprint of the design into the
+  file, and `file.verify_export` tells later whether the design changed since. It checks where the file came from, not its shapes.
+- **Agents can link one design into another.** Through the `nuocad-mcp` server, `component.insert_design` brings in a design file
+  as a component that stays linked to it, with values for its parameters that may follow this design's. Update Links and Relink
+  bring in its changes, and what was built on its faces stays there while the linked design still has them; faces of a STEP file
+  that was replaced inside the linked design have to be picked again. Break Link brings its features here, keeping bodies as moved,
+  coloured, left out of the mass, used up or deleted, and keeping a design linked inside it in its one component.
+  `component.set_link_parameters` and `component.link_mode` change a link.
+- **Agents can turn a component into a file of its own** (`component.extract`), find the other components that are the same part
+  (`component.copies`) and make them placements of it (`component.replace_with_link`). Files of linked designs are read and written
+  through `nuocad-mcp`; in the open app the new design of `component.extract` stays inside the design that is open.
+- **One file to send.** `file.package` saves a copy of a design with everything it links inside, with the features or as finished
+  bodies only, dropping folder paths of linked files (also inside designs that stay linked in the package, and in relink notes).
+- **Agents can refine a sketch they or somebody else drew.** `sketch.merge_lines` makes one line of pieces, `sketch.move_points` and
+  `sketch.detach_point` move and open corners, `sketch.unlink_curve_group` takes a curve out of a group of equal or parallel curves
+  only, and `sketch.chain` and `sketch.loose_ends` say what is connected and where a gap is.
+- **Smooth curves for agents.** `sketch.blend_curve` joins two ends tangent by default, or sharing their curvature with `g2` or
+  higher, and `sketch.spline.fit_tolerance` puts a spline through measured points, as close to them as asked. `sketch.spline.reverse`
+  turns one.
+- **Construction lines by what they touch** (`sketch.construction_line`): at an angle, parallel, tangent to one or two circles, or
+  halving the angle of two lines.
+- **Tolerances on a dimension.** `sketch.dimension_tolerance` adds deviations, an ISO fit such as H7 or a count, and the sketch shows
+  them beside the value.
+- **Agents can look after projected geometry.** `sketch.references` says what each projection reads and whether it is lost,
+  `sketch.freeze_link` keeps it as it is, `sketch.repair_link` gives it another source, `sketch.remove_link` takes it out, and
+  `sketch.update_references` reads frozen ones again.
+- **Curves from formulas.** `sketch.equation_curve` draws x(t) and y(t), or y = f(x), with the design's parameters in the formulas,
+  and the curve follows when a parameter changes. With a third formula it is a 3D curve.
+- **Conic curves** (`sketch.conic`): part of an ellipse, a parabola or a hyperbola between two points, as full as asked.
+- **Groups in a sketch.** `sketch.group.make` keeps curves in shape while they move, turn and grow as one, and
+  `sketch.group.ungroup` gives their dimensions back, at the new size.
+- **Scale, turn and move in one step.** `sketch.transform` takes the dimensions along, and can scale the width and the height
+  differently except where driving dimensions, groups, patterns or offsets are on the curves.
+- **Points evenly along a curve** (`sketch.point.divide`), which stay evenly apart when the curve changes.
+- **A helix on a round face.** `sketch.helix` winds a 3D curve on a cylinder or a cone, by turns or by pitch. A pipe along it is a
+  coil, and when the cylinder grows, the coil grows too.
+- **The curve where two shapes meet.** `sketch.intersection_curve` draws it for two bodies, two faces or two sketch curves, for
+  example as the path of a weld.
+- **A flat drawing onto a round face.** `sketch.project_to_surface` lays a sketch's curves onto faces and keeps them there when the
+  drawing or the faces change.
+- **3D lines held true.** `sketch.constraint.along_axis` holds 3D lines along x, y or z, and `sketch.constraint.on_plane` holds 3D
+  points on a plane or on a flat face, which they follow.
+- **More of a solidcraft assembly comes over:** a body moved into a component that is placed elsewhere now lands in it, where it stood.
+- **Eight demos:** Changing the timeline, Changing a finished part, Grooves and rows along a path, Fitting parts together, Linked
+  designs, Refining a sketch, Curves from formulas and groups, and Pipes on a tank.
+
+### Fixed
+
+- **A suppressed feature is still counted.** Renaming or deleting a parameter it reads, deleting the component it is in, packaging
+  the design and breaking a link all keep what it needs, so it comes back as it was.
+
 ## v0.24.3 (2027-01-01): a pull request's checks are spread more evenly, and kernel checks are not repeated after a merge
 
 This is no port iteration, so it names no solidcraft commit. The app does not change.

@@ -3,8 +3,8 @@
 //
 // Free-form sketch curves: splines through fit points (natural cubic, chord-length; or periodic, closing C2),
 // clamped uniform B-splines over control points, and ellipses. Pure functions on positions, so the solver, the
-// profile finder, the kernel and the overlay evaluate the same curve. Not ported: conics, projected NURBS edges,
-// tangent handles (`sketch.spline.handles`), `point_along`.
+// profile finder, the kernel and the overlay evaluate the same curve. Not ported: projected NURBS edges, tangent handles
+// (`sketch.spline.handles`). A conic is a control spline with weights here, not a type of its own.
 
 import type { Vec2 } from "../kernel/types.js";
 
@@ -253,9 +253,27 @@ function bezierAt(c: readonly Vec2[], t: number): Vec2 {
   return v[0] ?? [0, 0];
 }
 
-/** Polyline of a spline: SPAN_SAMPLES per span, ending on the curve's end. */
-export function splinePolyline(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean): Vec2[] {
+/** The point at `t` of a rational Bézier piece with points `c` and weights `w`. */
+export function rationalAt(c: readonly Vec2[], w: readonly number[], t: number): Vec2 {
+  let v = c.map((q, i): [number, number, number] => [q[0] * w[i]!, q[1] * w[i]!, w[i]!]);
+  while (v.length > 1) v = v.slice(1).map((b, i): [number, number, number] => [v[i]![0] * (1 - t) + b[0] * t, v[i]![1] * (1 - t) + b[1] * t, v[i]![2] * (1 - t) + b[2] * t]);
+  const [x, y, z] = v[0]!;
+  return [x / z, y / z];
+}
+
+/** `all` (the points or the weights of rational Bézier pieces of `degree`, end to end) piece by piece: neighbours share one. */
+export function endToEnd<T>(all: readonly T[], degree: number): T[][] {
+  return Array.from({ length: Math.floor((all.length - 1) / degree) }, (_, k) => all.slice(k * degree, (k + 1) * degree + 1));
+}
+
+/** Polyline of a spline: SPAN_SAMPLES per span, ending on the curve's end. `weights`: its points are those of rational
+ *  Bézier pieces, end to end. */
+export function splinePolyline(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weights?: readonly number[]): Vec2[] {
   if (p.length < 2) return p.slice();
+  if (weights) {
+    const w = endToEnd(weights, degree);
+    return [...endToEnd(p, degree).flatMap((c, k) => Array.from({ length: SPAN_SAMPLES }, (_, i) => rationalAt(c, w[k]!, i / SPAN_SAMPLES))), p[p.length - 1]!];
+  }
   if (control) {
     const n = p.length, k = effectiveDegree(n, degree);
     const total = SPAN_SAMPLES * (n - k);
@@ -273,9 +291,10 @@ export function splinePolyline(p: readonly Vec2[], control: boolean, degree: num
   return out;
 }
 
-/** The exact Bézier pieces of a spline: cubics for a fit spline, `degree + 1` points each for a control spline. */
-export function splineBeziers(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean): Vec2[][] {
-  return control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic);
+/** The exact Bézier pieces of a spline: cubics for a fit spline, `degree + 1` points each for a control spline. One with
+ *  weights (`weighted`) has its pieces' points end to end, and `endToEnd` of them is the weights of each piece. */
+export function splineBeziers(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, weighted = false): Vec2[][] {
+  return weighted ? endToEnd(p, degree) : control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic);
 }
 
 /** Points that bound a Bézier piece: its ends and where it turns along x or y, found between samples of its derivative.

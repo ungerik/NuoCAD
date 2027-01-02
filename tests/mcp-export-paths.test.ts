@@ -284,7 +284,7 @@ describe("exports written by the MCP host", () => {
     const listed = await listTools(tools, ctx);
     const file = listed.find((t) => t.name === "file")!;
     const exports = /write an export to a file \(([^)]*?) with `path`/.exec(file.description ?? "")?.[1]?.split(", ").sort();
-    expect(exports).toEqual(["file.export_step", "file.save_mesh", "inspect.failure_report", "sketch.export_dxf", "sketch.solver_report"]);
+    expect(exports).toEqual(["file.export_face_dxf", "file.export_step", "file.package", "file.save_mesh", "inspect.failure_report", "sketch.export_dxf", "sketch.solver_report"]);
     expect(file.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
   });
 });

@@ -573,11 +573,11 @@
       "id": "body.repair",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:78",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#body.repair",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: ShapeFix and sewing of OCCT, so what it mends differs from upstream's kernel; a sound solid is refused"
     },
     {
       "id": "body.triangle_edges",
@@ -703,11 +703,11 @@
       "id": "browser.reparent",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:314",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#browser.reparent",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: occurrences, then features, then bodies, one unit; features between components that stand apart stay refused, as component.move_features refuses them"
     },
     {
       "id": "browser.show_all",
@@ -933,21 +933,21 @@
       "id": "component.copies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:201",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.copies",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read"
     },
     {
       "id": "component.copy_bodies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:269",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#component.copy_bodies",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one solid.move with copy per body, in the component the copies go to"
     },
     {
       "id": "component.create",
@@ -993,11 +993,11 @@
       "id": "component.extract",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:191",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.extract",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a component with components inside is linked with structure true (upstream puts every body in one component); one whose bodies were built or changed from outside is refused (upstream takes that history along); an existing file is not written over"
     },
     {
       "id": "component.finish_edit",
@@ -1033,21 +1033,21 @@
       "id": "component.insert_design",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:92",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.insert_design",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the file's copy is an asset; one file.import_design_body step per body, built by a replay of its own (cached by copy and values); what fails in the linked design is a warning, not a refusal; no configurations, no flexible placements (no joints)"
     },
     {
       "id": "component.link_mode",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:157",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.link_mode",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an amend of the link step; references to its bodies go along; flexible answers as upstream does for a design without joints"
     },
     {
       "id": "component.links",
@@ -1203,11 +1203,11 @@
       "id": "component.replace_with_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:209",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.replace_with_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: bodies compared face by face; all or nothing, one undo; a link that keeps its components is refused, as upstream"
     },
     {
       "id": "component.revert_position",
@@ -1243,11 +1243,11 @@
       "id": "component.set_link_parameters",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#component.set_link_parameters",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: an amend of the link step; an unknown name is refused; expressions are kept and follow the host's parameters"
     },
     {
       "id": "component.show_history",
@@ -1603,11 +1603,11 @@
       "id": "document.inspect",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:136",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.inspect",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01 (cmd/document.rs): a read with measure, sketch_counts, history, timeline (true, summary, false), bodies (true, names, false), limit and offset; left out: rolled_back (no history marker), a body's visible (view state), folders, joints, drawings"
     },
     {
       "id": "document.metadata",
@@ -1643,31 +1643,31 @@
       "id": "document.revision",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:150",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.revision",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: {document_id, revision}; upstream's counter is shared by all documents of a run, NuoCAD's is the design's own, so document_id tells them apart"
     },
     {
       "id": "document.units",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:111",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/document.inspect.ts#document.units",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies, not a step; deviation: upstream reads bare numbers of later expressions in the document's unit and rewrites the saved ones, NuoCAD reads them in mm always (guide section 5), so nothing is rewritten; the app's readouts stay in mm"
     },
     {
       "id": "edit.checkpoint",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/edit.checkpoint.ts#edit.checkpoint",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: keeps the head of the log, the open sketch, the active component and the undo history; 16 user and 16 internal ones as upstream, held ones up to 64 (a 65th is refused); in no file"
     },
     {
       "id": "edit.redo",
@@ -1693,11 +1693,11 @@
       "id": "edit.restore_checkpoint",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/edit.checkpoint.ts#edit.restore_checkpoint",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: lands a head entry; forget and keep as upstream; what came after stays in the log and edit.redo brings it back"
     },
     {
       "id": "edit.undo",
@@ -1753,11 +1753,11 @@
       "id": "face.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:458",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#face.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: BRepAlgoAPI_Defeaturing; what does not close is refused by name"
     },
     {
       "id": "file.apps",
@@ -1793,11 +1793,11 @@
       "id": "file.export_face_dxf",
       "kind": "command",
       "source": "crates/engine/src/cmd/face_dxf.rs:18",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/file.export_face_dxf.ts#file.export_face_dxf",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; the kernel's own curves, AutoCAD 2000; also by face reference"
     },
     {
       "id": "file.export_obj",
@@ -1893,11 +1893,11 @@
       "id": "file.package",
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:219",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/linked.ts#file.package",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; .nuocad only; each step once with its last values, no undone work and no linked paths in it"
     },
     {
       "id": "file.revert_saved",
@@ -1973,11 +1973,11 @@
       "id": "file.verify_export",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/file.verify_export.ts#file.verify_export",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: STEP only (no drawings); fingerprint over the log's path; no signatures; held_at_revision and sha256 are NuoCAD's"
     },
     {
       "id": "inspect.accessibility",
@@ -2023,11 +2023,11 @@
       "id": "inspect.classify_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:65",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.classify_points",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kernel's where, facesAt and faceNormal; `face` is a reference or an index"
     },
     {
       "id": "inspect.clearance",
@@ -2073,11 +2073,11 @@
       "id": "inspect.continuity",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:129",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.continuity",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the faces' exact derivatives (kernel's seams); a read, so nothing stays drawn"
     },
     {
       "id": "inspect.control_net",
@@ -2153,41 +2153,41 @@
       "id": "inspect.face_kernel_info",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:100",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.face_kernel_info",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kernel's faceForms; upstream's kernel names and times have no counterpart"
     },
     {
       "id": "inspect.free_occurrences",
       "kind": "command",
       "source": "crates/engine/src/cmd/free_occurrences.rs:35",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.placed.ts#inspect.free_occurrences",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: without joints, is_fastener and unseated_fastener; neighbours through inspect.clearance"
     },
     {
       "id": "inspect.hole_stacks",
       "kind": "command",
       "source": "crates/engine/src/cmd/hole_stacks.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.holes.ts#inspect.hole_stacks",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the exact faces (src/ops/holes.ts)"
     },
     {
       "id": "inspect.holes",
       "kind": "command",
       "source": "crates/engine/src/cmd/holes.rs:68",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.holes.ts#inspect.holes",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the exact faces (src/ops/holes.ts), with the marks solid.hole leaves for where it drilled from"
     },
     {
       "id": "inspect.interference",
@@ -2233,11 +2233,11 @@
       "id": "inspect.minimum_radius",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_inspect.rs:57",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.minimum_radius",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact for curves, the kernel's tightest for edges and faces"
     },
     {
       "id": "inspect.overhang",
@@ -2373,11 +2373,11 @@
       "id": "inspect.sweep_clearance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sweep_clearance.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.placed.ts#inspect.sweep_clearance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel measures each pair with one body shifted; joint sweeps left out"
     },
     {
       "id": "inspect.terminals",
@@ -2393,21 +2393,21 @@
       "id": "inspect.thickness",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_analysis.rs:94",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.faces.ts#inspect.thickness",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: places from sampleFaces instead of the drawn mesh's corners, `samples` sets how close; 20,000 places a call"
     },
     {
       "id": "inspect.tolerance_stack",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.tolerance_stack.ts#inspect.tolerance_stack",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: same arithmetic and random numbers as upstream; drawing_dimension left out"
     },
     {
       "id": "inspect.undercuts",
@@ -2613,11 +2613,11 @@
       "id": "model.body_features",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:210",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.body_features",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over the replay's history; each feature by step id and timeline name"
     },
     {
       "id": "model.control_net",
@@ -2633,71 +2633,71 @@
       "id": "model.edges",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:183",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.edges",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact kernel curves (edgeShapes); an edge is named by reference instead of upstream's persistent name or point"
     },
     {
       "id": "model.faces",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:189",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.faces",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: exact kernel surfaces (faceForms); a face is named by reference instead of upstream's persistent name or point"
     },
     {
       "id": "model.mesh",
       "kind": "command",
       "source": "crates/engine/src/cmd/plugin.rs:20",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.mesh",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel's own tessellation of the finished body"
     },
     {
       "id": "model.select",
       "kind": "command",
       "source": "crates/engine/src/cmd/model_select.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.select",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a query; upstream's also puts the hits in the view's selection, which view tools do here"
     },
     {
       "id": "model.threads",
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:200",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/model.ts#model.threads",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: from the replay's thread marks"
     },
     {
       "id": "occurrence.align",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:360",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#occurrence.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the sides and rules of solid.align in world coordinates, by reference; always captured, no joint origins (no joints)"
     },
     {
       "id": "occurrence.bom_type",
       "kind": "command",
       "source": "crates/engine/src/cmd/bom.rs:70",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/placing.ts#occurrence.bom_type",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: kept on the placement's entry (component.create, occurrence.copy), read by assembly.bom, component.properties and occurrence.properties"
     },
     {
       "id": "occurrence.copy",
@@ -3173,11 +3173,11 @@
       "id": "sketch.blend_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:254",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.blend_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: one Bézier of degree 3 to 9; g1 is held by Tangents and follows, g2 to g4 are exact when drawn and do not follow a later change of the curves, as upstream"
     },
     {
       "id": "sketch.blend_curve3d",
@@ -3233,11 +3233,11 @@
       "id": "sketch.chain",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:509",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.chain",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read; names the curves, selects nothing"
     },
     {
       "id": "sketch.chamfer.distance_angle",
@@ -3323,11 +3323,11 @@
       "id": "sketch.conic",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:246",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.conic",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a control spline of degree 2 with weights, not a curve type of its own; Smooth on it is refused, and rho is changed by amending the step"
     },
     {
       "id": "sketch.constrainer",
@@ -3343,11 +3343,11 @@
       "id": "sketch.constraint.along_axis",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:109",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.constraint.along_axis",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's own 3D solver holds it (the solver request solveWires); of its other 3D constraints only the joined ends are built"
     },
     {
       "id": "sketch.constraint.coincident",
@@ -3443,11 +3443,11 @@
       "id": "sketch.constraint.on_plane",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:118",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.constraint.on_plane",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the face by {step, role} or index, a construction plane by its step; the plane of a later step is refused; upstream's 3D solver holds it"
     },
     {
       "id": "sketch.constraint.parallel",
@@ -3533,11 +3533,11 @@
       "id": "sketch.construction_line",
       "kind": "command",
       "source": null,
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.construction_line",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": "registered through code the extractor does not index; source unknown"
+      "notes": "registered through code the extractor does not index; source unknown; ca999a7d371d: 2027-01-01: drawn across the sketch where no length is given; upstream's lines are endless"
     },
     {
       "id": "sketch.construction_line.angle",
@@ -3693,11 +3693,11 @@
       "id": "sketch.detach_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:428",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.detach_point",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream; the Coincidents of an end only they tie are taken away and listed"
     },
     {
       "id": "sketch.dimension",
@@ -3723,11 +3723,11 @@
       "id": "sketch.dimension_tolerance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:484",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.dimension_tolerance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: deviations may be expressions; a dimension is named by its constraint id"
     },
     {
       "id": "sketch.drag",
@@ -3803,11 +3803,11 @@
       "id": "sketch.equation_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_equation.rs:28",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.equation_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the deviation is measured at up to 4,000 places, where upstream also proves it; a curve keeps its number of points when a parameter changes; upstream's sketch.equation_curve.edit is amending the step; a 3D one joins no other wire"
     },
     {
       "id": "sketch.equation_curve.edit",
@@ -3893,11 +3893,11 @@
       "id": "sketch.freeze_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:62",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.freeze_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the geometry is kept in the step; undone by taking the step back; sketch.project's frozen does the same from the start"
     },
     {
       "id": "sketch.glyphs",
@@ -3923,11 +3923,11 @@
       "id": "sketch.group.make",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.group.make",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's solver holds it; text, sketch.group.properties, open and close, and copies of a group by a pattern are not ported"
     },
     {
       "id": "sketch.group.open",
@@ -3953,21 +3953,21 @@
       "id": "sketch.group.ungroup",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_group.rs:36",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.group.ungroup",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: all length dimensions of a grown group scale, also those with an expression, which their steps keep; a pattern whose relations no longer hold becomes plain curves"
     },
     {
       "id": "sketch.helix",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_helix.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.helix",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: at most 1,000 turns, where upstream takes 10,000; exact pieces of degree 9 within 3e-8 of the radius; the axis counts as running the way its largest part is positive, so the lower end comes first; changed by amending the step, where upstream takes `link`; no dialog"
     },
     {
       "id": "sketch.include_3d",
@@ -4043,11 +4043,11 @@
       "id": "sketch.intersection_curve",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:64",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.intersection_curve",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's rules; where curved surfaces meet the kernel answers with an approximation within its tolerance; changed by amending the step, where upstream takes `link`; mesh bodies are refused; no dialog"
     },
     {
       "id": "sketch.isoparametric_curve",
@@ -4113,11 +4113,11 @@
       "id": "sketch.loose_ends",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_ends.rs:19",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.loose_ends",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read over the sketch's own ends (src/sketch/ends.ts); construction curves and linked geometry left out"
     },
     {
       "id": "sketch.loose_ends.tie",
@@ -4133,11 +4133,11 @@
       "id": "sketch.merge_lines",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_merge_lines.rs:35",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.merge_lines",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: upstream's rejoin in TypeScript; no frame members to carry over, as designs have none"
     },
     {
       "id": "sketch.mirror",
@@ -4183,11 +4183,11 @@
       "id": "sketch.move_points",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:447",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.move_points",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: points the constraints hold back are reported with reached false; one change, one solve"
     },
     {
       "id": "sketch.offset",
@@ -4263,11 +4263,11 @@
       "id": "sketch.point.divide",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_divide.rs:28",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.point.divide",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream, held by its PointAlong constraint"
     },
     {
       "id": "sketch.point3d",
@@ -4323,11 +4323,11 @@
       "id": "sketch.project_to_surface",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:59",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.project_to_surface",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: `flip` turns to the other side, as a face named by its role has no picked point that tells it; where something hides the middle of every near part, the near parts are kept, where upstream keeps the whole ring; changed by amending the step, where upstream takes `link`; mesh bodies are refused; no dialog"
     },
     {
       "id": "sketch.rectangle.center",
@@ -4393,31 +4393,31 @@
       "id": "sketch.references",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:36",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchReads.ts#sketch.references",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read of every sketch or of one; sources named by step and role (decision D7), not by points in space"
     },
     {
       "id": "sketch.remove_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:81",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.remove_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream; names the points it keeps"
     },
     {
       "id": "sketch.repair_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.repair_link",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: amends the step that made the link, in an open or finished sketch; refused for a frozen link (upstream unfreezes it); the source is a reference by step and role"
     },
     {
       "id": "sketch.replace",
@@ -4603,11 +4603,11 @@
       "id": "sketch.spline.fit_tolerance",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.spline.fit_tolerance",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: deviation measured at the given points, as upstream; at most 500 points in the spline"
     },
     {
       "id": "sketch.spline.handles",
@@ -4653,11 +4653,11 @@
       "id": "sketch.spline.reverse",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:240",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.spline.reverse",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: its points keep their ids, so a point named by the start it was made with is then at the end"
     },
     {
       "id": "sketch.spline3d",
@@ -4723,11 +4723,11 @@
       "id": "sketch.transform",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.transform",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an arc becomes a spline with weights and a circle an ellipse under an uneven scale; a scaled dimension's step keeps its own value, and sketch.inspect says scaled_by"
     },
     {
       "id": "sketch.trim",
@@ -4753,51 +4753,51 @@
       "id": "sketch.unlink_curve_group",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:434",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.unlink_curve_group",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as upstream: what the curve tied together gets a constraint of its own"
     },
     {
       "id": "sketch.update_references",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_links.rs:50",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketchEdits.ts#sketch.update_references",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: current links follow by themselves, so only frozen ones are read again; upstream's capture and files are left out"
     },
     {
       "id": "solid.align",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:85",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/align.ts; match_axes is written from upstream's description and test values, since match_frames is not in the published sources"
     },
     {
       "id": "solid.boundary_fill",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:34",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.boundary_fill",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: cells of bodies by boolean operations, of planes by cutting; two points in one cell are refused (upstream fills it twice); tool_features, target_features and new_component refused"
     },
     {
       "id": "solid.bounding_solid",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:440",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.bounding_solid",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the component envelope is left out and refused by name: clearance, interference and bills of materials would have to know it"
     },
     {
       "id": "solid.box",
@@ -4863,11 +4863,11 @@
       "id": "solid.cone",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:230",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/primitives.ts#solid.cone",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: by hand beside solid.cylinder; roles side, bottom and top; references, component_name and keep_removed refused by name"
     },
     {
       "id": "solid.convert_blend",
@@ -5023,11 +5023,11 @@
       "id": "solid.offset_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:468",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.offset_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: the kernel's move of faces (BRepOffset and a cut by planes where it gives up); a face by reference instead of a point or a name"
     },
     {
       "id": "solid.parting_draft",
@@ -5053,11 +5053,11 @@
       "id": "solid.pattern.path",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:368",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/bodyPattern.ts#solid.pattern.path",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/pathPattern.ts; path_edges in place of path_body and points; free-form curves are measured along the curve (upstream: its polyline); chord_copies of straight spacing is not in the published sources; faces, components, occurrences, skip_members and the name template refused, as in the other patterns"
     },
     {
       "id": "solid.pattern.rectangular",
@@ -5103,11 +5103,11 @@
       "id": "solid.replace_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:79",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.replace_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: flat faces only, as upstream; onto a steep plane where a side of the body vanishes it works where upstream refuses"
     },
     {
       "id": "solid.revolve",
@@ -5133,11 +5133,11 @@
       "id": "solid.scale",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:452",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.scale",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: size is kept as factors, as upstream (#41676); a scaled thread loses its record with a warning"
     },
     {
       "id": "solid.shell",
@@ -5153,11 +5153,11 @@
       "id": "solid.solid_sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/solid_sweep.rs:39",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.solid_sweep",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: src/ops/solidSweep.ts on the kernel's carryBody; swept_volume is not in the published sources, so the faces it builds are NuoCAD's own; volumes compared with hand values and upstream's tests; refused by name: a ring across its axis, a screw of holed or round faces, a path along a body's edges"
     },
     {
       "id": "solid.sphere",
@@ -5183,11 +5183,11 @@
       "id": "solid.split_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:568",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.split_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: pieces keep the face's role and are numbered by where they lie; loops, wires and direction as upstream"
     },
     {
       "id": "solid.sweep",
@@ -5233,11 +5233,11 @@
       "id": "solid.transform_face",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:474",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/bodySteps.ts#solid.transform_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: as solid.offset_face; one face a call, as upstream; the axis through the middle of the face by default"
     },
     {
       "id": "solid.vertex_chamfer",
@@ -5583,11 +5583,11 @@
       "id": "timeline.compute_all",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:130",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.compute_all",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: a read, as a replay from nothing beside the shown design changes nothing; adds same and differs to upstream's features, errors and ms"
     },
     {
       "id": "timeline.copy",
@@ -5613,11 +5613,11 @@
       "id": "timeline.dependents",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:238",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.dependents",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: what goes with a feature (deleted_with_it) and what would fail (would_fail), by replaying without it"
     },
     {
       "id": "timeline.edit",
@@ -5743,11 +5743,11 @@
       "id": "timeline.reorder_many",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:226",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.reorder_many",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (src/log/document.ts reordered), so undo takes it back; position, after, before and allow_errors as upstream; no active (no history marker)"
     },
     {
       "id": "timeline.roll_to",
@@ -5813,11 +5813,11 @@
       "id": "timeline.suppress",
       "kind": "command",
       "source": "crates/engine/src/cmd/edit.rs:244",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/timeline.ts#timeline.suppress",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: an op the fold applies (Folded.suppressed), in the app's timeline menu as Suppress Features and Unsuppress Features; no timeline groups and no joints; warned lists changed warnings"
     },
     {
       "id": "timeline.ungroup",
@@ -6373,11 +6373,11 @@
       "id": "Align",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.align",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.align"
     },
     {
       "id": "BodyTransfer",
@@ -6393,21 +6393,21 @@
       "id": "BoundaryFill",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.boundary_fill",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.boundary_fill"
     },
     {
       "id": "BoundingSolid",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.bounding_solid",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.bounding_solid"
     },
     {
       "id": "Box",
@@ -6473,11 +6473,11 @@
       "id": "Cone",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.cone",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.cone"
     },
     {
       "id": "ConstructionAxis",
@@ -6523,11 +6523,11 @@
       "id": "DeleteFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#face.delete",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command face.delete"
     },
     {
       "id": "Dogbone",
@@ -6703,11 +6703,11 @@
       "id": "OffsetFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.offset_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.offset_face"
     },
     {
       "id": "PartingDraft",
@@ -6763,21 +6763,21 @@
       "id": "Repair",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#body.repair",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command body.repair"
     },
     {
       "id": "ReplaceFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.replace_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.replace_face"
     },
     {
       "id": "ReverseNormal",
@@ -6813,11 +6813,11 @@
       "id": "Scale",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.scale",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.scale"
     },
     {
       "id": "Shell",
@@ -6843,11 +6843,11 @@
       "id": "SolidSweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.solid_sweep",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.solid_sweep"
     },
     {
       "id": "Sphere",
@@ -6873,11 +6873,11 @@
       "id": "SplitFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.split_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.split_face"
     },
     {
       "id": "Stitch",
@@ -7163,11 +7163,11 @@
       "id": "TransformFace",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1637",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.transform_face",
+      "status": "ported",
+      "lastReconciled": "ca999a7d371d45aae4e5380d6d927442a1d949fd",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "ca999a7d371d: 2027-01-01: see command solid.transform_face"
     },
     {
       "id": "Unstitch",

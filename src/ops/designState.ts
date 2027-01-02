@@ -42,6 +42,34 @@ export interface DesignStateContext {
   readonly paramsError: (id: string, params: Record<string, unknown>, sent?: Record<string, unknown>) => string | null;
 }
 
+/** A design's history at one of its revisions, nothing built: the open design's, or a design file's. */
+export interface DesignLog {
+  readonly log: DocumentLog;
+  readonly warnings: readonly string[];
+  /** A design file's assets, by name; none for the open design's. */
+  readonly files: Readonly<Record<string, Uint8Array>>;
+}
+
+export function logAt(ctx: Omit<DesignStateContext, "replayer">, source: DesignSource, pointer: string, label: string): Result<DesignLog> {
+  const file = source.file ?? null, revision = source.revision ?? null;
+  let entries = ctx.now.entries, warnings: readonly string[] = [], files: Readonly<Record<string, Uint8Array>> = {};
+  if (file !== null) {
+    const bytes = ctx.asset(file);
+    if (!bytes) return fail(badParams(ctx.id, `${pointer}/file`, "a design file (.nuocad): a path below the folder nuocad-mcp serves, or in the app a file the Compare Designs dialog picked; in the open design, name a `revision` instead", file));
+    const read = readDesignFile(bytes);
+    if (!read.ok) return fail(badParams(ctx.id, `${pointer}/file`, `a design file that opens (version ${label}: ${read.what})`, file));
+    const log = parseLog(read.project.log, ctx.commands, ctx.paramsError);
+    if (!log.ok) return fail(badParams(ctx.id, `${pointer}/file`, `a design file that opens (version ${label}: ${log.error.what})`, file));
+    entries = log.log.entries;
+    warnings = log.log.warnings;
+    files = assetsOf(read.project);
+  }
+  if (revision !== null && revision > entries.length) return fail(badParams(ctx.id, `${pointer}/revision`, `a revision of ${file === null ? "the open design" : "that file"}: 0 (empty) to ${entries.length}`, revision));
+  const log = new DocumentLog();
+  for (const e of entries.slice(0, revision ?? entries.length)) log.append(e.entry);
+  return ok({ log, warnings, files });
+}
+
 /** The states kept: both sides of the last comparison, so asking again with another tolerance builds nothing. */
 const KEPT = 2;
 
@@ -61,21 +89,9 @@ export class DesignStates {
         this.kept.set(key, known);
         return ok(known);
       }
-      let entries = ctx.now.entries, warnings: readonly string[] = [], files: Readonly<Record<string, Uint8Array>> = {};
-      if (file !== null) {
-        const bytes = ctx.asset(file);
-        if (!bytes) return fail(badParams(ctx.id, `${pointer}/file`, "a design file (.nuocad): a path below the folder nuocad-mcp serves, or in the app a file the Compare Designs dialog picked; in the open design, name a `revision` instead", file));
-        const read = readDesignFile(bytes);
-        if (!read.ok) return fail(badParams(ctx.id, `${pointer}/file`, `a design file that opens (version ${label}: ${read.what})`, file));
-        const log = parseLog(read.project.log, ctx.commands, ctx.paramsError);
-        if (!log.ok) return fail(badParams(ctx.id, `${pointer}/file`, `a design file that opens (version ${label}: ${log.error.what})`, file));
-        entries = log.log.entries;
-        warnings = log.log.warnings;
-        files = assetsOf(read.project);
-      }
-      if (revision !== null && revision > entries.length) return fail(badParams(ctx.id, `${pointer}/revision`, `a revision of ${file === null ? "the open design" : "that file"}: 0 (empty) to ${entries.length}`, revision));
-      const log = new DocumentLog();
-      for (const e of entries.slice(0, revision ?? entries.length)) log.append(e.entry);
+      const read = logAt(ctx, source, pointer, label);
+      if (!read.ok) return read;
+      const { log, warnings, files } = read.value;
       fork ??= ctx.replayer.fork();
       // A file's assets are named by their contents, so one the open design holds is the same one.
       fork.useAssets((name) => files[name] ?? ctx.asset(name));

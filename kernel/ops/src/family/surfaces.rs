@@ -28,15 +28,26 @@ fn tool_of<'a>(tool: &'a TrimTool, own: Option<&'a Rc<Body>>, op: &str) -> Resul
     })
 }
 
-fn split_with<'a>(cut: &'a SplitCut, own: Option<&'a Rc<Body>>, op: &str) -> Result<CutWith<'a>> {
+/// The body a split's tool names.
+pub fn split_body(session: &Session, op: &str, tool: &SplitTool) -> Result<Option<Rc<Body>>> {
+    match tool {
+        SplitTool::Surface { body, .. } | SplitTool::Faces { body, .. } => session.body(op, *body).map(Some),
+        SplitTool::Plane { .. } | SplitTool::Curves { .. } => Ok(None),
+    }
+}
+
+pub fn split_tool<'a>(tool: &'a SplitTool, own: Option<&'a Rc<Body>>, op: &str) -> Result<With<'a>> {
     let body = || own.map(|b| &b.shape).ok_or_else(|| crate::fault::missing(op, "the tool names no body", ""));
-    let tool = match &cut.tool {
+    Ok(match tool {
         SplitTool::Plane { origin, normal } => With::Plane { origin: *origin, normal: *normal },
         SplitTool::Surface { face, .. } => With::Surface { body: body()?, face: *face as usize },
         SplitTool::Faces { faces, .. } => With::Faces { body: body()?, faces },
         SplitTool::Curves { chain, frame, extend } => With::Curves { chain, frame, extend: *extend },
-    };
-    Ok(CutWith { tool, role: &cut.role, refusal: cut.refusal.as_deref() })
+    })
+}
+
+fn split_with<'a>(cut: &'a SplitCut, own: Option<&'a Rc<Body>>, op: &str) -> Result<CutWith<'a>> {
+    Ok(CutWith { tool: split_tool(&cut.tool, own, op)?, role: &cut.role, refusal: cut.refusal.as_deref() })
 }
 
 fn blend_end<'a>(side: &'a BlendSide, body: &'a Rc<Body>) -> blend::End<'a> {
@@ -98,11 +109,7 @@ pub fn perform(session: &Session, request: Request) -> Result<Outcome> {
         }
         Request::Split(Split { source, cuts, sides }) => {
             let body = session.body(op, source.body)?;
-            let tools = cuts.iter().map(|c| match &c.tool {
-                SplitTool::Surface { body, .. } | SplitTool::Faces { body, .. } => session.body(op, *body).map(Some),
-                SplitTool::Plane { .. } | SplitTool::Curves { .. } => Ok(None),
-            });
-            let tools = tools.collect::<Result<Vec<_>>>()?;
+            let tools = cuts.iter().map(|c| split_body(session, op, &c.tool)).collect::<Result<Vec<_>>>()?;
             let with = cuts.iter().zip(&tools).map(|(c, own)| split_with(c, own.as_ref(), op)).collect::<Result<Vec<_>>>()?;
             let split::Lumps { had, lumps, edges } = split::split(Source { shape: &body.shape, topology: &source.topology }, &with, sides.as_deref())?;
             let (shapes, told): (Vec<_>, Vec<_>) = lumps.into_iter().map(|l| (Body::of(l.shape), (l.roles, l.key, l.size, l.center))).unzip();

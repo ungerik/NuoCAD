@@ -161,6 +161,8 @@ int nk_edge_on_face(const nk_shape* edge, const nk_shape* face, const double* at
 int nk_face_kind(const nk_shape* face, int* out);
 /* The range of the parameters the face takes up: u from, u to, v from, v to. */
 int nk_face_range(const nk_shape* face, double* out4);
+/* The same to its borders' own extremes; nk_face_range may be a little wide where a border is a free curve. */
+int nk_face_exact_range(const nk_shape* face, double* out4);
 /* The range of the whole surface's parameters, as above; a direction without an end has +-2e100. */
 int nk_surface_range(const nk_shape* face, double* out4);
 /* A cylinder's place, axis, the direction its angles start at, its radius, and from where to where along the axis. */
@@ -477,7 +479,7 @@ int nk_lofted(const nk_shape* const* sections, uint32_t count, int straight, int
 /* Faces of one surface joined into one. The faces and edges given are changed: none of them may be a body's. */
 int nk_merged(const nk_shape* shape, nk_shape** out);
 /* The curves in which two faces meet, one compound; `done` is 0 where OCCT cannot tell. */
-int nk_crossing(const nk_shape* a, const nk_shape* b, int* done, nk_shape** out);
+int nk_crossing(const nk_shape* a, const nk_shape* b, int smooth, int* done, nk_shape** out);
 
 /* The points of a face's whole surface, or of the part of it over `box4`, nearest to given ones. Per point `found`, and u,
  * v, x, y, z and how far it is. */
@@ -505,6 +507,44 @@ int nk_edge_beziers(const nk_shape* edge, uint32_t* pieces, uint32_t* degree, in
 /* Whether a part runs in its body the way it was made. */
 int nk_is_forward(const nk_shape* shape, int* out);
 int nk_sphere_radius(const nk_shape* face, double* out);
+
+/* ---- Exact measuring (analysis.cpp) ---- */
+
+/* The kind of an edge's curve, and of a circle or an ellipse its centre, its axis and its larger and smaller radius. */
+int nk_edge_conic(const nk_shape* edge, int* kind, double* center3, double* axis3, double* radii2);
+/* At `count` places from 0 to 1 of an edge: the point, the first and the second derivative. */
+int nk_edge_bends(const nk_shape* edge, const double* at, uint32_t count, double* out9);
+/* A cylinder's, cone's, ball's or torus's place: a point of its axis (a cone's tip, a ball's or torus's centre), the axis, and
+ * its sizes: a radius, or a cone's half angle in radians and nothing, or a torus's two radii. */
+int nk_face_sizes(const nk_shape* face, double* origin3, double* axis3, double* sizes2);
+int nk_face_tolerance(const nk_shape* face, double* out);
+/* A face's surface at pairs of parameters: the point, the derivatives along u and v, the second ones along u, along v and along
+ * both. */
+int nk_face_bends(const nk_shape* face, const double* uv, uint32_t count, double* out18);
+/* Where rays, a start and a way each, first meet a shape's distinct faces further off than `least`: the face's number, -1 for
+ * none, and the point and the distance. */
+int nk_rays(const nk_shape* shape, const double* rays6, uint32_t count, double least, int* faces, double* out4);
+/* A wire laid onto a shape: along a direction, both ways, or where `along3` is null square to the faces. */
+int nk_projected(const nk_shape* wire, const nk_shape* onto, const double* along3, nk_shapes** out);
+
+/* ---- Changing a finished body (edits.cpp) ---- */
+
+/* A copy made larger or smaller about a point, by a factor along x, y and z; the same three times keeps every surface's kind. */
+int nk_scaled(const nk_shape* shape, const double* about3, const double* factors3, nk_shape** out);
+/* A solid without some of its faces, the others grown until they close the gap. `now`: what each of `parts` became, one after
+ * another, `counts` of them for each. */
+int nk_without_faces(const nk_shape* solid, const nk_shape* const* faces, uint32_t count, const nk_shape* const* parts, uint32_t part_count, nk_shape** out, nk_shapes** now, uint32_t* counts);
+/* Every closed room between faces that cross one another. */
+typedef struct nk_rooms nk_rooms;
+int nk_rooms_new(const nk_shape* const* faces, uint32_t count, nk_rooms** out);
+int nk_rooms_shape(nk_rooms* made, nk_shape** out);
+/* The pieces that a face is in the rooms' walls. */
+int nk_rooms_image(nk_rooms* made, const nk_shape* face, nk_shapes** out);
+void nk_rooms_free(nk_rooms* made);
+/* The same stretch of the surface that lies `distance` along a face's normal; `done` is 0 where there is none. */
+int nk_offset_face(const nk_shape* face, double distance, int* done, nk_shape** out);
+/* A shape as OCCT's repair of files makes it: edges that lie on their faces, outlines that close. */
+int nk_fixed(const nk_shape* shape, double precision, double most, nk_shape** out);
 
 /* ---- Triangles ---- */
 

@@ -116,14 +116,18 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
-/** The import (its file.insert_step) of a linked component selected in the browser, or null. */
+/** The step that links a linked component selected in the browser, or null. */
 function linkedStepOf(selection: readonly Sel[]): string | null {
   const snap = useStore.getState().snapshot;
   for (const x of selection) {
     if (x.kind !== "component" || !snap) continue;
+    const linked = (st: Snapshot["steps"][number]) => (st.command === "file.insert_step" || st.command === "component.insert_design") && !st.retracted && typeof st.params["link"] === "object" && st.params["link"] !== null;
     const create = snap.steps.find((s) => s.stepId === x.id && s.command === "component.create" && !s.retracted);
     const step = create?.owner ? snap.steps.find((st) => st.stepId === create.owner) : undefined;
-    if (step?.command === "file.insert_step" && !step.retracted && typeof step.params["link"] === "object" && step.params["link"] !== null) return step.stepId;
+    if (step && linked(step)) return step.stepId;
+    // A component that went to a file of its own (component.extract) was there before its link.
+    const own = snap.steps.find((st) => linked(st) && st.component === x.id && !snap.steps.some((g) => g.owner === st.stepId && g.command === "component.create" && g.component === x.id && !g.retracted));
+    if (own) return own.stepId;
   }
   return null;
 }
@@ -553,6 +557,7 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.box":
     case "solid.cylinder":
+    case "solid.cone":
     case "solid.sphere":
     case "solid.torus": {
       // A new body at the origin, or on the flat face selected (upstream: a preselected face places it).

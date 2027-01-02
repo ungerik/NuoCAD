@@ -6,11 +6,12 @@
 // face and edge names. Angles are degrees, as every command takes and reports them.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
-import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel } from "./model.js";
+import { annotationRow } from "./annotation.js";
+import { constraintName, curveById, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel } from "./model.js";
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
-import { inactiveConstraints } from "./spline.js";
+import { conicRho, inactiveConstraints } from "./spline.js";
 import { toWorld } from "../geom/frame.js";
 
 /** A curve as the report lists it: its id, its kind and points (ids and positions), and how it is held. */
@@ -31,7 +32,7 @@ export type InspectedCurve = {
   /** `major` the end of the axis as drawn, `radius` the radius across it (upstream's minor radius). */
   | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly center_at: Vec2; readonly major_at: Vec2; readonly radius: number }
   /** Fit points, or control points when `control`; a periodic spline's last point is its first. */
-  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean }
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean; readonly weights?: readonly number[]; readonly rho?: number }
 );
 
 export interface InspectedPoint {
@@ -107,8 +108,22 @@ export interface SketchInspected {
   readonly profiles: readonly InspectedProfile[];
   /** Links to geometry outside the sketch (projections, intersections, includes), as saved. */
   readonly links: readonly SketchLink[];
+  /** The groups of curves that keep their shape (sketch.group.make), when it has any. */
+  readonly groups?: readonly InspectedGroup[];
   /** Whether the sketch is open for editing (not finished). */
   readonly open: boolean;
+}
+
+export interface InspectedGroup {
+  readonly id: string;
+  readonly name?: string;
+  readonly curves: readonly string[];
+  readonly axis: string;
+  /** The axis's start. */
+  readonly origin: string;
+  readonly scale: "fixed" | "free";
+  /** The constraints it holds, which are not solved while it exists. */
+  readonly held: readonly string[];
 }
 
 /** A sketch as the replay holds it, with what the report needs beside the model. */
@@ -183,8 +198,10 @@ export function inspectSketch(s: InspectInput): SketchInspected {
       }
       case "ellipse":
         return { ...held, type: "ellipse", center: c.center, major: c.major, center_at: at(c.center), major_at: at(c.major), radius: c.r };
-      case "spline":
-        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic };
+      case "spline": {
+        const rho = conicRho(c);
+        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic, ...(c.weights ? { weights: [...c.weights] } : {}), ...(rho === null ? {} : { rho }) };
+      }
     }
   });
   const points = m.points.map((p): InspectedPoint => ({
@@ -219,6 +236,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
       holes: p.holes.map((h) => distinct(h.segments.map((x) => x.curveId))),
     })),
     links: structuredClone([...(m.links ?? [])]),
+    ...(m.groups?.length ? { groups: m.groups.map((g) => ({ id: g.id, ...(g.name ? { name: g.name } : {}), curves: [...g.curves], axis: g.axis, origin: curvePoints(curveById(m, g.axis))[0]!, scale: g.scale, held: [...g.held] })) } : {}),
     open: s.open,
   };
 }
@@ -229,6 +247,8 @@ export function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
   // A deep copy: a row goes out on reads, change reports and refusals, and must share no array with the sketch model.
   for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? structuredClone(v) : v;
   if (isDimension(c.kind) && isAngle(c.kind)) out["value"] = c.kind.value * DEG;
+  if (isDimension(c.kind)) Object.assign(out, annotationRow(c, isAngle(c.kind)));
+  if (c.scaled !== undefined) out["scaled_by"] = c.scaled;
   if (c.textAt) out["text_at"] = [c.textAt[0], c.textAt[1]];
   return out as InspectedConstraint;
 }

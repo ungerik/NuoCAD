@@ -163,13 +163,13 @@ describe("a round over helical walls", () => {
     const bar = k.take({ op: "sweepPath", section: { frame: at(from), outer: square, holes: [] }, path: { pieces: [{ kind: "line", from, to: [20, 2, low + length], curveId: "p" }] }, orientation: "perpendicular", twist: 300 });
     return k.take({ op: "boolean", operation, target: roled(k.take({ op: "primitive", solid: { kind: "box", size: [40, 40, 20] }, frame: FLAT })), tools: [roled(bar, "bar:")] });
   };
-  it.each([["a notch it takes whole", "cut", 18.5, 3, { roles: ["+x", "+y", "+z", "-x", "-y", "-z", "round:+z|-y"], volume: "31450.619298" }], ["a hole that reaches past it", "cut", 14, 7, { roles: ["+x", "+y", "+z", "-x", "-y", "-z", "bar:side:c0", "bar:side:c1", "bar:side:c2", "bar:side:c3", "bar:start", "round:+z|-y"], volume: "31447.343147" }]] as const)("goes over %s", { timeout: 600_000 }, (_, operation, low, length, answer) => {
+  it.each([["a notch it takes whole", "cut", 18.5, 3, { roles: ["+x", "+y", "+z", "-x", "-y", "-z", "round:+z|-y"], volume: "31450.619298" }], ["a hole that reaches past it", "cut", 14, 7, { roles: ["+x", "+y", "+z", "-x", "-y", "-z", "bar:side:c0", "bar:side:c1", "bar:side:c2", "bar:side:c3", "bar:start", "round:+z|-y"], volume: "31447.343147" }]] as const)("goes over %s", (_, operation, low, length, answer) => {
     const made = beside(operation, low, length), { body, topology } = k.take({ op: "fillet", body: made.body!, edges: [[20, 0, 20]], radius: 8, names: { topology: made.topology, blend: { before: "round:", after: "" } } });
     expect({ roles: topology.faces.map((f) => f.role).sort(), volume: k.take({ op: "measure", body }).volume_mm3!.toFixed(6) }).toEqual(answer);
     expect(topology.faces.some((f) => f.role.startsWith("bar:"))).toBe(low === 14);
   });
 
-  it("is refused over a boss", { timeout: 600_000 }, () => {
+  it("is refused over a boss", () => {
     const made = beside("join", 18.5, 3);
     expect(refusalOf(() => k.take({ op: "fillet", body: made.body!, edges: [[20, 0, 20]], radius: 8, names: { topology: made.topology, blend: { before: "round:", after: "" } } }))).toBe("fillet: a round of 8 mm does not fit at +z|-y: it runs over a boss (bar:side:c1), which would be lost; make it smaller, or make the boss after the fillet");
   });

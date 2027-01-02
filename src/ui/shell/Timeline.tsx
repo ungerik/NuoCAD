@@ -41,6 +41,7 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
 
 function tip(f: FeatureItem): string {
   const lines = [`${f.name}  (${f.command})`];
+  if (f.suppressed) lines.push("Suppressed: left out of what is built");
   if (f.error) lines.push(`Error: ${f.error}`);
   if (f.intent) lines.push(`Intent: ${f.intent}`);
   lines.push("Double-click to edit · right-click for more");
@@ -85,7 +86,7 @@ export function Timeline() {
             <Button key={f.step}
               variant="unstyled"
               size="unstyled"
-              className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""}`}
+              className={`tlitem ${selected ? "selected" : ""} ${edited} ${broken ? "error" : ""} ${f.suppressed ? "suppressed" : ""}`}
               aria-current={edited === "editing" ? "step" : undefined}
               title={tip(f)}
               onClick={(e) => pickFeature(f.step, e.ctrlKey || e.metaKey) || pickStep(f.step) || selectStep(f.step, e.ctrlKey || e.metaKey)}

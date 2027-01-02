@@ -61,3 +61,15 @@ export function bezierVelocity(points: readonly Vec3[], weights: readonly number
   const k = (degree * a[3] * b[3]) / (w * w);
   return [0, 1, 2].map((i) => k * (b[i]! / b[3] - a[i]! / a[3])) as unknown as Vec3;
 }
+
+/** The first and second derivative of a (rational, with `weights`) 3D Bézier curve at `t` in [0, 1]. */
+export function bezierJet(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): { readonly first: Vec3; readonly second: Vec3 } {
+  const nets: Vec4[][] = [toHomogeneous(points, weights)];
+  for (let k = 0; k < 2; k++) {
+    const h = nets[k]!, n = h.length - 1;
+    nets.push(n < 1 ? [[0, 0, 0, 0]] : h.slice(1).map((b, i) => [0, 1, 2, 3].map((c) => n * (b[c]! - h[i]![c]!)) as Vec4));
+  }
+  const [a, d, s] = nets.map((net) => { let h = net; while (h.length > 1) h = step(h, t); return h[0]!; }) as [Vec4, Vec4, Vec4];
+  const first = [0, 1, 2].map((c) => (d[c]! - (d[3] * a[c]!) / a[3]) / a[3]) as unknown as Vec3;
+  return { first, second: [0, 1, 2].map((c) => (s[c]! - 2 * d[3] * first[c]! - (s[3] * a[c]!) / a[3]) / a[3]) as unknown as Vec3 };
+}

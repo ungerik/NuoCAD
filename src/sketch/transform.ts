@@ -1,6 +1,7 @@
 // Mirror and Move/Copy, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (entities, copy_through, mirror,
 // move_copy, transform_in_place, release_origin_holds, the rotation of axis-tied constraints) onto the sketch model.
 
+import { heldByGroups } from "./groups.js";
 import type { Vec2 } from "../kernel/types.js";
 import { ellipseAxisLines, ellipseOfAxis } from "./ellipse.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, constraintRefs, curveById, curvePoints, ORIGIN, pointById, reflect, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
@@ -48,7 +49,7 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
     else if (c.type === "circle") n = addCircle(m, { pos: f(pointById(m, c.center).pos), ref: image(c.center) }, c.r * k);
     // A spline through (or over) the images of its points: the same curve moved, turned or mirrored.
     else if (c.type === "ellipse") n = addEllipse(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, image(c.major)).pos, ref: image(c.major) }, c.r * k);
-    else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic);
+    else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic, undefined, c.weights);
     else {
       const [s, e] = flips ? [image(c.end), image(c.start)] : [image(c.start), image(c.end)];
       // `<copy>.start` names the image of the seed's start (upstream copy_through: `reversed` kept, or turned over by a
@@ -105,7 +106,7 @@ export function rigid(c: Vec2, angle: number, t: Vec2): (q: Vec2) => Vec2 {
 /** `curves` with the ellipse of every axis line in it and the axis lines of every ellipse in it (upstream
  *  with_ellipse_axes): an ellipse moved alone left its axes behind, and the Midpoint and point-on-ellipse holds that tie
  *  them pulled it out of shape. */
-function withEllipseAxes(m: SketchModel, curves: readonly string[]): string[] {
+export function withEllipseAxes(m: SketchModel, curves: readonly string[]): string[] {
   const out = [...curves];
   for (const l of curves) {
     const e = ellipseOfAxis(m, l);
@@ -121,7 +122,7 @@ function withEllipseAxes(m: SketchModel, curves: readonly string[]): string[] {
 }
 
 /** The points the entities move: their curves' points and the points named. */
-function involvedPoints(m: SketchModel, curves: readonly string[], points: readonly string[]): string[] {
+export function involvedPoints(m: SketchModel, curves: readonly string[], points: readonly string[]): string[] {
   return [...new Set([...curves.flatMap((c) => curvePoints(curveById(m, c))), ...points])];
 }
 
@@ -151,7 +152,7 @@ export function moveInPlace(m: SketchModel, ids: readonly string[], f: (q: Vec2)
 }
 
 /** Upstream's rotation of axis-tied constraints: see moveInPlace. */
-function turnAxisConstraints(m: SketchModel, pts: ReadonlySet<string>, curves: ReadonlySet<string>, angle: number): void {
+export function turnAxisConstraints(m: SketchModel, pts: ReadonlySet<string>, curves: ReadonlySet<string>, angle: number): void {
   const quarter = angle / (Math.PI / 2), q = Math.round(quarter);
   const exact = Math.abs(quarter - q) < 1e-9, odd = exact && Math.abs(q) % 2 === 1;
   const all = (k: SketchModel["constraints"][number]) => {
@@ -159,8 +160,10 @@ function turnAxisConstraints(m: SketchModel, pts: ReadonlySet<string>, curves: R
     return r.points.every((p) => pts.has(p)) && r.curves.every((c) => curves.has(c) || curvePoints(curveById(m, c)).every((p) => pts.has(p)));
   };
   const swap: Record<string, string> = { horizontal: "vertical", vertical: "horizontal", horizontal_points: "vertical_points", vertical_points: "horizontal_points", distance_x: "distance_y", distance_y: "distance_x" };
+  // What a group holds stays as it is: ungrouped, it drives again where it holds.
+  const held = heldByGroups(m);
   m.constraints = m.constraints.flatMap((k) => {
-    if (!all(k)) return [k];
+    if (held.has(k.id) || !all(k)) return [k];
     if (k.kind.kind === "line_angle") {
       let v = k.kind.value + angle;
       while (v > Math.PI) v -= 2 * Math.PI;

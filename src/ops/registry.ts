@@ -10,18 +10,21 @@ import { importerError, type FileImporter } from "../formats/importer.js";
 import type { SectionState } from "./section.js";
 import type { SectionPlanes } from "./sectionCalls.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT, type Folded } from "../log/document.js";
+import { textsBySchema } from "./exprFields.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { LogDates } from "./metadata.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { array, integer, openObject, optional, string, text, type ObjectSchema, type Schema } from "./schema.js";
-import type { StepUp } from "../kernel/types.js";
+import type { Measures, StepUp } from "../kernel/types.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { StepPlan } from "./stepAssembly.js";
 import type { StepText } from "./step.js";
 import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
 import type { MeshKind } from "../mesh/trimesh.js";
 import type { AssetStore } from "./assets.js";
-import type { DesignStates } from "./designState.js";
+import type { DesignLog, DesignSource, DesignStates } from "./designState.js";
+import type { LinkedDesignInfo, LinkValues } from "./linkedDesign.js";
+import type { Packaged, PackageParams } from "./commands/linked.js";
 import type { SolverCrash } from "../sketch/solver.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
@@ -44,6 +47,14 @@ export interface ReadContext {
   /** What the design becomes with some of its parameters set to other expressions (`changes` as parameters.change takes
    *  it), rebuilt in a copy: the design, its log and its undo stay as they are. `ms`: how long the rebuild took. */
   readonly withParameters: (changes: Readonly<Record<string, number | string>>) => { readonly ms: number; readonly built: Result<ReplayState> };
+  /** The design as it would be without `steps`, built in a copy. */
+  readonly without: (steps: ReadonlySet<string>) => ReplayState;
+  /** The design built again from nothing, no kept result used, with what each body measures and how long it took (ms). */
+  readonly rebuilt: () => { readonly ms: number; readonly state: ReplayState; readonly bodies: ReadonlyMap<string, Measures> };
+  /** The open design's identity: new whenever a design is opened or started. */
+  readonly documentId: string;
+  /** What Undo and Redo would take back and bring back, next first, each with how many entries of the log it is. */
+  readonly undoable: () => { readonly undo: readonly UndoRow[]; readonly redo: readonly UndoRow[] };
   /** Whether what this read built has brought the kernel near the end of its memory. The shapes of its copies are freed
    *  only after the read has answered, so it stops there: past the end, nothing builds until the app starts again. Asked
    *  before each copy, since it counts from the first time it is asked. */
@@ -51,6 +62,14 @@ export interface ReadContext {
   /** Another state of the design, or a design file's, built beside this one (inspect.compare_designs): `pointer` is the
    *  param that names it, `label` what refusals call it. */
   readonly designAt: ReturnType<DesignStates["reader"]>;
+  /** That state's history alone, nothing built (file.verify_export). */
+  readonly logAt: (source: DesignSource, pointer: string, label: string) => Result<DesignLog>;
+  /** A STEP asset's bytes, by asset name: what a read of a STEP file looks into. */
+  readonly stepBytes: (name: string) => Uint8Array | undefined;
+  /** The components whose own history builds the same bodies as the linked component named (component.copies). */
+  readonly componentCopies: (component: string) => Result<{ copies: { component: string; name: string }[] }>;
+  /** The design as one file with every design linked in it brought in (file.package). */
+  readonly packaged: (p: PackageParams) => Result<Packaged>;
   /** The design's assets (the images its canvases name), by asset name. */
   readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<
@@ -63,6 +82,7 @@ export interface ReadContext {
     | "drawnMesh"
     | "outlineMesh"
     | "stepText"
+    | "wiresSolve"
     | "meshFile"
     | "readsOldUnits"
     | "meshSolid"
@@ -79,6 +99,8 @@ export interface ReadContext {
     | "faceIndexOn"
     | "faceNormal"
     | "edgeTopology"
+    | "ask"
+    | "partAt"
     | "measurePlaced"
     | "stepAssemblyText"
     | "placedBody"
@@ -96,6 +118,13 @@ export interface ReadContext {
   readonly section: SectionState;
   /** The construction planes a section command names. */
   readonly sectionPlanes: SectionPlanes;
+}
+
+/** One change of ReadContext.undoable: the command (or amend, retract, resolution) and its intent. */
+export interface UndoRow {
+  readonly label: string;
+  readonly intent: string;
+  readonly entries: number;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
@@ -122,6 +151,16 @@ export interface CommandDef<P = unknown, R = unknown> {
   /** An extension step (effects `mutating`): turns the step's values into ordinary NuoCAD steps
    *  (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "The builder"). Pure: the same values give the same list. */
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
+  /** NuoCAD's own mutating commands without a `build`, which cadops.ts runs (runs.ts): `step` lands a step of this
+   *  command, which the replay builds and an amend changes, its values checked by `params` and `check` and free to hold
+   *  expressions; `sketch` lands a step that edits a sketch (sketchops.ts SKETCH_EDIT_KEYS); `entry` lands an op the fold applies (document.ts isFoldOp) or an entry of another kind; `others`
+   *  lands steps of other commands, or amends them, so a log never names it; `session` changes what the session remembers
+   *  and lands nothing. */
+  readonly runs?: "step" | "sketch" | "entry" | "others" | "session";
+  /** A command with `runs: "sketch"` whose numbers may be expressions (a sketch's places stay numbers, decision 49). */
+  readonly expressions?: true;
+  /** The values an `entry` command's op holds in the log, where they are not the call's. */
+  readonly logged?: ObjectSchema<unknown>;
   /** Whether an extension step (mutating) builds in a component of its own (`"own"`) or in the active component
    *  (`"active"`, default). Reads and external commands take none (extensions plan, "Whether an extension step gets a
    *  component of its own"). */
@@ -164,6 +203,8 @@ export interface BuildContext {
   /** NuoCAD's own builders only (file.insert_mesh): the meshes of the mesh asset `asset` as imported with `options`, done
    *  once per file and options (the file is fixed by its hash). */
   readonly meshFile?: (asset: string, options: MeshImportOptions) => MeshFileInfo | { readonly error: ErrorBase };
+  /** NuoCAD's own builders only (component.insert_design): the design the asset `asset` holds, built with `values`. */
+  readonly designFile?: (asset: string, values: LinkValues) => LinkedDesignInfo | { readonly error: ErrorBase };
 }
 
 /** What a builder reads of a mesh asset (BuildContext.meshFile): the unit and up axis the import took (the file's own
@@ -287,6 +328,7 @@ export const BUILDER_RESULT = openObject(
 /** A definition as the registry takes it. A builder step that declares an empty result (`object({})`, the reply it
  *  never has) answers BUILDER_RESULT instead, so describe_command states what it returns. */
 export function defineCommand<P, R>(def: CommandDef<P, R>): CommandDef<P, R> {
+  if (def.runs === "step" || def.expressions) textsBySchema(def.id, def.params as unknown as ObjectSchema<unknown>);
   const json = def.result?.kind === "object" ? def.result.json() : null;
   const empty = json !== null && json["additionalProperties"] === false && Object.keys((json["properties"] as object | undefined) ?? {}).length === 0;
   return def.build && empty ? { ...def, result: BUILDER_RESULT as unknown as Schema<R> } : def;

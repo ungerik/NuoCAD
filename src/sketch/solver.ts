@@ -3,6 +3,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SketchModel } from "./model.js";
+import type { WireMoves } from "./wire.js";
 
 export interface SolveReport {
   /** "ok": converged; "failed": did not converge or constraints conflict; the positions are then unchanged. */
@@ -80,8 +81,26 @@ export interface SolverCrash {
   readonly file: string;
 }
 
-/** A solve as callers hand it on: SketchSolver.solve, bound. */
-export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
+/** What the solve of a sketch's 3D curves came to (upstream WireReport). */
+export interface WireSolveReport {
+  /** False: the constraints in `failing` cannot hold together, or `reason` says why there is no answer; the curves are then
+   *  as they were. */
+  readonly ok: boolean;
+  /** The degrees of freedom the 3D constraints leave the 3D curves. */
+  readonly dof: number;
+  readonly failing: readonly string[];
+  readonly reason?: string;
+}
+
+/** Solves the 3D curves of the model in place, with `moves` taking drawn points toward new places first. Throws RangeError
+ *  for a move the 3D constraints do not allow. */
+export type SolveWires = (model: SketchModel, moves?: WireMoves) => WireSolveReport;
+
+/** A solve as callers hand it on: SketchSolver.solve, bound, with the solve of the 3D curves beside it. */
+export interface Solve {
+  (model: SketchModel, options?: SolveOptions): SolveReport;
+  readonly wires?: SolveWires;
+}
 
 export interface SketchSolver {
   /** Its last crash; null or absent when it had none. */
@@ -89,6 +108,8 @@ export interface SketchSolver {
   /** Solves the model in place (point positions and radii updated on success) and reports. Never throws for a
    *  solvable-or-not sketch; only for a malformed model (unknown ids). */
   solve(model: SketchModel, options?: SolveOptions): SolveReport;
+  /** Solves the 3D curves, which the sketch's own solve never reads (upstream solve_wires). */
+  solveWires?(model: SketchModel, moves?: WireMoves): WireSolveReport;
   /** Which points and curves the constraints determine, at the model's current (solved) positions. */
   determined?(model: SketchModel): Determination;
   /** Which coordinates and radii are free, at the model's current (solved) positions; only the points and circles

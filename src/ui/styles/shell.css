@@ -1088,6 +1088,12 @@
     border-color: var(--color-error);
   }
 
+  /* A suppressed feature: still there, and not built. */
+  .tlitem.suppressed {
+    opacity: 0.45;
+    border-style: dashed;
+  }
+
   .tlitem .badge {
     position: absolute;
     right: -2px;

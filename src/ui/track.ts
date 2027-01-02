@@ -23,10 +23,10 @@ import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
 import { PATTERN_DISTANCES, solidPatternFields } from "./dialogs/solidPattern";
-import { isSolidPattern } from "../ops/bodyPattern";
+import { hasPatternDialog } from "../ops/bodyPattern";
 import { fieldBodies, type StepPick } from "./dialogs/stepPicks";
 import { axisNow, axisText, placeLabel, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
-import { isPrimitive } from "../ops/primitives";
+import { isPrimitive, standsOnBase } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
@@ -320,7 +320,7 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [
         ...sizeFields(d).map(([k, label]) => [label, d.sizes[k] ?? ""] as [string, string]),
         [placeLabel(d), placeTexts(d).join(", ")],
-        ...(d.command === "solid.cylinder" ? ([["Axis", axisText(axisNow(d))]] as [string, string][]) : []),
+        ...(standsOnBase(d.command) ? ([["Axis", axisText(axisNow(d))]] as [string, string][]) : []),
         ...operationFields(d),
       ];
     case "thread":
@@ -565,7 +565,7 @@ function dialogShapeOk(d: unknown): boolean {
       return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
     case "solidPattern":
-      return typeof d["command"] === "string" && isSolidPattern(d["command"]) && (d["objects"] === "bodies" || d["objects"] === "features" || d["objects"] === "faces") && featuresOk(d["features"]) && bodyNamesOk(d["bodies"]) && facesOk(d["faces"])
+      return typeof d["command"] === "string" && hasPatternDialog(d["command"]) && (d["objects"] === "bodies" || d["objects"] === "features" || d["objects"] === "faces") && featuresOk(d["features"]) && bodyNamesOk(d["bodies"]) && facesOk(d["faces"])
         && ["dir1", "dir2", "axis"].every((k) => d[k] === null || (obj(d[k]) && str((d[k] as Record<string, unknown>)["label"])))
         && list(d["rows"]) && (d["rows"] as unknown[]).length === 2 && (d["rows"] as unknown[]).every((r) => obj(r) && PATTERN_DISTANCES.some(([id]) => id === r["distance"]) && ["count", "spacing", "extent", "list"].every((k) => str(r[k]) && (r[k] as string).length <= MAX_EXPRESSION_BYTES) && ["atEnd", "flip", "centered"].every((k) => typeof r[k] === "boolean"))
         && ["angle", "skip"].every((k) => str(d[k]) && (d[k] as string).length <= MAX_EXPRESSION_BYTES) && typeof d["join"] === "boolean"

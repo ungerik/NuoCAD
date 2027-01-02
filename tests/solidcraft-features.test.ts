@@ -393,13 +393,22 @@ describe("where things stand", () => {
   });
 
   it("puts a body in the component it was moved into", async () => {
-    const put = (transform: number[][]) => converted(documentOf([PLATE, box(2, "Q", [20, 0, 0], [1, 1, 1])], { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0, transform }], body_components: { Q: 1, Lost: 1, P: 0 } }));
+    const put = (transform: number[][], over: Json = {}) => converted(documentOf([PLATE, box(2, "Q", [20, 0, 0], [1, 1, 1])], { components: [{ id: 1, name: "Arm", parent: 0 }], occurrences: [{ id: 1, component: 1, parent: 0, transform }], body_components: { Q: 1, Lost: 1, P: 0 }, ...over }));
     const { ops, report } = await put([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
     expect(report).toMatchObject({ left_out: [], changed: [] });
     const [p, q] = ["P", "Q"].map((n) => ops.displayBodies().find((b) => b.name === n)!);
     expect(p!.component ?? "root").toBe("root");
     expect(ops.displayPlacements().first.has(q!.component!)).toBe(true);
-    expect((await put(turned)).report.left_out, "NuoCAD moves none between components placed differently").toEqual([{ feature: "Q", type: "component", why: expect.stringContaining("placed differently") }]);
+    // Without an offset the file has its coordinates read in the turned component, which puts it elsewhere.
+    expect((await put(turned)).report.left_out).toEqual([{ feature: "Q", type: "component", why: expect.stringContaining("placed differently") }]);
+    // With the offset upstream records when it moves a body there, it keeps its place in the design, as here.
+    const back = [[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 100, 0, 1]];
+    const kept = await put(turned, { body_offsets: { Q: back } });
+    expect(kept.report).toMatchObject({ left_out: [], changed: [] });
+    expect(builtDesign(kept.ops).bodies.get("Q")!.component).not.toBe("root");
+    const total = kept.ops.read("component.properties", { component: "root" });
+    expect(total.ok && (total.value as { total: { bbox: { max: number[] } } }).total.bbox.max[0]).toBeCloseTo(21, 6);
+    expect((await put(turned, { body_offsets: { Q: turned } })).report.left_out).toHaveLength(1);
   });
 
   it("lays a sketch at an expression's distance on a construction plane that follows it", async () => {

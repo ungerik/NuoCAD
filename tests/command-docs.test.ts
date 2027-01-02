@@ -4,10 +4,12 @@
 
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
+import { serializeLog } from "../src/log/file.js";
 import { DesignOps, MAX_FILLET_REFS } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
+import { newProject, writeProject } from "../src/project/container.js";
 import { describeCommand, listCommandSummaries } from "../src/runtime/commands.js";
 import type { CommandDescription } from "../src/runtime/protocol.js";
 import { UNRECORDED } from "./command-docs-unrecorded.js";
@@ -265,6 +267,21 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    id: "solid.pattern.path",
+    design: () => {
+      const { ops, edge } = boxed();
+      must(ops.execute("sketch.create", { plane: "XY", name: "Way" }, meta(ops, "a path")));
+      const path = must(ops.execute("sketch.line", { points: [[0, 0], [200, 0]] }, meta(ops, "its line"))).created!.curves;
+      must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+      const bodies = ["Box"], way = { path_sketch: "Way", path }, path_edges = [edge("side:l1|top")];
+      return {
+        ops,
+        takes: [{ bodies, ...way, count: 3, spacing: "30 * 2" }, { bodies, ...way, count: 3, distance: 150, orientation: "path", skip: [2] }, { bodies, path_edges, count: 2, even_spacing: true, flip: true }, { bodies, ...way, count: 3, spacing: 60, start_fraction: 0, spacing_measured: "straight", body_names: ["", "Third"] }],
+        refuses: [{ bodies, ...way, count: 3 }, { bodies, ...way, count: 3, spacing: 10, distance: 20 }, { bodies, path_sketch: "Way", count: 3, spacing: 10 }, { bodies, ...way, path_edges, count: 3, spacing: 10 }, { bodies, ...way, count: 3, spacing: 10, orientation: "normal" }, { faces: [edge("top")], ...way, count: 3, spacing: 10 }, { bodies, ...way, count: 1001, spacing: 10 }, { bodies, ...way, spacing: 10 }],
+      };
+    },
+  },
+  {
     id: "construct.plane",
     design: () => ({
       ops: boxed().ops,
@@ -427,6 +444,16 @@ const CASES: readonly Case[] = [
       return { ops, takes: [{ ...file, units: "cm" }, { ...file, units: "mm", name: "Scan", up: "y" }], refuses: [{ ...file, units: "km" }, { ...file, units: "mm", mesh: 0 }, { ...file, units: "mm", gap: 11 }, { ...file, units: "mm", up: "x" }, { ...file, units: "mm", path: "scan.stl" }, { path: file.path, mesh: 1, units: "mm" }] };
     },
   },
+  {
+    id: "file.import_design_body",
+    design: () => {
+      const { step: body, ops: linked } = boxed();
+      const ops = newOps();
+      const path = must(ops.addAsset(writeProject(newProject(serializeLog(linked.entries(), "2027-01-01T00:00:00.000Z"))))).asset;
+      const file = { path, body };
+      return { ops, takes: [file, { ...file, name: "Linked" }, { ...file, parameters: {} }], refuses: [{ path }, { body }, { ...file, path: "beam.nuocad" }, { ...file, body: 3 }, { ...file, at: "nowhere" }, { ...file, parameters: [3] }] };
+    },
+  },
   { id: "edit.undo", design: () => ({ ops: boxed().ops, takes: [{}], refuses: [{ steps: 2 }] }) },
   {
     id: "edit.redo",
@@ -520,6 +547,7 @@ describe("a command's description and what it takes", () => {
   // sketch sends that.
   it("takes a sketch's name wherever it says so", () => {
     const calls: Record<string, readonly Json[]> = {
+      "inspect.minimum_radius": [{ sketch: "Plan", curves: ["l1"] }],
       "parameters.name_driven": [{ sketch: "Plan", constraint: "WIDTH", name: "width" }],
       "sketch.edit": [{ sketch: "Plan" }],
       "sketch.export_dxf": [{ sketch: "Plan" }],
@@ -532,10 +560,42 @@ describe("a command's description and what it takes", () => {
       "sketch.solve": [{ sketch: "Plan" }],
       "sketch.sweep": [{ sketch: "Plan", dimension: "HEIGHT", from: 4, to: 5 }],
       "sketch.toggle_driven": [{ sketch: "Plan", constraint: "HEIGHT", driven: false, value: 5 }],
+      "sketch.chain": [{ sketch: "Plan", curve: "l1" }],
+      "sketch.loose_ends": [{ sketch: "Plan" }],
+      "sketch.references": [{ sketch: "Plan" }],
+      "sketch.merge_lines": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.move_points": [{ sketch: "Bits", moves: [{ point: "l1.start", to: [99, 0] }] }],
+      "sketch.detach_point": [{ sketch: "Bits", curve: "l2", point: "l2.start", distance: 1 }],
+      "sketch.unlink_curve_group": [{ sketch: "Bits", curve: "c1", kind: "equal" }],
+      "sketch.spline.reverse": [{ sketch: "Bits", curve: "s1" }],
+      "sketch.spline.fit_tolerance": [{ sketch: "Bits", points: [[0, 50], [5, 52], [10, 50]] }],
+      "sketch.blend_curve": [{ sketch: "Bits", a: "l2.end", b: "l3.start" }],
+      "sketch.construction_line": [{ sketch: "Bits", at: [0, 0], through: [10, 5] }],
+      "sketch.dimension_tolerance": [{ sketch: "Plan", dimension: "HEIGHT", tolerance: { plus: 0.1, minus: 0 } }],
+      "sketch.conic": [{ sketch: "Bits", start: [0, 70], end: [10, 70], apex: [5, 76] }],
+      "sketch.equation_curve": [{ sketch: "Bits", explicit: true, y: "sin(36 * x) + 90", start: 0, end: 10 }],
+      "sketch.point.divide": [{ sketch: "Bits", curve: "l3", segments: 2 }],
+      "sketch.group.make": [{ sketch: "Bits", curves: ["l1", "l2"] }],
+      "sketch.group.ungroup": [{ sketch: "Bits", group: "grp1" }],
+      "sketch.transform": [{ sketch: "Bits", entities: ["s1"], factor: 2 }],
+      "sketch.constraint.along_axis": [{ sketch: "Bits", line: "w1", axis: "x" }],
+      "sketch.constraint.on_plane": [{ sketch: "Bits", point: "w1.end", plane: "xy" }],
+      "sketch.helix": [{ sketch: "Bits", face: { step: "TOP", role: "side" }, turns: 3 }],
+      "sketch.intersection_curve": [{ sketch: "Bits", a: { body: { step: "TOP" } }, b: { sketch: "Rail", curve: "l2" } }],
+      "sketch.project_to_surface": [{ sketch: "Bits", curves: [{ sketch: "Ground", curve: "l1" }], face: { step: "TOP", role: "top" } }],
+      "sketch.freeze_link": [{ sketch: "Bits", link: "j1" }],
+      "sketch.remove_link": [{ sketch: "Bits", link: "j1" }],
+      "sketch.repair_link": [{ sketch: "Bits", link: "j1", ref: { plane: "XZ" } }],
+      "sketch.update_references": [{ sketch: "Bits", reproject: true }],
+      "occurrence.align": [{ occurrence: "Part:1", from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
+      "solid.align": [{ bodies: ["Box"], from: [0, 0, 0], to: { sketch: "Plan", point: "p1" } }],
       "solid.coil": [{ sketch: "Plan", axis: "Y", pitch: 10, revolutions: 2 }],
       "solid.engrave": [{ sketch: "Plan", tool: { shape: "ball", diameter: 1, depth: 0.5 } }],
       "solid.hole": [{ sketch: "Plan", diameter: 2 }],
+      "solid.pattern.path": [{ bodies: ["Box"], path_sketch: "Ground", path: ["l1"], count: 2, spacing: 5 }],
       "solid.pipe": [{ path_sketch: "Rail", path: ["l1"], diameter: 2 }],
+      "solid.solid_sweep": [{ tool: "Box", path_sketch: "Ground", path: ["l1"] }],
+      "solid.split_face": [{ faces: [{ step: "TOP", role: "top" }], sketch: "Ground" }],
       "solid.split_body": [{ body: "Box", sketch: "Ground", line: "l1" }],
       "solid.rib": [{ sketch: "Plan", curves: ["l1"], thickness: 1, depth: 2 }],
       "solid.web": [{ sketch: "Plan", curves: ["l1", "l2"], thickness: 1, depth: 2 }],
@@ -544,7 +604,7 @@ describe("a command's description and what it takes", () => {
     const drawn = (id: string) => {
       const ops = newOps();
       const run = (command: string, params: Json) => must(ops.execute(command, params as Record<string, unknown>, meta(ops, command)));
-      if (id === "solid.hole" || id === "solid.engrave" || id === "solid.split_body") box(ops, { p1: [60, 30], ...(id === "solid.split_body" ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) });
+      const top = id === "sketch.helix" ? run("solid.cylinder", { diameter: 8, height: 30 }).feature! : /^(solid\.(hole|engrave|split_body|split_face|align|pattern\.path|solid_sweep)|sketch\.(intersection_curve|project_to_surface))$/.test(id) ? box(ops, { p1: [60, 30], ...(/split/.test(id) ? { p0: [0, -10] as [number, number] } : {}), ...(id === "solid.engrave" ? { direction: "negative" as const } : {}) }).extrude.feature! : "";
       run("sketch.create", { plane: "XY", name: "Plan" });
       run("sketch.rectangle.two_point", { p0: [20, 0], p1: [24, 4] });
       run("sketch.point", { point: [22, 2] });
@@ -557,13 +617,31 @@ describe("a command's description and what it takes", () => {
       run("sketch.create", { plane: "XY", name: "Ground" });
       run("sketch.line", { points: [[0, 0], [9, 0]] });
       run("sketch.finish", {});
+      // What the sketch edits change: lines in a row and one beside them, a spline, two equal circles and a projected plane.
+      if (/"Bits"/.test(JSON.stringify(calls[id]))) {
+        run("sketch.create", { plane: "XY", name: "Bits" });
+        run("sketch.line", { points: [[100, 0], [110, 0], [120, 0]], connect: false });
+        run("sketch.line", { points: [[140, 20], [140, 30]], connect: false });
+        run("sketch.spline.fit_point", { points: [[100, 40], [110, 45], [120, 40]] });
+        for (const x of [100, 120]) run("sketch.circle.center", { center: [x, 70], radius: 4 });
+        run("sketch.constraint.equal", { a: "c1", b: "c2" });
+        run("sketch.project", { refs: [{ plane: "YZ" }] });
+        if (/^sketch\.constraint\.(along_axis|on_plane)$/.test(id)) {
+          run("sketch.options", { sketch_3d: true });
+          run("sketch.line3d", { points: [[0, 0, 50], [10, 2, 50]] });
+        }
+        // Curves of their own for the commands on groups: a group, grp1, where one is to be taken apart.
+        if (id === "sketch.group.ungroup") run("sketch.group.make", { curves: ["l3"] });
+        run("sketch.finish", {});
+      }
+      if (id === "occurrence.align") run("component.create", { name: "Part", activate: false, grounded: false });
       if (/^sketch\.(project|intersect|include_3d)$/.test(id)) run("sketch.create", { plane: "XY", name: "Open" });
-      return { ops, width, height };
+      return { ops, width, height, top };
     };
-    const reads = new Set(["sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
+    const reads = new Set(["inspect.minimum_radius", "sketch.chain", "sketch.loose_ends", "sketch.references", "sketch.export_dxf", "sketch.inspect", "sketch.picture", "sketch.solve", "sketch.sweep"]);
     const refused = Object.entries(calls).flatMap(([id, list]) => list.flatMap((call) => {
-      const { ops, width, height } = drawn(id);
-      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height)) as Record<string, unknown>;
+      const { ops, width, height, top } = drawn(id);
+      const params = JSON.parse(JSON.stringify(call).replace("WIDTH", width).replace("HEIGHT", height).replace("TOP", top)) as Record<string, unknown>;
       const r = reads.has(id) ? ops.read(id, params) : ops.execute(id, params, meta(ops, "by its name"));
       return r.ok ? [] : [`${id} ${JSON.stringify(params)}: ${r.error.what}`];
     }));

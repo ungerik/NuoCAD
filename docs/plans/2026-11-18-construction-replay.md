@@ -515,7 +515,7 @@ something a person can try.
    history; sketching on a part). The coverage gate counts every command that changes a design, also one the log names otherwise (Paste New,
    Decal; since 2026-12-29, by the demos' scripts), and the op, amend and head entries, with a `DEMO_UNCOVERED` list that may only
    shrink; empty when D5 landed, it holds since 2026-12-29 only `sketch.insert_geometry`
-   and `appearance.paste`, each with its reason there (`TODOS.md`, "Feature demos"). The corpus has grown to thirty-six demos (`demos/README.md`). Each demo is the owner's
+   and `appearance.paste`, each with its reason there (`TODOS.md`, "Feature demos"). The corpus has grown to forty-four demos (`demos/README.md`). Each demo is the owner's
    "visual snapshot" test as well: the sessions lane replays it as fast as possible without the UI and compares its
    picture of the finished part with the stored one. A demo must record
    the same log under Bun (the CLI) and Node (vitest): a solve left near a borderline rank did not (the constraints

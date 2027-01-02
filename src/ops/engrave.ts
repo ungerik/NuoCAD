@@ -8,7 +8,7 @@ import type { EdgeCurve, FaceGeometry, Frame, ProfileLoop, ProfileSegment, Vec2,
 import { ellipseQuarters } from "../sketch/ellipse.js";
 import { arcAngles, pointById, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import { pieceAt } from "../sketch/profiles-freeform.js";
-import { splinePieces } from "../sketch/spline.js";
+import { splineCourse } from "../sketch/spline.js";
 import { dot, sub } from "../geom/vec3.js";
 
 /** A V tool's included angle (degrees): the range the params take. */
@@ -137,8 +137,10 @@ export function curvePieces(m: SketchModel, c: SketchCurve): ProfileSegment[] {
       const at = (a: number): Vec2 => [ctr[0] + r * Math.cos(a), ctr[1] + r * Math.sin(a)];
       return [{ kind: "arc", from: s, to: pointById(m, c.end).pos, center: ctr, mid: at((a0 + a1) / 2), ccw: true, curveId: c.id }];
     }
-    case "spline":
-      return splinePieces(m, c).map((p) => ({ kind: "bezier", from: p[0]!, to: p[p.length - 1]!, pieces: [p], curveId: c.id }));
+    case "spline": {
+      const { pieces, weights } = splineCourse(m, c);
+      return pieces.map((p, k) => ({ kind: "bezier", from: p[0]!, to: p[p.length - 1]!, pieces: [p], ...(weights ? { weights: [weights[k]!] } : {}), curveId: c.id }));
+    }
     case "ellipse": {
       const q = ellipseQuarters(m, c);
       return q.pieces.map((p, k) => ({ kind: "bezier", from: p[0]!, to: p[p.length - 1]!, pieces: [p], weights: [q.weights[k]!], curveId: c.id }));

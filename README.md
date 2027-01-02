@@ -97,7 +97,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
   revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
   log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text, with each part's mass
-  when asked for.
+  when asked for. Placements can carry their own bill-of-materials type (`occurrence.bom_type`), and agents can link
+  another design file into a component with parameter values (`component.insert_design`), extract a component into a
+  file of its own (`component.extract`), or package a design with everything it links into one file (`file.package`).
 - **Materials and mass** (`src/ops/materials.ts`, `src/ops/materialCard.ts`). Use Physical Material (`material.assign`)
   to choose one of thirteen materials or create your own with a density, an optional colour and optional engineering
   data, or give one body the mass its data sheet says (`body.mass`). NuoCAD uses Default (1.29 g/cm³) for solids without a
@@ -112,12 +114,15 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   filter set for text, hatching, dimension clutter, colours and layers. 3D sketch curves
   ([docs/plans/2026-12-18-3d-sketches.md](docs/plans/2026-12-18-3d-sketches.md)): 3D points, lines, arcs and fit and
   control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
-  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
+  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog). For agents, dimensions can also
+  carry tolerances, ISO fits and feature counts (`sketch.dimension_tolerance`), and sketches support curves from
+  formulas over the design's parameters (`sketch.equation_curve`), conics, blend curves, groups, transforms, divided
+  curves, linked-reference management, and 3D helices, intersection curves, surface projections and 3D constraints.
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade in NuoCAD's own WebAssembly module (`kernel/`) with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), body lists that follow a step (`target_features`,
   `tool_features`, `body_features`: every body a step makes, also after an edit adds one), basic solids in one step (`solid.box`, `solid.cylinder`,
-  `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
+  `solid.cone`, `solid.sphere`, `solid.torus`, with their dialogs), fillet (a radius on edges, or a full round of an end), chamfer (equal, two distances, or a distance and an angle), shell (`solid.shell`: walls inward, outward or to both sides, with the picked faces open), split body (`solid.split_body`: by planes, a face, whole bodies or sketch curves, or trimmed to one piece), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
   cosmetic or modelled thread, and sketch-point placement), thin supporting walls along sketch curves, filled out to the part (`solid.rib`; `solid.web` for a grid of them, as in a tray; each with its dialog), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
@@ -126,20 +131,26 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, a sweep also with a twist, with their Pipe and Sweep dialogs), moving, turning and
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs), rows, grids and rings of bodies,
   of features, or of a pocket, hole or boss by its picked faces
-  (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs),
+  (`solid.pattern.rectangular`, `solid.pattern.circular`, with their dialogs), and along a path (`solid.pattern.path`),
+  changes to a finished body by its faces (`solid.offset_face`, `solid.transform_face`, `solid.replace_face`, `solid.split_face`,
+  `face.delete`), `solid.scale`, `solid.align`, `body.repair`, what a solid passes through as it moves (`solid.solid_sweep`), the
+  cells that bodies close in (`solid.boundary_fill`) and a box round bodies (`solid.bounding_solid`), for agents, without dialogs yet,
   construction planes, axes and points made from faces, edges, corners, sketches and each other (`construct.plane.*`,
   `construct.axis.*`, `construct.point.*`, each with its dialog; `construct.plane`, `construct.axis` and `construct.point`
   find the way from what is picked), which follow what they are made from as the sketches on them do,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
-  components as an assembly, a product per component and a placement per occurrence) and STEP import
+  components as an assembly, a product per component and a placement per occurrence; on request with a stamp of the design it
+  was made from, which `file.verify_export` checks), a flat face as a DXF drawing (`file.export_face_dxf`), and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
   description and revision, an assembly as nested components with a part placed several times kept as one component,
   the file kept as a design asset, its faces and edges usable by later steps; imports may stay linked to their STEP
   files with `component.links`, `component.update_links`, `component.relink`, `component.break_link`, and File › Update
   Links…, matching parts, placements, bodies and faces by geometry when a file changes while keeping the design
-  buildable from its saved copy when the file is gone), mesh bodies
+  buildable from its saved copy when the file is gone), other designs as linked components, for agents
+  (`component.insert_design` with values for the design's parameters, updated as linked STEP files are, `component.extract` of a
+  component into a file of its own, `file.package` of a design with all it links), mesh bodies
   (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset; Blender
   files, glTF in several files or compressed and zipped models converted as they are inserted; a glTF's and a Blender
   file's materials and images shown on the bodies;
@@ -164,7 +175,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
-  `.ground`, `.reparent`), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
+  `.ground`, `.reparent`), set onto another part by their faces, edges or corners (`occurrence.align`, for agents), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
   checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
 - **Appearances** (`src/ops/appearance.ts`, `appearance.*`, "Appearances" in
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): plain
@@ -257,18 +268,18 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: patterns along a path. Of the surface commands,
+- **Broader 3D solid modelling**: a dialog for patterns along a path (`solid.pattern.path` is built for agents). Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md). `surface.edit_face`, `surface.from_net`,
   `surface.inset` and `surface.rebuild` are not ported yet either and are listed in [TODOS.md](TODOS.md).
-- **Assemblies, part libraries & mesh primitives**: part libraries, linked designs with parameter values, and
+- **Assemblies, part libraries & mesh primitives**: part libraries, and
   `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: thirty-six scripted demos that together show the construction commands (still without a demo:
+- **Feature demos**: forty-four scripted demos that together show the construction commands (still without a demo:
   `sketch.insert_geometry` and `appearance.paste`; `DEMO_UNCOVERED` in `tests/sessions.test.ts`), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in

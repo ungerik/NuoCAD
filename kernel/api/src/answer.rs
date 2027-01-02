@@ -62,6 +62,14 @@ pub enum Response {
     Count(u32),
     Flaws(SweepFlaws),
     Said(Option<String>),
+    EdgeShapes(Vec<EdgeShape>),
+    FaceForms(Vec<FaceForm>),
+    Samples(Vec<Vec<FaceSample>>),
+    Tightest(TightestBends),
+    Seams(Vec<Option<Seam>>),
+    Hits(Vec<Option<RayHit>>),
+    Curved(Vec<Vec<SpacePiece>>),
+    Repaired(Repaired),
     /// For the test of an answer that JSON cannot carry.
     Number(f64),
 }

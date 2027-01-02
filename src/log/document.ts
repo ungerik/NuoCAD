@@ -136,6 +136,11 @@ export interface Folded {
   /** The requirements on the path, in the order made (amends applied; a retracted one is in `retracted`). Absent: none. */
   readonly requirements?: readonly FoldedRequirement[];
   readonly retracted: ReadonlySet<string>;
+  /** The steps among `retracted` that are only suppressed (SUPPRESS_COMMAND): still in the design, left out of what is
+   *  built until they are unsuppressed. Absent: none. */
+  readonly suppressed?: ReadonlySet<string>;
+  /** The unit the design's lengths are shown in (UNITS_COMMAND). Absent: mm. */
+  readonly units?: DesignUnit;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
@@ -144,6 +149,26 @@ export interface Folded {
   /** The entries it was folded from, so that a replay can look at the design as it was before one of them: a prefix of
    *  them is that design's own path (foldPath). */
   readonly path?: readonly LogEntry[];
+}
+
+/** The ops that say something of other steps, which the fold applies and which are no step themselves: nothing amends or
+ *  retracts one, an undo takes it back (src/ops/timeline.ts). Params: `{steps, suppressed}`, every step named. */
+export const SUPPRESS_COMMAND = "timeline.suppress";
+/** Params: `{steps, before}`: the steps move, in their order, to just before the step `before`, or to the end for null. */
+export const REORDER_COMMAND = "timeline.reorder_many";
+/** Params: `{units}`: the unit the design's lengths are shown in from here on (DESIGN_UNITS). */
+export const UNITS_COMMAND = "document.units";
+/** The units a design may be shown in (upstream DESIGN_UNITS). What is stored, and every number of a call, stays mm. */
+export const DESIGN_UNITS = ["mm", "cm", "m", "in", "ft"] as const;
+export type DesignUnit = (typeof DESIGN_UNITS)[number];
+/** Whether `command` is one the fold applies itself. */
+export const isFoldOp = (command: string): boolean => command === SUPPRESS_COMMAND || command === REORDER_COMMAND || command === UNITS_COMMAND;
+
+/** `steps` with those of `moved` put, in their order, just before the step `before` (null, or a step not there: last). */
+export function reordered<T extends { readonly stepId: string }>(steps: readonly T[], moved: ReadonlySet<string>, before: string | null): T[] {
+  const block = steps.filter((s) => moved.has(s.stepId)), rest = steps.filter((s) => !moved.has(s.stepId));
+  const at = before === null ? -1 : rest.findIndex((s) => s.stepId === before);
+  return at < 0 ? [...rest, ...block] : [...rest.slice(0, at), ...block, ...rest.slice(at)];
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -237,10 +262,16 @@ export class DocumentLog {
     if (entry.unit !== undefined) this.byOperation.set(entry.unit, record);
     this._revision = record.revision;
     if (entry.kind !== "head") this.undone = [];
-    // A move to where the last undo came from is a redo; any other move is an undo (or a jump back) whose origin a
-    // redo returns to. An undo moves to an ancestor of the head and the redo target is a descendant, so the two never
-    // meet: the stack read from the entries is the one the app kept while they were made.
-    else if (entry.to === this.undone.at(-1)) this.undone.pop();
+    // A move back along the head's own path is an undo, also where an earlier one came from there (after a checkpoint beside
+    // it was gone back to). A move to where an undo came from is a redo, of that undo and those after it. Another move
+    // forward, to an entry that builds on the head (a checkpoint's), leaves nothing behind, so as after an edit there is
+    // nothing to redo. Any other is a jump to where the design stood, whose origin a redo returns to. The stack read from the
+    // entries is so the one the app kept while they were made.
+    else if (entry.to === this._head) {
+      // Nothing moved.
+    } else if (this.buildsOn(this._head, entry.to)) this.undone.push(this._head);
+    else if (this.undone.includes(entry.to)) this.undone.length = this.undone.lastIndexOf(entry.to);
+    else if (this.buildsOn(entry.to, this._head)) this.undone = [];
     else this.undone.push(this._head);
     this._head = entry.kind === "head" ? entry.to : index;
     return record;
@@ -249,6 +280,19 @@ export class DocumentLog {
   /** The entry a redo moves the head to, or undefined when nothing was undone since the last edit. */
   redoTarget(): number | undefined {
     return this.undone.at(-1);
+  }
+
+  /** The entries that redos move the head to, one after the other, until it is at `to`; none where no redo leads there. */
+  redosTo(to: number): readonly number[] {
+    const at = this.buildsOn(this._head, to) ? -1 : this.undone.lastIndexOf(to);
+    return at < 0 ? [] : this.undone.slice(at).reverse();
+  }
+
+  /** Whether the entry `index` came after the entry `head` on its own path, or is it. */
+  private buildsOn(index: number, head: number): boolean {
+    let i = index;
+    while (i > head) i = this.entries[i]!.parent;
+    return i === head;
   }
 
   /** How many undos a redo could still take back. */
@@ -319,6 +363,8 @@ export function foldPath(path: readonly LogEntry[]): Folded {
   let steps: FoldedStep[] = [];
   const byStep = new Map<string, number>();
   const retracted = new Set<string>();
+  const suppressed = new Set<string>();
+  let units: DesignUnit = "mm";
   const resolutions = new Map<string, ResolutionChoice>();
   const resolutionSources = new Map<string, readonly unknown[]>();
   const resolutionMatch = new Map<string, "moved">();
@@ -336,6 +382,25 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     const e = rec.entry;
     switch (e.kind) {
       case "op":
+        if (e.command === UNITS_COMMAND) {
+          units = DESIGN_UNITS.find((u) => u === e.params["units"]) ?? units;
+          break;
+        }
+        if (isFoldOp(e.command)) {
+          const named = new Set(Array.isArray(e.params["steps"]) ? (e.params["steps"] as unknown[]).filter((x): x is string => typeof x === "string" && byStep.has(x)) : []);
+          if (e.command === SUPPRESS_COMMAND) {
+            // A step taken out of the design stays out: only one that is suppressed comes back.
+            for (const id of named) {
+              if (e.params["suppressed"] === true && !retracted.has(id)) retracted.add(id), suppressed.add(id);
+              else if (e.params["suppressed"] !== true && suppressed.delete(id)) retracted.delete(id);
+            }
+          } else {
+            place();
+            steps = reordered(steps, named, typeof e.params["before"] === "string" ? e.params["before"] : null);
+            steps.forEach((s, i) => byStep.set(s.stepId, i));
+          }
+          break;
+        }
         byStep.set(e.stepId, steps.length);
         // A JSON copy: what replay and its results hand out never aliases the log.
         steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
@@ -394,6 +459,7 @@ export function foldPath(path: readonly LogEntry[]): Folded {
       case "retract":
         if (listsSteps(steps[byStep.get(e.stepId) ?? -1])) place();
         retracted.add(e.stepId);
+        suppressed.delete(e.stepId);
         break;
       case "resolution": {
         // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
@@ -410,7 +476,17 @@ export function foldPath(path: readonly LogEntry[]): Folded {
     }
   }
   place();
-  return { steps, retracted, resolutions, path, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+  // What a step made stays when that step alone is taken out of the design: then nothing manages it any more, as the
+  // component of a link whose history came in (component.break_link).
+  if (retracted.size) steps = steps.map((s) => (s.owner === undefined || !retracted.has(s.owner) || suppressed.has(s.owner) || retracted.has(s.stepId) ? s : free(s)));
+  return { steps, retracted, resolutions, path, ...(suppressed.size ? { suppressed } : {}), ...(units !== "mm" ? { units } : {}), ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+}
+
+/** `s` as a step nothing else made. */
+function free(s: FoldedStep): FoldedStep {
+  const { owner: _owner, local: _local, ...own } = s;
+  void _owner, void _local;
+  return own;
 }
 
 /** Whether a record holds more than the files a step's references were picked on (`sources`), which are said of a step
