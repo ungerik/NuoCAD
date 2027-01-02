@@ -86,8 +86,9 @@ export function firstNamed(v: unknown, ids: ReadonlySet<string>, beside?: Readon
   return undefined;
 }
 
-/** A step id as a design mints them: a recipe written by hand may call a step anything, also what a value is called. */
-const STEP_ID = new RegExp(`^(?:${STEP_IDS_IN.source})$`);
+/** What is kept by step ids: what component.move_features settled for each sketch. Any other key is a value's name, which a
+ *  recipe or a log written by hand may call a step too. */
+const BY_STEP = "sketch_frames";
 
 function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names: boolean): unknown {
   if (typeof v === "string") {
@@ -101,15 +102,16 @@ function mapped(v: unknown, m: CopyMap, key: string | null, top: boolean, names:
     return v.map((x) => mapped(x, m, key, false, names));
   }
   if (v === null || typeof v !== "object") return v;
-  // What a step settled for others is kept by their ids (component.move_features' sketch_frames).
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [STEP_ID.test(k) ? (m.ids.get(k) ?? k) : k, mapped(x, m, k, false, names)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [key === BY_STEP ? (m.ids.get(k) ?? k) : k, mapped(x, m, k, false, names)]));
 }
 
 /** `s`, which stands in `component` of its design, as the copy of it. */
 export function copiedStep(s: FoldedStep, component: string, m: CopyMap): { stepId: string; command: string; params: Record<string, unknown>; intent: string; component?: string; decided?: Decided; owner?: string; local?: string } {
   const source = m.expressions ? m.expressions(s) : s.params;
   const bodies = !OWN_NAMES.test(s.command);
-  const params = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, mapped(v, m, k, true, bodies || k !== "name")]));
+  // A curve that a sketch's own step names as `a` or `b` is no body of that name.
+  const curve = (k: string, v: unknown) => s.command.startsWith("sketch.") && (k === "a" || k === "b") && typeof v === "string";
+  const params = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, mapped(v, m, k, true, (bodies || k !== "name") && !curve(k, v))]));
   const placing = s.command === "component.create" || s.command === "occurrence.copy";
   if (placing) {
     const parent = typeof params["parent"] === "string" ? params["parent"] : m.root;

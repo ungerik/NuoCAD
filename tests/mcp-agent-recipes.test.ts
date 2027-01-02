@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { agentClient, reopened, type AgentClient, type Said } from "./agent-client.js";
+import { copiedStep } from "../src/ops/historyCopy.js";
 import { FOLLOWS } from "../src/ops/agent/recipe.js";
 import { loadableCommands } from "../src/ops/cadops.js";
 import { expectClose } from "./support.js";
@@ -510,18 +511,36 @@ it("takes a step called like a value, a curve called like a body, and a plane by
   const two = [(await a.run("sketch.circle.center", { center: [0, 0], radius: 2 }))["created"].curves[0], (await a.run("sketch.circle.center", { center: [9, 0], radius: 3 }))["created"].curves[0]];
   await a.run("sketch.constraint.equal", { a: two[0], b: two[1] });
   await a.run("sketch.finish", {});
-  await a.run("solid.box", { corner: [50, 50, 0], length: 1, width: 1, height: 1, name: two[0] });
-  await a.run("timeline.paste", { features: [s], translate: [20, 0, 0] });
+  const named = (await a.run("solid.box", { corner: [50, 50, 0], length: 1, width: 1, height: 1, name: two[0] }))["feature"];
+  const r = await a.run("timeline.paste", { features: [s, named], translate: [20, 0, 0] }), steps = (await a.read("timeline.inspect", { features: [r["features"][0].feature] }))["features"][0].steps as Said[];
+  expect(r["bodies"]).toEqual({ [two[0]]: `${two[0]} (2)` });
+  const recipe = (await a.read("timeline.export_script", { features: [r["features"][0].feature] }))["recipe"];
+  expect(steps.length).toBeGreaterThan(3);
+  expect(recipe.steps.find((q: Said) => q["command"] === "sketch.constraint.equal").params).toMatchObject({ a: two[0], b: two[1] });
 });
 
-it("counts no feature to a name that another one was given", async () => {
+it("counts no feature to a name that another one was given, and sketches by their place as ever", async () => {
   const a = agentClient(), box = async (x: number) => (await a.run("solid.box", { corner: [x, 0, 0], length: 1, width: 1, height: 1 }))["feature"] as string;
   await a.run("timeline.rename", { names: [{ feature: await box(0), name: "Box2" }] });
-  await a.run("sketch.create", { plane: "XY", name: "Box3" });
-  await a.run("sketch.finish", {});
+  const ids: string[] = [];
+  for (const name of ["sketch2", undefined, undefined]) {
+    ids.push((await a.run("sketch.create", { plane: "XY", ...(name ? { name } : {}) }))["feature"]);
+    await a.run("sketch.finish", {});
+  }
   await box(5);
-  const names = ((await a.read("timeline.inspect"))["features"] as Said[]).map((f) => f["name"]);
-  expect(names).toEqual(["Box2", "Box3", "Box4"]);
+  const names = ((await a.read("timeline.inspect"))["features"] as Said[]).map((f) => f["name"]), own = async (sketch: string) => (await a.read("sketch.inspect", { sketch }))["name"];
+  expect(names).toEqual(["Box2", ...(await Promise.all(ids.map(own))), "Box3"]);
+});
+
+it("shifts a hole and a flat sketch that are suppressed", async () => {
+  const a = agentClient(), box = (await a.run("solid.box", { corner: [0, 0, 0], length: 10, width: 10, height: 10, name: "Cube" }))["feature"];
+  const hole = (await a.run("solid.hole", { position: [5, 5, 10], diameter: 3, depth: 4 }))["feature"], flat = await outlined(a, { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, "Flat");
+  const one = await volume(a, "Cube");
+  await a.run("timeline.suppress", { features: [hole, flat] });
+  const r = await a.run("timeline.paste", { features: [box, hole, flat], translate: [50, 0, 0] });
+  await a.run("timeline.suppress", { features: r["features"].slice(1).map((f: Said) => f["feature"]), suppressed: false });
+  expectClose(await volume(a, r["bodies"]["Cube"]), one, 1e-9);
+  expectClose((await a.read("sketch.inspect", { sketch: r["features"][2].feature }))["world_plane"].origin, [50, 0, 20], 1e-9);
 });
 
 it.each(["origin", "X", { axis: "Y" }, { plane: "XZ" }])("does not shift a sketch tied to the design's own %j", async (ref) => {
@@ -691,4 +710,10 @@ it("gives two sketches each other's names", async () => {
   const named = (await a.read("timeline.inspect"))["features"].map((f: Said) => [f["feature"], f["name"]]);
   expect(named).toEqual([[ids[0], "Two"], [ids[1], "One".padEnd(200, "!")]]);
   expect((await a.read("sketch.inspect", { sketch: "One".padEnd(200, "!") }))["id"]).toBe(ids[1]);
+});
+
+it("translates the steps something is kept by, whatever they are called, and no name of a value", () => {
+  const map = { ids: new Map([["short", "S2"], ["x_dir", "S3"]]), root: "root", names: new Map(), placements: new Set<string>(), path: (p: readonly string[]) => [...p], expressions: null };
+  const step = { stepId: "move", command: "component.move_features", params: { features: ["short"], component: "root" }, intent: "", decided: { sketch_frames: { short: "own", x_dir: "live" }, frame: { x_dir: [1, 0, 0] } } };
+  expect(copiedStep(step as never, "root", map as never)).toMatchObject({ params: { features: ["S2"] }, decided: { sketch_frames: { S2: "own", S3: "live" }, frame: { x_dir: [1, 0, 0] } } });
 });

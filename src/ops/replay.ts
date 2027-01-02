@@ -11864,21 +11864,19 @@ export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE
 export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, retracted?: ReadonlySet<string>): Map<string, string> {
   const counts = new Map<string, number>();
   const out = new Map<string, string>();
-  // A name one was given is not counted on to another.
-  const given = new Set<string>(), named = new Map<string, string>();
-  // A suppressed feature keeps its name and its number: it is still in the timeline.
+  // A name one was given (timeline.rename) is not counted on to another; sketches and constructions go by their place alone, as
+  // everywhere in the app.
   const steps = folded.steps.filter((s) => !(((folded.retracted.has(s.stepId) || retracted?.has(s.stepId)) && !folded.suppressed?.has(s.stepId)) || deleted?.has(s.stepId)));
+  const given = new Set(steps.flatMap((s) => folded.labels?.get(s.stepId)?.toLowerCase() ?? []));
   for (const s of steps) {
-    const name = (s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : folded.labels?.get(s.stepId);
-    if (name !== undefined) named.set(s.stepId, name), given.add(name.toLowerCase());
-  }
-  for (const s of steps) {
+    // A suppressed feature keeps its name and its number: it is still in the timeline.
     const kind = FEATURE_KIND_NAMES[s.namedAs ?? s.command];
     if (!kind) continue;
+    const holds = s.command === "sketch.create" || isConstructCommand(s.command);
     let n = (counts.get(kind) ?? 0) + 1;
-    while (!named.has(s.stepId) && given.has(`${kind}${n}`.toLowerCase())) n++;
+    while (!holds && !folded.labels?.has(s.stepId) && given.has(`${kind}${n}`.toLowerCase())) n++;
     counts.set(kind, n);
-    out.set(s.stepId, named.get(s.stepId) ?? `${kind}${n}`);
+    out.set(s.stepId, holds && typeof s.params["name"] === "string" ? s.params["name"] : (folded.labels?.get(s.stepId) ?? `${kind}${n}`));
   }
   return out;
 }

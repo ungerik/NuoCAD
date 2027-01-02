@@ -9258,6 +9258,8 @@ export class DesignOps implements CadOps {
       entries.push({ kind: "op", ...e, ...this.entryMeta({ intent: k.step.intent, operationId: `~extract-${entries.length}` } as Meta) } as Entry);
       for (const d of table.driven) if (k.step.stepId === d.sketch && wanted.has(d.name)) driven.push(d);
     }
+    const labels = Object.fromEntries([...(raw.labels ?? [])].filter(([s]) => own.has(s)));
+    if (Object.keys(labels).length) op(RENAME_COMMAND, { names: labels }, "The features' names");
     for (const d of driven) op("parameters.name_driven", { sketch: d.sketch, constraint: d.constraint, name: here(d.name) }, `Parameter ${here(d.name)}`);
     const going = this.jointsGoing(inside, ids, ROOT_COMPONENT, null);
     if (going.joints.length) op(JOINT_CREATE_COMMAND, { joints: going.joints }, "Its joints");
@@ -9802,7 +9804,7 @@ export class DesignOps implements CadOps {
     const sleeping = steps.filter((s) => asleep.has(s.stepId)).map((s) => ids.get(s.stepId)!);
     const first = this.folded.steps.find((s) => s.owner === link.stepId && s.command === DESIGN_BODY)?.stepId ?? link.stepId;
     // The names its features were given, each free here.
-    const goBy = new Set([...names.values()].map((n) => n.toLowerCase())), labels: Record<string, string> = {};
+    const goBy = new Set([...names.values(), ...steps.flatMap((s) => ((s.command === "sketch.create" || isConstructCommand(s.command)) && typeof s.params["name"] === "string" ? [s.params["name"]] : []))].map((n) => n.toLowerCase())), labels: Record<string, string> = {};
     for (const [step, name] of folded.labels ?? []) {
       if (!ids.has(step) || !steps.some((s) => s.stepId === step)) continue;
       const free = uniqueBodyName(name, (x) => goBy.has(x.toLowerCase()));

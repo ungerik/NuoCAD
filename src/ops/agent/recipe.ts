@@ -332,7 +332,7 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
         // This design's own sketch says where it lies, unless the recipe has another plane for it by now.
         const planeOf = (q: Readonly<Record<string, unknown>> | undefined) => canonical(json({ plane: q?.["plane"], flip: q?.["flip"] }));
         const same = s.command === "sketch.create" && here.has(s.step) && planeOf(standing?.get(s.step)?.params) === planeOf(s.params);
-        const sketch = same ? state.sketches.get(s.step) : undefined, free = s.command === "sketch.create" && !same ? freePlane(s.params) : null;
+        const sketch = same ? state.sketches.get(s.step) : undefined, free = s.command === "sketch.create" && !sketch ? freePlane(s.params) : null;
         const links = s.command.startsWith("sketch.") && firstNamed([params, decided], outside) !== undefined;
         if (decided?.[EDGE_PLACES] !== undefined) decided = { ...decided, [EDGE_PLACES]: movedPlaces(decided[EDGE_PLACES], by) };
         // 3D curves are in the component's coordinates, whatever the sketch's plane.
@@ -387,13 +387,13 @@ export function paste(h: AgentHost, source: () => RecipeSource, p: PasteParams, 
     // have another one of its id, or none.
     const inSpace = elsewhere.find((s) => { const sk = h.now().state.sketches.get(ids.get(s)!); return sk !== undefined && wiresOf(sk.model).length > 0; });
     if (inSpace !== undefined) return stands(inSpace);
-    if (asleep.length) {
-      const done = h.landEntries([op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original")]);
-      if (!done.ok) return done;
-    }
     for (const x of holes) {
       const r = h.amend(x.step, x.values["to"] === undefined ? { position: x.values["position"] } : { position: x.values["position"], to: x.values["to"] }, next("Moved with the copies"));
       if (!r.ok) return r;
+    }
+    if (asleep.length) {
+      const done = h.landEntries([op(SUPPRESS_COMMAND, { steps: asleep, suppressed: true }, "Suppressed in the original")]);
+      if (!done.ok) return done;
     }
     const copies = new Set(recipe.steps.map((s) => ids.get(s.step)!));
     const now = featuresOf(h.now().state, h.now().folded).filter((f) => copies.has(f.id));

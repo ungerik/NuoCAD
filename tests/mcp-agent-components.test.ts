@@ -167,7 +167,7 @@ describe("placements put back", () => {
     await a.run("component.capture_position", { name: "Start" });
     await a.run("occurrence.move", { occurrence: placements["A"], translate: [0, 0, 50] });
     const mirror = ((await a.read("component.list"))["components"] as Said[]).find((c) => c["name"] === "A")!["occurrences"].map((o: Said) => o["id"]).find((o: string) => o !== placements["A"]) as string;
-    expect((await a.refused("component.apply_position", { name: "Start", occurrences: [mirror] }))["context"]).toMatchObject({ pointer: "/occurrences/0", mirrors: placements["A"] });
+    expect((await a.refused("component.apply_position", { name: "Start", occurrences: ["B:1", "B:1", mirror] }))["context"]).toMatchObject({ pointer: "/occurrences/2", mirrors: placements["A"] });
     const back = (await a.run("component.apply_position", { name: "Start", occurrences: [mirror, "A:1"] }))["moved"] as Said[];
     expect(back.map((m) => m["occurrence"]).sort()).toEqual([placements["A"], mirror].sort());
     expect((await at(a, "A"))[2]).toBe(0);
@@ -343,7 +343,7 @@ describe("components in files of their own", () => {
     const sketch = (await s.run("sketch.create", { plane: { face: { step: block, role: "+z" } }, name: "Pocket" }))["feature"];
     await s.run("sketch.rectangle.two_point", { p0: [2, 2], p1: [6, 6] });
     await s.run("sketch.finish");
-    const before = (await s.run("solid.extrude", { sketch, distance: 2, name: "Before" }))["feature"];
+    const before = (await s.run("solid.extrude", { sketch, distance: 2, name: "Before" }))["feature"]; // used before it moves
     await s.run("timeline.rename", { names: [{ feature: before, name: "Lead in" }] });
     await s.run("component.move_features", way === "to_parts" ? { to_parts: true } : { features: [sketch], component: "Other" });
     await s.file("file.save", { path: "whole.nuocad" });
@@ -353,6 +353,27 @@ describe("components in files of their own", () => {
     const all = (await into.read("timeline.inspect"))["features"] as Said[], pocket = all.find((f) => f["command"] === "sketch.create")!;
     expect(all.find((f) => f["command"] === "solid.extrude")!["name"]).toBe("Lead in");
     expect((await into.read("sketch.inspect", { sketch: pocket["feature"] }))["world_plane"]).toEqual(was);
+  });
+
+  it("keeps the names features were given in a part file and back, each once", async () => {
+    const dir = folder(), s = await server(dir), a = await part(s, "A", 30, 0, async () => {
+      await s.run("sketch.create", { plane: "XY", name: "Body (2)" });
+      await s.run("sketch.finish");
+    });
+    const names = async () => ((await s.read("timeline.inspect"))["features"] as Said[]).map((f) => f["name"]);
+    await s.run("timeline.rename", { names: [{ feature: ((await s.read("timeline.inspect"))["features"] as Said[])[0]!["feature"], name: "Body" }] });
+    await s.file("file.save", { path: "whole.nuocad" });
+    const was = await names();
+    expect(was).toEqual(["Body", "Body (2)"]);
+    await s.run("component.extract", { component: a });
+    await s.run("component.break_link", { component: a });
+    expect(await names()).toEqual(was);
+    // Where the design has the name by now, and a sketch that comes in has the next one.
+    await s.run("edit.undo");
+    await s.run("sketch.create", { plane: "XY", name: "Body" });
+    await s.run("sketch.finish");
+    await s.run("component.break_link", { component: a });
+    expect(new Set(await names()).size).toBe((await names()).length);
   });
 
   it("writes all of them or none, and a list of components goes whole or not at all", async () => {

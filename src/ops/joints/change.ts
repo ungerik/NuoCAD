@@ -619,15 +619,15 @@ export function applyPosition(h: AgentHost, p: { readonly name: string; readonly
   const s = sceneNow(h), now = positionNow(s, found.position);
   if (now.status === "stale") return fail(withContext(disabled(id, `the pose no longer fits the design: ${list(now.why)}`, `component.capture_position with replace: true and the joint values it had, which works it out anew (${JSON.stringify(found.position.joints)})`), { why: now.why, values: found.position.joints }));
   // Some of the placements alone: the others stay where they are, so the pose's own joints are asked too.
-  const { occurrences } = s.doc.state, chosen = new Set<string>();
+  const { occurrences } = s.doc.state, chosen = new Map<string, number>();
   for (const [i, given] of (p.occurrences ?? []).entries()) {
     const o = resolveOccurrence(occurrences, (c) => componentNameOf(s.doc.state, c), given);
     if ("error" in o || !(o.id in found.position.placements)) return wrong(id, `/occurrences/${i}`, "error" in o ? `a placement: ${o.error}` : "a placement the pose holds: one of its component", given, { candidates: Object.keys(found.position.placements).slice(0, 50).map((x) => ({ occurrence: x, name: occurrenceLabel(s.doc, x) })) });
-    chosen.add(o.id);
+    if (!chosen.has(o.id)) chosen.set(o.id, i);
   }
   // A mirror goes where the one it mirrors does: that one is to be named, unless it stands there already.
   const mirrors = new Map(s.doc.folded.steps.flatMap((x) => { const m = occurrences.has(x.stepId) ? mirrorSpecOf(x.params) : null; return m ? [[x.stepId, m.of] as const] : []; }));
-  for (const [i, o] of [...chosen].entries()) {
+  for (const [o, i] of chosen) {
     let of = o;
     for (let k = 0; mirrors.has(of) && k <= mirrors.size; k++) of = mirrors.get(of)!;
     if (now.moved.has(of) && !chosen.has(of)) return wrong(id, `/occurrences/${i}`, `the placement it mirrors, ${occurrenceLabel(s.doc, of)}: a mirror goes where that one does`, p.occurrences![i], { mirrors: of });

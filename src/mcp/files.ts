@@ -1019,10 +1019,15 @@ function moveNew(from: string, target: string): boolean {
   try {
     fs.linkSync(from, target);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EEXIST" || fs.existsSync(target)) return false;
-    // A file system without links.
-    fs.renameSync(from, target);
-    return true;
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    // A file system without links: a copy, refused in the same way, and where there is no room for one the file itself.
+    try {
+      fs.copyFileSync(from, target, fs.constants.COPYFILE_EXCL);
+    } catch (no) {
+      if ((no as NodeJS.ErrnoException).code === "EEXIST") return false;
+      fs.renameSync(from, target);
+      return true;
+    }
   }
   fs.rmSync(from, { force: true });
   return true;
