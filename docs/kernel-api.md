@@ -55,7 +55,7 @@ the eight operation families is one file in `kernel/api/src`, one in `kernel/ops
 | `sweeps` | 8 | revolves, lofts, sweeps and coils of closed sections |
 | `surfaces` | 21 | surface bodies: made, joined, trimmed, extended, blended, matched |
 | `exchange` | 4 | STEP files, and solids from meshes |
-| `sections` | 3 | sections, their regions and silhouettes |
+| `sections` | 4 | sections, exact section curve pieces (`sectionPieces`), their regions and silhouettes |
 | `inspection` | 9 | exact measuring of a finished body: what its edges and faces are, its bends, how faces meet along an edge, what a ray strikes, where faces cross, curves laid onto faces, the exact surface and borders of a face |
 | `edits` | 6 | a finished body changed: scaled, faces removed, moved or split, carried along a way (its swept volume), made sound |
 | `session` | 3 | `writeBodies` and `readBodies` (bodies as bytes), `fail` (a failure on request, for tests) |

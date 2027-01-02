@@ -115,7 +115,14 @@ assets/<sha256>.<ext>         binaries, named by content hash, referenced from l
 sessions/<id>.jsonl           session tracks (step 4)
 audio.jsonl                   the voice notes' index ("Voice notes", below)
 evidence.jsonl                export evidence records (added 2026-12-16, below)
+results.json                  optional saved body measures or exact shapes (`file.save` with `results`)
 ```
+
+`results.json` is written when `file.save` is called with `results: "measures"` or `"shapes"` (`src/ops/agent/saved.ts`).
+It holds `format` (`"nuocad-results/1"`), optional `nuocad` (the version), `with_shapes` (`boolean`), `revision`,
+`history` (a SHA-256 fingerprint of the design's path), `failed` (failed steps), and `bodies` (each with `maker`, `body`,
+`component`, `step`, `measures`, and optionally `shape`). Like `evidence.jsonl`, it is not part of the log and does not
+advance the revision; `timeline.compare_saved` and `timeline.use_rebuilt` read it back.
 
 `evidence.jsonl` records what was exported from the design (`src/project/evidence.ts`): line 1
 `{"kind":"evidence","schema":1}`, then one export per line with the command, its parameters, the log revision it

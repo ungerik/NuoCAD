@@ -7174,7 +7174,7 @@
         "a linked STEP file",
         "a design linked inside the linked one: open the design that links it, and edit it there",
         "steps that name files by path",
-        "a batch, as it writes a file"
+        "a batch, unless `destination` is \"here\""
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -24648,7 +24648,8 @@
       "rejectedModes": [
         "a body's visible: hiding is the view's (view.status, view.visibility), not the design's",
         "rolled_back (NuoCAD's history has no marker)",
-        "folders, joints and drawings (not ported)"
+        "joints (joint.list has them)",
+        "drawings (not ported)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -98237,8 +98238,8 @@
         "a sketch with its edits, an import with its bodies, an extension's step with the steps it made"
       ],
       "rejectedModes": [
-        "groups (NuoCAD's timeline has no folders)",
-        "joints (not ported)",
+        "groups of the timeline: name the features of one (document.inspect lists them)",
+        "joints (joint.delete takes them away)",
         "a step that is no feature: a parameter, a component, a look"
       ],
       "dependencies": [],

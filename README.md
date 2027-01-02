@@ -172,11 +172,18 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   one; the tools for open shells, an imported STEP shell included (stitch into a solid, unstitch, reverse normal,
   offset, patch, trim, untrim, extend); ruled, blend and boundary surfaces, surface fillet and chamfer; and fair and
   match.
-- **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
-  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
+- **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`, `src/ops/joints/`,
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md),
+  [docs/plans/2027-01-01-agent-command-interfaces.md](docs/plans/2027-01-01-agent-command-interfaces.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
   `.ground`, `.reparent`), set onto another part by their faces, edges or corners (`occurrence.align`, for agents), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
-  checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
+  checked for clearance and exported where it stands; the browser's Placements and a Move dialog. For agents:
+  joints between placed parts (`joint.create`, `.rigid_group`, `.delete`, `.list`, `.solve`, `occurrence.drag`,
+  `component.unlock`), named positions of an assembly (`component.capture_position`, `.apply_position`,
+  `.positions`), saved views and a design's front frame (`view.save`, `.list`, `.delete`, `.frame`, `.normal_to`),
+  editing a linked part in place, pasting from another design and finding where a part is used
+  (`component.edit_in_place`, `component.paste_from_design`, `inspect.where_used`), and trying any change on a
+  copy before landing it (`edit.try`).
 - **Appearances** (`src/ops/appearance.ts`, `appearance.*`, "Appearances" in
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): plain
   looks (a colour and an opacity: one of upstream's twenty library looks, or a custom colour) on bodies, faces and

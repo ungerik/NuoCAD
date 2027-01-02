@@ -1099,11 +1099,13 @@ file, provided append order and monotonic revision are preserved.
 `edit` and `amend` are one entry: a widget drag on the spar station *is* an amendment to the
 spar step's parameters. That is premise 13(c) realized rather than asserted.
 
-Head moves are **also entries** (`{kind: "head", to: <entryId>}`), so the document stays genuinely
+Head moves are **also entries** (`{kind: "head", to: <entryId>, from?: <entryId>}`), so the document stays genuinely
 append-only and criterion 9's resume-tomorrow story works. This is why there is no mutable
 cursor field anywhere. Once `branch` exists, `head` points into a tree rather than along a
 line, and the entry form is unchanged — a head move names an entry, and which branch that
-entry sits on is a property of the entry, not of the cursor.
+entry sits on is a property of the entry, not of the cursor. When `file.revert_saved` moves
+`head` back to an earlier revision, it records the previous head in `from` so that undoing
+the revert (including one inside a batch) returns to the state before it in one undo step.
 
 ### Two counters, not one
 
