@@ -544,10 +544,10 @@ export function capturePosition(h: AgentHost, p: CaptureParams, meta: Meta): Res
     if (start.has(o)) return wrong(id, `/placements/${k}/occurrence`, "each placement once", g.occurrence);
     if (!isPlacement(g.transform, 1e-6)) return wrong(id, `/placements/${k}/transform`, "a rigid placement: 12 numbers, a rotation and a translation, row by row", g.transform);
     const why = heldWhy(s.doc, o, hold.value), to = clean(g.transform), was = s.doc.state.occurrences.get(o)!.transform;
-    // Given where it stands, but for rounding, a part stays there to the last digit.
-    const there = !to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD));
-    if (why && !there) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
-    start.set(o, there ? was : to);
+    const off = (mm: number, turn: number) => to.some((v, i) => Math.abs(v - was[i]!) > (i % 4 === 3 ? mm : turn));
+    if (why && off(HOLDS_MM, HOLDS_RAD)) return wrong(id, `/placements/${k}/transform`, `where ${occurrenceLabel(s.doc, o)} stands: it is ${why === "grounded" ? "grounded" : why === "held" ? "in `hold`" : "a mirror and follows its source"}`, g.transform, { transform: [...was] });
+    // Given where it stands, as rounded to eight digits, a part stays there to the last one.
+    start.set(o, off(1e-6, 1e-8) ? to : was);
   }
   const asked = valuesAsked(h, id, p.values, "/values");
   if (!asked.ok) return asked;

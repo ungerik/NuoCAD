@@ -301,11 +301,18 @@ function turnedTo(m: Mechanism, asked: readonly Fixed[], long: (k: number) => bo
   let poses = first, done = 0, step = 1 / Math.max(1, Math.ceil(way / (STRIDE / 2)));
   for (let k = 0; done < 1; k++) {
     const next = Math.min(1, done + step), p = k > 2000 ? null : closed(s, poses, at.map((f, i) => ({ ...f, to: from[i]! + (f.to - from[i]!) * next })));
-    if (p) (poses = p), (done = next > 1 - 1e-12 ? 1 : next);
+    if (p && !jumped(m, poses, p)) (poses = p), (done = next > 1 - 1e-12 ? 1 : next);
     else if ((step /= 2) < 1e-4 || k > 2000) return { poses, ok: false, round };
   }
   return { poses, ok: true, round };
 }
+
+/** Whether a step went across what the limits of an angle leave out, from the one end to the other: both places are within them, and
+ *  the way between is not. */
+const jumped = (m: Mechanism, from: readonly Mat34[], to: readonly Mat34[]): boolean => m.links.some((l) => l.limits.some(Boolean) && limitedValues(l, between(l, from)).some((v, i) => {
+  const [lo, hi] = l.limits[i] ?? [null, null];
+  return VALUES[l.kind][i]!.kind === "angle" && lo !== null && hi !== null && hi - lo < 2 * Math.PI && Math.abs(limitedValues(l, between(l, to))[i]! - v) > Math.PI;
+}));
 
 export interface Dragged {
   readonly poses: readonly Mat34[];

@@ -886,7 +886,7 @@ function staleText(lock: string): string | null {
   return age <= LOCK_HELD_MS && computer === HERE && runs(Number(pid), Number(since)) ? null : text;
 }
 
-/** When this program started, in seconds: the same for all its threads. */
+/** When this program started, in seconds: in Node the same for all its threads. */
 const startedAt = (): number => Math.round(Date.now() / 1000 - process.uptime());
 
 /** Whether the program of that number, started at `since`, runs on this computer. One of this program's own number that started

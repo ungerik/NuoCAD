@@ -454,6 +454,34 @@ describe("parts that a command would move without being asked", () => {
     expect(list(ops).joints.every((j: any) => j.state === "holds" && Math.round(j.values[0].value) === -170)).toBe(true);
   });
 
+  it("steps over no angle that a limit leaves out", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, [0]);
+    part(ops, "Arm", 30, [0]);
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Free" });
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Stop", limits: [[-179, 179]] });
+    const to = (v: number) => ({ values: [{ joint: "Free", values: [v] }] });
+    run(ops, "joint.solve", to(170));
+    // Both ways round are barred: by two degrees past the half turn, and by what the second stop leaves of the rest.
+    turning(ops, "Frame", 0, "Arm", 0, { name: "Second", limits: [[-10, 30]] });
+    const before = asIs(ops);
+    no(ops, "joint.solve", to(-170), "Disabled");
+    expect(asIs(ops)).toBe(before);
+    run(ops, "joint.delete", { joints: ["Second"] });
+    run(ops, "joint.solve", to(-170));
+    expect(list(ops).joints.every((j: any) => Math.round(j.values[0].value) === -170)).toBe(true);
+  });
+
+  it("applies a small turn given together with what it takes along", () => {
+    const ops = new DesignOps(kernel, solver), s = 8e-8, c = Math.sqrt(1 - s * s);
+    part(ops, "Arm", 30, [0]);
+    part(ops, "Pin", 10, [0], [1000, 0, 0]);
+    run(ops, "occurrence.ground", { occurrence: "Arm:1", grounded: false });
+    run(ops, "joint.create", { kind: "revolute", a: { occurrence: "Arm:1", frame: { origin: [1000, 0, 0], z: [0, 0, 1] } }, b: { occurrence: "Pin:1" }, name: "Hinge" });
+    run(ops, "component.capture_position", { name: "Turned", apply: true, placements: [{ occurrence: "Arm:1", transform: [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0] }, { occurrence: "Pin:1", transform: [1, 0, 0, 1000 * c, 0, 1, 0, 1000 * s, 0, 0, 1, 0] }] });
+    expectClose(at(ops, "Pin:1"), [1000 * c, 1000 * s, 0], 1e-9);
+  });
+
   it("moves no mirror that the call holds", () => {
     const ops = mirrored(), before = asIs(ops), placements = [{ occurrence: "Arm:1", transform: [1, 0, 0, 35, 0, 1, 0, 0, 0, 0, 1, 30] }];
     const said = [...placements, { occurrence: "Arm:2", transform: poses(ops)["Arm:2"] }];

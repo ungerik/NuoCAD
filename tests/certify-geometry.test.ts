@@ -203,9 +203,39 @@ describe("document.certify_geometry", () => {
       run(ops, "solid.box", { corner: [200, 0, 0], length: 10, width: 10, height: 10, name: `${name} base` });
       expect(certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up(name), from: up(`${name} base`), distance: 0.05 }] }).claims[0].outcome).toBe("sampled");
     }
+    const told = (face: string, from: string, distance: number, tolerance_mm: number) => certify(ops, { tolerance_mm, claims: [{ kind: "offset", face: up(face), from: up(from), distance }] }).claims[0];
+    // What reaches past the other face by less than the tolerance is part of the bound.
+    run(ops, "solid.box", { corner: [300, 0, 0], length: 10, width: 10, height: 10, name: "Left" });
+    run(ops, "solid.box", { corner: [300 + 8e-10, 8e-8, 0], length: 10, width: 9.99999984, height: 10, name: "Right" });
+    const bound = told("Right", "Left", 0, 1e-8);
+    if (bound.outcome === "proven") expect(bound.off_at_most).toBeGreaterThanOrEqual(7.9e-10);
+    // The kernel may name the rim where the nearest place lies a little within it.
+    run(ops, "solid.cylinder", { diameter: 10, height: 10, base: [360, 0, 0], name: "Low disc" });
+    run(ops, "solid.cylinder", { diameter: 9.998, height: 10, base: [360, 0, 10.0009], name: "High disc" });
+    expect(told("High disc", "Low disc", 10, 0.0011).outcome).toBe("sampled");
+    // Far from the origin the digits run out.
+    run(ops, "solid.box", { corner: [-500000, -10, 500], length: 1000000, width: 20, height: 10, name: "Long" });
+    run(ops, "solid.move", { bodies: ["Long"], axis: [0, 0, 1], angle: 45 });
+    run(ops, "solid.cylinder", { diameter: 2, height: 10, base: [6.36396103069, -6.36396103069, 500], name: "Beside" });
+    expect(told("Beside", "Long", 0, 1e-12).outcome).not.toBe("proven");
     const dot = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: up("Dot"), from: up("A"), distance: 0 }] });
     expect(dot.all_proven).not.toBe(true);
     expect(dot.claims[0].outcome).not.toBe("proven");
+  });
+
+  it("counts no way aside as an error of a claim that goes past the edges, on a surface of no exact form either", () => {
+    const ops = fresh();
+    run(ops, "sketch.create", { plane: "XZ", name: "Wall" });
+    const wall = (run(ops, "sketch.spline.fit_point", { points: [[10, 0], [10, 8], [10, 16]] }) as any).created.curves[0];
+    run(ops, "sketch.finish", {});
+    run(ops, "surface.revolve", { curves: [wall], axis: "Z", angle: 360, name: "Tube" });
+    run(ops, "solid.cylinder", { diameter: 22.14, height: 10, base: [0, 0, -16.09], name: "Sleeve" });
+    const side = faces(ops, "Sleeve").find((f) => f.surface_type === "cylinder").face, tube = faces(ops, "Tube")[0]!.face;
+    for (const distance of [1, -1]) {
+      const c = certify(ops, { tolerance_mm: 0.1, claims: [{ kind: "offset", face: side, from: tube, distance, past_edges: true }] }).claims[0];
+      if (c.outcome !== "disproven") { expect(c.off_at_least).toBeCloseTo(0.07, 2); return; }
+    }
+    throw new Error("disproven both ways round");
   });
 
   it("bounds the far side of two cylinders that stand a hair apart", () => {
