@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: agents can do what the windows do (2027-01-01)
+## v0.27.0 (2027-01-02): agents can do what the windows do
 
 Ported from solidcraft at `ca999a7d371d45aae4e5380d6d927442a1d949fd`, with interfaces of NuoCAD's own. The plan
 `docs/plans/2027-01-01-shared-agent-operations.md` lists 95 of solidcraft's commands with the call that does each, the test that shows it
