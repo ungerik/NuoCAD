@@ -2755,6 +2755,46 @@
       "icon": "chain"
     },
     {
+      "id": "joint.create",
+      "label": "Joint",
+      "tab": "SOLID",
+      "panel": "ASSEMBLE",
+      "shortcut": "J",
+      "icon": "joint"
+    },
+    {
+      "id": "joint.rigid_group",
+      "label": "Rigid Group",
+      "tab": "SOLID",
+      "panel": "ASSEMBLE",
+      "shortcut": null,
+      "icon": "rigid_group"
+    },
+    {
+      "id": "joint.delete",
+      "label": "Delete Joint",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "delete"
+    },
+    {
+      "id": "joint.list",
+      "label": "List Joints",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "list"
+    },
+    {
+      "id": "joint.solve",
+      "label": "Solve Joints",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "compute"
+    },
+    {
       "id": "inspect.interference",
       "label": "Interference",
       "tab": "SOLID",
@@ -3193,6 +3233,38 @@
       "panel": "",
       "shortcut": null,
       "icon": "body"
+    },
+    {
+      "id": "measurement.add",
+      "label": "Keep Measurement",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "measure"
+    },
+    {
+      "id": "measurement.list",
+      "label": "List Kept Measurements",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "list"
+    },
+    {
+      "id": "measurement.edit",
+      "label": "Edit Kept Measurement",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "edit"
+    },
+    {
+      "id": "measurement.delete",
+      "label": "Delete Kept Measurement",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "delete"
     },
     {
       "id": "selection.delete",

@@ -50,7 +50,8 @@ import { editFeatures, paste, renameBody, renameFeatures, type EditParams, type 
 import { deleteFeatures, moveToGroup, type DeleteParams, type GroupParams } from "./agent/history.js";
 import { amendReplace, clipFrom, replaceSketch, type ReplaceParams } from "./agent/replace.js";
 import { retain, type Retained } from "./agent/retained.js";
-import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragOccurrence, rigidGroup, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams } from "./joints/change.js";
+import { applyPosition, capturePosition, createJoint, deleteJoints, deletePosition, dragIn, dragOccurrence, rigidGroup, sceneNow, solveJoints, unlockContents, wouldLose, wouldOpen, type CaptureParams, type CreateParams, type DragParams, type DragReport } from "./joints/change.js";
+import { jointsNow, type JointNow, type JointScene } from "./joints/model.js";
 import { deleteView, saveView, setViewFrame, type FrameParams, type SaveParams } from "./agent/views.js";
 import type { ContinuityResult } from "./commands/inspect.faces.js";
 import type { ViewFrame } from "../geom/types.js";
@@ -6555,6 +6556,17 @@ export class DesignOps implements CadOps {
         read: (id, params) => copy.read(id, params),
       });
     });
+  }
+
+  /** The joints of the design as it stands, for the steps of a drag: they come many to a second, and nothing changes between. */
+  private dragged: { readonly state: ReplayState; readonly scene: JointScene; readonly joints: readonly JointNow[] } | null = null;
+  /** What occurrence.drag would answer, nothing changed or built: what a drag in the view shows on its way. */
+  tryDrag(params: unknown): Result<DragReport> {
+    const def = REGISTRY.get("occurrence.drag")!, bad = validate(def.id, def.params, params) ?? def.check?.(params);
+    if (bad) return fail(bad);
+    if (this.dragged?.state !== this.state) { const scene = sceneNow(this.agentHost()); this.dragged = { state: this.state, scene, joints: jointsNow(scene) }; }
+    const r = dragIn(this.dragged.scene, this.dragged.joints, params as DragParams);
+    return r.ok ? ok(r.value.report) : r;
   }
 
   /** What the commands of src/ops/agent/ work with. */

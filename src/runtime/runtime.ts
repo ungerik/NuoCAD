@@ -53,7 +53,7 @@ const CHANGES: ReadonlySet<unknown> = new Set(["mutate", "apply"] satisfies Requ
 /** Requests that put another design in place of the open one. */
 const REPLACES: ReadonlySet<unknown> = new Set(["open", "new"] satisfies Request["kind"][]);
 /** Requests for something passing, asked again with every move of the mouse: no second try. */
-const PASSING: ReadonlySet<unknown> = new Set(["preview", "replay.grow"] satisfies Request["kind"][]);
+const PASSING: ReadonlySet<unknown> = new Set(["preview", "drag", "replay.grow"] satisfies Request["kind"][]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -283,6 +283,7 @@ export class CadRuntime {
       case "mutate": return { kind: "mutated", ok: false, error, snapshot: await this.drawn(session) };
       case "apply": return { kind: "applied", ok: false, error, revision: this._ops.revision };
       case "preview": return { kind: "preview", ok: false, error };
+      case "drag": return { kind: "dragged", ok: false, error };
       case "replay.grow": return { kind: "replay.grown", ok: false, error };
       case "read": return { kind: "read", ok: false, error };
       case "measure": return { kind: "measured", ok: false, error };
@@ -507,11 +508,12 @@ export class CadRuntime {
     this._ops.setActiveComponent(session.activeComponent);
     session.activeComponent = this._ops.activeComponent;
     // A replay is view-only: nothing that changes the construction runs until it ends (the UI refuses first).
-    if (this.replay && (req.kind === "mutate" || req.kind === "apply" || req.kind === "preview" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
+    if (this.replay && (req.kind === "mutate" || req.kind === "apply" || req.kind === "preview" || req.kind === "drag" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
       const error = this.replay.session === session ? disabled(req.kind, "a replay is running", "replay.end") : replayLocked(req.kind);
       if (req.kind === "mutate") return { kind: "mutated", ok: false, error, snapshot: this.snapshot(session) };
       if (req.kind === "apply") return { kind: "applied", ok: false, error, revision: this._ops.revision };
       if (req.kind === "preview") return { kind: "preview", ok: false, error };
+      if (req.kind === "drag") return { kind: "dragged", ok: false, error };
       if (req.kind === "replay.begin") return { kind: "replay.begun", ok: false, error };
       return { kind: "opened", ok: false, error };
     }
@@ -549,6 +551,10 @@ export class CadRuntime {
         const { bodies, meshes } = drawn.value.views;
         const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), ...(r.value.broken ? { broken: r.value.broken } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedDatums(r.value, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
+      }
+      case "drag": {
+        const r = this.guard(() => this._ops.tryDrag(req.params));
+        return r.ok ? { kind: "dragged", ok: true, drag: r.value } : { kind: "dragged", ok: false, error: r.error };
       }
       case "measure": {
         const r = this.viewFor(session).inspect.measure(req.body ? { body: req.body } : {});

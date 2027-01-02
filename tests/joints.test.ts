@@ -217,6 +217,53 @@ describe("occurrence.drag", () => {
     expect(list(ops).joints[0].values[0]).toMatchObject({ value: expect.closeTo(60, 5), at_limit: "to" });
   });
 
+  it("goes on from where an earlier drag would leave the parts, along a way the point is led", () => {
+    const { ops } = crankDrive(), before = asIs(ops), turn = (deg: number) => [20 * Math.cos(deg * DEG), 20 * Math.sin(deg * DEG), 5];
+    let from: any[] = [], last: any;
+    // Once around by way of the far dead point, and a quarter more: nothing of it is a change.
+    for (let deg = 15; deg <= 450; deg += 15) {
+      last = must(ops.tryDrag({ occurrence: "Crank:1", at: [20, 0, 5], to: turn(deg), from }));
+      expect(last).toMatchObject({ reached: true });
+      from = last.moved.map((m: any) => ({ occurrence: m.occurrence, transform: m.transform }));
+    }
+    expect(asIs(ops)).toBe(before);
+    const r = run(ops, "occurrence.drag", { occurrence: "Crank:1", at: [20, 0, 5], to: turn(450), from });
+    expect(r.moved.map((m: any) => m.name)).toEqual(last.moved.map((m: any) => m.name));
+    expectClose(at(ops, "Rod:1"), [0, 20, 0], 1e-5);
+    expectClose(at(ops, "Block:1"), [Math.sqrt(50 ** 2 - 20 ** 2), 0, 0], 1e-5);
+    expect(list(ops).joints.every((j: any) => j.state === "holds")).toBe(true);
+    must(ops.edit.undo(meta(ops, "one change")));
+    expect(at(ops, "Rod:1")).toEqual([20, 0, 0]);
+  });
+
+  it("refuses to go on from places the parts can't have", () => {
+    const { ops } = crankDrive(), here = poses(ops), drag = { occurrence: "Crank:1", at: [20, 0, 5], to: [0, 20, 5] }, by = (name: string, x: number) => ({ occurrence: name, transform: here[name]!.map((v, i) => (i === 3 ? v + x : v)) });
+    const tries: [Record<string, unknown>, string, RegExp][] = [
+      [{ ...drag, from: [by("Rod:1", 3)] }, "Disabled", /do not hold/],
+      [{ ...drag, from: [by("Frame:1", 3)] }, "BadParams", /grounded/],
+      [{ ...drag, from: [by("Rod:1", 0), by("Rod:1", 0)] }, "BadParams", /once/],
+      [{ ...drag, from: [{ occurrence: "Rod:1", transform: [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }] }, "BadParams", /rigid placement/],
+      [{ occurrence: "Crank:1", translate: [1, 0, 0], from: [] }, "BadParams", /only a drag of a point/],
+    ];
+    for (const [p, code, why] of tries) {
+      const e = no(ops, "occurrence.drag", p, code);
+      expect(e.what).toMatch(why);
+      expect(refused(ops.tryDrag(p), code as never)).toEqual(e);
+    }
+  });
+
+  it("leads a free chain on from where it was taken, as one", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, []);
+    part(ops, "Crank", 30, [0, 20], [0, 50, 0]);
+    part(ops, "Rod", 60, [0, 50], [20, 50, 0]);
+    turning(ops, "Crank", 20, "Rod", 0);
+    const first = must(ops.tryDrag({ occurrence: "Rod:1", at: [20, 50, 5], to: [30, 50, 5] })) as any;
+    run(ops, "occurrence.drag", { occurrence: "Rod:1", at: [20, 50, 5], to: [30, 60, 5], from: first.moved.map((m: any) => ({ occurrence: m.occurrence, transform: m.transform })) });
+    expectClose(at(ops, "Rod:1"), [30, 60, 0], 1e-9);
+    expectClose(at(ops, "Crank:1"), [10, 60, 0], 1e-9);
+  });
+
   it("stops at a limit beside the half turn, and does not come out at the other end", () => {
     const ops = new DesignOps(kernel, solver);
     part(ops, "Frame", 40, [0]);

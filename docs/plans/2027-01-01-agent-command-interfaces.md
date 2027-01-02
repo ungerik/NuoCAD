@@ -82,6 +82,37 @@ A surface with no exact patches (one turned from a spline, or an offset of a fre
   in one connected chain a call may be refused (ask for fewer at once, as the refusal says). A drag goes in steps, each a place where all
   joints hold within 1e-5 mm and 1e-7 rad.
 
+### Joints in the app
+
+A person joins parts, moves them within their joints, and sees and changes the joints, by the commands above. Upstream's interface
+(`crates/ui-egui/src/dialogs_assembly.rs`, `joint_drag.rs` and `joint_symbols.rs` at ca999a7d371d45aae4e5380d6d927442a1d949fd) is followed
+where NuoCAD's joints allow it. Built in this order, each step tested:
+
+1. **Create a joint.** `Joint` in the toolbar's ASSEMBLE panel opens a dialog with two sides, each picked in the view: a flat or round face, an
+   edge, or a construction plane, axis or point. Then the kind, which part moves to the other (`bring`; a grounded part never does, and "neither" is
+   upstream's As-Built Joint), `flip`, limits per value, a name, and a live preview of the parts where the joint puts them. A value other than 0
+   is set in the same undo step (a `batch` of `joint.create` and `joint.solve`). `Rigid Group` takes the parts clicked.
+   Editing is the same dialog with the joint's own fields: `joint.create` with `joint` changes name, kind, limits and place, so no command is missing.
+2. **See joints.** The browser lists each component's joints in a Joints folder, with a mark on one that is open or broken and the reason as
+   its tooltip; double-click edits, F2 renames, Delete deletes, and the menu also drives it or frees a rigid one. The view draws a symbol
+   per joint at its place, of one size on screen; an eye per joint hides it. A click on either selects the joint. An agent reads
+   and sets that selection with `selection.get` and `select.set` (`{type: "joint", id}`).
+   The state comes from `joint.list`, read again after each change, not from the snapshot: a design without joints pays nothing for it.
+   When an edit opens joints, the view says which until they hold again, with a Solve Joints button.
+3. **Move parts.** Pressing on a part that its joints leave free, and moving, drags it. The point grabbed follows the pointer in the plane
+   through it that faces the view; Escape leaves the design as it was; the release is one `occurrence.drag`, one undo step. A part with no joint
+   keeps its Move dialog. `Drive Joint` sets values by number, `Solve Joints` closes open joints, `Unlock Contents` releases rigid ones.
+   *Smoothness.* A trial of `occurrence.drag` through the preview took 6 ms with one joint and 41 ms with eleven in a chain, before any mesh was
+   placed: half in copying the design, a sixth in finding the faces the joints stand on. So a drag asks the runtime for the moves alone
+   (`{kind: "drag"}`): same code as the command, the joints' faces found once per design state, nothing landed and no body meshed; the view
+   moves what it draws by the answer. Each frame starts where the last one ended, which also keeps a loop on its side. For the release to land
+   what was shown, `occurrence.drag` takes `from`, the transforms an earlier answer gave; agents have it too. At most one request is out.
+4. **Saved positions.** A Positions folder beside Joints: `Capture Position` keeps the parts as they stand under a name, double-click applies, the
+   menu applies, replaces or deletes. One that no longer fits is marked with why.
+
+Left out, as in `TODOS.md`: links between joints, upstream's relations, offsets and expressions as values, collisions while dragging, animation.
+Pictures for agents do not draw the joint symbols; `joint.list` gives each joint's axis, which `paint` can draw.
+
 Open decision for the owner:
 
 - **Should an edit move jointed parts by itself?** Upstream places the parts anew at every rebuild, so a longer base takes the lid along.
