@@ -584,12 +584,11 @@ export interface PositionNow {
 /** What a kept pose is worth in the design as it is now: whether its parts are there, its joints hold in it and have the values
  *  they had. */
 export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
-  const why: string[] = [], mirrors: string[] = [], moved = new Map<string, Mat34>(), here = new Map<string, Mat34>(), parts = placedIn(s, v.component);
+  const why: string[] = [], mirrors: string[] = [], moved = new Map<string, Mat34>(), parts = placedIn(s, v.component);
   for (const [o, m] of Object.entries(v.placements)) {
     const now = s.doc.state.occurrences.get(o);
     if (!now || now.parent !== v.component) { why.push(`placement ${o} is gone`); continue; }
     const held = heldWhy(s.doc, o, new Set()), [mm, turn] = held ? [HOLDS_MM, HOLDS_RAD] : STANDS, there = !m.some((x, i) => Math.abs(x - now.transform[i]!) > (i % 4 === 3 ? mm : turn));
-    here.set(o, now.transform);
     // One that stands there now may go elsewhere with what it mirrors.
     if (held === "mirrored") mirrors.push(o);
     if (there || held === "mirrored") continue;
@@ -597,10 +596,10 @@ export function positionNow(s: JointScene, v: StoredPosition): PositionNow {
     moved.set(o, m);
   }
   // Looked at as it would come out: what stands there but for rounding is not moved, and a mirror goes where the one it mirrors does.
-  const stand = withMirrors(s, moved), at = new Map([...here].map(([o, m]) => [o, stand.get(o) ?? m] as const));
+  const stand = withMirrors(s, moved);
   for (const o of mirrors) if (v.placements[o]!.some((x, i) => Math.abs(x - (stand.get(o) ?? s.doc.state.occurrences.get(o)!.transform)[i]!) > (i % 4 === 3 ? HOLDS_MM : HOLDS_RAD))) why.push(`${occurrenceLabel(s.doc, o)} is a mirror, and what it mirrors stands elsewhere`);
   for (const n of jointsNow(s, [...(s.doc.folded.joints?.values() ?? [])].filter((j) => j.component === v.component))) {
-    const st = statusOf(s, n, at), had = v.joints[n.joint.id];
+    const st = statusOf(s, n, stand), had = v.joints[n.joint.id];
     if (st.state !== "holds") why.push(`${n.joint.name}: ${st.why}`);
     else if (had && shown(n.kind, st.values).some((x, i) => !sameValue(VALUES[n.kind][i]!.kind, x, had[i] ?? x))) why.push(`${n.joint.name} has other values there: its frames moved on the parts`);
   }

@@ -549,6 +549,20 @@ describe("parts that a command would move without being asked", () => {
     expect(read(two, "component.positions").positions[0]).toMatchObject({ status: "valid", stands: true });
   });
 
+  it("judges a mirror made after the pose was kept by where it would come to stand", () => {
+    const ops = new DesignOps(kernel, solver);
+    part(ops, "Frame", 40, []);
+    part(ops, "Arm", 10, [], [20, 0, 0]);
+    run(ops, "component.capture_position", { name: "Home" });
+    run(ops, "occurrence.move", { occurrence: "Arm:1", translate: [0, 10, 0] });
+    run(ops, "component.mirror", { components: ["Arm:1"], plane: "YZ" });
+    run(ops, "joint.create", { kind: "slider", a: { occurrence: "Arm:1", on: { axis: "X" } }, b: { occurrence: "Arm:2" }, name: "Across" });
+    expect(read(ops, "component.positions").positions[0]).toMatchObject({ status: "valid" });
+    run(ops, "component.apply_position", { name: "Home" });
+    expectClose(at(ops, "Arm:1"), [20, 0, 0], 1e-9);
+    expect(list(ops).joints[0]).toMatchObject({ state: "holds" });
+  });
+
   it("calls a pose stale that would take a mirror from its place, or whose joint is of another kind by now", () => {
     const ops = mirrored(), there = at(ops, "Arm:2"), box = (ops.entries() as any[]).map((e) => e.entry).filter((e) => e.command === "solid.box").at(-1).stepId;
     run(ops, "component.capture_position", { name: "Home" });

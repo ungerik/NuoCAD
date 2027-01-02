@@ -61,7 +61,7 @@ export const componentEditInPlace = defineCommand({
     warnings: array(string()),
   }),
   supported: ["edit.try, which shows all of it before: the impact in the linked design and here, every placement, and the file that would be written", "commands, amends and retracts mixed", "a component inside the linked design, when the link keeps its components", "a link that gives the design's parameters values: the edit is made in the design as saved, and shown here with them", "one undo here; the file keeps the change"],
-  rejected: ["an edit made for another copy or another file than there is (Conflict)", "a linked STEP file", "a design linked inside the linked one: open the design that links it, and edit it there", "steps that name files by path", "a batch, as it writes a file"],
+  rejected: ["an edit made for another copy or another file than there is (Conflict)", "a linked STEP file", "a design linked inside the linked one: open the design that links it, and edit it there", "steps that name files by path", "a batch, unless `destination` is \"here\""],
   check: (p) => {
     if (p.component === undefined && p.occurrence === undefined) return badParams(EDIT_IN_PLACE, "/component", "`component` or `occurrence`: which linked design", undefined);
     if ((p.destination === "new_file") !== (p.path !== undefined)) return badParams(EDIT_IN_PLACE, "/path", p.path === undefined ? "the file to write, with destination \"new_file\"" : "absent unless destination is \"new_file\"", p.path);

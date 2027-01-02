@@ -192,7 +192,10 @@ function offsetOf(s: Skin, face: number, t: Skin, from: number, distance: number
     // The place moved back by `distance`, straight to a flat face, is off that one by what the place itself is off by.
     const back = flat && first ? add(p.at, first.normal, -distance) : p.at, q = flat ? first && nearest(back) : first;
     if (!q) return [];
-    const way = sub(back, q.at), long = len3(way), aside = len3(cross(way, q.normal)), out = Math.abs(dot(way, q.normal) - (flat ? 0 : distance));
+    const way = sub(back, q.at), long = len3(way);
+    // At the tip of a cone no way is the one out: each place around it is as far off as it is from the tip.
+    if (len3(q.normal) < 0.5) return [{ off: Math.abs(long - Math.abs(distance)), at: p.at as Vec3, past: false, leans: NEAREST }];
+    const aside = len3(cross(way, q.normal)), out = Math.abs(dot(way, q.normal) - (flat ? 0 : distance));
     // The farther away and the rounder the other face, the farther beside the nearest place one may lie that is hardly farther.
     const leans = NEAREST + Math.sqrt(2 * long * NEAREST * (1 + long * bend())), beside = Math.max(0, aside - leans);
     // Where the face may go past the edges, how far aside it lies is no error, and a place that may lie past them is left out.

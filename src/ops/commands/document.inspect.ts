@@ -62,7 +62,7 @@ export const documentInspect = defineCommand({
     redo_history: optional(undoRows),
   }),
   supported: ["measure, sketch_counts, history", "timeline as summary, bodies as names", "limit and offset"],
-  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "rolled_back (NuoCAD's history has no marker)", "folders, joints and drawings (not ported)"],
+  rejected: ["a body's visible: hiding is the view's (view.status, view.visibility), not the design's", "rolled_back (NuoCAD's history has no marker)", "joints (joint.list has them)", "drawings (not ported)"],
   read: (p, doc) => {
     const { state, folded } = doc;
     const offset = p.offset ?? 0, paged = p.limit !== undefined || p.offset !== undefined;

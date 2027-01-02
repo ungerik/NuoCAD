@@ -272,6 +272,12 @@ describe("document.certify_geometry", () => {
     run(ops, "solid.move", { bodies: ["Sheet"], axis: [0, 0, 1], angle: 0.1, origin: [300, 0, 0] });
     const sheet = certify(ops, { claims: [{ kind: "offset", face: faces(ops, "Sheet")[0]!.face, from: mantle, distance: 100 }] }).claims[0];
     expect(sheet.outcome).not.toBe("disproven");
+    // Over a true tip too.
+    const lean = Math.atan(10 / 15), more = 5 * Math.cos(lean);
+    run(ops, "solid.cone", { diameter: 20, top_diameter: 0, height: 15, base: [500, 0, 0], name: "Tip" });
+    run(ops, "solid.cone", { diameter: 2 * (10 + more), top_diameter: 2 * more, height: 15, base: [500, 0, 5 * Math.sin(lean)], name: "Hat" });
+    const tip = (body: string) => faces(ops, body).find((f) => f.surface_type === "cone").face;
+    expect(certify(ops, { claims: [{ kind: "offset", face: tip("Hat"), from: tip("Tip"), distance: 5 }] }).claims[0].outcome).not.toBe("disproven");
     run(ops, "sketch.create", { plane: "XZ", name: "Half" });
     const half = (run(ops, "sketch.spline.fit_point", { points: [[10, 0], [5.01, 7.5], [0.02, 15]] }) as any).created.curves[0];
     run(ops, "sketch.finish", {});
