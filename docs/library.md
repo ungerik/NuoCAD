@@ -364,10 +364,12 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `withSelection(endpoint)` adds the current selection to replies and answers `read`'s `selection.get`, and
   `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
   `LABEL_KINDS`, at most `MAX_LABELS` a picture.
-- **Changes for one picture:** a render request may carry `shown` (`isolate`, `hide`, `opacity`, `section`) and
-  `transparent`. Omit `shown.section` to use the current cut, pass `false` for an uncut view, or supply a saved
-  section's name, a plane such as `{plane: "XZ"}` or a list of planes. Pixel picks follow the picture's cut.
-  An endpoint of your own draws the requested view or refuses the request with `ViewRefused`.
+- **Changes for one picture:** a render request may carry `shown` (`isolate`, `hide`, `opacity`, `section`, `rest`,
+  `all`, `style`, `reference`, `paint`) and `transparent`. Omit `shown.section` to use the current cut, pass `false`
+  for an uncut view, or supply a saved section's name, a plane such as `{plane: "XZ"}` or a list of planes. Pixel picks
+  follow the picture's cut. When `shown.paint` carries entries with `means`, the reply (`RenderAnswer`) includes their
+  `legend` (`{color, means}[]`). An endpoint of your own draws the requested view or refuses the request with
+  `ViewRefused`.
 - **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). Its `image` option
   gives the images of imported materials (PNG and JPEG; WebP and AVIF show in the app only); without it they are plain
@@ -574,7 +576,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `file.revert_saved`, `timeline.compare_saved` and `timeline.use_rebuilt` read design files through the same host
   options (`designFiles`, `ownDesign`), and `file.save` with `results` writes `results.json` into the design file.
   `component.insert_design`
-  and `component.replace_with_link` take a design file by its path and link it, `component.extract` writes one,
+  and `component.replace_with_link` take a design file by its path and link it, `component.extract` writes one or several
+  files (all or none),
   `component.edit_in_place` writes a linked design's file or a new file (`nodeDesignWriter`), `inspect.where_used`
   scans a folder for designs that link the current one (`nodeWhereUsed`), and
   `file.package` is written to a `path` as the exports are. STEP
